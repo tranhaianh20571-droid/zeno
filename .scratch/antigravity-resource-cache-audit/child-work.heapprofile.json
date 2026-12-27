@@ -1,0 +1,136 @@
+{
+  "node": "v24.19.0",
+  "platform": "win32",
+  "gcAvailable": true,
+  "snapshotPath": "F:\\Temp\\UserTemp\\antigravity-child-work.heapsnapshot",
+  "selected": {
+    "perChildTranscriptByteBudget": 262144,
+    "turnTranscriptByteBudget": 4194304,
+    "rationale": "8 个 220 KiB child 单次 poll 解析 scan 的 heap delta 约 1.7–2.0 MB；4 MiB 预算约留 2x 余量，其中一半通过 scanAllowance 约束同 poll 解析对象与投影暂存叠加。"
+  },
+  "note": "retainedHeapDeltaBytes / peakScanHeapDeltaBytes 为同进程 GC 后的差值，存在数百 KB 噪声；确定性预算上限与释放以 byte accounting 断言为准。",
+  "scenarios": [
+    {
+      "name": "many_short_children_128",
+      "childCount": 128,
+      "contentBytesPerChild": 512,
+      "turnBudget": 4194304,
+      "pollCount": 1,
+      "parsedSteps": 128,
+      "peakTransientBytes": 0,
+      "peakScanHeapDeltaBytes": 422800,
+      "retainedHeapDeltaBytes": 291392,
+      "transientBytes": 0,
+      "truncatedChildren": 0,
+      "truncatedTurnBytes": 0
+    },
+    {
+      "name": "many_short_children_128_after_close",
+      "retainedHeapDeltaBytes": 209440,
+      "transientBytes": 0
+    },
+    {
+      "name": "eight_220KiB",
+      "childCount": 8,
+      "contentBytesPerChild": 225280,
+      "turnBudget": 4194304,
+      "pollCount": 1,
+      "parsedSteps": 8,
+      "peakTransientBytes": 0,
+      "peakScanHeapDeltaBytes": 1818376,
+      "retainedHeapDeltaBytes": 10824,
+      "transientBytes": 0,
+      "truncatedChildren": 0,
+      "truncatedTurnBytes": 0
+    },
+    {
+      "name": "eight_220KiB_after_close",
+      "retainedHeapDeltaBytes": 2880,
+      "transientBytes": 0
+    },
+    {
+      "name": "high_fanout_32",
+      "childCount": 32,
+      "contentBytesPerChild": 4096,
+      "turnBudget": 4194304,
+      "pollCount": 1,
+      "parsedSteps": 32,
+      "peakTransientBytes": 0,
+      "peakScanHeapDeltaBytes": 179192,
+      "retainedHeapDeltaBytes": 30328,
+      "transientBytes": 0,
+      "truncatedChildren": 0,
+      "truncatedTurnBytes": 0
+    },
+    {
+      "name": "high_fanout_32_after_close",
+      "retainedHeapDeltaBytes": 7128,
+      "transientBytes": 0
+    },
+    {
+      "name": "single_large",
+      "childCount": 1,
+      "contentBytesPerChild": 256000,
+      "turnBudget": 4194304,
+      "pollCount": 1,
+      "parsedSteps": 1,
+      "peakTransientBytes": 0,
+      "peakScanHeapDeltaBytes": 262856,
+      "retainedHeapDeltaBytes": 5072,
+      "transientBytes": 0,
+      "truncatedChildren": 0,
+      "truncatedTurnBytes": 0
+    },
+    {
+      "name": "single_large_after_close",
+      "retainedHeapDeltaBytes": 1200,
+      "transientBytes": 0
+    },
+    {
+      "name": "budget_exhausted",
+      "childCount": 8,
+      "contentBytesPerChild": 225280,
+      "turnBudget": 65536,
+      "pollCount": 60,
+      "parsedSteps": 0,
+      "peakTransientBytes": 65536,
+      "peakScanHeapDeltaBytes": 104336,
+      "retainedHeapDeltaBytes": 101520,
+      "transientBytes": 0,
+      "truncatedChildren": 8,
+      "truncatedTurnBytes": 8
+    },
+    {
+      "name": "budget_exhausted_after_close",
+      "retainedHeapDeltaBytes": 91104,
+      "transientBytes": 0
+    },
+    {
+      "name": "long_running_background",
+      "childCount": 4,
+      "contentBytesPerChild": 2048,
+      "turnBudget": 4194304,
+      "pollCount": 51,
+      "parsedSteps": 1,
+      "peakTransientBytes": 0,
+      "peakScanHeapDeltaBytes": 33256,
+      "retainedHeapDeltaBytes": 30832,
+      "transientBytes": 0,
+      "truncatedChildren": 0,
+      "truncatedTurnBytes": 0
+    },
+    {
+      "name": "long_running_background_after_close",
+      "retainedHeapDeltaBytes": 29424,
+      "transientBytes": 0
+    },
+    {
+      "name": "cancel_and_session_close",
+      "projectorTransientBytesBeforeClose": 16398,
+      "watcherTransientBytesBeforeClose": 16439,
+      "projectorTransientBytesAfterClose": 0,
+      "watcherTransientBytesAfterClose": 0,
+      "retainedHeapDeltaBytes": 52536
+    }
+  ]
+}

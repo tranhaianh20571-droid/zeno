@@ -1,8 +1,8 @@
 import { constants as fsConstants, type Stats } from "node:fs";
 import { lstat, open, readdir, realpath, type FileHandle } from "node:fs/promises";
 import { join, relative, resolve } from "node:path";
+import { performance } from "node:perf_hooks";
 
-export const ANTIGRAVITY_CHILD_TRANSCRIPT_BYTE_BUDGET = 256 * 1024;
 const MAX_CHILD_RECORD_FILES = 512;
 const MAX_INBOX_MESSAGE_FILES = 2_048;
 const MAX_JSON_BYTES = 1024 * 1024;
@@ -16,12 +16,19 @@ import {
   normalizeComparablePath,
   parseInboxMessage,
   parseTimestamp,
-  parseTranscriptStep,
   safeParseJson,
   stringValue,
   type AntigravityChildTranscriptStep,
   type AntigravityInboxMessage,
 } from "./child-work-watcher-parse.js";
+import {
+  ANTIGRAVITY_CHILD_TRANSCRIPT_BYTE_BUDGET,
+  ANTIGRAVITY_CHILD_TRANSCRIPT_TURN_BYTE_BUDGET,
+  AntigravityChildTranscriptTailStore,
+  type AntigravityChildTranscriptTruncationReason,
+} from "./child-work-transcript-tail.js";
+
+export { ANTIGRAVITY_CHILD_TRANSCRIPT_BYTE_BUDGET, ANTIGRAVITY_CHILD_TRANSCRIPT_TURN_BYTE_BUDGET };
 
 export type {
   AntigravityChildTranscriptStep,
@@ -37,6 +44,26 @@ export interface AntigravitySwarmMemberState {
   readonly stopped: boolean;
 }
 
+export type AntigravityChildWorkChangeKind = "new_child" | "transcript_growth" | "inbox" | "state";
+
+export interface AntigravityChildWorkPollMetrics {
+  readonly durationMs: number;
+  readonly fileOperations: number;
+  readonly transientBytes: number;
+}
+
+/** 每次 poll 聚合后的观测值；由 controller 在事件投影完成后交给可注入 observer。 */
+export interface AntigravityChildWorkPollObservation {
+  readonly sessionId: string;
+  readonly pollIndex: number;
+  readonly durationMs: number;
+  readonly projectionLatencyMs: number;
+  readonly fileOperations: number;
+  readonly activeChildren: number;
+  readonly changeKinds: readonly AntigravityChildWorkChangeKind[];
+  readonly transientBytes: number;
+}
+
 export interface AntigravityChildWorkChild {
   readonly childId: string;
   readonly role: string;
@@ -49,6 +76,7 @@ export interface AntigravityChildWorkChild {
   readonly swarm?: AntigravitySwarmMemberState;
   readonly transcriptRejected: boolean;
   readonly transcriptTruncated: boolean;
+  readonly transcriptTruncationReason?: AntigravityChildTranscriptTruncationReason;
   readonly transcriptBytesRead: number;
   readonly transcriptTotalBytes: number;
   readonly newSteps: readonly AntigravityChildTranscriptStep[];
@@ -62,6 +90,7 @@ export interface AntigravityChildWorkScan {
   readonly rejectedSymlinks: readonly string[];
   readonly transcriptTruncatedChildIds: readonly string[];
   readonly hasPendingWork: boolean;
+  readonly changeKinds?: readonly AntigravityChildWorkChangeKind[];
 }
 
 export interface AntigravityChildWorkWatcherOptions {
@@ -69,6 +98,8 @@ export interface AntigravityChildWorkWatcherOptions {
   readonly rootConversationId: string;
   /** 单子代理 transcript 最大保留字节数；默认 256 KB。 */
   readonly transcriptByteBudget?: number;
+  /** 当前 turn 内所有 child transcript 临时数据的聚合预算。 */
+  readonly turnTranscriptByteBudget?: number;
 }
 
 interface ChildRecord {
@@ -82,13 +113,6 @@ interface ChildRecord {
   report?: string;
   reportAt?: number;
   instructedAfterReport?: boolean;
-}
-
-interface TranscriptTailState {
-  offset: number;
-  bytesRead: number;
-  truncated: boolean;
-  partialLine: string;
 }
 
 interface WalkResult {
@@ -108,8 +132,17 @@ export class AntigravityChildWorkWatcher {
   readonly profileDir: string;
   readonly rootConversationId: string;
   readonly transcriptByteBudget: number;
+  readonly turnTranscriptByteBudget: number;
   readonly #rejectedSymlinks = new Set<string>();
-  readonly #transcripts = new Map<string, TranscriptTailState>();
+  readonly #transcripts: AntigravityChildTranscriptTailStore;
+  #pollStartedAt = 0;
+  #pollOperationCount = 0;
+  #lastPollMetrics: AntigravityChildWorkPollMetrics = {
+    durationMs: 0,
+    fileOperations: 0,
+    transientBytes: 0,
+  };
+  #previousScanState: PreviousScanState | undefined;
   #rootReal: string | undefined;
 
   constructor(options: AntigravityChildWorkWatcherOptions) {
@@ -119,15 +152,38 @@ export class AntigravityChildWorkWatcher {
       options.transcriptByteBudget && options.transcriptByteBudget > 0
         ? options.transcriptByteBudget
         : ANTIGRAVITY_CHILD_TRANSCRIPT_BYTE_BUDGET;
+    this.turnTranscriptByteBudget =
+      options.turnTranscriptByteBudget && options.turnTranscriptByteBudget > 0
+        ? options.turnTranscriptByteBudget
+        : ANTIGRAVITY_CHILD_TRANSCRIPT_TURN_BYTE_BUDGET;
+    this.#transcripts = new AntigravityChildTranscriptTailStore({
+      countOperation: () => {
+        this.#pollOperationCount += 1;
+      },
+      rootConversationId: this.rootConversationId,
+      transcriptByteBudget: this.transcriptByteBudget,
+      turnTranscriptByteBudget: this.turnTranscriptByteBudget,
+      walkFile: (segments, root) => this.#walkPath(segments, "file", root),
+    });
   }
 
   get rejectedSymlinkPaths(): readonly string[] {
     return [...this.#rejectedSymlinks];
   }
 
-  async poll(): Promise<AntigravityChildWorkScan> {
+  get lastPollMetrics(): AntigravityChildWorkPollMetrics {
+    return this.#lastPollMetrics;
+  }
+
+  get transientBytes(): number {
+    return this.#transcripts.transientBytes;
+  }
+
+  async poll(reservedTransientBytes = 0): Promise<AntigravityChildWorkScan> {
+    this.#pollStartedAt = performance.now();
+    this.#pollOperationCount = 0;
     const rootReal = await this.#ensureRoot();
-    if (!rootReal) return emptyScan();
+    if (!rootReal) return this.#completeScan(emptyScan());
     const systemGenerated = [
       "antigravity-acp",
       "brain",
@@ -135,7 +191,7 @@ export class AntigravityChildWorkWatcher {
       ".system_generated",
     ];
     const base = await this.#walkDirectory(systemGenerated);
-    if (!base) return this.#scanWithoutBase();
+    if (!base) return this.#completeScan(this.#scanWithoutBase());
 
     const children = new Map<string, ChildRecord>();
     await this.#readSubagentRecords(systemGenerated, children);
@@ -149,9 +205,27 @@ export class AntigravityChildWorkWatcher {
     }
 
     const childResults: AntigravityChildWorkChild[] = [];
+    const statuses = new Map<string, AntigravityChildWorkChild["status"]>();
     for (const child of children.values()) {
-      const transcript = await this.#readTranscriptSteps(child.childId, rootReal);
       const status = this.#resolveChildStatus(child);
+      statuses.set(child.childId, status);
+      // 重新指示会让 child 回到 running；先恢复读取资格，避免被预算分配排除。
+      if (status === "running") this.#transcripts.markRunning(child.childId);
+    }
+    const transcriptBudgets = this.#transcripts.allocateBudgets(
+      [...children.keys()],
+      reservedTransientBytes,
+    );
+    for (const child of children.values()) {
+      const transcript = await this.#transcripts.readSteps({
+        childId: child.childId,
+        pollBudget: transcriptBudgets.get(child.childId) ?? 0,
+        rootReal,
+      });
+      const status = statuses.get(child.childId) ?? this.#resolveChildStatus(child);
+      if (status !== "running") this.#transcripts.release(child.childId);
+      // release 可能刚刚标记截断，必须读取变更后的 state，而不是 read 返回的快照。
+      const finalState = this.#transcripts.getState(child.childId);
       childResults.push({
         active: status === "running",
         childId: child.childId,
@@ -166,7 +240,10 @@ export class AntigravityChildWorkWatcher {
         transcriptBytesRead: transcript.bytesRead,
         transcriptRejected: transcript.rejected,
         transcriptTotalBytes: transcript.totalBytes,
-        transcriptTruncated: transcript.truncated,
+        transcriptTruncated: finalState?.truncated ?? transcript.truncated,
+        ...(finalState?.truncationReason
+          ? { transcriptTruncationReason: finalState.truncationReason }
+          : {}),
       });
     }
 
@@ -176,7 +253,7 @@ export class AntigravityChildWorkWatcher {
     const unreadHighPriorityMessages = parentInbox.messages.filter(
       (message) => !message.read && message.priority?.toUpperCase().includes("HIGH") === true,
     );
-    return {
+    return this.#completeScan({
       activeChildIds,
       children: childResults,
       hasPendingWork: activeChildIds.length > 0 || unreadHighPriorityMessages.length > 0,
@@ -186,7 +263,7 @@ export class AntigravityChildWorkWatcher {
         .filter((child) => child.transcriptTruncated)
         .map((child) => child.childId),
       unreadHighPriorityMessages,
-    };
+    });
   }
 
   #scanWithoutBase(): AntigravityChildWorkScan {
@@ -203,6 +280,7 @@ export class AntigravityChildWorkWatcher {
 
   async #ensureRoot(): Promise<string | undefined> {
     if (this.#rootReal) return this.#rootReal;
+    this.#pollOperationCount += 1;
     const real = await realpath(this.profileDir).catch(() => undefined);
     if (!real) return undefined;
     this.#rootReal = real;
@@ -243,6 +321,7 @@ export class AntigravityChildWorkWatcher {
         return { status: "rejected" };
       }
       current = join(current, segment);
+      this.#pollOperationCount += 1;
       info = await lstat(current).catch(() => undefined);
       if (!info) return { status: "missing" };
       if (info.isSymbolicLink()) {
@@ -256,6 +335,7 @@ export class AntigravityChildWorkWatcher {
       }
     }
     if (!info) return { status: "missing" };
+    this.#pollOperationCount += 1;
     const canonical = await realpath(current).catch(() => undefined);
     if (
       !canonical ||
@@ -284,11 +364,13 @@ export class AntigravityChildWorkWatcher {
     const walked = await this.#walkPath(segments, "file", root);
     if (walked.status === "rejected") return { status: "rejected" };
     if (walked.status !== "ok" || !walked.path) return { status: "missing" };
+    this.#pollOperationCount += 1;
     const handle = await open(walked.path, fsConstants.O_RDONLY | O_NOFOLLOW).catch(
       () => undefined,
     );
     if (!handle) return { status: "missing" };
     try {
+      this.#pollOperationCount += 1;
       const stat = await handle.stat();
       if (!stat.isFile()) {
         await handle.close();
@@ -312,7 +394,10 @@ export class AntigravityChildWorkWatcher {
     try {
       if (opened.size > maxBytes) return undefined;
       const buffer = Buffer.alloc(opened.size);
-      if (opened.size > 0) await opened.handle.read(buffer, 0, opened.size, 0);
+      if (opened.size > 0) {
+        this.#pollOperationCount += 1;
+        await opened.handle.read(buffer, 0, opened.size, 0);
+      }
       return { raw: JSON.parse(buffer.toString("utf8")) as unknown };
     } catch {
       return undefined;
@@ -333,6 +418,7 @@ export class AntigravityChildWorkWatcher {
   > {
     const walked = await this.#walkDirectory(segments, root);
     if (!walked) return undefined;
+    this.#pollOperationCount += 1;
     const names = await readdir(walked.path).catch(() => undefined);
     if (!names) return undefined;
     const entries: Array<{ name: string; path: string; isFile: boolean; isDirectory: boolean }> =
@@ -340,6 +426,7 @@ export class AntigravityChildWorkWatcher {
     for (const name of names) {
       if (!isSafeSegment(name)) continue;
       const entryPath = join(walked.path, name);
+      this.#pollOperationCount += 1;
       const info = await lstat(entryPath).catch(() => undefined);
       if (!info) continue;
       if (info.isSymbolicLink()) {
@@ -599,146 +686,69 @@ export class AntigravityChildWorkWatcher {
     return child.report ? "completed" : "running";
   }
 
-  async #readTranscriptSteps(
-    childId: string,
-    rootReal: string,
-  ): Promise<{
-    steps: AntigravityChildTranscriptStep[];
-    truncated: boolean;
-    bytesRead: number;
-    totalBytes: number;
-    rejected: boolean;
-  }> {
-    let state = this.#transcripts.get(childId);
-    if (!state) {
-      state = { bytesRead: 0, offset: 0, partialLine: "", truncated: false };
-      this.#transcripts.set(childId, state);
-    }
-    const candidatePaths: Array<readonly string[]> = [
-      ["antigravity-acp", "brain", childId, ".system_generated", "logs", "transcript.jsonl"],
-      [
-        "antigravity-acp",
-        "brain",
-        this.rootConversationId,
-        ".system_generated",
-        "brain",
-        childId,
-        ".system_generated",
-        "logs",
-        "transcript.jsonl",
-      ],
-    ];
-    let walked: WalkResult | undefined;
-    let anyRejected = false;
-    for (const segments of candidatePaths) {
-      const result = await this.#walkPath(segments, "file", rootReal);
-      if (result.status === "ok") {
-        walked = result;
-        break;
-      }
-      if (result.status === "rejected") anyRejected = true;
-    }
-    if (!walked) {
-      return {
-        bytesRead: state.bytesRead,
-        rejected: anyRejected,
-        steps: [],
-        totalBytes: 0,
-        truncated: state.truncated,
-      };
-    }
-    const handle = await open(walked.path!, fsConstants.O_RDONLY | O_NOFOLLOW).catch(
-      () => undefined,
-    );
-    if (!handle) {
-      return {
-        bytesRead: state.bytesRead,
-        rejected: false,
-        steps: [],
-        totalBytes: 0,
-        truncated: state.truncated,
-      };
-    }
-    try {
-      const stat = await handle.stat();
-      if (!stat.isFile()) {
-        return {
-          bytesRead: state.bytesRead,
-          rejected: true,
-          steps: [],
-          totalBytes: 0,
-          truncated: state.truncated,
-        };
-      }
-      const totalBytes = stat.size;
-      if (state.truncated || stat.size <= state.offset) {
-        return {
-          bytesRead: state.bytesRead,
-          rejected: false,
-          steps: [],
-          totalBytes,
-          truncated: state.truncated,
-        };
-      }
-      const remainingBudget = this.transcriptByteBudget - state.bytesRead;
-      if (remainingBudget <= 0) {
-        state.truncated = true;
-        return {
-          bytesRead: state.bytesRead,
-          rejected: false,
-          steps: [],
-          totalBytes,
-          truncated: true,
-        };
-      }
-      const toRead = Math.min(stat.size - state.offset, remainingBudget);
-      const buffer = Buffer.alloc(toRead);
-      const { bytesRead } = await handle.read(buffer, 0, toRead, state.offset);
-      if (bytesRead <= 0) {
-        return {
-          bytesRead: state.bytesRead,
-          rejected: false,
-          steps: [],
-          totalBytes,
-          truncated: state.truncated,
-        };
-      }
-      state.offset += bytesRead;
-      state.bytesRead += bytesRead;
-      const textChunk = buffer.subarray(0, bytesRead).toString("utf8");
-      const combined = state.partialLine + textChunk;
-      const lines = combined.split("\n");
-      state.partialLine = lines.pop() ?? "";
-      const steps: AntigravityChildTranscriptStep[] = [];
-      for (const line of lines) {
-        const trimmed = line.replace(/\r$/u, "").trim();
-        if (!trimmed) continue;
-        let parsed: unknown;
-        try {
-          parsed = JSON.parse(trimmed) as unknown;
-        } catch {
-          continue;
-        }
-        const step = parseTranscriptStep(parsed);
-        if (step) steps.push(step);
-      }
-      if (state.bytesRead >= this.transcriptByteBudget && state.offset < totalBytes) {
-        state.truncated = true;
-      }
-      if (state.offset < totalBytes && toRead === 0) {
-        state.truncated = true;
-      }
-      return {
-        bytesRead: state.bytesRead,
-        rejected: false,
-        steps,
-        totalBytes,
-        truncated: state.truncated,
-      };
-    } finally {
-      await handle.close().catch(() => undefined);
-    }
+  close(): void {
+    this.#transcripts.clear();
+    this.#rejectedSymlinks.clear();
+    this.#previousScanState = undefined;
+    this.#rootReal = undefined;
+    this.#lastPollMetrics = { durationMs: 0, fileOperations: 0, transientBytes: 0 };
   }
+
+  #completeScan(scan: AntigravityChildWorkScan): AntigravityChildWorkScan {
+    const childIds = new Set(scan.children.map((child) => child.childId));
+    const childBytes = new Map(
+      scan.children.map((child) => [child.childId, child.transcriptBytesRead]),
+    );
+    const childStates = new Map(
+      scan.children.map((child) => [
+        child.childId,
+        `${child.status}:${child.role}:${Boolean(child.report)}:${child.transcriptTruncated}:${child.swarm?.working ?? false}:${child.swarm?.parked ?? false}:${child.swarm?.killed ?? false}:${child.swarm?.stopped ?? false}`,
+      ]),
+    );
+    const inboxKey = scan.parentMessages
+      .map(
+        (message) =>
+          `${message.fileName}:${message.id ?? ""}:${message.timestamp ?? ""}:${message.read ? 1 : 0}:${message.priority ?? ""}`,
+      )
+      .join("|");
+    const previous = this.#previousScanState;
+    const changeKinds = new Set<AntigravityChildWorkChangeKind>();
+    if (previous) {
+      if ([...childIds].some((id) => !previous.childIds.has(id))) changeKinds.add("new_child");
+      if (
+        scan.children.some(
+          (child) => child.transcriptBytesRead > (previous.childBytes.get(child.childId) ?? 0),
+        )
+      ) {
+        changeKinds.add("transcript_growth");
+      }
+      if (
+        scan.children.some(
+          (child) => childStates.get(child.childId) !== previous.childStates.get(child.childId),
+        ) ||
+        [...previous.childIds].some((id) => !childIds.has(id))
+      ) {
+        changeKinds.add("state");
+      }
+      if (inboxKey !== previous.inboxKey) changeKinds.add("inbox");
+    } else if (scan.children.length > 0) {
+      changeKinds.add("new_child");
+    }
+    this.#previousScanState = { childIds, childBytes, childStates, inboxKey };
+    this.#lastPollMetrics = {
+      durationMs: Math.max(0, performance.now() - this.#pollStartedAt),
+      fileOperations: this.#pollOperationCount,
+      transientBytes: this.transientBytes,
+    };
+    return { ...scan, changeKinds: [...changeKinds] };
+  }
+}
+
+interface PreviousScanState {
+  readonly childIds: ReadonlySet<string>;
+  readonly childBytes: ReadonlyMap<string, number>;
+  readonly childStates: ReadonlyMap<string, string>;
+  readonly inboxKey: string;
 }
 
 function emptyScan(): AntigravityChildWorkScan {

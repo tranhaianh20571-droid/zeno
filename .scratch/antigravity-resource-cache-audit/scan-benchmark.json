@@ -1,0 +1,169 @@
+{
+  "node": "v24.19.0",
+  "platform": "win32",
+  "baselineIntervalMs": 50,
+  "thresholds": {
+    "discoveryP95Ms": 100,
+    "scanLoadReduction": 0.3,
+    "visibleLatencyMaxMs": 500,
+    "visibleLatencyP95Ms": 250
+  },
+  "cases": [
+    {
+      "baseline": {
+        "childCount": 8,
+        "fileOperationsPerPoll": 222,
+        "maxPollDurationMs": 23.10940000000005,
+        "p50PollDurationMs": 17.141700000000014,
+        "p95PollDurationMs": 21.4067
+      },
+      "candidates": [
+        {
+          "intervalMs": 50,
+          "discoveryP95Ms": 21.4067,
+          "maxVisibleLatencyMs": 73.10940000000005,
+          "p95VisibleLatencyMs": 68.9067,
+          "scanLoadReduction": 0,
+          "meetsDiscovery": true,
+          "meetsLatency": true,
+          "meetsScanLoad": false,
+          "scansPerSecond": 20
+        },
+        {
+          "intervalMs": 100,
+          "discoveryP95Ms": 21.4067,
+          "maxVisibleLatencyMs": 123.10940000000005,
+          "p95VisibleLatencyMs": 116.4067,
+          "scanLoadReduction": 0.5,
+          "meetsDiscovery": true,
+          "meetsLatency": true,
+          "meetsScanLoad": true,
+          "scansPerSecond": 10
+        },
+        {
+          "intervalMs": 200,
+          "discoveryP95Ms": 21.4067,
+          "maxVisibleLatencyMs": 223.10940000000005,
+          "p95VisibleLatencyMs": 211.4067,
+          "scanLoadReduction": 0.75,
+          "meetsDiscovery": true,
+          "meetsLatency": true,
+          "meetsScanLoad": true,
+          "scansPerSecond": 5
+        },
+        {
+          "intervalMs": 400,
+          "discoveryP95Ms": 21.4067,
+          "maxVisibleLatencyMs": 423.10940000000005,
+          "p95VisibleLatencyMs": 401.4067,
+          "scanLoadReduction": 0.875,
+          "meetsDiscovery": true,
+          "meetsLatency": false,
+          "meetsScanLoad": true,
+          "scansPerSecond": 2.5
+        }
+      ],
+      "childCount": 8
+    },
+    {
+      "baseline": {
+        "childCount": 32,
+        "fileOperationsPerPoll": 822,
+        "maxPollDurationMs": 58.03340000000003,
+        "p50PollDurationMs": 49.73270000000002,
+        "p95PollDurationMs": 57.6699000000001
+      },
+      "candidates": [
+        {
+          "intervalMs": 50,
+          "discoveryP95Ms": 57.6699000000001,
+          "maxVisibleLatencyMs": 108.03340000000003,
+          "p95VisibleLatencyMs": 105.1699000000001,
+          "scanLoadReduction": 0,
+          "meetsDiscovery": true,
+          "meetsLatency": true,
+          "meetsScanLoad": false,
+          "scansPerSecond": 20
+        },
+        {
+          "intervalMs": 100,
+          "discoveryP95Ms": 57.6699000000001,
+          "maxVisibleLatencyMs": 158.03340000000003,
+          "p95VisibleLatencyMs": 152.6699000000001,
+          "scanLoadReduction": 0.5,
+          "meetsDiscovery": true,
+          "meetsLatency": true,
+          "meetsScanLoad": true,
+          "scansPerSecond": 10
+        },
+        {
+          "intervalMs": 200,
+          "discoveryP95Ms": 57.6699000000001,
+          "maxVisibleLatencyMs": 258.03340000000003,
+          "p95VisibleLatencyMs": 247.6699000000001,
+          "scanLoadReduction": 0.75,
+          "meetsDiscovery": true,
+          "meetsLatency": true,
+          "meetsScanLoad": true,
+          "scansPerSecond": 5
+        },
+        {
+          "intervalMs": 400,
+          "discoveryP95Ms": 57.6699000000001,
+          "maxVisibleLatencyMs": 458.03340000000003,
+          "p95VisibleLatencyMs": 437.6699000000001,
+          "scanLoadReduction": 0.875,
+          "meetsDiscovery": true,
+          "meetsLatency": false,
+          "meetsScanLoad": true,
+          "scansPerSecond": 2.5
+        }
+      ],
+      "childCount": 32
+    }
+  ],
+  "growth": [
+    {
+      "childCount": 8,
+      "changeKinds": [
+        "transcript_growth"
+      ],
+      "fileOperationsPerPoll": 230,
+      "maxPollDurationMs": 18.94979999999987,
+      "p50PollDurationMs": 15.759600000000319,
+      "p95PollDurationMs": 18.94979999999987,
+      "polls": 12,
+      "transcriptBytesPerAppend": 313
+    },
+    {
+      "childCount": 32,
+      "changeKinds": [
+        "transcript_growth"
+      ],
+      "fileOperationsPerPoll": 854,
+      "maxPollDurationMs": 59.622899999999845,
+      "p50PollDurationMs": 50.70749999999998,
+      "p95PollDurationMs": 59.622899999999845,
+      "polls": 12,
+      "transcriptBytesPerAppend": 313
+    }
+  ],
+  "adopted": {
+    "intervalsMs": [
+      50,
+      100
+    ],
+    "maxIdleIntervalMs": 100,
+    "rationale": "100 ms keeps worst-case p95 visible latency at 152.7 ms and cuts idle scans by 50%; 200 ms reaches 247.7 ms against the 250 ms threshold without cross-platform margin; 400 ms reaches 437.7 ms and fails the threshold."
+  },
+  "theoreticalMaxPassingIntervalMs": [
+    {
+      "childCount": 8,
+      "maxPassingIntervalMs": 200
+    },
+    {
+      "childCount": 32,
+      "maxPassingIntervalMs": 200
+    }
+  ]
+}

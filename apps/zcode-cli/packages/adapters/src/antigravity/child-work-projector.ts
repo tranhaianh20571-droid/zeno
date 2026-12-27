@@ -46,14 +46,15 @@ export interface AntigravityChildWorkProjectorOptions {
   readonly providerId?: string;
   readonly discoveryGraceMs?: number;
   readonly now?: () => number;
+  readonly onLaunch?: () => void;
 }
 
 interface LaunchProjection {
   readonly toolCallId: string;
   readonly agentId: string;
   readonly role: string;
-  readonly prompt: string;
-  readonly description: string;
+  prompt: string;
+  description: string;
   readonly childSessionId: SessionId;
   readonly childTurnId: TurnId;
   readonly userMessageId: MessageId;
@@ -61,7 +62,7 @@ interface LaunchProjection {
   readonly assistantCreatedAt: number;
   readonly launchedAt: number;
   readonly metadata: Record<string, unknown>;
-  readonly textSegments: string[];
+  lastText: string;
   readonly pendingToolCalls: PendingChildTool[];
   toolStatus: AntigravitySubagentToolStatus;
   childStatus: "running" | "completed" | "failed" | "stopped";
@@ -81,6 +82,7 @@ export class AntigravityChildWorkProjector {
   readonly #providerId: string | undefined;
   readonly #discoveryGraceMs: number;
   readonly #now: () => number;
+  readonly #onLaunch: (() => void) | undefined;
   readonly #launches = new Map<string, LaunchProjection>();
   readonly #nativeChildToLaunch = new Map<string, LaunchProjection>();
   #latestScan: AntigravityChildWorkScan | undefined;
@@ -93,6 +95,7 @@ export class AntigravityChildWorkProjector {
     this.#providerId = options.providerId;
     this.#discoveryGraceMs = options.discoveryGraceMs ?? DEFAULT_DISCOVERY_GRACE_MS;
     this.#now = options.now ?? (() => Date.now());
+    this.#onLaunch = options.onLaunch;
   }
 
   get latestScan(): AntigravityChildWorkScan | undefined {
@@ -162,7 +165,7 @@ export class AntigravityChildWorkProjector {
         prompt: launch.prompt,
         role: launch.role,
         started: false,
-        textSegments: [],
+        lastText: "",
         toolCallCount: 0,
         toolCallId: input.toolCallId,
         toolStatus,
@@ -172,6 +175,7 @@ export class AntigravityChildWorkProjector {
       this.#launches.set(agentId, projection);
       await this.#startLaunchProjection(projection);
     }
+    this.#onLaunch?.();
     const primary = this.#launches.get(input.toolCallId)!;
     return this.#projectionFor(primary);
   }
@@ -192,17 +196,37 @@ export class AntigravityChildWorkProjector {
     return { input: this.#toolInputFor(projection), metadata, toolName: "Agent" };
   }
 
-  async poll(): Promise<void> {
-    const next = this.#pollChain.then(() => this.#pollOnce());
+  async poll(): Promise<AntigravityChildWorkScan> {
+    let result: AntigravityChildWorkScan | undefined;
+    const next = this.#pollChain.then(async () => {
+      result = await this.#pollOnce();
+    });
     this.#pollChain = next.catch(() => undefined);
     await next;
+    if (!result) throw new Error("Antigravity child-work poll completed without a scan.");
+    return result;
+  }
+
+  get transientBytes(): number {
+    let total = 0;
+    for (const launch of this.#launches.values()) {
+      if (launch.finalized) continue;
+      total += Buffer.byteLength(launch.lastText, "utf8");
+      for (const pending of launch.pendingToolCalls) total += pending.inputBytes;
+    }
+    return total;
+  }
+
+  hasUnboundLaunch(): boolean {
+    for (const launch of this.#launches.values()) {
+      if (!launch.finalized && !launch.bound) return true;
+    }
+    return false;
   }
 
   hasPendingBackgroundWork(): boolean {
     const scan = this.#latestScan;
-    if (scan && (scan.activeChildIds.length > 0 || scan.unreadHighPriorityMessages.length > 0)) {
-      return true;
-    }
+    if (scan?.hasPendingWork) return true;
     const now = this.#now();
     for (const launch of this.#launches.values()) {
       if (launch.finalized || launch.childStatus !== "running") continue;
@@ -346,9 +370,9 @@ export class AntigravityChildWorkProjector {
     });
   }
 
-  async #pollOnce(): Promise<void> {
-    const scan = await this.#watcher.poll();
-    this.#latestScan = scan;
+  async #pollOnce(): Promise<AntigravityChildWorkScan> {
+    const scan = await this.#watcher.poll(this.transientBytes);
+    this.#latestScan = this.#summarizeScan(scan);
     this.#bindChildren(scan);
     const boundChildren = new Map<string, AntigravityChildWorkChild>();
     for (const child of scan.children) {
@@ -395,6 +419,41 @@ export class AntigravityChildWorkProjector {
         await this.#finalizeLaunch(projection, undefined);
       }
     }
+    return scan;
+  }
+
+  #summarizeScan(scan: AntigravityChildWorkScan): AntigravityChildWorkScan {
+    return {
+      activeChildIds: [...scan.activeChildIds],
+      children: scan.children.map((child) => ({
+        active: child.active,
+        childId: child.childId,
+        newSteps: [],
+        role: child.role,
+        status: child.status,
+        transcriptBytesRead: child.transcriptBytesRead,
+        transcriptRejected: child.transcriptRejected,
+        transcriptTotalBytes: child.transcriptTotalBytes,
+        transcriptTruncated: child.transcriptTruncated,
+        ...(child.transcriptTruncationReason
+          ? { transcriptTruncationReason: child.transcriptTruncationReason }
+          : {}),
+      })),
+      hasPendingWork: scan.hasPendingWork,
+      parentMessages: [],
+      rejectedSymlinks: [...scan.rejectedSymlinks],
+      transcriptTruncatedChildIds: [...scan.transcriptTruncatedChildIds],
+      unreadHighPriorityMessages: [],
+      ...(scan.changeKinds ? { changeKinds: [...scan.changeKinds] } : {}),
+    };
+  }
+
+  async close(): Promise<void> {
+    await this.#pollChain.catch(() => undefined);
+    this.#latestScan = undefined;
+    this.#nativeChildToLaunch.clear();
+    this.#launches.clear();
+    this.#watcher.close();
   }
 
   #bindChildren(scan: AntigravityChildWorkScan): void {
@@ -484,7 +543,7 @@ export class AntigravityChildWorkProjector {
     projection.finalized = true;
     const now = this.#now();
     const childSessions = this.#host.childSessions;
-    const lastText = projection.textSegments.at(-1) ?? "";
+    const lastText = projection.lastText;
     if (childSessions) {
       const emitChild = (type: SessionEventType, payload: unknown) =>
         childSessions.emitEvent(projection.childSessionId, type, payload, {
@@ -619,5 +678,10 @@ export class AntigravityChildWorkProjector {
       taskKind: "subagent",
       toolName: "Agent",
     });
+    projection.lastText = "";
+    projection.pendingToolCalls.length = 0;
+    // 终态事件已持久化，释放仅用于 transcript 投影的临时文本与工具参数。
+    // prompt/description 仍被 #toolInputFor 与 metadata 使用（Agent 工具卡片的后续更新），
+    // 且二者与原字符串共引用、不产生额外副本，因此保留。
   }
 }

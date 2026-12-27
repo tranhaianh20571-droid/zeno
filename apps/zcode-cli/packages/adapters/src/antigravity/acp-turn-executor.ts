@@ -300,13 +300,19 @@ export class AntigravityAcpTurnExecutor implements ExternalTurnExecutorPort {
     const promptText = withHookContexts(
       handoff ? composeHandoffPrompt(handoff.text, request.input) : request.input,
     );
-    const { pollIntervalMs, projector, runPoll, schedulePoll, stopPolling } =
-      createAntigravityChildWorkController({
-        acpSessionId,
-        options: this.options,
-        profileDir: resolved.profileDir,
-        request,
-      });
+    const {
+      getPollIntervalMs,
+      pauseScheduledPolling,
+      projector,
+      runPoll,
+      schedulePoll,
+      stopPolling,
+    } = createAntigravityChildWorkController({
+      acpSessionId,
+      options: this.options,
+      profileDir: resolved.profileDir,
+      request,
+    });
 
     const toolCapture = createAntigravityToolCaptureCollector();
     const translator = createAntigravityAcpEventTranslator({
@@ -460,6 +466,7 @@ export class AntigravityAcpTurnExecutor implements ExternalTurnExecutorPort {
           recoverable: true,
         });
       }
+      pauseScheduledPolling();
       const promptResult = asRecord(outcome.result);
       const stopReason =
         typeof promptResult?.stopReason === "string" ? promptResult.stopReason : "end_turn";
@@ -479,7 +486,7 @@ export class AntigravityAcpTurnExecutor implements ExternalTurnExecutorPort {
         if (!projector.hasPendingBackgroundWork()) break;
         // 活跃后台子代理期间刷新活动时间并抑制空闲回收/主会话无活动看门狗。
         state.lastUsedAt = this.#processPool.now();
-        await delayWithAbort(pollIntervalMs, request.abortSignal);
+        await delayWithAbort(getPollIntervalMs(), request.abortSignal);
       }
       await stopPolling();
       await activeTurn.queue;

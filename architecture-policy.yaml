@@ -2953,6 +2953,12 @@ exceptions:
       - apps/zcode-cli/packages/adapters/src/antigravity/ui-plugin-mcp-proxy.ts
       - apps/zcode-cli/packages/adapters/src/antigravity/ui-plugin-mcp-proxy-helpers.ts
     reason: Antigravity ACP Ticket 08 adds pure protocol-driven MCP Apps UI plugin classification and the loopback single-process Streamable HTTP MCP proxy beside existing unmanaged antigravity adapters; adopting those whole legacy zcode-cli roots needs a separate module boundary refactor.
+  - id: antigravity-child-work-resource-new-files
+    rule: unmanaged-new-file
+    paths:
+      - apps/zcode-cli/packages/adapters/src/antigravity/child-work-controller.ts
+      - apps/zcode-cli/packages/adapters/src/antigravity/child-work-transcript-tail.ts
+    reason: Antigravity child-work resource management (docs/specs/antigravity-child-work-resource-management.md) extracts the turn-level child-work polling controller and the transcript tail/budget store from acp-turn-executor-helpers.ts and child-work-watcher.ts to keep both files within the 800-line hard limit; they live beside existing unmanaged antigravity adapters and adopting those whole legacy zcode-cli roots needs a separate module boundary refactor.
   - id: antigravity-zcode-host-eager-mcp-new-files
     rule: unmanaged-new-file
     paths:

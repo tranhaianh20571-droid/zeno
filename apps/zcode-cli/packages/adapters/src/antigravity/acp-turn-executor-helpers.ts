@@ -39,10 +39,9 @@ import type {
   AntigravityUiPluginSamplingHandler,
 } from "./ui-plugin-mcp-proxy.js";
 import type { AntigravityZcodeSyncSource } from "./zcode-sync-bridge.js";
-import { AntigravityChildWorkWatcher } from "./child-work-watcher.js";
-import { AntigravityChildWorkProjector } from "./child-work-projector.js";
 import { buildAntigravitySessionParams } from "./acp-turn-executor-zcode-host.js";
 import { readAntigravitySystemPromptAppend } from "./system-prompt-append.js";
+import type { AntigravityChildWorkPollObservation } from "./child-work-watcher.js";
 import type { AntigravityClaudeMemTurnContext } from "./antigravity-claude-mem.js";
 import type { ClaudeMemRuntimePort, ClaudeMemRuntimeBridge } from "@zcode/contracts/claude-mem";
 import type { ZcodeHostMcpServerHandle } from "./zcode-host-mcp-server.js";
@@ -136,8 +135,12 @@ export interface AntigravityAcpTurnExecutorOptions {
   readonly childWorkPollIntervalMs?: number;
   /** 单子代理 transcript 最大保留字节预算（默认 256 KB）。 */
   readonly childTranscriptByteBudget?: number;
+  /** 当前 ACP turn 内 transient transcript 的聚合预算；由 heap profile 校准。 */
+  readonly childTranscriptTurnByteBudget?: number;
   /** 端 turn 后等待首次发现磁盘子代理记录的宽限期。 */
   readonly childWorkDiscoveryGraceMs?: number;
+  /** 可注入的 child-work poll 观测钩子；默认不逐 poll 输出生产日志。 */
+  readonly childWorkObserver?: (observation: AntigravityChildWorkPollObservation) => void;
   /** Session-scoped Gen UI output directory propagated from ZCode bootstrap. */
   readonly genUiOutputDirectory?: string;
   readonly desktopVisualGuidance?: string;
@@ -428,81 +431,10 @@ export function asRecord(value: unknown): Record<string, unknown> | undefined {
     : undefined;
 }
 
-export function createAntigravityChildWorkController(input: {
-  options: AntigravityAcpTurnExecutorOptions;
-  request: ExternalTurnExecutionRequest;
-  profileDir: string;
-  acpSessionId: string;
-}): {
-  pollIntervalMs: number;
-  projector: AntigravityChildWorkProjector;
-  runPoll: () => Promise<void>;
-  schedulePoll: () => void;
-  stopPolling: () => Promise<void>;
-} {
-  const pollIntervalMs = Math.max(5, input.options.childWorkPollIntervalMs ?? 50);
-  const watcher = new AntigravityChildWorkWatcher({
-    profileDir: input.profileDir,
-    rootConversationId: input.acpSessionId,
-    ...(input.options.childTranscriptByteBudget !== undefined
-      ? { transcriptByteBudget: input.options.childTranscriptByteBudget }
-      : {}),
-  });
-  const projector = new AntigravityChildWorkProjector({
-    host: input.request.host,
-    modelId: input.request.selection.modelId,
-    providerId: input.request.selection.providerId,
-    watcher,
-    ...(input.options.childWorkDiscoveryGraceMs !== undefined
-      ? { discoveryGraceMs: input.options.childWorkDiscoveryGraceMs }
-      : {}),
-  });
-  let pollStopped = false;
-  let pollTimer: ReturnType<typeof setTimeout> | undefined;
-  let pollChain: Promise<void> = Promise.resolve();
-  const pollOnce = async () => {
-    await projector.poll();
-    try {
-      await input.options.hooks?.onChildWorkEvent?.({
-        acpSessionId: input.acpSessionId,
-        event: projector.latestScan,
-        profileDir: input.profileDir,
-        sessionId: input.request.sessionId,
-      });
-    } catch {
-      // Hook failures must not interrupt child projection.
-    }
-  };
-  const runPoll = (): Promise<void> => {
-    pollChain = pollChain.then(pollOnce).catch((error: unknown) => {
-      input.options.logger?.warn("Antigravity child work poll failed", {
-        errorMessage: error instanceof Error ? error.message : String(error),
-        event: "antigravity.child_work.poll_failed",
-        module: "adapters.antigravity",
-        sessionId: String(input.request.sessionId),
-      });
-    });
-    return pollChain;
-  };
-  const schedulePoll = () => {
-    if (pollStopped) return;
-    pollTimer = setTimeout(() => {
-      void runPoll().finally(() => {
-        if (!pollStopped) schedulePoll();
-      });
-    }, pollIntervalMs);
-    pollTimer.unref?.();
-  };
-  const stopPolling = async () => {
-    pollStopped = true;
-    if (pollTimer) {
-      clearTimeout(pollTimer);
-      pollTimer = undefined;
-    }
-    await pollChain.catch(() => undefined);
-  };
-  return { pollIntervalMs, projector, runPoll, schedulePoll, stopPolling };
-}
+export {
+  createAntigravityChildWorkController,
+  type AntigravityChildWorkPollScheduler,
+} from "./child-work-controller.js";
 
 export function createAntigravitySteerInputHandler(input: {
   acpSessionId: string;

@@ -31,6 +31,7 @@ export interface PendingChildTool {
   readonly toolName: string;
   readonly originalName: string;
   readonly input: Record<string, unknown>;
+  readonly inputBytes: number;
   readonly blockIndex: number;
   readonly startedAt: number;
 }
@@ -41,7 +42,7 @@ export interface AntigravityChildTranscriptProjection {
   readonly childTurnId: TurnId;
   nextBlockIndex: number;
   readonly pendingToolCalls: PendingChildTool[];
-  readonly textSegments: string[];
+  lastText: string;
   toolCallCount: number;
 }
 
@@ -140,7 +141,7 @@ export async function projectAntigravityChildTranscriptSteps(input: {
           time: { end: at, start: at },
           type: "text",
         });
-        projection.textSegments.push(content);
+        projection.lastText = content;
       }
       const calls = step.toolCalls ?? [];
       for (let callIndex = 0; callIndex < calls.length; callIndex += 1) {
@@ -189,6 +190,7 @@ export async function projectAntigravityChildTranscriptSteps(input: {
           blockIndex,
           callId: toolCallId,
           input: toolInput,
+          inputBytes: Buffer.byteLength(JSON.stringify(toolInput), "utf8"),
           originalName: call.name,
           partId: `acp-child-tool-${toolCallId}`,
           startedAt: at,

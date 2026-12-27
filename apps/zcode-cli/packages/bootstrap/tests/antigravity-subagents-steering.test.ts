@@ -661,6 +661,70 @@ describe("Antigravity native subagents, child projection, keepalive, steering, a
   );
 
   it(
+    "surfaces transcript truncation under a tight turn budget while still projecting the child terminal state",
+    { timeout: 30000 },
+    async () => {
+      const fixture = await setupFixture({
+        antigravityTurnExecutorOptions: { childTranscriptTurnByteBudget: 96 },
+        mockConfig: {
+          turns: [
+            {
+              steps: [
+                subagentRecordStep("child-budget", "SUBAGENT_STATE_RUNNING", "research"),
+                launchMessageStep(
+                  "child-budget",
+                  "sub-budget",
+                  invokeSubagentInput("research", "Budget child"),
+                  "Budget child",
+                ),
+                writeProfileStep(
+                  transcriptRel("child-budget"),
+                  transcriptLine({
+                    content: `BUDGET_VISIBLE_MARKER_${"B".repeat(400)}`,
+                    step_index: 1,
+                    status: "COMPLETED",
+                    type: "PLANNER_RESPONSE",
+                  }),
+                ),
+                invokeSubagentToolStep(
+                  "sub-budget",
+                  invokeSubagentInput("research", "Budget child"),
+                ),
+                {
+                  rawOutput: "Subagent launched",
+                  status: "completed",
+                  toolCallId: "sub-budget",
+                  type: "tool_update",
+                },
+                subagentRecordStep("child-budget", "SUBAGENT_STATE_COMPLETED", "research"),
+                { text: "Budget child done.", type: "text" },
+              ],
+            },
+          ],
+        },
+      });
+      const result = await fixture.app.runtime.executeTurn("Launch budget child");
+      expect(result.response).toBe("Budget child done.");
+      expect(JSON.stringify(fixture.events)).not.toContain("BUDGET_VISIBLE_MARKER");
+      const stopped = fixture.events.find(
+        (event) =>
+          event.type === "subagent_stopped" &&
+          String(event.sessionId) === String(fixture.sessionId),
+      );
+      expect(stopped?.payload).toMatchObject({
+        status: "completed",
+        transcriptTruncated: true,
+      });
+      expect(
+        fixture.events.some(
+          (event) =>
+            event.type === "turn_complete" && String(event.sessionId) === String(fixture.sessionId),
+        ),
+      ).toBe(true);
+    },
+  );
+
+  it(
     "rejects symlinks inside subagents/ and transcript.jsonl without reading secret contents",
     { timeout: 30000 },
     async () => {
@@ -951,6 +1015,68 @@ describe("Antigravity native subagents, child projection, keepalive, steering, a
       expect(callbackSettled).toBe(false);
       const callbackResult = await callbackPromise;
       expect(callbackResult.response).toBe("Parent earlier.");
+    },
+  );
+
+  it(
+    "releases child-work polling state when the session closes with a live background child",
+    { timeout: 30000 },
+    async () => {
+      const fixture = await setupFixture({
+        antigravityTurnExecutorOptions: {
+          childWorkDiscoveryGraceMs: 500,
+          childWorkPollIntervalMs: 20,
+        },
+        mockConfig: {
+          turns: [
+            {
+              steps: [
+                subagentRecordStep("child-close", "SUBAGENT_STATE_RUNNING", "worker"),
+                launchMessageStep(
+                  "child-close",
+                  "sub-close",
+                  invokeSubagentInput("worker", "Close while running"),
+                  "Close while running",
+                ),
+                writeProfileStep(
+                  transcriptRel("child-close"),
+                  transcriptLine({
+                    content: "Close child started.",
+                    step_index: 1,
+                    status: "COMPLETED",
+                    type: "PLANNER_RESPONSE",
+                  }),
+                ),
+                invokeSubagentToolStep(
+                  "sub-close",
+                  invokeSubagentInput("worker", "Close while running"),
+                ),
+                { text: "Parent waiting on close child.", type: "text" },
+              ],
+            },
+          ],
+        },
+      });
+      const turnPromise = fixture.app.runtime.executeTurn("Launch close child").then(
+        () => undefined,
+        (error: unknown) => error,
+      );
+      await waitForLogEntry(fixture.mock, (entry) => entry.type === "prompt_response");
+      const pid = (await fixture.mock.readLog()).find(
+        (entry) => entry.type === "process_start",
+      )?.pid;
+      await waitForCondition(() =>
+        fixture.events.some((event) => event.type === "subagent_spawned"),
+      );
+
+      await fixture.app.runtime.close();
+
+      const outcome = await turnPromise;
+      expect(isCoreError(outcome) && outcome.type === CoreErrorType.TurnCancelled).toBe(true);
+      if (pid) {
+        await waitForProcessDeath(pid, 4_000);
+        expect(processAlive(pid)).toBe(false);
+      }
     },
   );
 
