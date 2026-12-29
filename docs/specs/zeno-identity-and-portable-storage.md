@@ -70,3 +70,20 @@ Zeno.exe 启动 (Main 最早期 bootstrap)
 4. CLI 路径工具在注入 `ZCODE_DATA_BASE_DIR` / `ZCODE_HOME` / `ZCODE_STORAGE_DIR` 后，会话数据库、日志、调试落盘均落在指定目录内。
 5. 主进程先确定启动设置所在的固定目录，再读取其中的业务目录选择。手动切换业务目录并重启后，设置服务仍从原位置读取选择，Host 和 CLI 使用选中的业务根。显式环境覆盖优先。
 6. 在真实用户目录和 Zeno 业务根分别放置不同的用户指令、技能和配置。桌面设置、同步、诊断与内置 CLI 仅使用 Zeno 根下的用户级 `.zcode` 文件。即使新目录为空也不读取旧版同名文件。项目配置、第三方 `.agents` 目录、显式自定义路径和独立 CLI 未注入数据根时的行为保持不变。
+
+## 5. 数据目录展示、统一代理优先级与 GitHub Releases 自动更新（2026-12-29）
+
+1. **设置页默认数据存储路径展示**
+   - `SystemInfo` 新增可选字段 `defaultDataBaseDir`，由 Host `systemService.info()` 返回 `env.ZCODE_DESKTOP_HOME_DIR?.trim() || getDataBaseDir()`（便携模式为 `<installDir>\data`，开发态为 `~/.zeno-dev`，只读回退为 `~/.zeno`）；`homedir` 保持操作系统用户主目录语义不变（供 `DirectoryBrowser` 等入口使用）。
+   - `SettingsPage` 在 `dataBaseDir` 未显式覆盖时显示 `defaultDataBaseDir`，并在将其与默认值比对后决定是否清空覆写；用户选中安装目录外的自定义目录时行为不变。
+
+2. **统一代理优先级（Zeno 设置 > 环境变量 > 系统代理）**
+   - Desktop Main 的 Chromium Session 策略（`default-session`、`auto-updater`、`embedded-browser`）统一为：已配置 `settings.httpProxy` 时使用 `fixed_servers`（Zeno 代理优先），留空时回退 `mode: "system"`（跟随 Windows/macOS 系统代理）。
+   - `cuaToolInstaller` 与 `extensionHostSupervisor` 统一复用 `@zcode/provider-node` 的 `resolveEffectiveProxyConfig`（`Zeno 设置 > 环境变量 > OS 系统代理 > 直连`）。
+   - `cuaToolInstaller` 下载失败时展开 `error.cause`（如超时/连接拒绝/TLS 错误），禁止只向界面输出裸 `"fetch failed"`。
+
+3. **GitHub Releases 应用内自动更新**
+   - `electron-builder.config.js` 的 `publish` 切至 `provider: "github"`（`owner: "tranhaianh20571-droid"`，`repo: "zeno"`，`releaseType: "release"`），由打包产物生成对应 `resources/app-update.yml`、`latest.yml` 与 `.blockmap`。
+   - `autoUpdater.ts` 默认使用 GitHub Releases 源（仅当显式传入 `updateFeedSource` 或设置 `ZCODE_UPDATE_PROVIDER=manifest` 时回退 `ManifestUpdateProvider`，保留既有 manifest 安全烟测兼容）；`receivePreviewUpdates` 同步控制 `autoUpdater.allowPrerelease`。
+   - 生产形态（`ZCODE_PRODUCT_FLAVOR === "production"`）默认启用 GitHub Releases 自动更新（除非显式设置 `ZCODE_AUTO_UPDATE=0`）。
+   - Windows 安装包校验分层：当前运行的 `Zeno.exe` 若本身具备有效 Authenticode 签名，则继续要求更新包必须通过严格签名校验；若当前运行的是未签名社区版且更新源为 HTTPS GitHub Releases，在保留 `electron-updater` 对 `latest.yml` 的 SHA-512 校验前提下，放行纯 `NotSigned`（status=2）安装包，同时继续拒绝被篡改/哈希不匹配（如 `HashMismatch`）或无效签名的安装包。

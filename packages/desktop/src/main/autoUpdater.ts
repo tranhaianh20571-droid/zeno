@@ -30,6 +30,8 @@ import { readWindowsAuthenticodeSignature } from "../../scripts/powershell-comma
 import { ManifestUpdateProvider, getElectronReleasePlatform } from "./manifestUpdateProvider.js";
 
 export const CHECK_FOR_UPDATE_MENU_ID = "check-for-update";
+export const ZENO_GITHUB_UPDATE_OWNER = "tranhaianh20571-droid";
+export const ZENO_GITHUB_UPDATE_REPO = "zeno";
 const AUTO_UPDATE_POLL_INTERVAL_MS = 15 * 60 * 1000;
 const AUTO_UPDATE_VISIBLE_POLL_INTERVAL_MS = 2 * 60 * 1000;
 const UPDATE_FEED_URL_ENV = "ZCODE_UPDATE_FEED_URL";
@@ -54,6 +56,7 @@ let activeAutoUpdateCheckChannel: ElectronReleaseChannel | null = null;
 let settlingAutoUpdateCheckId: number | null = null;
 let availableUpdateReleaseNotes: PostUpdateReleaseNotesPayload | null = null;
 let availableUpdateChannel: ElectronReleaseChannel = "stable";
+let activeUpdateProviderMode: "github" | "manifest" = "github";
 let downloadingUpdateVersion: string | null = null;
 let downloadingUpdateReleaseNotes: PostUpdateReleaseNotesPayload | null = null;
 let downloadingUpdateChannel: ElectronReleaseChannel | null = null;
@@ -523,6 +526,7 @@ const RETRYABLE_NATIVE_TRUST_CODES = new Set([
   0x800b010e, // CERT_E_REVOCATION_FAILURE
 ]);
 const INVALID_POWERSHELL_SIGNATURE_STATUSES = new Set([2, 3, 4, 5, 6]);
+const POWERSHELL_SIGNATURE_STATUS_NOT_SIGNED = 2;
 
 function checkedSigner(subject: unknown): "invalid" | null {
   return typeof subject === "string" && subject.trim() ? null : "invalid";
@@ -534,9 +538,42 @@ function getWindowsUpdateInstallerPath(): string | null {
   );
 }
 
+async function isCurrentWindowsExecutableSigned(): Promise<boolean> {
+  try {
+    const { status, subject } = await readWindowsAuthenticodeSignature(process.execPath);
+    return status === 0 && typeof subject === "string" && subject.trim().length > 0;
+  } catch (error) {
+    logger.warn("[auto-update] current executable signature check failed:", error);
+    return true;
+  }
+}
+
+async function verifyUnsignedCommunityGitHubInstaller(
+  installerPath: string,
+): Promise<InstallVerificationFailure | null> {
+  // 社区自构建包未购置商业代码签名证书：依赖 GitHub Releases HTTPS + electron-updater 的
+  // latest.yml SHA-512 校验；仅放行纯 NotSigned（status=2）或有效签名，仍拒绝 HashMismatch 等篡改态。
+  try {
+    const { status, subject } = await readWindowsAuthenticodeSignature(installerPath);
+    if (status === 0) return checkedSigner(subject);
+    if (status === POWERSHELL_SIGNATURE_STATUS_NOT_SIGNED) {
+      logger.info("[auto-update] allowing unsigned community installer (verified by SHA-512)");
+      return null;
+    }
+    logger.warn("[auto-update] GitHub installer signature rejected:", status);
+    return INVALID_POWERSHELL_SIGNATURE_STATUSES.has(status) ? "invalid" : "unavailable";
+  } catch (error) {
+    logger.warn("[auto-update] GitHub installer signature query failed:", error);
+    return "unavailable";
+  }
+}
+
 async function verifyWindowsUpdateInstaller(
   installerPath: string,
 ): Promise<InstallVerificationFailure | null> {
+  if (activeUpdateProviderMode === "github" && !(await isCurrentWindowsExecutableSigned())) {
+    return verifyUnsignedCommunityGitHubInstaller(installerPath);
+  }
   try {
     const helper = join(
       process.resourcesPath,
@@ -1065,9 +1102,32 @@ async function syncAutoUpdateCheckChannelFromSettings(
   // 如果 begin 阶段仍用默认 stable 作为 expected channel，冷启动 preview 结果会被误判为 stale。
   availableUpdateChannel = nextChannel;
   activeAutoUpdateCheckChannel = nextChannel;
+  if (activeUpdateProviderMode === "github") {
+    autoUpdater.allowPrerelease = nextChannel === "preview";
+  }
+}
+
+function applyGitHubUpdateProvider(options: InitAutoUpdaterOptions): void {
+  activeUpdateProviderMode = "github";
+  autoUpdater.setFeedURL({
+    provider: "github",
+    owner: ZENO_GITHUB_UPDATE_OWNER,
+    repo: ZENO_GITHUB_UPDATE_REPO,
+    releaseType: "release",
+  });
+  autoUpdater.allowPrerelease = availableUpdateChannel === "preview";
+  void resolveUpdateReleaseChannel(options.settingService).then((channel) => {
+    if (isUpdateTargetLocked()) return;
+    availableUpdateChannel = channel;
+    autoUpdater.allowPrerelease = channel === "preview";
+  });
+  logger.info(
+    `[auto-update] GitHub Releases provider applied repo=${ZENO_GITHUB_UPDATE_OWNER}/${ZENO_GITHUB_UPDATE_REPO}`,
+  );
 }
 
 function applyManifestUpdateProvider(options: InitAutoUpdaterOptions): void {
+  activeUpdateProviderMode = "manifest";
   // 在更新器装配边界再次约束，避免内部调用绕过启动配置解析。
   const manifestUrl = app.isPackaged ? undefined : options.updateFeedSource?.url.trim();
   autoUpdater.setFeedURL({
@@ -1795,9 +1855,12 @@ export function refreshAutoUpdaterReleaseChannel(
   }
 
   logger.info(
-    `[auto-update] ${reason}: refresh manifest channel ${currentChannel} -> ${nextChannel}`,
+    `[auto-update] ${reason}: refresh ${activeUpdateProviderMode} channel ${currentChannel} -> ${nextChannel}`,
   );
   availableUpdateChannel = nextChannel;
+  if (activeUpdateProviderMode === "github") {
+    autoUpdater.allowPrerelease = nextChannel === "preview";
+  }
   clearAvailableUpdateState();
   setAutoUpdaterMenuState({ kind: "checking", enabled: false });
   const checkId = beginAutoUpdateCheck();
@@ -1922,7 +1985,14 @@ export async function initAutoUpdater(options: InitAutoUpdaterOptions = {}): Pro
     // 保留上游的哈希校验；下载回调不再验签，唯一验签关口是退出前的 quitAndInstallUpdate。
     autoUpdater.verifyUpdateCodeSignature = async () => null;
   }
-  applyManifestUpdateProvider(options);
+  const useManifestProvider =
+    Boolean(options.updateFeedSource?.url.trim()) ||
+    process.env.ZCODE_UPDATE_PROVIDER === "manifest";
+  if (useManifestProvider) {
+    applyManifestUpdateProvider(options);
+  } else {
+    applyGitHubUpdateProvider(options);
+  }
 
   const triggerCheckForUpdates = (reason: string) => {
     if (quitAndInstallState !== "idle") return;

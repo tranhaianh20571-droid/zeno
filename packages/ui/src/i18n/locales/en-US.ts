@@ -4486,8 +4486,8 @@ const enUS: Record<string, string> = {
   "settings.taskAutoArchiveDays.option.30": "Archive after 30 days",
   "settings.dataBaseDir": "Data storage path",
   "settings.dataBaseDirDescription":
-    "Root directory for app data (defaults to user home directory). Existing data will be copied to the new location. The .zcode/v2 suffix cannot be changed.",
-  "settings.dataBaseDirPlaceholder": "Default: user home directory",
+    "Root directory for app data (defaults to <installDir>/data in portable mode, or ~/.zeno-dev in dev mode). Existing data will be copied to the new location. The .zcode/v2 suffix cannot be changed.",
+  "settings.dataBaseDirPlaceholder": "Default data root directory",
   "settings.dataBaseDirBrowse": "Choose folder",
   "settings.dataBaseDirSave": "Save",
   "settings.dataBaseDirCopying": "Copying data, please do not close the app...",

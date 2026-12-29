@@ -314,6 +314,30 @@ export function resolveCuaToolManifest(
 // 动态代理 + 自定义 CA fetch（每次请求重读代理配置，不静默回退直连）
 // ============================================================================
 
+function formatDownloadError(error: unknown): string {
+  // 根因：Node/undici 网络失败常把真实原因（ConnectTimeoutError/ECONNREFUSED/TLS）藏在 error.cause，
+  // 只取 error.message 会向用户暴露无法排查的裸 "fetch failed"。
+  const parts: string[] = [];
+  const seen = new Set<unknown>();
+  let current: unknown = error;
+  for (let depth = 0; depth < 4 && current != null && !seen.has(current); depth += 1) {
+    seen.add(current);
+    const text =
+      current instanceof Error
+        ? `${current.name && current.name !== "Error" && current.name !== "TypeError" ? `${current.name}: ` : ""}${current.message}`
+        : String(current);
+    const trimmed = text.trim();
+    if (trimmed && !parts.includes(trimmed)) {
+      parts.push(trimmed);
+    }
+    current =
+      typeof current === "object" && "cause" in current
+        ? (current as { cause?: unknown }).cause
+        : undefined;
+  }
+  return (parts.join(" ← ") || "unknown error").slice(0, 1024);
+}
+
 function normalizeProxyUrl(raw: string | undefined): string | undefined {
   const trimmed = raw?.trim();
   if (!trimmed) return undefined;
@@ -1339,7 +1363,7 @@ export class CuaToolInstaller {
         this.emitProgress(cancelled);
         return { toolId, installed: false, phase: "cancelled", progress: cancelled, authority: "desktop-local" };
       }
-      const message = (error instanceof Error ? error.message : String(error)).slice(0, 1024);
+      const message = formatDownloadError(error);
       const errProgress: CuaToolInstallProgress = {
         toolId,
         phase: "error",

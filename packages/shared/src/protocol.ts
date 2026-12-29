@@ -77,6 +77,8 @@ export interface WorkspaceFileEntry {
 export interface SystemInfo {
   homedir: string;
   platform: string;
+  /** 当前进程默认数据根目录（便携模式为 <installDir>\data，开发态为 ~/.zeno-dev，回退为 ~/.zeno）。 */
+  defaultDataBaseDir?: string;
 }
 
 /**

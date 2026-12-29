@@ -73,6 +73,7 @@ import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { hostname } from "node:os";
+import { resolveEffectiveProxyConfig } from "@zcode/provider-node";
 import {
   createCredentialService,
   createSettingService,
@@ -1046,17 +1047,32 @@ let preinstalledToolsProcess: PreinstalledToolsProcessHandle | undefined;
 // 全 App 唯一的扩展进程监管器（docs/plugins/extension-host.md §12.1）。
 // 先于任何窗口创建，以便登记每个 Window Host；扩展进程在首个 Window Host 就绪时才拉起。
 // 每次启动扩展进程前读一次设置页的网络出口（§18.1 H3）；读取发生在拉起时，晚于 mainSettingService 初始化。
+async function resolveEffectiveMainNetworkOptions(signal?: AbortSignal): Promise<{
+  httpProxy?: string;
+  noProxy?: string;
+  caCertPath?: string;
+}> {
+  const settings = await mainSettingService.get();
+  // 统一代理优先级：Zeno 设置代理 > 环境变量 > Windows/macOS 系统代理 > 直连。
+  const effective = await resolveEffectiveProxyConfig({
+    configured: {
+      httpProxy: settings.httpProxy,
+      httpProxyNoProxy: settings.httpProxyNoProxy,
+      httpProxyCaCertPath: settings.httpProxyCaCertPath,
+    },
+    signal,
+  });
+  return {
+    httpProxy: effective.httpProxy,
+    noProxy: effective.noProxy,
+    caCertPath: effective.caCertPath,
+  };
+}
+
 let extensionHostSupervisor: ReturnType<typeof createExtensionHostSupervisor> | null =
   createExtensionHostSupervisor({
     logger,
-    readNetworkSettings: async () => {
-      const settings = await mainSettingService.get();
-      return {
-        httpProxy: settings.httpProxy,
-        noProxy: settings.httpProxyNoProxy,
-        caCertPath: settings.httpProxyCaCertPath,
-      };
-    },
+    readNetworkSettings: () => resolveEffectiveMainNetworkOptions(),
   });
 // host → main 的定时任务派发结果，转交给 scheduler 结算。经模块变量转发以避免 spawn 顺序耦合。
 function forwardCronRunResult(
@@ -1530,14 +1546,7 @@ const cuaMcpBridge: CuaMcpBridge = createCuaMcpBridge({
 const cuaToolInstaller: CuaToolInstaller = createCuaToolInstaller({
   dataBaseDir: () => getDataBaseDir(),
   serviceAuthorityMode: "desktop-local",
-  resolveNetworkOptions: async () => {
-    const settings = await mainSettingService.get();
-    return {
-      httpProxy: settings.httpProxy,
-      noProxy: settings.httpProxyNoProxy,
-      caCertPath: settings.httpProxyCaCertPath,
-    };
-  },
+  resolveNetworkOptions: (signal) => resolveEffectiveMainNetworkOptions(signal),
   onProgress: (progress: CuaToolInstallProgress) => {
     for (const win of getMainApplicationWindows()) {
       if (!win.isDestroyed()) {
@@ -4110,8 +4119,17 @@ app.whenReady().then(async () => {
   // Preview 身份无论连接哪个后端都不自动更新：stable feed 上只分发正式 ZCode 安装包，
   // 不向 Preview 渠道提供更新。构建期未启用自动更新时同样不更新
   // （见 docs/desktop/build-time-optional-capabilities.md）。
+  // Zeno 生产包默认启用 GitHub Releases 应用内自动更新（显式设置 ZCODE_AUTO_UPDATE=0 可关闭）；
+  // 若切回官方 manifest 源（ZCODE_UPDATE_PROVIDER=manifest），仍严格遵循构建期 ZCODE_AUTO_UPDATE_ENABLED。
+  const isManifestProviderExplicit = process.env.ZCODE_UPDATE_PROVIDER === "manifest";
+  const shouldEnableGithubAutoUpdate =
+    ZCODE_PRODUCT_FLAVOR === "production" &&
+    !isManifestProviderExplicit &&
+    process.env.ZCODE_AUTO_UPDATE !== "0";
   void initAutoUpdater({
-    enabled: ZCODE_PRODUCT_FLAVOR === "production" && ZCODE_AUTO_UPDATE_ENABLED,
+    enabled:
+      ZCODE_PRODUCT_FLAVOR === "production" &&
+      (ZCODE_AUTO_UPDATE_ENABLED || shouldEnableGithubAutoUpdate),
     onInstallVerificationFailed: () => openUpdateStatusWindow(),
     onBeforeQuitAndInstall: async () => {
       // 更新安装不弹第二个退出框。若迁移先获准，保留已下载更新，等用户稍后重试。

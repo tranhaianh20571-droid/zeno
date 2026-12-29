@@ -4184,8 +4184,8 @@ const zhCN: Record<string, string> = {
   "settings.taskAutoArchiveDays.option.30": "30 天后归档",
   "settings.dataBaseDir": "数据存储路径",
   "settings.dataBaseDirDescription":
-    "应用数据的根目录（默认为用户主目录），修改后会将现有数据复制到新位置。路径后缀 .zcode/v2 不可更改。",
-  "settings.dataBaseDirPlaceholder": "默认：用户主目录",
+    "应用数据的根目录（便携版默认为安装目录下的 data，开发版默认为 ~/.zeno-dev），修改后会将现有数据复制到新位置。路径后缀 .zcode/v2 不可更改。",
+  "settings.dataBaseDirPlaceholder": "默认数据根目录",
   "settings.dataBaseDirBrowse": "选择文件夹",
   "settings.dataBaseDirSave": "保存",
   "settings.dataBaseDirCopying": "正在复制数据，请勿关闭应用…",

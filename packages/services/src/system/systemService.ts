@@ -13,6 +13,7 @@ import type {
   SystemInfo,
 } from "@zcode/shared";
 import type { WindowsGitBashDiscoveryOptions } from "@zcode/shared/node";
+import { getDataBaseDir } from "#src/paths.js";
 import type { ISystemService } from "./system.js";
 import { listIntegratedTerminalShellOptions } from "./integratedTerminalShells.js";
 
@@ -352,7 +353,11 @@ export function createSystemService(options: CreateSystemServiceOptions = {}): I
 
   return {
     async info(): Promise<SystemInfo> {
-      return { homedir: homedir(), platform: process.platform };
+      return {
+        homedir: homedir(),
+        platform: process.platform,
+        defaultDataBaseDir: env.ZCODE_DESKTOP_HOME_DIR?.trim() || getDataBaseDir(),
+      };
     },
 
     async listIntegratedTerminalShells(): Promise<IntegratedTerminalShellOption[]> {

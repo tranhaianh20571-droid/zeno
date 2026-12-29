@@ -975,7 +975,7 @@ export function SettingsPage({
       .info()
       .then((info) => {
         if (!active) return;
-        setDefaultHomeDir(info.homedir);
+        setDefaultHomeDir(info.defaultDataBaseDir?.trim() || info.homedir);
         setHostPlatform(info.platform);
         if (info.platform !== "win32") {
           setIntegratedTerminalShellOptions([]);

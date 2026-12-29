@@ -75,16 +75,17 @@ export async function applyDesktopChromiumNetworkPolicies(
       name: "default-session",
       session: sessionProvider.defaultSession,
       allowInsecure: false,
-      // ZCode 自身对后端与模型 API 的出口，收敛到设置页的显式配置，不被本机系统代理左右。
-      fallbackProxyMode: "direct" as const,
+      // 优先使用 Zeno 设置页代理；留空时回退 OS 系统代理（Windows Internet 选项 / macOS 网络偏好）。
+      fallbackProxyMode: "system" as const,
     },
     {
       name: "auto-updater",
       // 更新器使用独立 Session；只配置 defaultSession 会让设置页代理和 CA 对下载无效。
       // 从公开入口取得实际传输 Session，避免复制 electron-updater 内部的 partition 名称。
+      // 留空时回退系统代理，确保国内网络下检查/下载 GitHub Releases 更新可用。
       session: autoUpdater.netSession,
       allowInsecure: false,
-      fallbackProxyMode: "direct" as const,
+      fallbackProxyMode: "system" as const,
     },
     {
       name: "embedded-browser",
