@@ -591,8 +591,9 @@ describe("zcodeMiniWindow 几何持久化与显示器 workArea 夹紧", () => {
     await h.controller.show();
     const win = h.windows[0]!;
 
-    // 用户把窗口拖到副屏（处于副屏 workArea 内，不被拉回主屏）
+    // 用户把窗口拖到副屏并同步尺寸（处于副屏 workArea 内，不被拉回主屏）
     win.bounds = { x: 2200, y: 200, width: 500, height: 600 };
+    win.emit("resize");
     win.emit("move");
     h.controller.handleDisplayMetricsChanged();
     expect(win.bounds).toEqual({ x: 2200, y: 200, width: 500, height: 600 });
@@ -972,7 +973,6 @@ describe("miniProjection 会话/流式投影纯函数", () => {
   it("任务列表项 → 会话下拉项；CUA 队列状态 → 任务条视图模型", async () => {
     const {
       taskListItemToMiniSession,
-      queueStatusToCuaTaskBarState,
       projectTaskSnapshotToMessages,
       applyMiniWindowStreamEvent,
     } = await import("../src/renderer/mini/miniProjection.js");
@@ -994,16 +994,6 @@ describe("miniProjection 会话/流式投影纯函数", () => {
       workspacePath: "C:/proj",
       workspaceIdentity: "C:/proj",
       updatedAt: 99,
-    });
-
-    const cuaState = queueStatusToCuaTaskBarState({
-      active: { taskId: "cua-1", targetApp: "Chrome", softPaused: true },
-      queued: [],
-      queuedCount: 3,
-    });
-    expect(cuaState).toEqual({
-      active: { taskId: "cua-1", targetApp: "Chrome", softPaused: true },
-      queuedCount: 3,
     });
 
     const projected = projectTaskSnapshotToMessages({

@@ -5,8 +5,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   CUA_SHORTCUT_DEFAULTS,
-  DESKTOP_VOICE_INPUT_SIGNAL_CHANNEL,
-  DESKTOP_VOICE_STATE_BROADCAST_CHANNEL,
   InternalChannels,
   type CuaToolInstallProgress,
 } from "@zcode/shared";
@@ -410,37 +408,24 @@ describe("CUA Local Runtime Wave 2：全局 voiceCommand 快捷键与实时画�
     };
   }
 
-  it("注册 Alt+Shift+Space 冲突优雅降级；触发切换桌面语音指挥态并同步广播", async () => {
+  it("注册 Alt+X 画笔快捷键；语音指挥入口已解耦至 MiniSkydive（不再抢占 Alt+Shift+Space）", async () => {
     const h = setupOverlayHarness({
       activeTask: { taskId: "task-1", targetApp: "Notepad" },
     });
     await h.controller.refreshShortcut();
-    expect(h.shortcutHandlers.has("Alt+D")).toBe(true);
-    expect(h.shortcutHandlers.has("Alt+Shift+Space")).toBe(true);
+    expect(h.shortcutHandlers.has("Alt+X")).toBe(true);
+    expect(h.shortcutHandlers.has("Alt+Shift+Space")).toBe(false);
 
-    // 新键被占用时保留原键，不抛错。
-    h.occupied.add("Ctrl+Alt+V");
-    h.setVoiceCommandShortcut("Ctrl+Alt+V");
-    await h.controller.refreshShortcut();
-    expect(h.shortcutHandlers.has("Alt+Shift+Space")).toBe(true);
-    expect(h.shortcutHandlers.has("Ctrl+Alt+V")).toBe(false);
-
-    // 触发开启桌面语音指挥态。
-    h.shortcutHandlers.get("Alt+Shift+Space")!();
-    await vi.waitFor(() => expect(h.controller.isDesktopVoiceActive()).toBe(true));
-    expect(h.cuaOverlay.notifyVoiceSpeaking).toHaveBeenCalledWith(true);
-    expect(h.broadcasts).toEqual([
-      { channel: DESKTOP_VOICE_INPUT_SIGNAL_CHANNEL, payload: { active: true } },
-      { channel: DESKTOP_VOICE_STATE_BROADCAST_CHANNEL, payload: { speaking: true } },
-    ]);
-    expect(h.steer.getQueueStatus).toHaveBeenCalled();
+    // 独立画笔与 MiniSkydive 解耦后，toggleVoiceCommand 固定返回 false，不再变更画笔语音态。
+    expect(await h.controller.toggleVoiceCommand()).toBe(false);
+    expect(h.controller.isDesktopVoiceActive()).toBe(false);
 
     // dispose 注销全部全局快捷键。
     h.controller.dispose();
     expect(h.shortcutHandlers.size).toBe(0);
   });
 
-  it("ScreenInkSubmitLiveFrame：校验 sender、普通 Alt+D 0 触发、纠偏/语音态落盘并推送最新 inkRevision", async () => {
+  it("ScreenInkSubmitLiveFrame：校验 sender；与旧 cua-brain 解耦后恒返回 ignored 且不落盘", async () => {
     const h = setupOverlayHarness({
       activeTask: { taskId: "task-live", targetApp: "Edge" },
     });
@@ -465,7 +450,7 @@ describe("CUA Local Runtime Wave 2：全局 voiceCommand 快捷键与实时画�
     );
     expect(forbidden).toMatchObject({ ok: false, error: "forbidden" });
 
-    // 普通 Alt+D 静态提问态（desktopVoiceActive=false）：0 推送、0 落盘。
+    // 普通静态提问态：0 推送、0 落盘。
     const ignored = await handler(
       { sender: { id: h.getPenWindow()!.webContents.id } },
       {
@@ -482,33 +467,9 @@ describe("CUA Local Runtime Wave 2：全局 voiceCommand 快捷键与实时画�
     expect(ignored).toMatchObject({ ok: false, status: "ignored", error: "not_live_ink_mode" });
     expect(h.pushedSnapshots).toHaveLength(0);
 
-    // 进入桌面语音指挥态后允许实时喂帧并落盘到 zcode-cua-frames。
+    // 即使标记桌面语音态，独立画笔也不再向旧 cua-brain 喂帧。
     h.controller.setDesktopVoiceActive(true);
-    const accepted = (await handler(
-      { sender: { id: h.getPenWindow()!.webContents.id } },
-      {
-        sessionId: opened.sessionId,
-        inkRevision: 2,
-        dataBase64: jpegBytes.toString("base64"),
-        mime: "image/jpeg",
-        width: 1280,
-        height: 720,
-        screenDip: { width: 1920, height: 1080 },
-        annotationBlock: "<screen_annotation>#1</screen_annotation>",
-      },
-    )) as { ok: boolean; status: string; imagePath?: string };
-    expect(accepted).toMatchObject({ ok: true, status: "accepted", inkRevision: 2 });
-    expect(accepted.imagePath).toContain("zcode-cua-frames");
-    expect(await readFile(accepted.imagePath!)).toEqual(jpegBytes);
-    expect(h.pushedSnapshots).toHaveLength(1);
-    expect(h.pushedSnapshots[0]).toMatchObject({
-      taskId: "task-live",
-      inkRevision: 2,
-      imagePath: accepted.imagePath,
-    });
-
-    // 重复或更低 inkRevision 直接忽略。
-    const dup = await handler(
+    const stillIgnored = await handler(
       { sender: { id: h.getPenWindow()!.webContents.id } },
       {
         sessionId: opened.sessionId,
@@ -521,11 +482,13 @@ describe("CUA Local Runtime Wave 2：全局 voiceCommand 快捷键与实时画�
         annotationBlock: "<screen_annotation>#1</screen_annotation>",
       },
     );
-    expect(dup).toMatchObject({ ok: false, status: "ignored" });
-    expect(h.pushedSnapshots).toHaveLength(1);
+    expect(stillIgnored).toMatchObject({
+      ok: false,
+      status: "ignored",
+      error: "not_live_ink_mode",
+    });
+    expect(h.pushedSnapshots).toHaveLength(0);
 
-    // 关闭画笔时通知 Host 清理 pendingLiveInkSnapshot。
     await h.controller.close("user_close");
-    expect(h.clearedTasks).toContain("task-live");
   });
 });
