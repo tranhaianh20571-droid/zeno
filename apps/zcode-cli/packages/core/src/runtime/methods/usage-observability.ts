@@ -31,11 +31,11 @@ interface RecordModelUsageInput {
   attemptIndex?: number;
   error?: unknown;
   events: readonly SessionEvent[];
-  model: Model;
+  model: Pick<Model, "providerId" | "modelId" | "options">;
   networkEventStartIndex: number;
   parentUserMessageId?: MessageId;
   querySource: ModelUsageQuerySource;
-  result?: RuntimeModelTextResult;
+  result?: Pick<RuntimeModelTextResult, "usage" | "finishReason" | "providerMetadata">;
   startedAt: number;
   status: "completed" | "error" | "cancelled";
   toolCallCount?: number;

@@ -7,6 +7,7 @@ import type {
 // Bugfix：必须直接引用纯函数模块，不能走 `@/plugin-ui/index.js` 桶文件。本文件在分享只读
 // 时间线闭包里，桶文件会把 plugin-ui 全量组件 → V4ConversationContext → @zcode/services →
 // @zcode/provider 拖进 web-share 构建，导致 `@zcode/shared/mcp-apps` 等子路径无法解析、构建失败。
+import { isImageGenerationToolName } from "@/ToolCallBlocks/renderers/generate-image.js";
 import {
   isPluginUiPinnedToolRow,
   type PluginUiRowPinResolver,
@@ -189,15 +190,28 @@ export function buildConversationTurnWorkSegments(options: {
       ? segmentFlowRows.findIndex((row) => row.rowId === visibleAssistantTextRow.rowId)
       : -1;
     // 插件 UI 工具行留在折叠区外（与 assistantText 同级），过程行照常折叠；见 isPluginUiPinnedToolRow。
+    // 生图工具行同样外置到正文下方（2.9）：图片是最终交付物，不应随「已工作」折叠消失。
+    const isPinnedOutsideHistory = (row: AssistantWorkRow) =>
+      isPluginUiPinnedToolRow(row, options.pluginUiPinResolver) ||
+      (row.kind === "toolCall" && isImageGenerationToolName(row.toolName));
     const segmentHistoryRows = (
       options.timelineOnly
         ? []
         : visibleAssistantIndex < 0
           ? segmentFlowRows
           : segmentFlowRows.slice(0, visibleAssistantIndex)
-    ).filter((row) => !isPluginUiPinnedToolRow(row, options.pluginUiPinResolver));
+    ).filter((row) => !isPinnedOutsideHistory(row));
+    // 正文之前的外置行（插件卡 / 生图）紧跟正文渲染，正文之后的外置行保持原位，
+    // 二者都脱离「已工作」折叠区，且原始相对行序不变。
     const segmentFollowingRows =
-      visibleAssistantIndex < 0 ? [] : segmentFlowRows.slice(visibleAssistantIndex + 1);
+      visibleAssistantIndex < 0
+        ? segmentFlowRows.filter(isPinnedOutsideHistory)
+        : [
+            ...segmentFlowRows
+              .slice(0, visibleAssistantIndex)
+              .filter(isPinnedOutsideHistory),
+            ...segmentFlowRows.slice(visibleAssistantIndex + 1),
+          ];
     const segmentRunning = segmentIndex === visualDrafts.length - 1 && options.isRunning;
     const segmentDurationMs = resolveSegmentDurationMs({
       header: options.header,

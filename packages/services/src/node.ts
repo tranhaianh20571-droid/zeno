@@ -61,6 +61,8 @@ import { HOST_WORKTREE_COMMAND } from "#src/zcode-agent/zcodeAgent.js";
 import { createTaskGroupService, ITaskGroupService, groupTaskKey } from "#src/task-groups/index.js";
 import { IGenUiService } from "./gen-ui/contract.js";
 import { createGenUiService } from "./gen-ui/node.js";
+import { IImageGenerationService } from "./image-generation/contract.js";
+import { createImageGenerationService } from "./image-generation/service.js";
 // import { channelReplyHostRequestSchema, channelReplyResultSchema } from "@zcode/shared";
 /* eslint-disable max-lines -- host process 服务注册和启动装配需要集中维护，拆散后会更难追踪依赖注入顺序 */
 // Node.js service implementations — NOT safe to import in browser code
@@ -93,8 +95,7 @@ import {
 } from "./onboarding/localUsageEvidence.js";
 import {
   buildLocalMediaPreviewUrl,
-  DEFAULT_ENTRY_DECIDER_CONFIDENCE_THRESHOLD,
-  DEFAULT_ENTRY_DECIDER_TIMEOUT_MS,
+  CUA_KEEP_ALIVE_DEFAULT_MINUTES,
   OAUTH_LINKED_BIGMODEL_KEY,
   OAUTH_SESSION_REVISION_KEY,
   resolveEffectiveNativeMemoryEnabled,
@@ -116,6 +117,68 @@ import { IMarketingTouchService } from "#src/marketing-touch/marketingTouch.js";
 import { createMarketingTouchService } from "#src/marketing-touch/marketingTouchService.js";
 import { IVoiceInputService } from "#src/voice-input/contract.js";
 import { createVoiceInputService } from "#src/voice-input/voiceInputService.js";
+import { createOpenAiCompatibleVoiceInputService } from "#src/voice-input/openAiCompatibleAsr.js";
+import {
+  createRoutedVoiceInputService,
+  type LocalSenseVoiceEndpointResolution,
+  type RoutedVoiceInputService,
+  type RoutedVoiceProvider,
+} from "#src/voice-input/routedVoiceInputService.js";
+export {
+  LOCAL_SENSEVOICE_DEFAULT_LANGUAGE,
+  LOCAL_SENSEVOICE_MANIFEST_VERSION,
+  LOCAL_SENSEVOICE_MODEL_VERSION,
+  LOCAL_SENSEVOICE_NOTICE_TEXT,
+  LOCAL_SENSEVOICE_SHERPA_ONNX_VERSION,
+  LOCAL_SENSEVOICE_SUPPORTED_LANGUAGES,
+  LOCAL_SENSEVOICE_TOOL_ID,
+  LOCAL_SENSEVOICE_VAD_VERSION,
+  LOCAL_SENSEVOICE_WIN32_X64_MANIFEST,
+  collectLocalSenseVoiceExpectedFiles,
+  getLocalSenseVoiceManifest,
+  verifyLocalSenseVoiceManifestIntegrity,
+} from "#src/voice-input/localSenseVoiceManifest.js";
+export type {
+  LocalSenseVoiceArch,
+  LocalSenseVoiceArchiveFormat,
+  LocalSenseVoiceArtifact,
+  LocalSenseVoiceLanguage,
+  LocalSenseVoiceLicenseId,
+  LocalSenseVoiceManifest,
+  LocalSenseVoicePlatform,
+  LocalSenseVoiceResolvedRuntime,
+  LocalSenseVoiceUpstreamProtocolNotes,
+} from "#src/voice-input/localSenseVoiceManifest.js";
+import {
+  restrictVoiceApiKeyCredentialRpc,
+  resolveStoredVoiceApiKey,
+  resolveVoiceInputTransportSetting,
+  wrapSettingServiceForVoiceApiKey,
+} from "#src/voice-input/voiceSettingsIntegration.js";
+import {
+  DESKTOP_VOICE_INPUT_SIGNAL_CHANNEL,
+  DESKTOP_VOICE_STATE_BROADCAST_CHANNEL,
+} from "@zcode/shared";
+import {
+  ICuaDesktopScheduler,
+  ICuaDriverService,
+} from "#src/cua-driver/contracts.js";
+import {
+  createMiniSkydiveService,
+  IMiniSkydiveService,
+  type MiniSkydiveModelConfig,
+} from "#src/miniskydive/index.js";
+import {
+  MINI_SKYDIVE_CONTROL_TOKEN_ENV,
+  MINI_SKYDIVE_CONTROL_URL_ENV,
+} from "@zcode/shared";
+export {
+  terminateProcessTree,
+  terminateProcessTreeAndWait,
+} from "#src/process/processTreeTerminator.js";
+import { createCuaDriverService } from "#src/cua-driver/cuaDriverService.js";
+import { runLegacyCuaEnabledMigration } from "#src/cua-driver/legacyCuaMigration.js";
+import { createCuaDesktopScheduler } from "#src/cua-driver/scheduler.js";
 import { createMarketingAssetRegistry } from "#src/marketing-touch/marketingAssetRegistry.js";
 import type { IChannel } from "@zcode/rpc";
 import {
@@ -369,6 +432,9 @@ export { createSubagentsService } from "./subagents/subagentsService.js";
 export { createCommandsService } from "./commands/commandsService.js";
 export { createHooksService } from "./hooks/hooksService.js";
 export { createMemoryService } from "./memory/memoryService.js";
+export { createImageGenerationService } from "./image-generation/service.js";
+export type { CreateImageGenerationServiceOptions } from "./image-generation/service.js";
+export { IImageGenerationService } from "./image-generation/contract.js";
 export {
   ClaudeMemService,
   ClaudeMemServiceError,
@@ -821,6 +887,7 @@ const providerProvisioningTriggerDisposers = new WeakMap<
 >();
 // 自动归档定时扫描器不是 IPC 服务，随 services 释放时停掉定时器与设置监听。
 const taskAutoArchiveDisposers = new WeakMap<ServiceCollection, () => void>();
+const cuaSchedulerDisposers = new WeakMap<ServiceCollection, () => void>();
 // TaskIndexRepo / OffPeakTaskRepo 等各自持有 tasks-index.sqlite 的连接句柄；
 // dispose 链必须统一关闭：Windows 上句柄悬着会让宿主回收后临时目录 rm 撞 EBUSY
 // （stdioDesktopPresentationSurface 单测稳定复现），Linux 的 unlink-while-open 语义掩盖了泄漏。
@@ -1487,9 +1554,17 @@ export function createLocalServices(options: {
   }
 
   const localSettings = options?.settingService ? null : createSettingServiceWithMigrations();
-  const settingService = createObservableSettingService(
+  const rawSettingService = createObservableSettingService(
     options?.settingService ?? localSettings!.service,
   );
+  // 工单 04：API Key 加密凭据存取在下方 credentialService 创建后挂载（见 credentialService 初始化处）。
+  let settingService: ReturnType<typeof createObservableSettingService> = rawSettingService;
+  // 首次升级一次性迁移：旧官方 computer-use 插件开关 → cuaEnabled（只做一次，不覆盖显式值）。
+  void runLegacyCuaEnabledMigration(settingService).catch((error: unknown) => {
+    createServiceLogger("cua-driver").warn(undefined, "[cua-driver] legacy cuaEnabled migration failed", {
+      errorType: error instanceof Error ? error.name : "unknown",
+    });
+  });
   const resolveCurrentZCodeEndpointOrigin = async () =>
     resolveRuntimeZCodeEndpointOrigin(process.env, {
       overrideOrigin: (await settingService.get()).zcodeEndpointOrigin,
@@ -1519,6 +1594,9 @@ export function createLocalServices(options: {
       }
     },
   });
+  settingService = createObservableSettingService(
+    wrapSettingServiceForVoiceApiKey(rawSettingService, credentialService),
+  );
   const accountProviderCredentialStore = createAccountProviderCredentialStore({
     credentialService,
   });
@@ -1928,13 +2006,20 @@ export function createLocalServices(options: {
   const hooksService = createHooksService({
     grantWorkspaceHookTrust: (params) => zcodeAgentService.grantWorkspaceHookTrust(params),
   });
-  // claude-mem 托管 Bun 下载、npm 更新检查与 bun add 实时复用 Zeno 有效代理（设置 > 环境 > 系统代理），
-  // 127.0.0.1 本地 Worker 请求仍按 noProxy 规则直连。
+  // claude-mem 托管 Bun 下载、npm 更新检查、bun add 与 Worker 向量模型下载统一复用有效代理：
+  // 优先 Zeno 应用内代理，TCP 探活不可达时自动回落环境变量代理 > 系统代理 > 直连；
+  // 127.0.0.1 本地 Worker 请求仍走直连，且 Worker 环境强制 NO_PROXY 豁免本地回环。
   const resolveClaudeMemProxyConfig = async () =>
     resolveEffectiveProxyConfig({
       configured: await settingService.get(),
       env: process.env,
       platform: process.platform,
+      verifySettingsProxyReachable: true,
+      onSettingsProxyUnreachable: (proxyUrl) => {
+        log.warn("claude-mem 检测到 Zeno 应用内代理不可达，自动回落环境变量/系统代理", {
+          proxyUrl,
+        });
+      },
     });
   const claudeMemProxyFetch = createDynamicProxyFetch(async () => {
     const cfg = await resolveClaudeMemProxyConfig();
@@ -1954,6 +2039,12 @@ export function createLocalServices(options: {
     resolveProxyEnv: async () => buildAntigravityProxyEnv(await resolveClaudeMemProxyConfig()),
   });
   const memoryService = createMemoryService({ claudeMem: claudeMemService });
+  // 原生图片生成：复用统一动态代理 fetch（按当前设置解析代理），数据落 {dataBaseDir}/.zcode/v2/generated-images/。
+  const imageGenerationService = createImageGenerationService({
+    settingService,
+    networkFetch: claudeMemProxyFetch.fetch,
+    broadcastService,
+  });
   // antigravityAccountService 在 zcodeAgentService / taskIndexSyncer 之前创建：与下方 hasActiveTurnRef 同理，
   // 用前向引用占位，真正升级替换前调用时（异步）再读取最新活跃 Antigravity 会话轮次。
   let hasActiveAntigravitySessionTurnRef: (() => Promise<boolean>) | undefined;
@@ -2527,10 +2618,200 @@ export function createLocalServices(options: {
   // primaryWindowCoordinator 创建并复用已有窗口，renderer 刷新复用原 Host。以后支持多个主窗口时，
   // 删除需要改由 main 跨 Host 协调（docs/git/worktree.md §8.3）。
   const worktreeRemovalGate = createWorktreeRemovalGate();
+  // CUA 驱动服务：仅 desktop-local 且 cuaEnabled=true 时可用；远端/standalone 恒 fail-closed。
+  const rawCuaDriverService: ICuaDriverService = createCuaDriverService({
+    getSettings: () => settingService.get(),
+    serviceAuthorityMode: options?.serviceAuthorityMode,
+  });
+  // 工单 04：Host 侧观察到 foreground 物理输入步骤时同步给桌面透明覆盖层/画笔联动（fire-and-forget 广播，
+  // 不启动驱动、不阻塞动作）；Track D 据此维护 foregroundTaskActive（Alt+D 仅在前台输入期软暂停）。
+  let cuaCursorBroadcastSequence = 0;
+  const publishCuaCursorHint = (event: {
+    type: "move" | "click" | "ripple" | "hide" | "suppress";
+    visible: boolean;
+    deliveryMode?: "background" | "foreground";
+    taskId?: string;
+    actionLabel?: string;
+  }): void => {
+    if (options?.serviceAuthorityMode !== "desktop-local") return;
+    const payload: import("@zcode/shared").CuaCursorEvent = {
+      ...event,
+      at: Date.now(),
+    };
+    void broadcastService
+      .send({
+        channel: "cua:cursor-event",
+        payload: { seq: ++cuaCursorBroadcastSequence, ...payload },
+      })
+      .catch(() => undefined);
+  };
+  const cuaDriverService: ICuaDriverService = {
+    ...rawCuaDriverService,
+    async runSteps(request) {
+      const hasForeground = request.steps.some(
+        (step) => (step.deliveryMode ?? request.deliveryMode ?? "background") === "foreground",
+      );
+      if (hasForeground) {
+        publishCuaCursorHint({
+          type: "move",
+          visible: true,
+          deliveryMode: "foreground",
+          ...(request.taskId ? { taskId: request.taskId } : {}),
+        });
+      }
+      const result = await rawCuaDriverService.runSteps(request);
+      if (hasForeground) {
+        publishCuaCursorHint({
+          type: "hide",
+          visible: false,
+          deliveryMode: "foreground",
+          ...(request.taskId ? { taskId: request.taskId } : {}),
+        });
+      }
+      return result;
+    },
+  };
+  const cuaDesktopScheduler = createCuaDesktopScheduler({
+    keepAliveMinutes: CUA_KEEP_ALIVE_DEFAULT_MINUTES,
+    logger: {
+      debug: (message, fields) => createServiceLogger("cua-driver").debug(undefined, message, fields),
+      warn: (message, fields) => createServiceLogger("cua-driver").warn(undefined, message, fields),
+    },
+  });
+  // MiniSkydive 独立可选扩展：纯内存态配置同步与横栏兜底 RPC（绝不注册为 cua-brain，绝不走 CuaTask 队列）。
+  const miniSkydiveControlUrl = process.env[MINI_SKYDIVE_CONTROL_URL_ENV]?.trim() ?? "";
+  const miniSkydiveControlToken = process.env[MINI_SKYDIVE_CONTROL_TOKEN_ENV]?.trim() ?? "";
+  const callMiniSkydiveControl = async <T>(
+    path: string,
+    method: "GET" | "POST" = "POST",
+  ): Promise<T> => {
+    if (!miniSkydiveControlUrl || !miniSkydiveControlToken) {
+      throw new Error("MiniSkydive control bridge is unavailable on this host");
+    }
+    const res = await fetch(`${miniSkydiveControlUrl}${path}`, {
+      method,
+      headers: { Authorization: `Bearer ${miniSkydiveControlToken}` },
+      signal: AbortSignal.timeout(30_000),
+    });
+    if (!res.ok) {
+      const body = await res.text().catch(() => "");
+      throw new Error(`MiniSkydive control ${path} HTTP ${res.status}: ${body.slice(0, 200)}`);
+    }
+    return (await res.json()) as T;
+  };
+  const resolveModelBySelection = async (
+    explicit: { providerId?: string; model?: string } | undefined,
+    options?: { allowFallbackFirst?: boolean; realtime?: boolean },
+  ): Promise<MiniSkydiveModelConfig | null> => {
+    if (!explicit?.providerId && !options?.allowFallbackFirst) return null;
+    await providerRuntime.start().catch(() => undefined);
+    const registry = providerRuntime.registryService.getSnapshot()?.registry;
+    if (!registry) return null;
+    // ProviderRegistry.providers 是 readonly Provider[]，不能按 Map.get 读取；优先按 providerId 索引查找。
+    const provider = explicit?.providerId
+      ? registry.providers.find((entry) => entry.providerId === explicit.providerId)
+      : registry.providers.find(
+          (entry) =>
+            entry.config.api?.baseUrl &&
+            entry.config.access?.type !== "antigravity-profile" &&
+            (entry.config.api?.type === "openai-responses" ||
+              entry.config.api?.type === "openai-chat-completions"),
+        );
+    if (!provider || !provider.config.api?.baseUrl) return null;
+    const modelId =
+      explicit?.model ||
+      provider.config.builtinModelIds?.[0] ||
+      provider.config.personalModelIds?.[0];
+    if (!modelId) return null;
+    const apiType = provider.config.api.type;
+    let dialect: MiniSkydiveModelConfig["dialect"] =
+      apiType === "openai-responses" ? "openai_responses" : "openai";
+    if (options?.realtime) {
+      const lower = `${modelId} ${provider.config.api.baseUrl}`.toLowerCase();
+      dialect = lower.includes("gemini") ? "gemini_live" : "openai_realtime";
+    }
+    const apiKey =
+      provider.config.access?.type === "api-key"
+        ? (provider.config.access.apiKey ?? undefined)
+        : undefined;
+    return {
+      dialect,
+      baseUrl: provider.config.api.baseUrl,
+      model: modelId,
+      ...(apiKey ? { apiKey } : {}),
+    };
+  };
+  const resolveMiniSkydiveModelConfig = async (): Promise<MiniSkydiveModelConfig | null> => {
+    const settings = await settingService.get().catch(() => undefined);
+    return resolveModelBySelection(settings?.miniSkydiveVisualModel, { allowFallbackFirst: true });
+  };
+  const resolveMiniSkydiveFallbackModelConfig = async (): Promise<MiniSkydiveModelConfig | null> => {
+    const settings = await settingService.get().catch(() => undefined);
+    return resolveModelBySelection(settings?.miniSkydiveFallbackVisualModel);
+  };
+  const resolveMiniSkydiveRealtimeModelConfig = async (): Promise<MiniSkydiveModelConfig | null> => {
+    const settings = await settingService.get().catch(() => undefined);
+    return resolveModelBySelection(settings?.miniSkydiveRealtimeModel, { realtime: true });
+  };
+  const resolveMiniSkydiveAsrConfig = async () => {
+    const settings = await settingService.get().catch(() => undefined);
+    const mode = settings?.miniSkydiveAsrMode ?? "ws";
+    const endpoint = settings?.voiceInputBaseUrl?.trim() || undefined;
+    const model = settings?.voiceInputModel?.trim() || undefined;
+    return {
+      mode,
+      ...(endpoint ? { endpoint } : {}),
+      ...(model ? { model } : {}),
+      ...(settings?.miniSkydiveAsrLocalProfile ? { localProfile: settings.miniSkydiveAsrLocalProfile } : {}),
+    };
+  };
+  const isDesktopLocalCuaHost = options?.serviceAuthorityMode === "desktop-local";
+  const miniSkydiveService = createMiniSkydiveService({
+    isAllowedAuthority: () => isDesktopLocalCuaHost,
+    ensureStarted: async () => {
+      const ep = await callMiniSkydiveControl<{ ok: boolean; url?: string; token?: string; error?: string }>(
+        "/ensure-started",
+        "POST",
+      );
+      if (!ep.ok || !ep.url || !ep.token) {
+        throw new Error(ep.error || "Failed to start MiniSkydive runtime");
+      }
+      return { url: ep.url, token: ep.token };
+    },
+    resolveModelConfig: () => resolveMiniSkydiveModelConfig(),
+    resolveFallbackModelConfig: () => resolveMiniSkydiveFallbackModelConfig(),
+    resolveRealtimeModelConfig: () => resolveMiniSkydiveRealtimeModelConfig(),
+    resolveAsrConfig: () => resolveMiniSkydiveAsrConfig(),
+    getSettings: () => settingService.get(),
+    logger: {
+      info: (message, fields) => createServiceLogger("miniskydive").info(undefined, message, fields),
+      warn: (message, fields) => createServiceLogger("miniskydive").warn(undefined, message, fields),
+    },
+  });
+  void settingService
+    .get()
+    .then((current) =>
+      cuaDesktopScheduler.setKeepAliveMinutes(
+        current.cuaKeepAliveMinutes ?? CUA_KEEP_ALIVE_DEFAULT_MINUTES,
+      ),
+    )
+    .catch(() => undefined);
+  const stopCuaSchedulerSettingSync = settingService.onDidUpdate((event) => {
+    if (!event.keys.includes("cuaKeepAliveMinutes")) return;
+    void settingService
+      .get()
+      .then((current) =>
+        cuaDesktopScheduler.setKeepAliveMinutes(
+          current.cuaKeepAliveMinutes ?? CUA_KEEP_ALIVE_DEFAULT_MINUTES,
+        ),
+      )
+      .catch(() => undefined);
+  });
   const zcodeAgentService = createZCodeAgentService({
     credentialCipherProvider,
     reportPluginTelemetryEvent: options?.reportPluginTelemetryEvent,
     resolveWorkerWorktreeService: () => workerWorktreeHost,
+    resolveCuaDriverService: () => cuaDriverService,
     runSessionOperation: (target, operation) =>
       worktreeRemovalGate.runSessionOperation(
         target.sessionId,
@@ -2604,6 +2885,8 @@ export function createLocalServices(options: {
     browserControlExecutor: options?.browserControlExecutor,
     // Gen UI 离屏沙箱预检执行桥透传给 agent service 的 interaction/genUiInspect 路由。
     genUiInspectExecutor: options?.genUiInspectExecutor,
+    // 原生图片生成反向 RPC（interaction/imageGenerate、interaction/imageInspect）直接路由到 Host 唯一所有者。
+    imageGenerationService,
     // 机器人凭据只归属于授权 Host；远端独立服务不能借用本机配置扩大读取范围。
     // 渠道工具等待插件入口接入，仅停用默认发送接线，保留完整实现。
     // channelReplyExecutor: async (value) => {
@@ -2783,8 +3066,14 @@ export function createLocalServices(options: {
             // 预算已统一，不能把可选远端配置作为本地/手机 shared-host 建会话的前置条件。
             const settings = await settingService.get();
             const modelContextBudgetStrategy = DEFAULT_ZCODE_MODEL_CONTEXT_BUDGET_STRATEGY;
-            // 方案 2 兜底保活：新会话物化且已启用统一记忆时，若 Worker 意外退出则后台单飞拉起。
-            if (scope === "runtime-materialization" && settings.claudeMemEnabled === true) {
+            // 方案 2 兜底保活：仅本地且未配置外置 CLAUDE_MEM_WORKER_URL 时才在当前 Host 拉起 Bun Worker；
+            // 远端（desktop-attached-remote）共用桌面本机唯一 Worker，避免在 SSH/WSL 重复安装运行。
+            if (
+              scope === "runtime-materialization" &&
+              settings.claudeMemEnabled === true &&
+              !isDesktopAttachedRemote &&
+              !process.env.CLAUDE_MEM_WORKER_URL?.trim()
+            ) {
               void claudeMemService.ensureWorkerRunning().catch(() => undefined);
             }
             return {
@@ -2792,24 +3081,14 @@ export function createLocalServices(options: {
                 settings.askUserQuestionAutoResolutionEnabled !== false,
               defaultPermissionMode: settings.defaultPermissionMode ?? "build",
               defaultGovernanceMode: settings.defaultGovernanceMode ?? "native",
-              entryDecider: {
-                enabled: settings.entryDecider?.enabled === true,
-                ...(settings.entryDecider?.providerId
-                  ? { providerId: settings.entryDecider.providerId }
-                  : {}),
-                ...(settings.entryDecider?.model ? { model: settings.entryDecider.model } : {}),
-                timeoutMs: settings.entryDecider?.timeoutMs ?? DEFAULT_ENTRY_DECIDER_TIMEOUT_MS,
-                confidenceThreshold:
-                  settings.entryDecider?.confidenceThreshold ??
-                  DEFAULT_ENTRY_DECIDER_CONFIDENCE_THRESHOLD,
-                ...(settings.entryDecider?.endpointPath
-                  ? { endpointPath: settings.entryDecider.endpointPath }
-                  : {}),
-              },
+              // CUA 唯一总开关：仅 desktop-local 允许启用；SSH/WSL 远端与 standalone 恒为 false。
+              cuaEnabled:
+                !isDesktopAttachedRemote &&
+                options?.serviceAuthorityMode === "desktop-local" &&
+                settings.cuaEnabled === true,
               nativeSearchEnhancementsEnabled: settings.nativeSearchEnhancementsEnabled !== false,
               // 长耗时工具精准取消偏好：默认关闭，仅显式 true 启用（Ticket 05 Pass 5A-3a）。
               workerToolCancellationEnabled: settings.workerToolCancellationEnabled === true,
-              workerDefaultWorktreeIsolation: settings.workerDefaultWorktreeIsolation === true,
               toolSearchMode: settings.toolSearchMode ?? DEFAULT_APP_TOOL_SEARCH_MODE,
               totalTokensReminderEnabled: settings.totalTokensReminderEnabled === true,
               agentAlwaysBackgroundEnabled: settings.agentAlwaysBackgroundEnabled !== false,
@@ -2955,6 +3234,7 @@ export function createLocalServices(options: {
       commandProvider: createGitCommandProvider(),
       dataBaseDir: getDataBaseDir,
     }),
+    dataBaseDir: getDataBaseDir,
     removalGate: worktreeRemovalGate,
     hasTerminalsUnder: hasTerminalsUnderWorktree,
     releaseSessionsUnder: releaseSessionsUnderWorktree,
@@ -3184,7 +3464,227 @@ export function createLocalServices(options: {
   const marketingAssets = createMarketingAssetRegistry({
     allowLoopback: ZCODE_ENV === "test" || process.env.NODE_ENV === "development",
   });
+  // 工单 04 §2.6：语音输入门面接线。
+  // 桌面本机 Host（desktop-local）注册可插拔门面（官方实时 ASR + OpenAI 兼容 ASR），
+  // 并按 spec 规则转发 partial 到 cuaBrainService.onPartialSpeech；远端/非本机 Host 保持官方实现。
+  const officialVoiceInputService = createVoiceInputService({
+    apiClient,
+    getToken: () => credentialService.load("zcodejwttoken"),
+    resolveOrigin: resolveCurrentZCodeEndpointOrigin,
+    createSocket: (url) => hostApiNetworkTransport.createWebSocket(url),
+  });
+  const isDesktopLocalVoiceHost = options?.serviceAuthorityMode === "desktop-local";
+  let cachedCuaVoiceEarlyAction = true;
+  void rawSettingService
+    .get()
+    .then((s) => {
+      cachedCuaVoiceEarlyAction = s.cuaVoiceEarlyAction !== false;
+    })
+    .catch(() => undefined);
+  const stopVoiceEarlyActionSync = rawSettingService.onDidUpdate((event) => {
+    if (!event.keys.includes("cuaVoiceEarlyAction")) return;
+    void rawSettingService
+      .get()
+      .then((s) => {
+        cachedCuaVoiceEarlyAction = s.cuaVoiceEarlyAction !== false;
+      })
+      .catch(() => undefined);
+  });
+  // 外部桌面语音指挥态信号（画布外/浮条/Alt+Shift+Space 经 broadcastService 通知；本进程 emit 也经 onMessage 回到这里）
+  let externalDesktopVoiceCommandActive = false;
+  const stopDesktopVoiceCommandSignal = broadcastService.onMessage((message) => {
+    if (message.channel !== DESKTOP_VOICE_INPUT_SIGNAL_CHANNEL) return;
+    const payload = message.payload as { active?: unknown } | null | undefined;
+    externalDesktopVoiceCommandActive = payload?.active === true;
+  });
+  const localSenseVoiceControlUrl = process.env.ZCODE_LOCAL_SENSEVOICE_CONTROL_URL?.trim() ?? "";
+  const localSenseVoiceControlToken =
+    process.env.ZCODE_LOCAL_SENSEVOICE_CONTROL_TOKEN?.trim() ?? "";
+  const acquireLocalSenseVoiceEndpoint = async (
+    sessionId: string,
+  ): Promise<LocalSenseVoiceEndpointResolution> => {
+    if (!isDesktopLocalVoiceHost) {
+      return {
+        ok: false,
+        error: {
+          code: "remote-fail-closed",
+          message: "Local offline SenseVoice is only available in desktop-local authority",
+        },
+      };
+    }
+    if (!localSenseVoiceControlUrl || !localSenseVoiceControlToken) {
+      return {
+        ok: false,
+        error: {
+          code: "not_installed",
+          message:
+            "Local offline SenseVoice daemon bridge is unavailable. Install it in Settings → Computer Use → Voice Input.",
+        },
+      };
+    }
+    try {
+      const target = new URL("/acquire", localSenseVoiceControlUrl);
+      if (target.hostname !== "127.0.0.1") {
+        return {
+          ok: false,
+          error: {
+            code: "invalid_endpoint",
+            message: "Local SenseVoice control endpoint must bind to 127.0.0.1",
+          },
+        };
+      }
+      const response = await fetch(target.href, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization: `Bearer ${localSenseVoiceControlToken}`,
+        },
+        body: JSON.stringify({ sessionId }),
+      });
+      const body = (await response.json().catch(() => null)) as
+        | {
+            ok?: boolean;
+            url?: string;
+            token?: string;
+            version?: string;
+            pid?: number | null;
+            code?: string;
+            message?: string;
+          }
+        | null;
+      if (body?.ok && typeof body.url === "string" && typeof body.token === "string") {
+        return {
+          ok: true,
+          endpoint: {
+            url: body.url,
+            token: body.token,
+            ...(body.version ? { version: body.version } : {}),
+            ...(body.pid !== undefined ? { pid: body.pid } : {}),
+          },
+        };
+      }
+      const rawCode = body?.code;
+      const code =
+        rawCode === "not_installed" ||
+        rawCode === "remote-fail-closed" ||
+        rawCode === "disposed" ||
+        rawCode === "aborted" ||
+        rawCode === "invalid_endpoint"
+          ? rawCode
+          : "startup_failed";
+      return {
+        ok: false,
+        error: {
+          code,
+          message: body?.message || `Local SenseVoice endpoint request failed (${response.status})`,
+        },
+      };
+    } catch (error) {
+      return {
+        ok: false,
+        error: {
+          code: "startup_failed",
+          message: error instanceof Error ? error.message : String(error),
+        },
+      };
+    }
+  };
+  const releaseLocalSenseVoiceEndpoint = async (sessionId: string): Promise<void> => {
+    if (!localSenseVoiceControlUrl || !localSenseVoiceControlToken) return;
+    try {
+      const target = new URL("/release", localSenseVoiceControlUrl);
+      if (target.hostname !== "127.0.0.1") return;
+      await fetch(target.href, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization: `Bearer ${localSenseVoiceControlToken}`,
+        },
+        body: JSON.stringify({ sessionId }),
+      });
+    } catch {
+      // 释放旁路失败不影响会话结束
+    }
+  };
+  // 2026-12-29 用户确认：主聊天输入框、后台小浮窗与独立画笔统一固定走 Zeno 官方语音识别；
+  // 本地离线 SenseVoice 与自定义 OpenAI 兼容 ASR 端点归属 MiniSkydive 扩展专属管理，不再劫持通用语音服务。
+  const resolveConfiguredVoiceProvider = async (): Promise<RoutedVoiceProvider> => "official";
+  let routedVoiceInputService: RoutedVoiceInputService | null = null;
+  const voiceInputService = isDesktopLocalVoiceHost
+    ? (routedVoiceInputService = createRoutedVoiceInputService({
+        official: officialVoiceInputService,
+        openAiFactory: (hooks) =>
+          createOpenAiCompatibleVoiceInputService({
+            resolveConfig: async () => {
+              // 读原始设置与加密凭据库，绝不把 UI 看到的占位符当成真实 Key 发送
+              const settings = await rawSettingService.get();
+              const apiKey = await resolveStoredVoiceApiKey(settings, credentialService);
+              return {
+                baseUrl: settings.voiceInputBaseUrl?.trim() ?? "",
+                apiKey,
+                model: settings.voiceInputModel?.trim() ?? "",
+                transport: resolveVoiceInputTransportSetting(settings),
+              };
+            },
+            resolveNetworkOptions: async () => {
+              const settings = await rawSettingService.get();
+              return {
+                httpProxy: settings.httpProxy,
+                noProxy: settings.httpProxyNoProxy,
+                caCertPath: settings.httpProxyCaCertPath,
+              };
+            },
+            partialSpeech: {
+              isEnabled: hooks.isEnabled,
+              onPartialSpeech: hooks.onPartialSpeech,
+              // onFinalSpeech 不在适配器里直连 brain，统一由门面在收敛时机调一次，保证只收敛一次。
+            },
+          }),
+        localSenseVoiceBridge: {
+          acquireEndpoint: acquireLocalSenseVoiceEndpoint,
+          releaseEndpoint: releaseLocalSenseVoiceEndpoint,
+        },
+        localSenseVoiceFactory: (hooks) =>
+          createOpenAiCompatibleVoiceInputService({
+            resolveConfig: async () => {
+              const endpoint = await hooks.resolveEndpoint();
+              return {
+                baseUrl: endpoint.url,
+                apiKey: endpoint.token,
+                model: "sensevoice-small",
+                transport: "sensevoice-ws",
+              };
+            },
+            partialSpeech: {
+              isEnabled: hooks.isEnabled,
+              onPartialSpeech: hooks.onPartialSpeech,
+            },
+          }),
+        getProvider: resolveConfiguredVoiceProvider,
+        getVoiceLanguage: async () =>
+          (await rawSettingService.get()).voiceInputLanguage?.trim() ?? "",
+        isEarlyActionEnabled: () => cachedCuaVoiceEarlyAction,
+        isDesktopVoiceContextActive: () => externalDesktopVoiceCommandActive,
+        onVoiceActivityChange: (speaking) => {
+          void broadcastService
+            .send({ channel: DESKTOP_VOICE_STATE_BROADCAST_CHANNEL, payload: { speaking } })
+            .catch(() => undefined);
+        },
+        onLocalSenseVoiceError: (error) => {
+          createServiceLogger("voice-input").warn(undefined, "local sensevoice unavailable", {
+            code: error.code,
+          });
+        },
+      }))
+    : officialVoiceInputService;
   const services = new ServiceCollection()
+    .register(ICuaDriverService, cuaDriverService)
+    .register(ICuaDesktopScheduler, cuaDesktopScheduler)
+    .register(IMiniSkydiveService, {
+      syncConfig: () => miniSkydiveService.syncConfig(),
+      submitPrompt: (text: string) => miniSkydiveService.submitPrompt(text),
+      stopTask: () => miniSkydiveService.stopTask(),
+    })
     .register(
       IMarketingTouchService,
       createMarketingTouchService({
@@ -3196,15 +3696,7 @@ export function createLocalServices(options: {
         onSnapshot: (snapshot) => marketingAssets.accept(snapshot),
       }),
     )
-    .register(
-      IVoiceInputService,
-      createVoiceInputService({
-        apiClient,
-        getToken: () => credentialService.load("zcodejwttoken"),
-        resolveOrigin: resolveCurrentZCodeEndpointOrigin,
-        createSocket: (url) => hostApiNetworkTransport.createWebSocket(url),
-      }),
-    )
+    .register(IVoiceInputService, voiceInputService)
     .register(IFileService, fileService)
     .register(IMediaPreviewService, mediaPreviewService)
     .register(
@@ -3223,23 +3715,26 @@ export function createLocalServices(options: {
     .register(ISettingService, settingService)
     .register(IOnboardingRecordService, onboardingRecordService)
     // RPC 根据运行时方法名分发，不能把 Host 私有批量凭据端口直接注册给 Renderer。
-    .register(ICredentialService, {
-      // 整库检查/恢复不按键读写；是否对当前连接开放由 exposeOnChannelServer 的恢复策略决定。
-      inspectStore: () => credentialService.inspectStore(),
-      recoverStore: (fingerprint) => credentialService.recoverStore(fingerprint),
-      load: (key) => {
-        if (key === OAUTH_LINKED_BIGMODEL_KEY) throw new Error("Host private credential");
-        return credentialService.load(key);
-      },
-      save: (key, value) => {
-        if (key === OAUTH_LINKED_BIGMODEL_KEY) throw new Error("Host private credential");
-        return credentialService.save(key, value);
-      },
-      delete: (key) => {
-        if (key === OAUTH_LINKED_BIGMODEL_KEY) throw new Error("Host private credential");
-        return credentialService.delete(key);
-      },
-    })
+    .register(
+      ICredentialService,
+      restrictVoiceApiKeyCredentialRpc({
+        // 整库检查/恢复不按键读写；是否对当前连接开放由 exposeOnChannelServer 的恢复策略决定。
+        inspectStore: () => credentialService.inspectStore(),
+        recoverStore: (fingerprint) => credentialService.recoverStore(fingerprint),
+        load: (key) => {
+          if (key === OAUTH_LINKED_BIGMODEL_KEY) throw new Error("Host private credential");
+          return credentialService.load(key);
+        },
+        save: (key, value) => {
+          if (key === OAUTH_LINKED_BIGMODEL_KEY) throw new Error("Host private credential");
+          return credentialService.save(key, value);
+        },
+        delete: (key) => {
+          if (key === OAUTH_LINKED_BIGMODEL_KEY) throw new Error("Host private credential");
+          return credentialService.delete(key);
+        },
+      }),
+    )
     .register(IBroadcastService, broadcastService)
     .register(IZCodeTaskService, zcodeTaskService)
     .register(IZCodeAgentService, zcodeAgentService)
@@ -3517,6 +4012,7 @@ export function createLocalServices(options: {
       }),
     )
     .register(IMemoryService, memoryService)
+    .register(IImageGenerationService, imageGenerationService)
     .register(IAntigravityAccountService, antigravityAccountService)
     .register(IOutputStyleService, createOutputStyleService())
     .register(ISettingsSyncService, createSettingsSyncService({ settingService }))
@@ -3530,6 +4026,15 @@ export function createLocalServices(options: {
       }),
     )
     .register(IPromptAttachmentTransferService, createLocalPromptAttachmentTransferService());
+  cuaSchedulerDisposers.set(services, () => {
+    stopCuaSchedulerSettingSync();
+    stopVoiceEarlyActionSync();
+    stopDesktopVoiceCommandSignal.dispose();
+    if (routedVoiceInputService) void routedVoiceInputService.dispose();
+    else officialVoiceInputService.dispose();
+    cuaDesktopScheduler.dispose();
+    miniSkydiveService.dispose();
+  });
 
   // 即使初始配置关闭也必须登记 lifecycle disposer：terminal fence 需要早于任意延迟 setting/acquire
   // 恢复，不能把"当前还没有 Helper"误当成"不需要生命周期所有者"。dispose 时串行 stop host。
@@ -3601,21 +4106,27 @@ export function createLocalServices(options: {
   // 见 sharedSqliteRepos 声明处注释：登记全部 tasks-index sqlite 句柄，dispose 链统一关闭
   sqliteReposToClose.push(taskIndexRepo);
   sharedSqliteRepos.set(services, sqliteReposToClose);
-  const stopClaudeMemAutoUpdate = claudeMemService.startAutoUpdateScheduler();
-  // 方案 2（随 Zeno 常驻启停）：Host 初始化时若已开启统一记忆，后台自动拉起常驻 Worker，不阻塞启动。
-  void settingService
-    .get()
-    .then((appSettings) => {
-      if (appSettings.claudeMemEnabled === true) {
-        return claudeMemService.ensureWorkerRunning();
-      }
-      return false;
-    })
-    .catch((error: unknown) => {
-      log.warn("claude-mem 启动自动拉起失败", {
-        error: error instanceof Error ? error.message : String(error),
+  const remoteClaudeMemManaged =
+    isDesktopAttachedRemote || Boolean(process.env.CLAUDE_MEM_WORKER_URL?.trim());
+  const stopClaudeMemAutoUpdate = remoteClaudeMemManaged
+    ? () => undefined
+    : claudeMemService.startAutoUpdateScheduler();
+  // 方案 2（随 Zeno 常驻启停）：仅本地 Host 启动时自动拉起常驻 Worker，远端复用本机 Worker。
+  if (!remoteClaudeMemManaged) {
+    void settingService
+      .get()
+      .then((appSettings) => {
+        if (appSettings.claudeMemEnabled === true) {
+          return claudeMemService.ensureWorkerRunning();
+        }
+        return false;
+      })
+      .catch((error: unknown) => {
+        log.warn("claude-mem 启动自动拉起失败", {
+          error: error instanceof Error ? error.message : String(error),
+        });
       });
-    });
+  }
   claudeMemAutoUpdateDisposers.set(services, {
     stopSync: () => {
       stopClaudeMemAutoUpdate();
@@ -3716,6 +4227,11 @@ export function disposeServiceResources(services: ServiceCollection): void {
   (
     services.getOptional(IGenUiService) as (IGenUiService & { dispose?(): void }) | undefined
   )?.dispose?.();
+  (
+    services.getOptional(IImageGenerationService) as
+      | (IImageGenerationService & { dispose?(): void })
+      | undefined
+  )?.dispose?.();
   // Bugfix: host process 退出前以前没有统一遍历本地服务做资源回收，
   // terminal/task wrapper 这类会拉起子进程的服务只能等宿主进程自己结束，时序上可能留下短暂残留。
   // 这里集中调用各服务的本地 disposeAll 钩子，把“退出 app = 回收所有托管资源”落成机械动作。
@@ -3750,6 +4266,8 @@ export function disposeServiceResources(services: ServiceCollection): void {
   providerProvisioningSources.delete(services);
   taskAutoArchiveDisposers.get(services)?.();
   taskAutoArchiveDisposers.delete(services);
+  cuaSchedulerDisposers.get(services)?.();
+  cuaSchedulerDisposers.delete(services);
   claudeMemAutoUpdateDisposers.get(services)?.stopSync();
   claudeMemAutoUpdateDisposers.delete(services);
   managedHostApiNetworkTransports.get(services)?.dispose();
@@ -3758,6 +4276,11 @@ export function disposeServiceResources(services: ServiceCollection): void {
 export async function disposeServiceResourcesAndWait(services: ServiceCollection): Promise<void> {
   (
     services.getOptional(IGenUiService) as (IGenUiService & { dispose?(): void }) | undefined
+  )?.dispose?.();
+  (
+    services.getOptional(IImageGenerationService) as
+      | (IImageGenerationService & { dispose?(): void })
+      | undefined
   )?.dispose?.();
   // app 关闭时 host 需要等 agent 进程树完成 graceful + force 清理。
   // 旧的同步 dispose 会在 host 退出时丢掉强杀 timer，导致 zcode-cli/app-server 变成孤儿进程。
@@ -3797,6 +4320,8 @@ export async function disposeServiceResourcesAndWait(services: ServiceCollection
   providerProvisioningSources.delete(services);
   taskAutoArchiveDisposers.get(services)?.();
   taskAutoArchiveDisposers.delete(services);
+  cuaSchedulerDisposers.get(services)?.();
+  cuaSchedulerDisposers.delete(services);
   await claudeMemAutoUpdateDisposers.get(services)?.stopAndWait();
   claudeMemAutoUpdateDisposers.delete(services);
   await managedHostApiNetworkTransports

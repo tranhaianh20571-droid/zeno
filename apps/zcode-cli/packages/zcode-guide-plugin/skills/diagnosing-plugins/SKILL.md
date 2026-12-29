@@ -48,6 +48,7 @@ Plugins are managed in **Settings → Plugin Management** — the **Installed** 
 9. **Version shows 0.0.0 or updates are not detected** — Git/URL plugins often lack a top-level version, and official plugins track updates by commit. → Confirm the installed record and the manifest entry both carry their source revision.
 10. **A sensitive configuration value cannot be set** — the field is disabled with a note that it requires secure storage. There is no secure credential store yet. → Remove `sensitive: true`, or provide the value out of band (for example via an environment variable); it cannot be persisted today.
 11. **A `filesystem`/`sea` source reports "unsupported"** — a built-in plugin's cache path is missing or stale. → Re-seed the plugin (clearing its cache entry so it is re-materialized on the next launch).
+12. **Agent plugin search (`SearchPlugins` / `zcode_search_plugins`) says disabled or unavailable** — the **automatic plugin recommendation** setting is off, or the active client does not support `pluginInstall` confirmation cards. On Antigravity, the deferred gateway stays statically registered to preserve prompt caching, and the Core host enforces the per-turn gate. → Enable automatic plugin recommendation in Settings (or install manually in **Settings → Plugin Management → Discover**).
 
 ## 5. Localization workflow (in order)
 

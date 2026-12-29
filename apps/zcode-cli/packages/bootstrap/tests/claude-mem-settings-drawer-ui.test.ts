@@ -49,6 +49,8 @@ afterEach(() => {
 function mountView(handlers: {
   statusOverride?: Partial<ClaudeMemStatus>;
   onToggleSearchByMeaning: (enabled: boolean) => void;
+  onToggleSemanticInject?: (enabled: boolean) => void;
+  onPrepareSemanticIndex?: () => Promise<void> | void;
   onToggleRedact: (enabled: boolean) => void;
   onToggleRulesInject: (enabled: boolean) => void;
   onToggleAutoUpdate?: (enabled: boolean) => void;
@@ -266,6 +268,84 @@ describe("claude-mem settings drawer toggles", () => {
     expect(
       panel?.querySelector('[data-testid="claude-mem-diagnostic-observer_model"]')?.textContent,
     ).toContain("HTTP 401: invalid api key");
+  });
+
+  it("renders per-turn semantic auto-recall switch and in-place meaningSearch substatus with prepare/retry actions", async () => {
+    const onToggleSemanticInject = vi.fn();
+    const onPrepareSemanticIndex = vi.fn(async () => undefined);
+    mountView({
+      statusOverride: {
+        semanticInjectEnabled: false,
+        meaningSearch: { state: "standby", indexed: 0, total: 73, model: "bge-m3" },
+      },
+      onToggleSearchByMeaning: vi.fn(),
+      onToggleSemanticInject,
+      onPrepareSemanticIndex,
+      onToggleRedact: vi.fn(),
+      onToggleRulesInject: vi.fn(),
+    });
+
+    const semanticSwitch = container?.querySelector<HTMLElement>(
+      '[data-testid="claude-mem-semantic-inject-switch"]',
+    );
+    expect(semanticSwitch).toBeTruthy();
+    expect(semanticSwitch?.getAttribute("aria-checked")).toBe("false");
+    await clickSwitch("claude-mem-semantic-inject-switch");
+    expect(onToggleSemanticInject).toHaveBeenCalledWith(true);
+
+    const statusLine = container?.querySelector('[data-testid="claude-mem-meaning-search-status"]');
+    expect(statusLine?.getAttribute("data-state")).toBe("standby");
+    expect(statusLine?.textContent).toContain("0/73");
+
+    const prepareButton = container?.querySelector<HTMLElement>(
+      '[data-testid="claude-mem-prepare-semantic-index"]',
+    );
+    expect(prepareButton).toBeTruthy();
+    await act(async () => {
+      prepareButton?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    expect(onPrepareSemanticIndex).toHaveBeenCalledTimes(1);
+
+    // 不可用态展示原因与重试按钮
+    await act(async () => {
+      root?.render(
+        createElement(ClaudeMemSettingsView, {
+          isDesktop: true,
+          status: {
+            ...readyStatus,
+            meaningSearch: {
+              state: "unavailable",
+              indexed: 0,
+              total: 73,
+              reason: "proxy timeout",
+            },
+          },
+          projects: [{ project: "demo-repo", observationCount: 12 }],
+          modelOptions: [
+            {
+              providerId: "zai-provider",
+              modelId: "glm-5",
+              providerLabel: "Z.ai",
+              modelLabel: "GLM-5",
+            },
+          ],
+          defaultDrawerOpen: true,
+          onToggleSearchByMeaning: vi.fn(),
+          onToggleSemanticInject,
+          onPrepareSemanticIndex,
+          onToggleRedact: vi.fn(),
+          onToggleRulesInject: vi.fn(),
+        }),
+      );
+    });
+    const unavailableLine = container?.querySelector(
+      '[data-testid="claude-mem-meaning-search-status"]',
+    );
+    expect(unavailableLine?.getAttribute("data-state")).toBe("unavailable");
+    expect(unavailableLine?.textContent).toContain("proxy timeout");
+    expect(
+      container?.querySelector('[data-testid="claude-mem-prepare-semantic-index"]')?.textContent,
+    ).toContain("重试");
   });
 });
 

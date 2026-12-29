@@ -1,6 +1,12 @@
+import { CUA_MCP_SERVER_NAME, CUA_MCP_TOKEN_ENV, CUA_MCP_URL_ENV } from "@zcode/shared";
 import type {
+  CuaHost,
+  ExternalTurnAutomationHost,
   ExternalTurnDocEditHost,
   ExternalTurnExecutionRequest,
+  ExternalTurnPluginDiscoveryHost,
+  ExternalTurnSessionControlHost,
+  ExternalTurnTopicResourceHost,
   ExternalTurnWorkerHost,
 } from "@zcode/contracts";
 import type { AntigravityAcpInitializeInfo } from "./acp-process-manager.js";
@@ -15,7 +21,7 @@ import {
   buildAntigravitySystemPromptAppend,
   withAntigravitySessionMeta,
 } from "./system-prompt-append.js";
-import { filterAntigravityMcpServers, normalizeAntigravityCuaMcpServer } from "./tool-boundary.js";
+import { filterAntigravityMcpServers } from "./tool-boundary.js";
 import {
   startZcodeHostMcpServer,
   ZCODE_HOST_MCP_SERVER_NAME,
@@ -35,10 +41,10 @@ export function resolveAntigravityHostCapabilities(
   const nested = options.hostCapabilities;
   return {
     browserPluginEnabled: nested?.browserPluginEnabled ?? options.browserPluginEnabled ?? false,
-    cuaPluginEnabled: nested?.cuaPluginEnabled ?? options.cuaPluginEnabled ?? false,
-    ...((nested?.cuaMcpServer ?? options.cuaMcpServer)
-      ? { cuaMcpServer: nested?.cuaMcpServer ?? options.cuaMcpServer }
-      : {}),
+    pluginDiscoveryEnabled: nested?.pluginDiscoveryEnabled === true,
+    automationEnabled: nested?.automationEnabled === true,
+    ...(nested?.sessionControlKind ? { sessionControlKind: nested.sessionControlKind } : {}),
+    topicResourceEnabled: nested?.topicResourceEnabled === true,
   };
 }
 
@@ -48,8 +54,18 @@ export async function ensureAntigravityZcodeHostServer(input: {
   readonly sessionId: string;
   readonly state: AntigravityZcodeHostState;
   readonly claudeMem?: AntigravityClaudeMemTurnContext;
+  readonly governanceMode?: "native" | "intent";
+  readonly getGovernanceMode?: () => "native" | "intent";
   readonly getWorkerHost?: () => ExternalTurnWorkerHost | undefined;
   readonly getDocEditHost?: () => ExternalTurnDocEditHost | undefined;
+  readonly getPluginDiscoveryHost?: () => ExternalTurnPluginDiscoveryHost | undefined;
+  readonly getAutomationHost?: () => ExternalTurnAutomationHost | undefined;
+  readonly getSessionControlHost?: () => ExternalTurnSessionControlHost | undefined;
+  readonly getTopicResourceHost?: () => ExternalTurnTopicResourceHost | undefined;
+  readonly getCuaHost?: () => CuaHost | undefined;
+  readonly getCuaOrigin?: () =>
+    | { readonly childSessionId?: string; readonly subagentRole?: string }
+    | undefined;
 }): Promise<ZcodeHostMcpServerHandle> {
   const { options, state } = input;
   if (state.zcodeHost) return state.zcodeHost;
@@ -60,11 +76,30 @@ export async function ensureAntigravityZcodeHostServer(input: {
       browserPluginEnabled: capabilities.browserPluginEnabled === true,
       ...(options.genUiOutputDirectory ? { genUiOutputDirectory: options.genUiOutputDirectory } : {}),
       ...(options.genUiInspectPort ? { genUiInspectPort: options.genUiInspectPort } : {}),
+      ...(options.imageGenerationPort ? { imageGenerationPort: options.imageGenerationPort } : {}),
+      ...(input.governanceMode ? { governanceMode: input.governanceMode } : {}),
+      ...(input.getGovernanceMode ? { getGovernanceMode: input.getGovernanceMode } : {}),
+      pluginDiscoveryEnabled: capabilities.pluginDiscoveryEnabled === true,
+      automationEnabled: capabilities.automationEnabled === true,
+      ...(capabilities.sessionControlKind
+        ? { sessionControlKind: capabilities.sessionControlKind }
+        : {}),
+      topicResourceEnabled: capabilities.topicResourceEnabled === true,
       handoffStore: defaultHandoffHistoryStore,
       logger: options.logger,
       sessionId: input.sessionId,
       ...(input.getWorkerHost ? { getWorkerHost: input.getWorkerHost } : {}),
       ...(input.getDocEditHost ? { getDocEditHost: input.getDocEditHost } : {}),
+      ...(input.getPluginDiscoveryHost
+        ? { getPluginDiscoveryHost: input.getPluginDiscoveryHost }
+        : {}),
+      ...(input.getAutomationHost ? { getAutomationHost: input.getAutomationHost } : {}),
+      ...(input.getSessionControlHost
+        ? { getSessionControlHost: input.getSessionControlHost }
+        : {}),
+      ...(input.getTopicResourceHost ? { getTopicResourceHost: input.getTopicResourceHost } : {}),
+      ...(input.getCuaHost ? { getCuaHost: input.getCuaHost } : {}),
+      ...(input.getCuaOrigin ? { getCuaOrigin: input.getCuaOrigin } : {}),
       ...(input.sessionEntryStorage ? { sessionEntryStorage: input.sessionEntryStorage } : {}),
       ...(input.claudeMem
         ? {
@@ -93,9 +128,12 @@ export async function ensureAntigravityZcodeHostServer(input: {
 }
 
 /**
- * Assembles `session/new` / `session/resume` parameters: dynamically gated
- * ZCode CUA passthrough, the slim zcode-host server, MCP boundary filtering,
+ * Assembles `session/new` / `session/resume` parameters: the slim zcode-host
+ * server, optional `cua_driver` loopback HTTP MCP server, MCP boundary filtering,
  * system-prompt append and `_meta.antigravity.eagerMcpServers` (agy >= 1.5.26).
+ *
+ * 2026-12-29：退役旧 `zcode_cua_*` 壳工具与旧 CUA MCP 直通，改由 Main 注入的
+ * `cua_driver` HTTP MCP（2b 紧凑门面：`apps` / `computer`）静态挂载。
  */
 export async function buildAntigravitySessionParams(input: {
   readonly hookMcpServers: readonly unknown[];
@@ -111,19 +149,12 @@ export async function buildAntigravitySessionParams(input: {
   readonly systemPromptAppendOverride?: string;
 }): Promise<Record<string, unknown>> {
   const { options, request } = input;
-  const capabilities = resolveAntigravityHostCapabilities(options);
   const zcodeHostEntry = input.zcodeHostEntry;
-  const normalizedCuaMcpServer =
-    capabilities.cuaPluginEnabled === true && capabilities.cuaMcpServer !== undefined
-      ? normalizeAntigravityCuaMcpServer(capabilities.cuaMcpServer)
-      : undefined;
-  const cuaMcpServers = normalizedCuaMcpServer
-    ? filterAntigravityMcpServers([normalizedCuaMcpServer])
-    : [];
+  const cuaDriverEntry = resolveBuiltInCuaDriverAcpMcpServer(options.baseEnv ?? process.env);
   const reservedServerNames = new Set(
     [
       zcodeHostEntry?.name ?? ZCODE_HOST_MCP_SERVER_NAME,
-      ...cuaMcpServers.map((server) => readServerName(server)),
+      ...(cuaDriverEntry ? [CUA_MCP_SERVER_NAME] : []),
     ]
       .filter((name): name is string => Boolean(name))
       .map((name) => name.toLowerCase()),
@@ -137,7 +168,7 @@ export async function buildAntigravitySessionParams(input: {
   const mcpServers = filterAntigravityMcpServers([
     ...externalMcpServers,
     ...(zcodeHostEntry ? [zcodeHostEntry] : []),
-    ...cuaMcpServers,
+    ...(cuaDriverEntry ? [cuaDriverEntry] : []),
   ]);
   const governanceMode =
     request.governanceMode ??
@@ -152,6 +183,9 @@ export async function buildAntigravitySessionParams(input: {
     const hostSystemPromptAppend = await buildAntigravitySystemPromptAppend({
       collaborationMode,
       governanceMode,
+      ...(request.additionalDirectories?.length
+        ? { additionalDirectories: request.additionalDirectories }
+        : {}),
       env: options.baseEnv ?? process.env,
       genUiOutputDirectory: options.genUiOutputDirectory,
       desktopVisualGuidance: options.desktopVisualGuidance,
@@ -173,7 +207,7 @@ export async function buildAntigravitySessionParams(input: {
       .join("\n\n");
   }
   const eagerMcpServers = input.initialize.capabilities.supportsEagerMcpServers
-    ? [ZCODE_HOST_MCP_SERVER_NAME]
+    ? [ZCODE_HOST_MCP_SERVER_NAME, ...(cuaDriverEntry ? [CUA_MCP_SERVER_NAME] : [])]
     : [];
   return withAntigravitySessionMeta(
     {
@@ -184,6 +218,31 @@ export async function buildAntigravitySessionParams(input: {
     systemPromptAppend,
     { eagerMcpServers },
   );
+}
+
+function resolveBuiltInCuaDriverAcpMcpServer(
+  env: Readonly<Record<string, string | undefined>>,
+): AntigravityAcpMcpServer | undefined {
+  const rawUrl = env[CUA_MCP_URL_ENV]?.trim();
+  const token = env[CUA_MCP_TOKEN_ENV]?.trim();
+  if (!rawUrl || !token || /[\r\n\0]/u.test(token)) return undefined;
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    return undefined;
+  }
+  if (parsed.protocol !== "http:") return undefined;
+  if (parsed.username || parsed.password) return undefined;
+  if (parsed.hostname !== "127.0.0.1" && parsed.hostname !== "[::1]") return undefined;
+  const port = Number(parsed.port);
+  if (!parsed.port || !Number.isInteger(port) || port < 1 || port > 65_535) return undefined;
+  return {
+    headers: [{ name: "Authorization", value: `Bearer ${token}` }],
+    name: CUA_MCP_SERVER_NAME,
+    type: "http",
+    url: parsed.toString(),
+  };
 }
 
 function readServerName(value: unknown): string | undefined {

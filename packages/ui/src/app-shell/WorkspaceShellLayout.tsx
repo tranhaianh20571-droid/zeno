@@ -1,4 +1,5 @@
 import type { DraftPluginUiOpenRequest } from "@/plugin-ui/contract.js";
+import { setDisplayedMainScreenInkTarget } from "@/screen-ink/index.js";
 import { usePaneLayoutStore } from "@/v4/paneLayoutStore.js";
 import { useWorkbenchGroupStore } from "@/v4/workbenchGroupStore.js";
 /* eslint-disable max-lines -- workspace shell 当前集中编排 sidebar、chat、terminal 和 browser pane 的布局联动，先保持单文件收口，避免为满足行数限制打散关键布局状态。*/
@@ -1979,12 +1980,60 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
       workspaceReadOnlyReason,
     ],
   );
-  const activeSelectionSideChatSessionId = activeTaskId
-    ? (getActiveSelectionSideChatTab(sidePaneState, {
+  const activeSelectionSideChatTab = activeTaskId
+    ? getActiveSelectionSideChatTab(sidePaneState, {
         workspaceKey,
         parentSessionId: activeTaskId,
-      })?.childSessionId ?? null)
+      })
     : null;
+  const activeSelectionSideChatSessionId = activeSelectionSideChatTab?.childSessionId ?? null;
+  const lastDisplayedInkIdentityRef = useRef<string | null>(null);
+  // 所见即所得：仅在可见工作区/会话/辅助会话页签切换时上报主窗目标（独立于小浮屏），
+  // 避免同页内标题变化或无关重渲染覆盖用户刚点击的主窗或辅助会话面板。
+  useEffect(() => {
+    if (!isWorkspaceVisible) {
+      lastDisplayedInkIdentityRef.current = null;
+      return;
+    }
+    const isSideTabVisible =
+      isSidePaneVisible && Boolean(activeSelectionSideChatTab?.childSessionId);
+    const identity = `${workspaceAbsPath}|${workspaceIdentity ?? ""}|${activeTaskId ?? ""}|${isSideTabVisible ? (activeSelectionSideChatTab?.childSessionId ?? "") : ""}`;
+    if (lastDisplayedInkIdentityRef.current === identity) return;
+    lastDisplayedInkIdentityRef.current = identity;
+    const sideTarget =
+      isSideTabVisible && activeSelectionSideChatTab
+        ? {
+            sessionId: activeSelectionSideChatTab.childSessionId,
+            workspacePath: activeSelectionSideChatTab.workspacePath,
+            ...(activeSelectionSideChatTab.workspaceIdentity
+              ? { workspaceIdentity: activeSelectionSideChatTab.workspaceIdentity }
+              : {}),
+            title: activeSelectionSideChatTab.ordinal
+              ? `辅助对话 ${activeSelectionSideChatTab.ordinal}`
+              : activeSelectionSideChatTab.childSessionId,
+            isSideChat: true,
+            parentSessionId: activeSelectionSideChatTab.parentSessionId,
+          }
+        : null;
+    const mainTarget = {
+      sessionId: activeTaskId ?? null,
+      workspacePath: workspaceAbsPath,
+      ...(workspaceIdentity ? { workspaceIdentity } : {}),
+      ...(activeTaskTitle?.trim() ? { title: activeTaskTitle.trim() } : {}),
+    };
+    const next = sideTarget ?? mainTarget;
+    setDisplayedMainScreenInkTarget(next);
+    platform?.reportDisplayedSession?.({ surface: "main", target: next });
+  }, [
+    activeSelectionSideChatTab,
+    activeTaskId,
+    activeTaskTitle,
+    isSidePaneVisible,
+    isWorkspaceVisible,
+    platform,
+    workspaceAbsPath,
+    workspaceIdentity,
+  ]);
   const handleOpenSelectionSideConversationLauncher = useCallback(() => {
     if (!activeTaskId) return;
     const requested = requestSelectionSideChatOpen(
@@ -2864,6 +2913,25 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
                               {viewedCreation ? (
                                 <ManagedWorktreeCreationView creation={viewedCreation} />
                               ) : (
+                                <div
+                                  className="contents"
+                                  onPointerDownCapture={() => {
+                                    if (!isWorkspaceVisible) return;
+                                    const mainTarget = {
+                                      sessionId: activeTaskId ?? null,
+                                      workspacePath: workspaceAbsPath,
+                                      ...(workspaceIdentity ? { workspaceIdentity } : {}),
+                                      ...(activeTaskTitle?.trim()
+                                        ? { title: activeTaskTitle.trim() }
+                                        : {}),
+                                    };
+                                    setDisplayedMainScreenInkTarget(mainTarget);
+                                    platform?.reportDisplayedSession?.({
+                                      surface: "main",
+                                      target: mainTarget,
+                                    });
+                                  }}
+                                >
                                 <V4WorkspaceChatArea
                                   allowEscapeStopOutsidePane={
                                     isWorkspaceVisible && !isSidePaneOpen && !isSidePaneVisible
@@ -2929,6 +2997,7 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
                                   searchResultHighlightRequest={activeSearchResultHighlightRequest}
                                   onSearchResultHighlightDone={onSearchResultHighlightDone}
                                 />
+                                </div>
                               )}
                             </ScopedErrorBoundary>
                           </main>

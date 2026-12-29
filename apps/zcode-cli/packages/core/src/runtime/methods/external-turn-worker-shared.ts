@@ -13,6 +13,7 @@ import {
 import type { PermissionWorkerDispatchContext } from "@zcode/shared/zcode-protocol-v4";
 import type { PermissionToolCapability } from "../../permission/service.js";
 import type { AgentProfile } from "../../subagent/profile.js";
+import type { ToolEntry } from "../../tool/types.js";
 import type { AgentRuntimeInternal } from "../internal.js";
 import { loadExternalProjectRules } from "../helpers/external-permission.js";
 import { resolveGenUiOutputDirectory } from "../helpers/gen-ui-output.js";
@@ -165,47 +166,92 @@ export async function requestWorkerPermission(
     toolName: string;
     toolInput: Record<string, unknown>;
     toolCallId: string;
+    fallbackEntry?: ToolEntry;
     intentSubagentAction?: "read_only_ok" | "worker_dispatch";
     workerDispatch?: PermissionWorkerDispatchContext;
     traceContext: TraceContext;
     events: SessionEvent[];
     abortSignal?: AbortSignal;
     emitEvent: EmitExternalWorkerEvent;
+    defaultReason?: string;
   },
 ): Promise<{ allowed: boolean; reason?: string }> {
   const mode = runtime.getMode();
   const governanceMode = runtime.getGovernanceMode();
+  const genUiOutputDirectory = resolveGenUiOutputDirectory(runtime);
+  const resolvedEntry = runtime.registry.get(input.toolName) ?? input.fallbackEntry;
+  const runtimeCapabilityContext = {
+    runtimeScope: "main" as const,
+    governanceMode,
+    workingDirectory: runtime.workingDirectory,
+    workspaceRoot: runtime.workspaceRoot,
+    ...(genUiOutputDirectory ? { genUiOutputDirectory } : {}),
+  };
+  const runtimeCapability = resolvedEntry?.resolvePermissionCapability?.(
+    input.toolInput,
+    runtimeCapabilityContext,
+  );
+  // 修复原因：
+  // 1. 旧实现只手抄 5 个 metadata 字段，漏透传 alwaysAsk / allowedInPlanMode / userApprovalRule /
+  //    permissionCapabilityGroup 与 resolvePermissionCapability / resolvePermissionRulePolicy；
+  // 2. 当 runtime.registry 缺少该工具且无受控 fallbackEntry 时，旧实现默认 readOnly:true / needsApproval:false，
+  //    属于 fail-open，可能导致未注册写工具绕过确认静默放行；此处改为完整透传并严格 fail-closed 兜底。
+  const { permission: runtimePermissionOverride, ...runtimeCapabilityRest } =
+    runtimeCapability ?? {};
+  const mergedPermission = resolvedEntry?.permission
+    ? {
+        ...resolvedEntry.permission,
+        ...runtimePermissionOverride,
+      }
+    : undefined;
+  const capability: PermissionToolCapability = resolvedEntry
+    ? {
+        ...resolvedEntry.metadata,
+        ...runtimeCapabilityRest,
+        ...(resolvedEntry.permissionCapabilityGroup
+          ? { permissionCapabilityGroup: resolvedEntry.permissionCapabilityGroup }
+          : {}),
+        ...(mergedPermission ? { permission: mergedPermission } : {}),
+        ...(input.intentSubagentAction
+          ? { intentSubagentAction: input.intentSubagentAction }
+          : {}),
+        ...(input.workerDispatch ? { workerDispatch: input.workerDispatch } : {}),
+      }
+    : {
+        readOnly: false,
+        destructive: false,
+        sideEffectScope: "workspace",
+        riskLevel: "medium",
+        needsApproval: true,
+        ...(input.intentSubagentAction
+          ? { intentSubagentAction: input.intentSubagentAction }
+          : {}),
+        ...(input.workerDispatch ? { workerDispatch: input.workerDispatch } : {}),
+      };
   const permissionContext = {
     toolName: input.toolName,
     input: input.toolInput,
-    riskLevel: "low" as const,
+    riskLevel: capability.riskLevel ?? resolvedEntry?.metadata?.riskLevel ?? ("medium" as const),
     mode,
     governanceMode,
     planEnabled: governanceMode === "intent" || runtime.getPlanEnabled(),
     workingDirectory: runtime.workingDirectory,
     workspaceRoot: runtime.workspaceRoot,
-    genUiOutputDirectory: resolveGenUiOutputDirectory(runtime),
+    genUiOutputDirectory,
     intentWorkerDispatchAuthorized: isRuntimeIntentWorkerDispatchAuthorized(runtime),
     intentApprovedDocPaths: getRuntimeIntentApprovedDocPaths(runtime),
     runtimeScope: "main" as const,
   };
-  const entry = runtime.registry.get(input.toolName);
-  const metadata = entry?.metadata;
-  const capability: PermissionToolCapability = {
-    readOnly: metadata?.readOnly ?? true,
-    destructive: metadata?.destructive ?? false,
-    sideEffectScope: metadata?.sideEffectScope ?? "session",
-    riskLevel: metadata?.riskLevel ?? "low",
-    needsApproval: metadata?.needsApproval ?? false,
-    ...(entry?.permission ? { permission: entry.permission } : {}),
-    ...(input.intentSubagentAction ? { intentSubagentAction: input.intentSubagentAction } : {}),
-    ...(input.workerDispatch ? { workerDispatch: input.workerDispatch } : {}),
-  };
+  const rulePolicy = resolvedEntry?.resolvePermissionRulePolicy?.(
+    input.toolInput,
+    runtimeCapabilityContext,
+  );
   const projectRules = await loadExternalProjectRules(runtime);
   const decision = runtime.permissionService.checkPermission(
     permissionContext,
     capability,
     projectRules,
+    rulePolicy,
   );
   if (decision.decision === "deny") {
     return { allowed: false, reason: decision.reason ?? "Denied by permission rules." };
@@ -228,7 +274,7 @@ export async function requestWorkerPermission(
     mode,
     requestId,
     requestedAt: new Date(),
-    reason: decision.reason ?? "Worker action requires approval",
+    reason: decision.reason ?? input.defaultReason ?? "Worker action requires approval",
     riskLevel: decision.riskLevel,
     ruleId: decision.ruleId,
     sessionId: runtime.sessionId,

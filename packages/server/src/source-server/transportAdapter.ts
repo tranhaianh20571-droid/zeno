@@ -134,6 +134,8 @@ export interface SourceServerTransportAdapter {
   readonly kind: "ssh" | "wsl" | "docker";
   /** Host 附件暂存复用当前 target 的 transport，不创建另一条远程连接。 */
   createFileTransfer(target: RemoteTarget): SourceServerFileTransfer;
+  /** SSH 可选：复用当前连接打开指向远端 loopback 指定端口的直连 TCP 通道。 */
+  openDirectTcpChannel?(target: RemoteTarget, port: number): Promise<Duplex>;
   /** 取消单个连接目标的底层 transport，防止超时 flight 迟到注册为在线 Source。 */
   cancel?(target: RemoteTarget): void;
   probe(
@@ -197,6 +199,17 @@ class BackendSourceServerTransportAdapter implements SourceServerTransportAdapte
       upload: async (localPath, remotePath, options) =>
         (await backend).upload(localPath, remotePath, options),
     };
+  }
+
+  public async openDirectTcpChannel(target: RemoteTarget, port: number): Promise<Duplex> {
+    if (this.kind !== "ssh") {
+      throw new Error(`Direct TCP forwarding is only supported for SSH targets (got ${this.kind})`);
+    }
+    const backend = (await this.getBackend(target)) as DirectChannelBackend;
+    if (!backend.openDirectTcpChannel) {
+      throw new Error("SSH backend does not expose openDirectTcpChannel");
+    }
+    return await backend.openDirectTcpChannel(port);
   }
 
   public async probe(

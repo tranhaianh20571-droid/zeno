@@ -18,6 +18,7 @@
  *   每次录音只有几条，不随音频块增长。
  */
 import { useCallback, useEffect, useRef, useState, type MutableRefObject } from "react";
+import type { VoiceInputProvider } from "@zcode/shared";
 import { useOptionalPlatform } from "@/hooks/usePlatform.js";
 import { useBaseWorkspaceServices } from "@/hooks/useWorkspaceServices.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
@@ -69,10 +70,44 @@ export function useComposerVoiceInput(options: {
   blockedRef.current = blocked;
   const platform = useOptionalPlatform();
   const microphone = platform?.microphone;
-  const { voiceInputService } = useBaseWorkspaceServices();
+  const { voiceInputService, settingService, broadcastService } = useBaseWorkspaceServices();
   const isLoggedIn = useZCodeStore((state) => state.user !== null);
+  // OpenAI 兼容 ASR 与本地离线 SenseVoice-Small 均无需官方登录态即可使用。
+  const [voiceProvider, setVoiceProvider] = useState<VoiceInputProvider>("official");
+  useEffect(() => {
+    let cancelled = false;
+    const loadProvider = () => {
+      void settingService
+        .get()
+        .then((settings) => {
+          if (!cancelled) {
+            setVoiceProvider(
+              settings.voiceInputProvider === "openai-compatible" ||
+                settings.voiceInputProvider === "local-sensevoice"
+                ? settings.voiceInputProvider
+                : "official",
+            );
+          }
+        })
+        .catch(() => undefined);
+    };
+    loadProvider();
+    const platformSub = platform?.onSettingsChanged?.(loadProvider);
+    const broadcastSub = broadcastService?.onMessage((message) => {
+      if (message.channel === "settings" || message.channel === "settings:changed") loadProvider();
+    });
+    return () => {
+      cancelled = true;
+      platformSub?.();
+      broadcastSub?.dispose();
+    };
+  }, [broadcastService, platform, settingService]);
+  const authReady =
+    isLoggedIn ||
+    voiceProvider === "openai-compatible" ||
+    voiceProvider === "local-sensevoice";
   const { intl, locale } = useZCodeIntl();
-  const available = Boolean(options.enabled && microphone && voiceInputService && isLoggedIn);
+  const available = Boolean(options.enabled && microphone && voiceInputService && authReady);
   const permissionGuide = useMicrophonePermissionGuide();
   const showPermissionGuide = permissionGuide.show;
 

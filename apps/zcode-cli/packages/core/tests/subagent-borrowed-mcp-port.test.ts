@@ -131,6 +131,38 @@ describe("borrowed subagent MCP port", () => {
       borrowed.port.callTool({ serverName: unrelated.serverName, toolName: unrelated.toolName }),
     ).resolves.toEqual({ content: [{ type: "text", text: "parent result" }] });
   });
+
+  it("keeps zcode-host native CUA tools visible when only the legacy official server is denied", async () => {
+    // 2026-12-27：旧 computer-use MCP 过滤仅保留历史兼容；新 CUA 的 zcode-host 工具
+    // （zcode_cua_apps/overlay/task）不经过旧官方 server 黑名单，子代理可直接调用。
+    const callTool = vi.fn(async () => ({ content: [{ type: "text", text: "cua ok" }] }));
+    const parentPort = createMockMcpPort({ callTool });
+    const zcodeHostTool = createDescriptor("zcode-host", "zcode_cua_task");
+    const borrowed = createBorrowedSubagentMcpAccess(
+      parentPort,
+      {
+        statuses: {
+          "plugin:computer-use:computer-use": createStatus("connected"),
+          "zcode-host": createStatus("connected"),
+        },
+        tools: [
+          createDescriptor("plugin:computer-use:computer-use", "left_click"),
+          zcodeHostTool,
+        ],
+      },
+      undefined,
+      new Set(["plugin:computer-use:computer-use"]),
+    );
+
+    expect(borrowed.snapshot.tools).toEqual([zcodeHostTool]);
+    await expect(
+      borrowed.port.callTool({ serverName: "zcode-host", toolName: "zcode_cua_task" }),
+    ).resolves.toEqual({ content: [{ type: "text", text: "cua ok" }] });
+    expect(callTool).toHaveBeenCalledWith(
+      { serverName: "zcode-host", toolName: "zcode_cua_task" },
+      undefined,
+    );
+  });
 });
 
 function createDescriptor(serverName: string, toolName: string): McpToolDescriptor {

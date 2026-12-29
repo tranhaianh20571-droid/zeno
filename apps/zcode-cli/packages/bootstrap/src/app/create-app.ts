@@ -153,6 +153,7 @@ import {
   createNodeReplBrowserBroker,
   type NodeReplBrowserBroker,
 } from "./node-repl-browser-broker.js";
+import { resolveBuiltInCuaDriverMcpServers } from "./built-in-cua-mcp.js";
 import { resolveBuiltInNodeReplMcpServers } from "./built-in-node-repl.js";
 import { resolveZCodeCustomCommandPrompt } from "../custom-command-prompt.js";
 import { resolveZCodeBuiltinPromptCommandInvocation } from "../builtin-prompt-command.js";
@@ -373,10 +374,14 @@ export async function createZCodeApp(options: ZCodeAppOptions): Promise<ZCodeApp
             pluginTemplates,
           ).profiles;
     const pluginRuntimeFeatures = resolvePluginRuntimeFeatures(pluginOutcome);
-    const builtInMcpServers = resolveBuiltInNodeReplMcpServers({
-      pluginOutcome,
-      workingDirectory,
-    });
+    const builtInMcpServers = {
+      ...resolveBuiltInNodeReplMcpServers({
+        pluginOutcome,
+        workingDirectory,
+      }),
+      // 静态挂载 cua_driver HTTP MCP（cuaEnabled=false 由 Main 桥实时返回 CUA_DISABLED，保 Prompt Cache）。
+      ...resolveBuiltInCuaDriverMcpServers(options.env ?? process.env),
+    };
     // 用户目录已在 loader 前完成原地迁移；不能给项目/插件旧身份加内存兼容旁路。
     const subagentProfiles = [...zcodeSubagentProfiles, ...pluginSubagentProfiles];
     const ownsSessionStore = options.sessionStore === undefined;
@@ -1010,6 +1015,7 @@ export async function createZCodeApp(options: ZCodeAppOptions): Promise<ZCodeApp
                 // actor 自己的 sessionId）。actor runtime 在 run dispose 时 closeBrowserSession，
                 // 那一步连 tab 一起关并撤销登记（dynamic-workflow/docs/execution-engine.md「Subagent sessions」）。
                 ...(browserControlPort === undefined ? {} : { browserControlPort }),
+                ...(options.cuaPort === undefined ? {} : { cuaPort: options.cuaPort }),
                 traceContext,
                 // submit profile → submit_result 形态：
                 // `untyped` 不注入端口（core 的注册门是端口在场，于是没有这个工具——全 untyped 的子代理
@@ -1286,14 +1292,9 @@ export async function createZCodeApp(options: ZCodeAppOptions): Promise<ZCodeApp
     };
     const antigravityHostCapabilities = resolveAntigravityHostCapabilities({
       runtimeFeatures: pluginRuntimeFeatures,
-      mcpServers: mcpConfigurationSource?.getSnapshot().servers ?? configuredMcpServers,
     });
     const requestedAntigravityCapabilities =
       options.antigravityTurnExecutorOptions?.hostCapabilities;
-    const requestedCuaMcpServer =
-      requestedAntigravityCapabilities?.cuaMcpServer ??
-      options.antigravityTurnExecutorOptions?.cuaMcpServer;
-    const resolvedCuaMcpServer = requestedCuaMcpServer ?? antigravityHostCapabilities.cuaMcpServer;
     const claudeMemClient = new ClaudeMemRuntimeClient({
       env: claudeMemEnv,
       zcodeHome: claudeMemZcodeHome,
@@ -1313,6 +1314,16 @@ export async function createZCodeApp(options: ZCodeAppOptions): Promise<ZCodeApp
           options.antigravityTurnExecutorOptions?.browserControlPort ?? options.browserControlPort,
         genUiInspectPort:
           options.antigravityTurnExecutorOptions?.genUiInspectPort ?? options.genUiInspectPort,
+        ...(options.antigravityTurnExecutorOptions?.getCuaHost || options.cuaPort
+          ? {
+              getCuaHost:
+                options.antigravityTurnExecutorOptions?.getCuaHost ??
+                (() => options.cuaPort),
+            }
+          : {}),
+        imageGenerationPort:
+          options.antigravityTurnExecutorOptions?.imageGenerationPort ??
+          options.imageGenerationPort,
         genUiOutputDirectory,
         desktopVisualGuidance: isDesktop
           ? buildDesktopVisualGuidance(
@@ -1321,21 +1332,63 @@ export async function createZCodeApp(options: ZCodeAppOptions): Promise<ZCodeApp
             )
           : undefined,
         hostCapabilities: {
+          // 旧 CUA MCP 直通退役：只透传 Browser Use 与新建会话期静态冻结的延迟工具能力位。
           browserPluginEnabled:
             requestedAntigravityCapabilities?.browserPluginEnabled ??
             options.antigravityTurnExecutorOptions?.browserPluginEnabled ??
             antigravityHostCapabilities.browserPluginEnabled,
-          cuaPluginEnabled:
-            requestedAntigravityCapabilities?.cuaPluginEnabled ??
-            options.antigravityTurnExecutorOptions?.cuaPluginEnabled ??
-            antigravityHostCapabilities.cuaPluginEnabled,
-          ...(resolvedCuaMcpServer !== undefined ? { cuaMcpServer: resolvedCuaMcpServer } : {}),
+          pluginDiscoveryEnabled:
+            requestedAntigravityCapabilities?.pluginDiscoveryEnabled ??
+            (Boolean(options.pluginDiscoveryPort) && runtimeConfig.taskType !== "subagent_child"),
+          automationEnabled:
+            requestedAntigravityCapabilities?.automationEnabled ??
+            (Boolean(options.automationPort) && runtimeConfig.taskType !== "subagent_child"),
+          ...(requestedAntigravityCapabilities?.sessionControlKind ||
+          (sessionControl &&
+            (runtimeConfig.taskType === undefined ||
+              runtimeConfig.taskType === "interactive" ||
+              runtimeConfig.taskType === "fork" ||
+              runtimeConfig.taskType === "workflow_parent") &&
+            sessionControl.context().rootSession.sessionId === sessionId)
+            ? {
+                sessionControlKind:
+                  requestedAntigravityCapabilities?.sessionControlKind ?? sessionControl!.kind,
+              }
+            : {}),
+          topicResourceEnabled:
+            requestedAntigravityCapabilities?.topicResourceEnabled ??
+            Boolean(options.topicResourcePort),
         },
         baseEnv: options.env ?? process.env,
         clientVersion: appVersion,
         logger,
         mcpPort,
         providerRegistry: options.providerRegistry,
+        // 与原生 executionPort 同源：向本会话的 agy.exe 注入 per-session 官方命令端点 env，
+        // 使 ZCode Sites（zcode-site.mjs）在 Antigravity 下可直接通过 Host 代理鉴权。
+        ...(officialCommandEnv
+          ? {
+              resolveSessionEnv: async ({ sessionId: targetSessionId }) => {
+                try {
+                  return await officialCommandEnv(targetSessionId, officialCommandWorkspace, {
+                    onSiteDeploymentRequested: () => {
+                      runtime?.recordSessionFeature({
+                        feature: ModelRequestSessionFeature.SiteDeploy,
+                      });
+                    },
+                  });
+                } catch (error) {
+                  logger.warn("Antigravity official command env injection skipped", {
+                    errorMessage: error instanceof Error ? error.message : String(error),
+                    event: "antigravity.official_command_env.failed",
+                    module: "bootstrap",
+                    sessionId: String(targetSessionId),
+                  });
+                  return undefined;
+                }
+              },
+            }
+          : {}),
         resolveUiPluginPluginId: (serverName) =>
           pluginReferenceCatalog.plugins.find((plugin) =>
             plugin.mcpServerNames.includes(serverName),
@@ -1413,7 +1466,9 @@ export async function createZCodeApp(options: ZCodeAppOptions): Promise<ZCodeApp
       workspaceHookAdmission: workspaceHookRuntimeSecurity?.admission,
       workspaceHookSnapshot: workspaceHookRuntimeSecurity?.snapshot,
       browserControlPort,
+      cuaPort: options.cuaPort,
       genUiInspectPort: options.genUiInspectPort,
+      imageGenerationPort: options.imageGenerationPort,
       fileSystemPort,
       httpClientPort,
       imageProcessorPort,
@@ -1473,11 +1528,17 @@ export async function createZCodeApp(options: ZCodeAppOptions): Promise<ZCodeApp
       cliDefaultSelection,
       artifactStore,
       customCommandPromptResolver: async (text, resolverOptions) => {
+        const targetSelection =
+          resolverOptions?.modelSelection ?? runtime?.getSessionModelSelection();
+        const isExternalSelection =
+          targetSelection !== undefined &&
+          externalTurnExecutor.supportsSelection(targetSelection) === true;
         const builtin = resolveZCodeBuiltinPromptCommandInvocation(text, {
-          // 动态工作流灰度关闭时内置 `/workflow` 不得展开（DWG-03）。目录侧已经把它从 `/` 面板
-          // 剔除，但用户仍可手打命令名，两条路径必须给出同一个结论。独立 CLI 的 TUI 与 headless
-          // 按 --workflow-mode 显式取值；缺席（进程内嵌入方）不设门禁，见 runtimeConfig 字段注释。
-          dynamicWorkflowEnabled: runtimeConfig.dynamicWorkflowEnabled,
+          // 动态工作流灰度关闭，或当前目标模型为外部执行器（Antigravity 不适配动态工作流）时，
+          // 内置 `/workflow` 不得展开为 CreateWorkflow，也不得激活原生工作流工具。
+          dynamicWorkflowEnabled: isExternalSelection
+            ? false
+            : runtimeConfig.dynamicWorkflowEnabled,
           workingDirectory,
         });
         if (builtin !== undefined) {

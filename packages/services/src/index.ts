@@ -307,7 +307,19 @@ export {
   type ExtensionsContributionsMessage,
 } from "./extensions/index.js";
 export { IVoiceInputService } from "./voice-input/index.js";
-export type { VoiceInputErrorCode, VoiceInputEvent } from "./voice-input/index.js";
+export type {
+  VoiceInputCapabilities,
+  VoiceInputErrorCode,
+  VoiceInputEvent,
+} from "./voice-input/index.js";
+export { resolveVoiceInputEarlyActionHint } from "./voice-input/index.js";
+// CUA 驱动服务描述符与纯控制器（浏览器安全；Node-only 实现不经此入口导出）。
+export * from "./cua-driver/index.js";
+export { IMiniSkydiveService } from "./miniskydive/contract.js";
+export type {
+  MiniSkydiveService,
+  IMiniSkydiveService as IMiniSkydiveServiceApi,
+} from "./miniskydive/index.js";
 export { IMcpSyncService } from "./mcp-sync/mcpSync.js";
 export { IPluginSyncService } from "./plugin-sync/pluginSync.js";
 export {
@@ -439,6 +451,7 @@ export { createHighspeedMockTransport } from "./highspeed/highspeedMockTransport
 
 export { IGenUiService } from "./gen-ui/contract.js";
 export type { GenUiPrepareParams } from "./gen-ui/contract.js";
+export { IImageGenerationService } from "./image-generation/contract.js";
 
 export { ITaskGroupService } from "#src/task-groups/contract.js";
 export type {

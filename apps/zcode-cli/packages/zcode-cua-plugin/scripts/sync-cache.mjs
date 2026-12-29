@@ -25,14 +25,14 @@ const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 const devPlugin = packageRoot;
 // Build artifacts that constitute an installed plugin in the cache.
+// 2026-12-27：旧官方 computer-use 插件退役，不再把 skills/docs 注入旧缓存目录；
+// 仅保留 deprecated 客户端脚本与 manifest 以兼容历史开发缓存。
 const ENTRIES = [
-  "skills",
-  "docs",
   "scripts/computer-use-client.mjs",
   ".zcode-plugin",
   "package.json",
   // CUA screenshot/zoom 的 sharp native closure 属于 CUA plugin 自身；同步开发缓存时
-  // 不能只复制 skill/docs，否则下一次 cache seed 会再次丢失原生依赖。
+  // 不能只复制客户端脚本，否则下一次 cache seed 会再次丢失原生依赖。
   "node_modules",
 ];
 

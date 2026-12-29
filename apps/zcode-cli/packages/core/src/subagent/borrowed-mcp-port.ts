@@ -21,6 +21,9 @@ export function createBorrowedSubagentMcpAccess(
   parentPort: McpPort,
   parentStartupSnapshot: McpConnectionSnapshot,
   scopedServerNames?: readonly string[],
+  // deniedServerNames 仅保留旧官方 computer-use MCP server 的历史兼容过滤；
+  // 新原生 CUA 工具（CuaApps/CuaOverlay/CuaTask）与 zcode-host 的 zcode_cua_* 不经过
+  // MCP 借用端口，子代理可直接调用（Spec §2.1）。
   deniedServerNames?: ReadonlySet<string>,
 ): BorrowedSubagentMcpAccess {
   const scope = scopedServerNames === undefined ? undefined : new Set(scopedServerNames);

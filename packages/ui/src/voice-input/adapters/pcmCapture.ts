@@ -69,11 +69,15 @@ export interface PcmCapture {
 }
 
 export async function startPcmCapture(handlers: {
-  /** chunk：100ms PCM16；peak：该块的峰值电平（满量程 1），用于音量点阵 */
+  /** chunk：PCM16（默认 100ms，横栏可传 30ms 对齐原版 mic.py）；peak：该块峰值电平（满量程 1） */
   onChunk: (chunk: Uint8Array, peak: number) => void;
   /** 录音中设备断开（音轨 ended） */
   onEnded: () => void;
+  /** 可选分块时长（ms），默认 100ms 不影响主输入框 */
+  chunkMs?: number;
 }): Promise<PcmCapture> {
+  const chunkSamples = Math.max(160, Math.round(((handlers.chunkMs ?? 100) * SAMPLE_RATE) / 1000));
+  const workletSource = WORKLET_SOURCE.replace(/\b1600\b/g, String(chunkSamples));
   // getUserMedia 的 DOMException 原样抛出，由调用方按 name 分类。
   const stream = await navigator.mediaDevices.getUserMedia({
     audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
@@ -89,7 +93,7 @@ export async function startPcmCapture(handlers: {
     void context.close().catch(() => undefined);
   };
   try {
-    const url = URL.createObjectURL(new Blob([WORKLET_SOURCE], { type: "text/javascript" }));
+    const url = URL.createObjectURL(new Blob([workletSource], { type: "text/javascript" }));
     try {
       await context.audioWorklet.addModule(url);
     } finally {

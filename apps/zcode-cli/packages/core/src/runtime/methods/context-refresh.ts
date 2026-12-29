@@ -139,7 +139,7 @@ function announcesEnvironment(contextResult: ContextBuildResult | undefined): bo
  * null 是没有设置；undefined 是不读或读取失败，只跳过本次公告，不影响本轮。
  * 返回的 promise 不会 reject（docs/i18n/agent-reply-language.md）。
  */
-async function readCurrentReplyLanguage(
+export async function readCurrentReplyLanguage(
   runtime: AgentRuntimeInternal,
   traceContext: TraceContext,
   signal?: AbortSignal,
@@ -298,6 +298,7 @@ function withDesktopContext(
     visualizationDirectory: _directory,
     desktopContext: _desktop,
     genUiReferenceDirectory: _reference,
+    cuaEnabled: _cuaEnabled,
     ...current
   } = snapshot;
   if (
@@ -311,6 +312,7 @@ function withDesktopContext(
   return {
     ...current,
     desktopContext: true,
+    cuaEnabled: runtime.config.cuaEnabled === true,
     ...(directory
       ? { visualizationDirectory: formatGenUiPathForPrompt(directory) }
       : {}),

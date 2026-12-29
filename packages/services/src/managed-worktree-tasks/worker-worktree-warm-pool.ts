@@ -1,7 +1,13 @@
 // Worker Warm 热槽位池与依赖准备（docs/specs/worker-optional-worktree-isolation.md §2.7）。
 // 只管理「空闲可复用」槽位（warmSlots，以规范化 worktreeRoot 为唯一键，杜绝同目录多份随机键）；
 // 活跃 Worker 记录、基线与 operationId 幂等由 worker-worktree-service.ts 独占持有。
-import { isSamePath } from "@zcode/shared/managed-worktree";
+import { readFile, realpath, stat } from "node:fs/promises";
+import { basename, dirname } from "node:path";
+import {
+  isPathInside,
+  isSamePath,
+  resolveManagedWorktreeSourcePath,
+} from "@zcode/shared/managed-worktree";
 import type { ManagedWorktreeWorkerSlot } from "@zcode/shared";
 import type {
   DependencyManagerKind,
@@ -378,4 +384,177 @@ export function createWorkerWarmPool(deps: {
       );
     },
   };
+}
+
+export function normalizeWorkerKeyPath(path: string): string {
+  return process.platform === "win32" ? path.toLowerCase() : path;
+}
+
+export function buildWorkerBatchBaselineKey(
+  workspaceKey: string,
+  sourceRoot: string,
+  checkoutRoot: string,
+  batchId: string,
+): string {
+  return `${workspaceKey}\u0000${normalizeWorkerKeyPath(sourceRoot)}\u0000${normalizeWorkerKeyPath(checkoutRoot)}\u0000${batchId}`;
+}
+
+function resolveWorkerDataBaseDir(
+  git: WorkerWorktreeGitOps,
+  dataBaseDirProvider?: () => string,
+): string | null {
+  if (dataBaseDirProvider) return dataBaseDirProvider();
+  const managedRoot = git.managedRoot();
+  if (basename(managedRoot) !== "worktrees") return null;
+  const zcodeDir = dirname(managedRoot);
+  if (basename(zcodeDir) !== ".zcode") return null;
+  return dirname(zcodeDir);
+}
+
+const TRUST_IDENTITY_FS = {
+  readFile: (path: string) => readFile(path, "utf8"),
+  realpath: (path: string) => realpath(path),
+  stat: async (path: string) => {
+    const info = await stat(path).catch(() => null);
+    return info ? { isFile: info.isFile(), isDirectory: info.isDirectory() } : null;
+  },
+};
+
+/**
+ * 修复原因：任务级 worktree 会话嵌套派发隔离 Worker 时，需要以该任务的 cwd 作为基线与 merge 目标，
+ * 但绝不能盲信调用方传入的任意 cwd。这里只允许：① 项目主目录内部；② 经 @zcode/shared/managed-worktree
+ * resolver 校验的受管 worktree 且反向链接回同一 sourceRoot；其余一律 fail-closed 拒绝。
+ */
+export async function resolveValidatedAcquireSource(
+  git: WorkerWorktreeGitOps,
+  workspacePath: string,
+  projectSource: NonNullable<Awaited<ReturnType<WorkerWorktreeGitOps["resolveSource"]>>>,
+  requestedCwd?: string,
+  dataBaseDirProvider?: () => string,
+): Promise<
+  | { ok: true; targetPath: string; source: typeof projectSource }
+  | { ok: false; code: string; detail: string }
+> {
+  if (!requestedCwd || isSamePath(requestedCwd, workspacePath)) {
+    return { ok: true, targetPath: workspacePath, source: projectSource };
+  }
+  const realCwd = await realpath(requestedCwd).catch(() => null);
+  if (!realCwd) {
+    return {
+      ok: false,
+      code: "invalid-cwd",
+      detail: "Session cwd does not exist or is inaccessible.",
+    };
+  }
+  const realProjectPath = await realpath(workspacePath).catch(() => null);
+  if (realProjectPath && isPathInside(realProjectPath, realCwd)) {
+    const insideSource = await git.resolveSource(realCwd);
+    if (!insideSource || !isSamePath(insideSource.sourceRoot, projectSource.sourceRoot)) {
+      return {
+        ok: false,
+        code: "invalid-cwd",
+        detail: "Session cwd does not belong to the project repository.",
+      };
+    }
+    return { ok: true, targetPath: realCwd, source: insideSource };
+  }
+  const dataBaseDir = resolveWorkerDataBaseDir(git, dataBaseDirProvider);
+  if (!dataBaseDir) {
+    return {
+      ok: false,
+      code: "invalid-cwd",
+      detail: "Managed worktree root could not be resolved to validate session cwd.",
+    };
+  }
+  const mappedSourcePath = await resolveManagedWorktreeSourcePath(
+    realCwd,
+    dataBaseDir,
+    TRUST_IDENTITY_FS,
+  ).catch(() => null);
+  if (!mappedSourcePath) {
+    return {
+      ok: false,
+      code: "invalid-cwd",
+      detail: "Session cwd is outside the project workspace and is not a valid managed worktree.",
+    };
+  }
+  const [mappedSource, candidateSource] = await Promise.all([
+    git.resolveSource(mappedSourcePath),
+    git.resolveSource(realCwd),
+  ]);
+  if (
+    !mappedSource ||
+    !candidateSource ||
+    !isSamePath(mappedSource.sourceRoot, projectSource.sourceRoot) ||
+    !isSamePath(candidateSource.sourceRoot, projectSource.sourceRoot)
+  ) {
+    return {
+      ok: false,
+      code: "invalid-cwd",
+      detail: "Managed worktree cwd does not map back to the project repository.",
+    };
+  }
+  return { ok: true, targetPath: realCwd, source: candidateSource };
+}
+
+export interface WorkerConflictBudget {
+  mainTreeOid: string;
+  conflictKey: string;
+  conflictCount: number;
+  extraGrants: number;
+}
+
+/** 计算冲突自动返工额度：主工作区树 OID 或冲突路径变化视为新事件并重置为 1 轮。 */
+export function computeNextWorkerConflictBudget(
+  prev: WorkerConflictBudget | undefined,
+  mainTreeOid: string,
+  conflictPaths: readonly string[],
+  userAuthorizedRework?: boolean,
+): { nextBudget: WorkerConflictBudget; reworkRoundsUsed: number; autoReworkAvailable: boolean } {
+  const conflictKey = [...conflictPaths].sort().join("\u0000");
+  const nextBudget =
+    !prev || prev.mainTreeOid !== mainTreeOid || prev.conflictKey !== conflictKey
+      ? { mainTreeOid, conflictKey, conflictCount: 1, extraGrants: 0 }
+      : { ...prev, conflictCount: prev.conflictCount + 1 };
+  if (userAuthorizedRework) nextBudget.extraGrants += 1;
+  const reworkRoundsUsed = nextBudget.conflictCount - 1;
+  const autoReworkAvailable = reworkRoundsUsed < 1 + nextBudget.extraGrants;
+  return { nextBudget, reworkRoundsUsed, autoReworkAvailable };
+}
+
+/** 合入/丢弃前确认工作树内无占用终端且驻留会话与子进程均已释放；验证失败一律 fail-closed。 */
+export async function releaseWorkerSessionsUnder(
+  worktreeRoot: string,
+  hasTerminalsUnder?: (path: string) => Promise<boolean>,
+  releaseSessionsUnder?: (directory: string) => Promise<{ released: string[]; busy: string[] }>,
+): Promise<{ busy: string[]; error?: string }> {
+  if (hasTerminalsUnder && (await hasTerminalsUnder(worktreeRoot))) {
+    return { busy: ["terminal"], error: "Close the terminals running in this Worker worktree first." };
+  }
+  if (!releaseSessionsUnder) return { busy: [] };
+  try {
+    const result = await releaseSessionsUnder(worktreeRoot);
+    if (result.busy.length > 0) {
+      return {
+        busy: result.busy,
+        error: `Worker sessions are still active: ${result.busy.join(", ")}`,
+      };
+    }
+    return { busy: [] };
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    return { busy: ["release-unverified"], error: detail };
+  }
+}
+
+export function isSameWorkerTarget(
+  record: { sessionId: string; agentId: string; executionId: string; workspaceKey: string },
+  input: { sessionId: string; agentId: string; executionId: string; workspaceKey?: string },
+): boolean {
+  return (
+    record.sessionId === input.sessionId &&
+    record.agentId === input.agentId &&
+    record.executionId === input.executionId &&
+    (!input.workspaceKey || record.workspaceKey === input.workspaceKey)
+  );
 }

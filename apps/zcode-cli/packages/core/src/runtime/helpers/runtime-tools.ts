@@ -277,6 +277,13 @@ function registerRuntimeBuiltInTools(runtime: AgentRuntimeInternal, deps: AgentR
     includeNodeRepl: nodeReplEnabled,
     includeBrowserUse: browserUseEnabled,
     includeGenUiInspect: Boolean(resolveGenUiOutputDirectory(runtime) && deps.genUiInspectPort),
+    // 原生图片生成/按需验图：仅协议 Host 注入端口且非只读核对/派生子会话时注册。
+    includeImageGeneration:
+      Boolean(deps.imageGenerationPort) &&
+      runtime.config.readOnlyVerify !== true &&
+      runtime.config.taskType !== "subagent_child" &&
+      runtime.config.taskType !== "workflow_child" &&
+      runtime.config.taskType !== "nested_workflow_child",
     embeddedSearchEnabled: resolveRuntimeEmbeddedSearchEnabled(runtime),
     allowedTools: resolveBuiltInToolAllowlist(runtime.config),
     // workflow_child 的结构性禁用（CreateWorkflow/SaveWorkflow 因 alwaysAsk 隐形挂起；
@@ -436,7 +443,13 @@ function createRuntimeToolExecutor(
     },
     executionPort: deps.executionPort,
     browserControlPort: browserUseEnabled ? deps.browserControlPort : undefined,
+    cuaPort: deps.cuaPort,
+    cuaEnabled: runtime.config.cuaEnabled === true,
     genUiInspectPort: resolveGenUiOutputDirectory(runtime) ? deps.genUiInspectPort : undefined,
+    imageGenerationPort:
+      deps.imageGenerationPort && runtime.config.readOnlyVerify !== true
+        ? deps.imageGenerationPort
+        : undefined,
     browserDocumentationRoot: browserUseEnabled
       ? runtime.config.runtimeFeatures?.browserDocumentationRoot
       : undefined,

@@ -2,7 +2,6 @@ import { createHash } from "node:crypto";
 import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { join, relative, resolve, sep } from "node:path";
-import { CUA_SEA_TARGETS, collectCuaRuntimeFiles } from "./sea-cua-runtime-assets.mjs";
 
 export const seaOfficialPluginAssetPrefix = "zcode-official-plugins/";
 export const seaOfficialPluginManifestAssetKey = `${seaOfficialPluginAssetPrefix}manifest.json`;
@@ -77,8 +76,8 @@ export const officialSeaPlugins = [
     version: "0.1.2",
   },
   {
-    // node_repl 宿主：Browser Use 与 Computer Use 共用的运行时产物，自己不是面向用户的插件
-    // （无 skill、无市场 listing）。它必须始终随发布物嵌入，否则任一能力启用时都没有宿主可跑。
+    // node_repl 宿主：Browser Use 专用的运行时产物，自己不是面向用户的插件
+    // （无 skill、无市场 listing）。它必须始终随发布物嵌入，否则 Browser Use 启用时没有宿主可跑。
     marketplace: "zcode-plugins-official",
     name: "node-repl-host",
     packageName: "@zcode/node-repl-host",
@@ -229,7 +228,7 @@ export const officialSeaPlugins = [
     requiresRuntime: false,
     requiredSeedPaths: ["skills/zcode-configuration-guide/SKILL.md"],
     rootPath: join("packages", "zcode-guide-plugin"),
-    version: "0.3.0",
+    version: "0.3.1",
   },
   {
     // skill + start.sh 模板 + 零依赖的 zcode-site CLI，加上 Sites 面板（dist/ 下的 MCP server 与页面，
@@ -284,23 +283,8 @@ export const officialSeaPlugins = [
     rootPath: join("packages", "design-plugin"),
     version: "0.8.0",
   },
-  {
-    // 只在 darwin / win SEA 内置：进程内 broker 需要随插件 seed 的 ax_native.node 与 sharp 运行时，
-    // 见 apps/zcode-cli/docs/design/v2/cua-standalone-in-process-broker.md「发布物（SEA）」。
-    collectRuntimeFiles: collectCuaRuntimeFiles,
-    marketplace: "zcode-plugins-official",
-    name: "computer-use",
-    packageName: "@zcode/zcode-cua-plugin",
-    requiredSeedPaths: [
-      "docs/computer-use.md",
-      "scripts/computer-use-client.mjs",
-      "skills/computer-use/SKILL.md",
-    ],
-    requiresRuntime: false,
-    rootPath: join("packages", "zcode-cua-plugin"),
-    targets: CUA_SEA_TARGETS,
-    version: "0.6.6",
-  },
+  // 2026-12-27：旧官方 computer-use 插件退役，不再进入 SEA 资源清单；
+  // packages/zcode-cua-plugin 仅保留 deprecated 兼容目录，不参与 seed/注入。
   // superpowers 已从内置插件下线，改走 UI 推荐区按需安装；这里不再打入 SEA 资源清单。
 ];
 

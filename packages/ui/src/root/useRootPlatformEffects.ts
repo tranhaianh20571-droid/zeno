@@ -352,6 +352,57 @@ export function useRootPlatformEffects({
     tabs,
   ]);
 
+  // 小浮窗「在主窗口展开」：独立订阅，避免把平台事件混入上方大 effect 的依赖表。
+  useEffect(() => {
+    if (!platform.onFocusTask) return;
+    return platform.onFocusTask((request) => {
+      logger.info("[Root] onFocusTask:", request.taskId);
+      // 优先按主窗已知 workspace 定位同一会话；缺省回退到全局反查。
+      if (request.workspacePath) {
+        activateTabByPath(
+          request.workspacePath,
+          request.workspaceIdentity
+            ? { workspaceIdentity: request.workspaceIdentity }
+            : undefined,
+        );
+        const sessionStore = useZCodeSessionStore.getState();
+        sessionStore.setActiveTaskId(
+          request.workspacePath,
+          request.taskId,
+          request.workspaceIdentity,
+        );
+        sessionStore.requestTimelineBottom(
+          request.workspacePath,
+          request.taskId,
+          request.workspaceIdentity,
+        );
+        return;
+      }
+      const workspaces = useZCodeSessionStore.getState().workspaces;
+      for (const [workspacePath, workspaceState] of Object.entries(workspaces)) {
+        const taskMeta = workspaceState.taskListCache?.find(
+          (task) => task.taskId === request.taskId,
+        );
+        const hasTask = workspaceState.activeTaskId === request.taskId || Boolean(taskMeta);
+        if (hasTask) {
+          const targetWorkspacePath = taskMeta?.workspacePath ?? workspacePath;
+          const targetWorkspaceIdentity = taskMeta?.workspaceIdentity;
+          activateTabByPath(
+            targetWorkspacePath,
+            targetWorkspaceIdentity
+              ? { workspaceIdentity: targetWorkspaceIdentity }
+              : undefined,
+          );
+          useZCodeSessionStore
+            .getState()
+            .setActiveTaskId(targetWorkspacePath, request.taskId, targetWorkspaceIdentity);
+          return;
+        }
+      }
+      logger.warn("[Root] onFocusTask: task not found in any workspace:", request.taskId);
+    });
+  }, [activateTabByPath, platform]);
+
   useEffect(() => {
     const pending = pendingShareImportRef.current;
     if (!pending || !baseServices || activeShareImportRef.current || importOperationRef.current) {

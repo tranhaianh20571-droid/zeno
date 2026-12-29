@@ -9,13 +9,23 @@ import {
   resolveAntigravityProfileManagedDir,
 } from "./profile-isolation.js";
 
-/** Antigravity built-ins incompatible with the ZCode host (browser/CUA/guide). */
+/**
+ * Antigravity / ZCode 技能排除清单：
+ * - 排除 Antigravity 自身与 Zeno 宿主冲突的内建技能（antigravity-guide / learn / agy-customizations / migrate-workflows 等）；
+ * - 排除仅适用于原生 `node_repl` (`agent.browsers`) 的 Browser Use 技能（control-browser / control-browser-compact / web-gui-tester）
+ *   与原生动态工作流技能（dynamic-workflows），避免它们与 `zcode_browser_*` 契约及 `tool-boundary.ts` 封禁表打架；
+ * - 2026-12-29：放行 `computer-use`（新 `bundled-skills/skills/computer-use/SKILL.md` 对应 `cua_driver` MCP，
+ *   与 `system-prompt-append.ts` 中的 "Load the computer-use skill" 保持一致），仍排除旧名称 `computer_use` / `cua` / `zcode-cua`。
+ */
 export const ANTIGRAVITY_INCOMPATIBLE_BUILTIN_SKILL_EXCLUDES = [
   "antigravity-guide",
   "learn",
   "browser",
   "browser-use",
-  "computer-use",
+  "control-browser",
+  "control-browser-compact",
+  "web-gui-tester",
+  "dynamic-workflows",
   "computer_use",
   "cua",
   "zcode-cua",

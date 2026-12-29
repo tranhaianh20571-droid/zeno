@@ -421,14 +421,17 @@ export async function queryAppUsage(
   const models = db
     .prepare(
       `select
+         provider_id as providerId,
          model_id as modelId,
          coalesce(sum(computed_total_tokens), 0) as totalTokens,
          coalesce(sum(input_tokens), 0) as inputTokens,
          coalesce(sum(output_tokens), 0) as outputTokens,
+         coalesce(sum(cache_creation_input_tokens), 0) as cacheCreationTokens,
+         coalesce(sum(cache_read_input_tokens), 0) as cacheReadTokens,
          count(*) as requestCount
        from model_usage
        where started_at >= ? and started_at <= ?
-       group by model_id
+       group by provider_id, model_id
        order by totalTokens desc`,
     )
     .all(since, until) as unknown as AppUsageModelRow[];
@@ -511,11 +514,16 @@ export async function queryAppUsage(
     .prepare(
       `select
          cast((started_at + ?) / ? as integer) as dayIndex,
+         provider_id as providerId,
          model_id as modelId,
-         coalesce(sum(computed_total_tokens), 0) as totalTokens
+         coalesce(sum(computed_total_tokens), 0) as totalTokens,
+         coalesce(sum(input_tokens), 0) as inputTokens,
+         coalesce(sum(cache_creation_input_tokens), 0) as cacheCreationTokens,
+         coalesce(sum(cache_read_input_tokens), 0) as cacheReadTokens,
+         count(*) as requestCount
        from model_usage
        where started_at >= ? and started_at <= ?
-       group by dayIndex, model_id`,
+       group by dayIndex, provider_id, model_id`,
     )
     .all(tzOffsetMs, DAY_MS, since, until) as unknown as AppUsageDayModelRow[];
 
@@ -544,10 +552,13 @@ export async function queryAppUsage(
       toolErrorCount: Number(toolTotals.toolErrorCount ?? 0),
     },
     models: models.map((m) => ({
+      providerId: m.providerId ?? null,
       modelId: m.modelId ?? null,
       totalTokens: Number(m.totalTokens),
       inputTokens: Number(m.inputTokens),
       outputTokens: Number(m.outputTokens),
+      cacheCreationTokens: Number(m.cacheCreationTokens ?? 0),
+      cacheReadTokens: Number(m.cacheReadTokens ?? 0),
       requestCount: Number(m.requestCount),
     })),
     tools: tools.map((t) => ({
@@ -559,8 +570,13 @@ export async function queryAppUsage(
     days: [...dayMap.values()].sort((a, b) => a.dayIndex - b.dayIndex),
     dayModels: dayModels.map((d) => ({
       dayIndex: Number(d.dayIndex),
+      providerId: d.providerId ?? null,
       modelId: d.modelId ?? null,
       totalTokens: Number(d.totalTokens),
+      inputTokens: Number(d.inputTokens ?? 0),
+      cacheCreationTokens: Number(d.cacheCreationTokens ?? 0),
+      cacheReadTokens: Number(d.cacheReadTokens ?? 0),
+      requestCount: Number(d.requestCount ?? 0),
     })),
   };
 }

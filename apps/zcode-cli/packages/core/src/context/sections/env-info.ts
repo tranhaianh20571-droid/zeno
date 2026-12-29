@@ -52,6 +52,8 @@ export type EnvironmentSnapshot = Pick<EnvInfo, "cwd" | "platform" | "shell" | "
   desktopContext?: boolean;
   /** 已打包参考文档目录（只用于 Desktop 静态契约中的按需阅读指针）。旧元数据没有这个字段。 */
   genUiReferenceDirectory?: string;
+  /** 工单 02：CUA 总开关门控；缺省按开启处理（旧快照兼容）。 */
+  cuaEnabled?: boolean;
 };
 
 export interface EnvironmentAnnouncement {
@@ -100,6 +102,7 @@ export function parseEnvironmentAnnouncement(value: unknown): EnvironmentAnnounc
     visualizationDirectory,
     desktopContext,
     genUiReferenceDirectory,
+    cuaEnabled,
   } = snapshot as Record<string, unknown>;
   if (
     typeof cwd !== "string" ||
@@ -117,6 +120,7 @@ export function parseEnvironmentAnnouncement(value: unknown): EnvironmentAnnounc
   if (visualizationDirectory !== undefined && typeof visualizationDirectory !== "string")
     return undefined;
   if (desktopContext !== undefined && typeof desktopContext !== "boolean") return undefined;
+  if (cuaEnabled !== undefined && typeof cuaEnabled !== "boolean") return undefined;
   if (genUiReferenceDirectory !== undefined && typeof genUiReferenceDirectory !== "string")
     return undefined;
   return {
@@ -130,6 +134,7 @@ export function parseEnvironmentAnnouncement(value: unknown): EnvironmentAnnounc
       additionalWorkingDirectories: [...additionalWorkingDirectories],
       ...(visualizationDirectory === undefined ? {} : { visualizationDirectory }),
       ...(desktopContext === undefined ? {} : { desktopContext }),
+      ...(cuaEnabled === undefined ? {} : { cuaEnabled }),
       ...(genUiReferenceDirectory === undefined ? {} : { genUiReferenceDirectory }),
     },
   };
@@ -206,6 +211,7 @@ function desktopContextText(snapshot: EnvironmentSnapshot): string | undefined {
     ? buildDesktopContextContent(
         Boolean(snapshot.visualizationDirectory),
         snapshot.genUiReferenceDirectory,
+        snapshot.cuaEnabled !== false,
       )
     : undefined;
 }

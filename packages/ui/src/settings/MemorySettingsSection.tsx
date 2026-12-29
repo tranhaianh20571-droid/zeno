@@ -133,6 +133,7 @@ type ClaudeMemMemoryService = Pick<
   | "uninstallClaudeMem"
   | "checkClaudeMemHealth"
   | "diagnoseClaudeMem"
+  | "prepareClaudeMemSemanticIndex"
   | "listClaudeMemProjects"
   | "searchClaudeMemObservations"
   | "getClaudeMemObservation"
@@ -192,6 +193,8 @@ function MemoryDeviceSettings({
   const canPruneStorage = typeof memoryService.pruneClaudeMemStorage === "function";
   const canClearProject = typeof memoryService.clearClaudeMemProject === "function";
   const canDiagnose = typeof memoryService.diagnoseClaudeMem === "function";
+  const canPrepareSemanticIndex =
+    typeof memoryService.prepareClaudeMemSemanticIndex === "function";
   const canViewLocalMemories = isDesktop && isLocal;
 
   const refreshStatus = useCallback(async () => {
@@ -340,6 +343,13 @@ function MemoryDeviceSettings({
     return result ?? null;
   }, [memoryService, refreshStatus]);
 
+  const onPrepareSemanticIndex = useCallback(async () => {
+    setSaveError(null);
+    const next = await memoryService.prepareClaudeMemSemanticIndex?.();
+    if (next) setStatus(next);
+    await refreshStatus();
+  }, [memoryService, refreshStatus]);
+
   const onUpgradeBun = useCallback(async () => {
     setSaveError(null);
     const next = await memoryService.upgradeClaudeMemBun?.();
@@ -433,6 +443,18 @@ function MemoryDeviceSettings({
       await persistClaudeMemDrawerToggle({
         memoryService,
         kind: "searchByMeaning",
+        enabled,
+        refreshStatus,
+      });
+    },
+    [memoryService, refreshStatus],
+  );
+
+  const onToggleSemanticInject = useCallback(
+    async (enabled: boolean) => {
+      await persistClaudeMemDrawerToggle({
+        memoryService,
+        kind: "semanticInjectEnabled",
         enabled,
         refreshStatus,
       });
@@ -645,6 +667,8 @@ function MemoryDeviceSettings({
           onRerunSetup={onRerunSetup}
           onUpdateObserverModel={onUpdateObserverModel}
           onToggleSearchByMeaning={onToggleSearchByMeaning}
+          onToggleSemanticInject={onToggleSemanticInject}
+          onPrepareSemanticIndex={canPrepareSemanticIndex ? onPrepareSemanticIndex : undefined}
           onToggleRedact={onToggleRedact}
           onToggleRulesInject={onToggleRulesInject}
           onToggleAutoUpdate={onToggleAutoUpdate}

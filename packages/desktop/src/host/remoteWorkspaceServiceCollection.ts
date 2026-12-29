@@ -2,6 +2,7 @@ import {
   ServiceCollection,
   IFileService,
   IGenUiService,
+  IImageGenerationService,
   IMediaPreviewService,
   IGitService,
   IGitCheckpointService,
@@ -68,6 +69,7 @@ import {
 export const REMOTE_WORKSPACE_RPC_REGISTRATIONS = [
   ["fileService", IFileService],
   ["genUiService", IGenUiService],
+  ["imageGenerationService", IImageGenerationService],
   ["mediaPreviewService", IMediaPreviewService],
   ["gitService", IGitService],
   ["gitCheckpointService", IGitCheckpointService],
@@ -195,6 +197,12 @@ export function createServerRemoteWorkspaceServiceCollection(params: {
     // 根因：客户端已有 gen-ui 代理，但 Host 漏转发使远端读取成为 Unknown channel。
     // 复用 Source 的读取与输出目录校验；桌面状态/沙箱仍由 base services 提供。
     .register(IGenUiService, params.connectionServices.genUiService)
+    // 生图配置、API Key 与图库统一复用桌面本机唯一实例，避免 SSH/WSL 远端重复配置或落盘密钥。
+    .register(
+      IImageGenerationService,
+      params.sourceServices?.getOptional(IImageGenerationService) ??
+        params.connectionServices.imageGenerationService,
+    )
     .register(IMediaPreviewService, params.connectionServices.mediaPreviewService)
     .register(IGitService, params.connectionServices.gitService)
     .register(IGitCheckpointService, params.connectionServices.gitCheckpointService)

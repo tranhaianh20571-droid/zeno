@@ -12,7 +12,6 @@ import {
   type TraceContext,
 } from "@zcode/contracts";
 import type { McpTelemetryTracker } from "@zcode/adapters";
-import type { EntryDeciderPort } from "@zcode/contracts";
 import type { ProviderRegistryModelSource } from "../app/provider-registry-model-runtime.js";
 import type { SessionDataFilesPort } from "@zcode/adapters/storage";
 import type { WorkspaceHookPolicyProvider } from "@zcode/core";
@@ -22,7 +21,6 @@ import {
   type AppToolSearchMode,
   type DefaultGovernanceMode,
   type DefaultPermissionMode,
-  type EntryDeciderSettings,
   type ZCodeAutomationBotDeliveryTarget,
   type ZCodeDeliveryKind,
   type ModelSelection,
@@ -78,10 +76,8 @@ export interface ZCodeProtocolAgentDependencies {
   syncAccountProviderConfig?: (snapshot: AccountProviderConfigSnapshot) => Promise<boolean>;
   /** 连接测试前主动重读当前进程的 Config Source 并等待 Registry 发布。 */
   refreshProviderRegistry?: (reason: string) => Promise<void>;
-  /** Ticket 05 Pass 5A-2：Decider 凭据/端点解析所用的进程 Provider Registry 只读来源。 */
+  /** 进程 Provider Registry 只读来源。 */
   providerRegistry?: ProviderRegistryModelSource;
-  /** Ticket 05 Pass 5A-2：测试/嵌入宿主注入 Decider 端口；缺省按 Provider Registry 构造 HTTP 适配器。 */
-  entryDeciderPort?: EntryDeciderPort;
 }
 
 export type ZCodeProtocolAgentResolvedDependencies = ZCodeProtocolAgentDependencies & {
@@ -108,12 +104,10 @@ export interface ZCodeProtocolSessionRecord {
   nativeSearchEnhancementsEnabled: boolean;
   defaultPermissionMode?: DefaultPermissionMode;
   defaultGovernanceMode?: DefaultGovernanceMode;
-  /** Ticket 05 Pass 5A-2：入口单次 Decider 配置（会话创建/冷恢复时由 Host 偏好物化）。 */
-  entryDecider?: EntryDeciderSettings;
+  /** 工单 02：CUA 唯一总开关（cuaEnabled）；创建或冷恢复时从 Host 偏好物化，fork/side 继承父记录。 */
+  cuaEnabled?: boolean;
   /** Ticket 05 Pass 5A-3a/3c：长耗时工具精准取消偏好（默认 false，仅 true 启用）。运行期每次 steerWorker 经 Host 实时读取 user-execution 偏好，不以此物化值覆盖；本字段仅在旧 Host 或缺读取回调时作为回退。 */
   workerToolCancellationEnabled?: boolean;
-  /** 多路并发写仓默认使用受管 Worktree 隔离（票 06）；默认 false，仅批量 ≥2 个可写 Worker 时自动附加 isolation。 */
-  workerDefaultWorktreeIsolation?: boolean;
   /** Ticket 05 Pass 5A-2：selection_side_chat 只读核对旁路强制只读标记；入口门控 0 次调用。 */
   readOnlyVerify?: boolean;
   toolSearchMode: AppToolSearchMode;
@@ -210,6 +204,11 @@ export interface ZCodeProtocolAgentServerContext {
   /** 仅覆盖异步创建窗口，结束即释放；输入命令仍由 CommandInbox 排队。 */
   sessionCreationIds?: Set<string>;
   notify(notification: ZCodeProtocolNotification): void;
+  /**
+   * Host → agent 增量生图进度监听器表（interaction/imageGenerateProgress）。
+   * key 为 requestId，value 为该批次内注册的监听器集合；broker 开始批次时登记、结束时注销。
+   */
+  imageGenerateProgressListeners?: Map<string, Set<(index: number, item: unknown) => void>>;
   requestClient<T>(
     method: ZCodeProtocolMethod,
     params: unknown,

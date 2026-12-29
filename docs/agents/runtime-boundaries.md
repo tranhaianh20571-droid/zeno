@@ -7,6 +7,7 @@
 - App 通过子进程 stdio 与 Agent 通信，协议为 `@zcode/protocol`。
 - Main 只负责窗口/native dialog、进程 fork、广播中转、日志接收，以及远控鉴权/配对/心跳、payload 透传和 host attachment 调度；session/task、stream、queue、snapshot 业务状态保留在业务 owner。
 - 每个 BrowserWindow 有且只有一个 window-scoped Local Host，通过 MessagePort 直连 renderer。同一窗口的多个本地 workspace tab 共用该 Host，服务按 workspaceKey 隔离；不要把 workspace service scope 变成独立 Host 进程。
+- 辅助窗口（后台小浮窗 `zcodeMiniWindow`、单屏画笔窗口等）不拥有独立 Host / CLI 进程，只通过 `HostMessageTypes.AttachServicePort` 作为主窗口 Host 的附加 renderer attachment（独立 attachmentId、`clientMode: "desktop-continuous"`、`scope: { kind: "local" }`）共享主窗口 Host 的 session/queue/broadcast 投影；每个主 BrowserWindow 仍只有一个 window-scoped Local Host。主窗关闭时先关闭并 detach 辅助窗口 attachment；主窗最小化/隐藏/reload 时 Host 存活，辅助窗口继续可用；应用退出统一销毁。
 - Local Host 通过 `createLocalServices({ parentPort })` 承载 file/system/terminal/setting/credential/broadcast。Agent 选择统一由 ProcessManager 管理：本地无项目 workspace 共用 chat CLI，项目与远端继续独立；workspaceKey 仍用于业务隔离。活跃归属固定到进程退出，详见[共享 CLI](../shared-task-cli.md)。
 - SSH/WSL/Docker/Server 工作区由同一 Local Host 的 `RemoteConnectionRegistry` 创建或复用连接，作为逻辑 tab/session 打开；不创建独立 Desktop Remote Host，broadcast 仍属桌面本地行为。
 - 手机 `/remote` 通过 shared-host attachment 连接桌面已有 local host 或 remote workspace session host。为手机另建独立 runtime、local host 或 SSH/WSL/Docker session 属于架构变化，需先沟通、更新架构文档并完成桌面/手机回归。

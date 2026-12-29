@@ -1240,7 +1240,13 @@ export async function setupComputerUseRuntime({ globals }) {
       if (typeof bridge.documentationRoot !== "string") {
         throw new Error("Computer Use documentation is unavailable");
       }
-      return await readFile(join(bridge.documentationRoot, "computer-use.md"), "utf8");
+      // 2026-12-27：旧官方 computer-use 文档已退役，新会话不再注入 ZCODE_CUA_PLUGIN_ROOT，
+      // 旧宿主下该文件不存在时给出明确不可用错误，而不是把旧引导重新送回模型。
+      try {
+        return await readFile(join(bridge.documentationRoot, "computer-use.md"), "utf8");
+      } catch {
+        throw new Error("Computer Use documentation is unavailable");
+      }
     },
   });
 

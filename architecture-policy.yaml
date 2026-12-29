@@ -3003,8 +3003,11 @@ exceptions:
       - packages/shared/src/claudeMemConfigCleanup.ts
       - packages/services/src/memory/claudeMemCommandRuntime.ts
       - packages/services/src/memory/claudeMemConfig.ts
+      - packages/services/src/memory/claudeMemPluginUpdateController.ts
       - packages/services/src/memory/claudeMemService.ts
+      - packages/services/src/memory/claudeMemServiceHelpers.ts
       - packages/services/src/memory/claudeMemSqlite.ts
+      - packages/services/src/memory/claudeMemSqliteRows.ts
       - packages/services/src/memory/claudeMemWorkerClient.ts
       - packages/services/src/memory/claudeMemWorkerData.ts
       - packages/ui/src/settings/ClaudeMemMemoryBrowser.tsx
@@ -3086,3 +3089,246 @@ exceptions:
       - packages/ui/src/settings/model-provider-section/AntigravityRuntimeVersionBar.tsx
       - packages/ui/src/settings/model-provider-section/useAntigravityRuntimeUpgrade.ts
     reason: Antigravity 配额矩阵、套餐徽章与运行时一键升级（docs/specs/antigravity-zero-form-oauth.md §8–9、工单 intent-worker-and-antigravity-polish 03）：版本检测/流式原子替换升级/旧版本清扫与停止托管 agy 空闲进程拆分为纯 Node 模块（不引 undici），避免既有 runtime-discovery.ts 超 800 行；与既有 antigravity-* 文件同处未受管根目录旁侧，接管整个 legacy 根不在本次范围。
+  - id: cua-redesign-01-new-files
+    rule: unmanaged-new-file
+    paths:
+      - packages/shared/src/cuaDriver.ts
+      - packages/services/src/cua-driver/**
+      - packages/desktop/src/main/cuaDriverProcessManager.ts
+      - packages/ui/src/settings/ComputerUseAdvancedSection.tsx
+      - apps/zcode-cli/packages/bootstrap/src/zcode-protocol-v4/commands/explicitWorkerRouter.ts
+    reason: CUA 重设计工单 01（docs/issues/cua-redesign/01-cua-driver-host-service-and-lease.md）在未受管根目录新增共享 CUA 协议 Schema、Host cua-driver 服务与纯控制器、Desktop Main 机器级守护进程管理器、设置页高级设置组件（避免 ComputerUseSection 超 800 行）以及入口确定性显式 Worker 路由器（替代已删除的 entryDecider 猜路由）；均与既有职责目录并列，不改变模块边界，接管整个 legacy 根不在本次范围。
+  - id: cua-redesign-02-new-files
+    rule: unmanaged-new-file
+    paths:
+      - apps/zcode-cli/packages/adapters/src/antigravity/zcode-host-cua-tools.ts
+      - apps/zcode-cli/packages/bootstrap/src/zcode-protocol/cua-broker.ts
+      - apps/zcode-cli/packages/contracts/src/interfaces/cua.port.ts
+      - apps/zcode-cli/packages/core/src/runtime/methods/cua-model.ts
+      - apps/zcode-cli/packages/core/src/tool/handlers/cua.ts
+    reason: CUA 重设计工单 02（docs/issues/cua-redesign/02-cua-tools-dual-engine-and-governance.md）在未受管根目录新增 Antigravity zcode-host CUA 工具、CLI 反向 RPC broker 与 CuaModelPort 适配器、CuaPort 契约与原生 CUA 3 工具 handler（旧 packages/services/src/cua-brain 与 cuaTransparentOverlay 等已物理删除）；均与既有职责目录并列，不改变模块边界，接管整个 legacy 根不在本次范围。
+  - id: cua-redesign-04-new-files
+    rule: unmanaged-new-file
+    paths:
+      - packages/ui/src/screen-ink/**
+      - packages/desktop/src/main/screenInkOverlay.ts
+      - packages/desktop/src/main/screenInkOverlayTypes.ts
+      - packages/desktop/src/main/screenInkOverlayOperations.ts
+      - packages/desktop/src/renderer/src/screen-ink-overlay.tsx
+      - packages/desktop/src/renderer/src/ScreenInkOverlayWindowApp.tsx
+      - packages/desktop/src/renderer/src/ScreenInkOverlayVoiceButton.tsx
+      - packages/desktop/src/renderer/src/screenInkOverlayBridge.ts
+      - packages/desktop/src/renderer/screen-ink/**
+    reason: CUA 重设计工单 04（docs/issues/cua-redesign/04-single-screen-user-ink-labels-and-pluggable-voice.md）在未受管 ui 根新增独立单屏画笔纯模块与组件（packages/ui/src/screen-ink，含 perfect-freehand 笔迹/旁注标签/调色浮窗/合图/<screen_annotation> 构造器/目标路由胶囊，内部仅依赖 React、lucide-react、perfect-freehand 与既有 UI 基础组件）；不改变模块边界，接管整个 legacy ui 根不在本次范围。
+  - id: cua-redesign-05-mini-window-new-files
+    rule: unmanaged-new-file
+    paths:
+      - packages/desktop/src/main/zcodeMiniWindow.ts
+      - packages/desktop/src/main/zcodeMiniWindowController.ts
+      - packages/desktop/src/main/zcodeMiniWindowGeometry.ts
+      - packages/desktop/src/main/zcodeMiniWindowHostAttachment.ts
+      - packages/desktop/src/main/zcodeMiniWindowIpc.ts
+      - packages/desktop/src/main/zcodeMiniWindowShortcut.ts
+      - packages/desktop/src/main/zcodeMiniWindowTypes.ts
+      - packages/desktop/src/main/zcodeMiniWindowWindowOptions.ts
+      - packages/desktop/src/renderer/mini/**
+      - packages/desktop/src/renderer/src/mini/**
+      - packages/ui/src/mini-window/**
+    reason: CUA 重设计工单 05 前置 Track G 与 Track H 集成（docs/issues/cua-redesign/05-zcode-background-resizable-mini-window.md §1–2、Spec §2.7）在未受管 desktop/ui 根新增后台小浮窗纯窗口控制器（zcodeMiniWindow*.ts，全依赖注入、不 import main/index）、小浮窗 Main 侧纯 IPC/联动适配器（zcodeMiniWindowIpc.ts：sender 校验、后台回复 reveal 与展开主窗）与小浮窗紧凑视图 UI（packages/ui/src/mini-window，与 Track E 的 screen-ink 并列）及 renderer 入口；均与既有职责目录/模块并列，不改变模块边界，接管整个 legacy desktop/ui 根不在本次范围。
+  - id: cua-local-runtime-new-files
+    rule: unmanaged-new-file
+    paths:
+      - packages/desktop/src/main/cuaToolInstaller.ts
+      - packages/desktop/src/main/localSenseVoiceProcessManager.ts
+      - packages/desktop/src/main/localSenseVoiceBridge.ts
+    reason: CUA 实机一键就绪、原生离线 SenseVoice 守护与实时画笔闭环（docs/specs/cua-local-runtime-and-realtime-voice-ink.md、docs/issues/cua-local-runtime/01–03）在未受管 desktop 根新增统一按需工具安装器（cuaToolInstaller.ts，注册纯 MIT cua-driver 与 Track B sensevoice manifest）、机器级本地离线 SenseVoice 守护进程单例管理器（localSenseVoiceProcessManager.ts）及 127.0.0.1 sherpa-onnx v2.0.4 WS 协议桥（localSenseVoiceBridge.ts）；均与既有 cuaDriverProcessManager.ts 同处 packages/desktop/src/main，不改变模块边界，接管整个 legacy desktop 根不在本次范围。
+  - id: miniskydive-desktop-agent-new-files
+    rule: unmanaged-new-file
+    paths:
+      - packages/services/src/miniskydive/**
+      - packages/desktop/src/main/miniSkydiveProcessManager.ts
+      - packages/desktop/src/main/miniSkydiveFeedbackBar.ts
+      - packages/desktop/src/renderer/miniskydive/**
+      - packages/ui/src/settings/ScreenInkSettingsSection.tsx
+    reason: MiniSkydive 桌面控制直连与独立画笔方案（docs/specs/miniskydive-desktop-agent-and-standalone-ink.md）在未受管根目录新增 Host MiniSkydiveService 与适配器、Main 单例进程管理器与懒创建反馈横栏、反馈横栏 renderer 入口与独立画笔设置页；不改变既有模块分层边界。
+  - id: native-image-generation-new-files
+    rule: unmanaged-new-file
+    paths:
+      - apps/zcode-cli/packages/adapters/src/antigravity/zcode-host-image-gen-tools.ts
+      - apps/zcode-cli/packages/bootstrap/src/zcode-protocol/image-generation-broker.ts
+      - apps/zcode-cli/packages/contracts/src/interfaces/image-generation.port.ts
+      - apps/zcode-cli/packages/core/src/tool/handlers/generate-image.ts
+      - apps/zcode-cli/packages/core/src/tool/handlers/inspect-generated-image.ts
+      - apps/zcode-cli/packages/core/src/tool/executor/image-generation-display.ts
+      - packages/services/src/image-generation/contract.ts
+      - packages/services/src/image-generation/galleryStore.ts
+      - packages/services/src/image-generation/helpers.ts
+      - packages/services/src/image-generation/imageFormat.ts
+      - packages/services/src/image-generation/imageProcessing.ts
+      - packages/services/src/image-generation/index.ts
+      - packages/services/src/image-generation/node.ts
+      - packages/services/src/image-generation/openaiClient.ts
+      - packages/services/src/image-generation/probes.ts
+      - packages/services/src/image-generation/service.ts
+      - packages/shared/src/imageGeneration.ts
+      - packages/ui/src/ToolCallBlocks/renderers/generate-image.tsx
+      - packages/ui/src/ToolCallBlocks/renderers/generate-image-helpers.ts
+      - packages/ui/src/hooks/useImageGeneration.ts
+      - packages/ui/src/settings/image-generation/ImageGenerationSettingsSection.tsx
+      - packages/ui/src/settings/image-generation/ImageGenerationServiceSection.tsx
+      - packages/ui/src/settings/image-generation/ImageGallerySection.tsx
+      - packages/ui/src/settings/image-generation/imageGenerationUiTypes.ts
+      - packages/ui/src/settings/image-generation/useImageGenerationSettings.ts
+    reason: 原生图片生成（docs/specs/native-image-generation-and-gallery.md）：Host 侧 IImageGenerationService（唯一写入所有者）及其 OpenAI 双协议客户端/图片库/验图合成模块、CLI 端口与反向 RPC 桥接/工具处理器、Antigravity zcode-host 静态工具、共享协议以及对话内联渲染器与设置页独立分区，均旁置于既有未受管 shared/services/ui/zcode-cli 根目录，接管整个 legacy 根不在本次范围。
+  - id: cua-miniskydive-and-antigravity-cohesion-new-files
+    rule: unmanaged-new-file
+    paths:
+      - apps/zcode-cli/packages/bootstrap/src/app/built-in-cua-mcp.ts
+      - apps/zcode-cli/packages/bootstrap/src/app/bundled-skills.ts
+      - packages/desktop/src/main/cuaCapabilityManifest.ts
+      - packages/desktop/src/main/cuaCompactFacade.ts
+      - packages/desktop/src/main/cuaDriverRuntimePaths.ts
+      - packages/desktop/src/main/cuaMcpBridge.ts
+      - packages/desktop/src/main/cuaToolsSchemaCache.ts
+      - packages/desktop/src/main/miniSkydiveHostBridge.ts
+      - packages/ui/src/ToolCallBlocks/renderers/zcodeBrowserTool.tsx
+      - packages/ui/src/hooks/useMiniSkydive.ts
+      - packages/ui/src/lib/zcodeBrowserToolName.ts
+      - packages/ui/src/settings/MiniSkydiveAsrControls.tsx
+      - packages/ui/src/settings/MiniSkydiveSettingsSection.tsx
+    reason: CUA 原版 trycua/cua-driver 懒启 MCP 桥、MiniSkydive 独立可选扩展与 Antigravity 浏览器对齐（docs/specs/cua-trycua-driver-mcp.md、miniskydive-optional-extension.md、antigravity-browser-and-cua-cohesion.md）：新增文件与存量 bundled-skills.ts 均旁置于既有未受管 desktop/ui/zcode-cli 根目录，不改变模块分层边界；接管整个 legacy 根不在本次范围。
+  - id: bots-service-modular-split
+    rule: unmanaged-new-file
+    paths:
+      - packages/services/src/bots/botsServiceAdmin.ts
+      - packages/services/src/bots/botsServiceAttachments.ts
+      - packages/services/src/bots/botsServiceAuthCommands.ts
+      - packages/services/src/bots/botsServiceCallbacks.ts
+      - packages/services/src/bots/botsServiceConfigCommands.ts
+      - packages/services/src/bots/botsServiceConfigOptions.ts
+      - packages/services/src/bots/botsServiceDomainHelpers.ts
+      - packages/services/src/bots/botsServiceElicitation.ts
+      - packages/services/src/bots/botsServiceElicitationHelpers.ts
+      - packages/services/src/bots/botsServiceGroupTopics.ts
+      - packages/services/src/bots/botsServiceHelpers.ts
+      - packages/services/src/bots/botsServiceInbound.ts
+      - packages/services/src/bots/botsServiceMessageRouter.ts
+      - packages/services/src/bots/botsServiceOutbound.ts
+      - packages/services/src/bots/botsServiceRuntime.ts
+      - packages/services/src/bots/botsServiceSelections.ts
+      - packages/services/src/bots/botsServiceSessionCommands.ts
+      - packages/services/src/bots/botsServiceStateStore.ts
+      - packages/services/src/bots/botsServiceStatusHelp.ts
+      - packages/services/src/bots/botsServiceStreamingCard.ts
+      - packages/services/src/bots/botsServiceSync.ts
+      - packages/services/src/bots/botsServiceTaskStream.ts
+      - packages/services/src/bots/botsServiceTaskStreamEvents.ts
+      - packages/services/src/bots/botsServiceTopicAdmin.ts
+      - packages/services/src/bots/botsServiceTypes.ts
+      - packages/services/src/bots/botsServiceWorkspaces.ts
+    reason: 纯结构拆分存量超大文件 packages/services/src/bots/botsService.ts（10,012 行 → 530 行 + 26 个无环子模块，全部 ≤800 行，单一可变状态所有者 BotsServiceState 与公开导出 createBotsService 保持不变）；新增文件均位于既有未受管 services 根目录，接管整个 legacy 根不在本次范围。
+  - id: session-pane-modular-split
+    rule: unmanaged-new-file
+    paths:
+      - packages/ui/src/v4/session-pane/buildSessionBottomDock.tsx
+      - packages/ui/src/v4/session-pane/buildSessionComposer.tsx
+      - packages/ui/src/v4/session-pane/buildSessionPaneContent.tsx
+      - packages/ui/src/v4/session-pane/buildSessionPaneView.tsx
+      - packages/ui/src/v4/session-pane/buildSessionStatusPanel.tsx
+      - packages/ui/src/v4/session-pane/buildSessionTimeline.tsx
+      - packages/ui/src/v4/session-pane/buildSharePopoverContent.tsx
+      - packages/ui/src/v4/session-pane/helpers.ts
+      - packages/ui/src/v4/session-pane/useComposerEditRouting.ts
+      - packages/ui/src/v4/session-pane/useComposerErrorBanner.ts
+      - packages/ui/src/v4/session-pane/useConversationRowContext.ts
+      - packages/ui/src/v4/session-pane/useConversationShareActions.ts
+      - packages/ui/src/v4/session-pane/useConversationSharePreflight.ts
+      - packages/ui/src/v4/session-pane/useDirectWorkerSteer.ts
+      - packages/ui/src/v4/session-pane/useDraftSessionCreation.ts
+      - packages/ui/src/v4/session-pane/useFileChangesAndRewind.ts
+      - packages/ui/src/v4/session-pane/useHighspeedTurnPreparer.ts
+      - packages/ui/src/v4/session-pane/useImportedConversationShare.ts
+      - packages/ui/src/v4/session-pane/usePendingSubagentStops.ts
+      - packages/ui/src/v4/session-pane/useSelectionSideAndSlash.ts
+      - packages/ui/src/v4/session-pane/useSessionAssistantPreview.ts
+      - packages/ui/src/v4/session-pane/useSessionCommandDispatch.ts
+      - packages/ui/src/v4/session-pane/useSessionFeedbackModel.ts
+      - packages/ui/src/v4/session-pane/useSessionHighspeed.ts
+      - packages/ui/src/v4/session-pane/useSessionModelAndConfig.ts
+      - packages/ui/src/v4/session-pane/useSessionPendingRecovery.ts
+      - packages/ui/src/v4/session-pane/useSessionPluginUi.ts
+      - packages/ui/src/v4/session-pane/useSessionPresentationState.ts
+      - packages/ui/src/v4/session-pane/useSessionProjectionEffects.ts
+      - packages/ui/src/v4/session-pane/useSessionRuntimeControls.ts
+      - packages/ui/src/v4/session-pane/useSessionSendFlow.ts
+      - packages/ui/src/v4/session-pane/useSessionTurnActions.ts
+      - packages/ui/src/v4/session-pane/useSlashCommandDispatch.ts
+      - packages/ui/src/v4/session-pane/useWorkflowPanelAndOpeners.ts
+    reason: 纯结构拆分存量超大文件 packages/ui/src/v4/SessionPane.tsx（7,918 行 → 450 行 + 34 个无环子模块，全部 ≤800 行，严格保留 React Hooks 调用顺序、ref 闭包纪律与全部公开导出）；新增文件均位于既有未受管 ui 根目录，接管整个 legacy 根不在本次范围。
+  - id: zcode-agent-service-modular-split
+    rule: unmanaged-new-file
+    paths:
+      - packages/services/src/zcode-agent/agent-service/authAndPreferences.ts
+      - packages/services/src/zcode-agent/agent-service/clientDomainRequests.ts
+      - packages/services/src/zcode-agent/agent-service/clientInteractionRequests.ts
+      - packages/services/src/zcode-agent/agent-service/clientLifecycle.ts
+      - packages/services/src/zcode-agent/agent-service/clientNotifications.ts
+      - packages/services/src/zcode-agent/agent-service/clientToolRequests.ts
+      - packages/services/src/zcode-agent/agent-service/constants.ts
+      - packages/services/src/zcode-agent/agent-service/eventRouting.ts
+      - packages/services/src/zcode-agent/agent-service/helpers.ts
+      - packages/services/src/zcode-agent/agent-service/mcpUiMethods.ts
+      - packages/services/src/zcode-agent/agent-service/pluginWorkflowAutomationMethods.ts
+      - packages/services/src/zcode-agent/agent-service/sessionCommandMethods.ts
+      - packages/services/src/zcode-agent/agent-service/sessionEventStreams.ts
+      - packages/services/src/zcode-agent/agent-service/sessionLifecycleMethods.ts
+      - packages/services/src/zcode-agent/agent-service/types.ts
+      - packages/services/src/zcode-agent/agent-service/v4ConversationMethods.ts
+      - packages/services/src/zcode-agent/agent-service/v4QueryMethods.ts
+      - packages/services/src/zcode-agent/agent-service/v4SubscriptionAndLifecycleMethods.ts
+      - packages/services/src/zcode-agent/agent-service/v4SubscriptionRoutes.ts
+      - packages/services/src/zcode-agent/agent-service/wireClient.ts
+    reason: 纯结构拆分存量超大文件 packages/services/src/zcode-agent/zcodeAgentService.ts（8,582 行 → 300 行 + 20 个无环子模块，全部 ≤800 行，单一可变状态所有者 ZCodeAgentServiceState 与全部 9 个公开导出保持不变）；新增文件均位于既有未受管 services 根目录，接管整个 legacy 根不在本次范围。
+  - id: zcode-task-service-adapter-modular-split
+    rule: unmanaged-new-file
+    paths:
+      - packages/services/src/zcode-agent/task-adapter/botGroupMethods.ts
+      - packages/services/src/zcode-agent/task-adapter/configAndTaskStateMethods.ts
+      - packages/services/src/zcode-agent/task-adapter/eventBridge.ts
+      - packages/services/src/zcode-agent/task-adapter/executionMethods.ts
+      - packages/services/src/zcode-agent/task-adapter/interactionEvents.ts
+      - packages/services/src/zcode-agent/task-adapter/lifecycleAndQueryMethods.ts
+      - packages/services/src/zcode-agent/task-adapter/liveToolProjection.ts
+      - packages/services/src/zcode-agent/task-adapter/networkTelemetry.ts
+      - packages/services/src/zcode-agent/task-adapter/runtimeCommands.ts
+      - packages/services/src/zcode-agent/task-adapter/sessionEventProjection.ts
+      - packages/services/src/zcode-agent/task-adapter/sessionInfoProjection.ts
+      - packages/services/src/zcode-agent/task-adapter/snapshotMessageProjection.ts
+      - packages/services/src/zcode-agent/task-adapter/snapshotSync.ts
+      - packages/services/src/zcode-agent/task-adapter/stateHelpers.ts
+      - packages/services/src/zcode-agent/task-adapter/toolEventProjection.ts
+      - packages/services/src/zcode-agent/task-adapter/types.ts
+      - packages/services/src/zcode-agent/task-adapter/usageProjection.ts
+      - packages/services/src/zcode-agent/task-adapter/valueHelpers.ts
+    reason: 纯结构拆分存量超大文件 packages/services/src/zcode-agent/zcodeTaskServiceAdapter.ts（5,932 行 → 180 行 + 18 个无环子模块，全部 ≤800 行，单一可变状态所有者 TaskAdapterState 与公开导出 createZCodeTaskServiceAdapter 保持不变）；新增文件均位于既有未受管 services 根目录，接管整个 legacy 根不在本次范围。
+  - id: usage-stats-cache-trend-and-range-picker
+    rule: unmanaged-new-file
+    paths:
+      - packages/ui/src/settings/usage-stats/AppUsageDailyCacheTrendChart.tsx
+      - packages/ui/src/settings/usage-stats/AppUsageDateRangePicker.tsx
+    reason: 应用用量统计增强（docs/specs/antigravity-usage-and-compaction.md）：新增每日缓存命中趋势图与可控日期时间范围选择器，均旁置于既有未受管 packages/ui/src/settings/usage-stats 目录，遵循既有 ui 根例外模式，不改变模块分层边界；接管整个 legacy 根不在本次范围。
+  - id: antigravity-zcode-cohesion-and-deferred-tools
+    rule: unmanaged-new-file
+    paths:
+      - apps/zcode-cli/packages/adapters/src/antigravity/zcode-host-deferred-tools.ts
+      - apps/zcode-cli/packages/core/src/runtime/methods/external-turn-automation.ts
+      - apps/zcode-cli/packages/core/src/runtime/methods/external-turn-context.ts
+      - apps/zcode-cli/packages/core/src/runtime/methods/external-turn-plugin-discovery.ts
+      - apps/zcode-cli/packages/core/src/runtime/methods/external-turn-session-control.ts
+      - apps/zcode-cli/packages/core/src/runtime/methods/external-turn-topic-resource.ts
+    reason: Antigravity ↔ Zeno 板块内聚与延迟工具网关（docs/specs/antigravity-zcode-cohesion-and-plugin-discovery.md）：新增 External Turn 上下文装饰器与插件发现/定时任务/跨会话协同/话题附件宿主桥接，以及 zcode-host 延迟工具网关（zcode_tool_search + zcode_call_tool），均旁置于既有未受管 zcode-cli core/adapters 职责目录，不改变模块分层边界；接管整个 legacy 根不在本次范围。
+  - id: remote-workspace-ssh-browser-port-forwarder
+    rule: unmanaged-new-file
+    paths:
+      - packages/desktop/src/host/sshBrowserPortForwarder.ts
+    reason: 远端工作区非 Antigravity 适配（docs/specs/remote-workspace-cohesion.md）：新增 SSH Browser Use 按需 loopback 端口转发器，旁置于既有未受管 packages/desktop/src/host 目录，仅在远端 SSH 会话且 URL 指向 loopback 时通过 openRemoteTcpChannel 建立隧道并随会话释放回收；接管整个 legacy 根不在本次范围。

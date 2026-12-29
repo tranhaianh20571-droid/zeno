@@ -4,6 +4,7 @@
 import { z } from "zod";
 import { bashOutputDisplaySchema } from "../bash-output-display.js";
 import { timestampSchema } from "./core.js";
+import { imageGalleryDisplayItemSchema, imageGalleryDisplaySchema } from "../imageGeneration.js";
 import { OFFICIAL_MCP_TOOL_ERROR_CODES } from "../official-mcp-tool-error.js";
 import { cuaRequestAccessStatusSchema } from "./cuaPermission.js";
 import { mcpToolDisplayUiSchema } from "../mcp-apps/schemas.js";
@@ -22,6 +23,7 @@ import {
 // 缺这个 union + toolOutputSchema.display 字段——协议层 zod 校验会把 agent 下发的 display 整个
 // strip 掉，导致 UI 永远拿不到 display?.kind==="cua"，CUA 工具调用退化成 fallback 渲染。
 export const toolResultDisplaySchema = z.discriminatedUnion("kind", [
+  imageGalleryDisplaySchema,
   bashOutputDisplaySchema,
   z.object({
     kind: z.literal("file_diff"),
@@ -194,6 +196,8 @@ export const toolProgressSchema = z.object({
   fraction: z.number().min(0).max(1).optional(),
   total: z.number().optional(),
   message: z.string().max(200).optional(),
+  // 生图并发增量：已完成的槽位集合（UI 按槽位替换骨架，其余槽位继续加载）。
+  imageSlots: z.array(imageGalleryDisplayItemSchema).max(16).optional(),
   updatedAt: timestampSchema,
 });
 export type ToolProgress = z.infer<typeof toolProgressSchema>;
@@ -277,6 +281,7 @@ const toolCallMcpDisplaySchema = z
   .strict();
 
 export const toolCallDisplaySchema = z.discriminatedUnion("kind", [
+  imageGalleryDisplaySchema,
   toolCallNodeReplImageDisplaySchema,
   toolCallTaskOutputDisplaySchema,
   toolCallRespondToCoordinatorDisplaySchema,

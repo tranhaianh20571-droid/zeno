@@ -7,6 +7,7 @@ import type {
   IManagedWorktreeService,
 } from "#src/managed-worktree-tasks/contract.js";
 import type { IGenUiService } from "./gen-ui/contract.js";
+import type { IImageGenerationService } from "./image-generation/contract.js";
 import { IOffPeakTaskService } from "./session/offPeakTask.js";
 import type { IHighspeedCardService } from "./highspeed/highspeedCard.js";
 import type { IPluginUiBridgeService } from "./plugin-ui-bridge/contract.js";
@@ -27,6 +28,7 @@ import type { IZCodeTaskService } from "./session/zcodeTaskService.js";
 import type { IZCodeAgentService } from "./zcode-agent/zcodeAgent.js";
 import type { IZCodeSessionService } from "./zcode-session/zcodeSession.js";
 import type { ICuaPermissionService } from "./cua-permission-broker/cuaPermissionService.js";
+import type { ICuaDesktopScheduler, ICuaDriverService } from "./cua-driver/contracts.js";
 import type { IBotsService } from "./bots/bots.js";
 import type { IFileWatcherService } from "./fileWatcher/fileWatcher.js";
 import type { IOAuthService } from "./oauth/oauth.js";
@@ -97,6 +99,10 @@ export interface IServiceAccessor {
   readonly zcodeSessionService: IZCodeSessionService;
   // CUA 是 opt-in 内测特性：local macOS host 提供，远端 等 host 没有。可选避免连锁必填。
   readonly cuaPermissionService?: ICuaPermissionService;
+  /** 新版嵌入式 cua-driver 服务（仅桌面本机 Host 注册；远端 / Web 不提供）。 */
+  readonly cuaDriverService?: ICuaDriverService;
+  /** 全局单活跃 CuaTask FIFO 调度器（仅桌面本机 Host 注册）。 */
+  readonly cuaDesktopScheduler?: ICuaDesktopScheduler;
   readonly conversationShareService: IConversationShareService;
   readonly botsService: IBotsService;
   readonly fileWatcherService: IFileWatcherService;
@@ -133,6 +139,8 @@ export interface IServiceAccessor {
   readonly mcpSyncService: IMcpSyncService;
   /** 插件 UI 桥；web 或旧 host 可不提供，UI 据此回退普通 MCP 卡片。 */
   readonly genUiService?: IGenUiService;
+  /** 原生图片生成与独立图片库（Host 唯一写入所有者）；旧 host 可不提供。 */
+  readonly imageGenerationService?: IImageGenerationService;
   readonly pluginUiBridgeService?: IPluginUiBridgeService;
   /** 页面 sampling；只有桌面本地任务开放。 */
   readonly pluginUiSamplingService?: IPluginUiSamplingService;

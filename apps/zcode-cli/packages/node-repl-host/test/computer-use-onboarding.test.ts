@@ -53,13 +53,27 @@ describe("computer-use output policy", () => {
     expect(referenceOf(WRITTEN)).toBeUndefined();
   });
 
-  it("serves the reference through agent.documentation for the model to write", async () => {
+  it("serves only a retired notice through agent.documentation", async () => {
     const { globals } = await makeGlobals();
     const doc = await (
       globals.agent as { documentation: { get: (name: string) => Promise<string> } }
     ).documentation.get("computer-use");
-    expect(doc).toMatch(/^# Computer Use/u);
-    // 按需取用的那份仍是完整参考：模型需要参数形状时才付这份预算。
-    expect(doc).toMatch(/## Tool arguments/u);
+    // 2026-12-27：旧 computer-use 文档退役，模型可见面只保留退役提示，
+    // 不再包含主代理专用/子代理禁用、node_repl bootstrap 或 agent.computerUse 引导。
+    expect(doc).toMatch(/^# Computer Use \(deprecated\)/u);
+    expect(doc).not.toMatch(
+      /Main agent only|Never delegate|mcp__node_repl__js|setupComputerUseRuntime|agent\.computerUse/u,
+    );
+  });
+
+  it("reports documentation unavailable when the retired doc is absent", async () => {
+    const { join } = await import("node:path");
+    const { tmpdir } = await import("node:os");
+    const { globals } = await makeGlobals({ documentationRoot: join(tmpdir(), "missing-cua-docs") });
+    await expect(
+      (
+        globals.agent as { documentation: { get: (name: string) => Promise<string> } }
+      ).documentation.get("computer-use"),
+    ).rejects.toThrow("Computer Use documentation is unavailable");
   });
 });

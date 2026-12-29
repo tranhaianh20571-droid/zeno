@@ -21,6 +21,15 @@ test("includes the document judge agent in official SEA assets", async () => {
       manifest.plugins.some((plugin) => plugin.name === "document-skills"),
       false,
     );
+    // 2026-12-27：旧官方 computer-use 插件退役，不再进入 SEA 资产清单与 manifest。
+    assert.equal(
+      officialSeaPlugins.some((plugin) => plugin.name === "computer-use"),
+      false,
+    );
+    assert.equal(
+      manifest.plugins.some((plugin) => plugin.name === "computer-use"),
+      false,
+    );
     for (const [name, skill] of [
       ["documents", "docx"],
       ["pdf", "pdf"],

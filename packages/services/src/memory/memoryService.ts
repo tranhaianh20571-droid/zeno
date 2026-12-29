@@ -10,9 +10,8 @@ export function createMemoryService(options?: {
   readonly claudeMem?: ClaudeMemService;
 }): IMemoryService {
   const claudeMem = options?.claudeMem;
-  return {
-    ...(claudeMem
-      ? {
+  return claudeMem
+    ? {
           getClaudeMemStatus: () => claudeMem.getStatus(),
           installClaudeMem: (input: Parameters<ClaudeMemService["installAndConfigure"]>[0]) =>
             claudeMem.installAndConfigure(input),
@@ -28,6 +27,7 @@ export function createMemoryService(options?: {
           restartClaudeMemWorker: () => claudeMem.restartWorker(),
           checkClaudeMemHealth: () => claudeMem.checkHealth(),
           diagnoseClaudeMem: () => claudeMem.diagnose(),
+          prepareClaudeMemSemanticIndex: () => claudeMem.prepareSemanticIndex(),
           setClaudeMemEnabled: (enabled: boolean) => claudeMem.setEnabled(enabled),
           updateClaudeMemSettings: (patch: Parameters<ClaudeMemService["updateSettings"]>[0]) =>
             claudeMem.updateSettings(patch),
@@ -45,7 +45,6 @@ export function createMemoryService(options?: {
             id: string | number,
             options?: Parameters<ClaudeMemService["deleteObservation"]>[1],
           ) => claudeMem.deleteObservation(id, options),
-        }
-      : {}),
-  };
+      }
+    : {};
 }

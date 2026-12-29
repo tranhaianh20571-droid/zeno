@@ -5,6 +5,7 @@ import type {
   ModelProviderId,
   ModelStreamEvent,
   ModelTextResult,
+  ModelToolChoice,
   ModelToolContract,
 } from "./index.js";
 import { modelSelectionSchema, type ModelSelection } from "@zcode/shared/model-selection";
@@ -33,8 +34,12 @@ export interface ModelRequest {
   toolSearchEnabled?: boolean;
   messages: ModelInputMessage[];
   tools?: ModelToolContract[];
+  /** 工具选择策略（CUA 快慢脑传 "required" 避免 Responses API 退化为散文拒答）。 */
+  toolChoice?: ModelToolChoice;
   responseJsonSchema?: JsonSchema;
   options?: ModelOptions;
+  /** 采样温度（CUA 快慢脑等低温度请求用；缺省由 provider 默认）。 */
+  temperature?: number;
   abortSignal?: AbortSignal;
 }
 

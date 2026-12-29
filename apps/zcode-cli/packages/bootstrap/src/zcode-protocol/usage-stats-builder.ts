@@ -16,6 +16,32 @@ export interface BuildAppUsageOptions {
   generatedAt: number;
   since: number;
   until: number;
+  resolveProviderName?: (providerId: string) => string | undefined;
+}
+
+function providerModelKey(providerId: string | null, modelId: string | null): string {
+  return `${providerId ?? ""}\0${modelId ?? ""}`;
+}
+
+function resolveProviderName(
+  providerId: string | null,
+  lookup: BuildAppUsageOptions["resolveProviderName"],
+): string | null {
+  if (!providerId) return null;
+  const resolved = lookup?.(providerId)?.trim();
+  return resolved && resolved.length > 0 ? resolved : null;
+}
+
+function computeCacheHitRate(
+  inputTokens: number,
+  cacheCreationTokens: number,
+  cacheReadTokens: number,
+): number | null {
+  // 用量库的 inputTokens 已是 total input，cache 字段只是 breakdown。
+  // 命中率分母不能再加 cacheRead/cacheCreation，否则会把命中率压低。
+  const denom = inputTokens > 0 ? inputTokens : cacheCreationTokens + cacheReadTokens;
+  if (denom <= 0) return null;
+  return Math.min(1, Math.max(0, cacheReadTokens / denom));
 }
 
 /** 用 Intl 计算 timeZone 在 atMs 时刻相对 UTC 的偏移（ms）。无法解析时回退 0。 */
@@ -165,11 +191,36 @@ export function buildAppUsageSnapshot(
     weeks,
   };
 
-  // trend：按日聚合 dayModels
-  const dailyMap = new Map<number, Map<string | null, number>>();
+  // trend：严格按 (providerId, modelId) 组合聚合 dayModels，绝不按 URL 或裸 modelId 合并。
+  interface DailyModelBucket {
+    providerId: string | null;
+    providerName: string | null;
+    modelId: string | null;
+    totalTokens: number;
+    inputTokens: number;
+    cacheReadTokens: number;
+    cacheCreationTokens: number;
+  }
+  const dailyMap = new Map<number, Map<string, DailyModelBucket>>();
   for (const dm of result.dayModels) {
-    const inner = dailyMap.get(dm.dayIndex) ?? new Map<string | null, number>();
-    inner.set(dm.modelId, (inner.get(dm.modelId) ?? 0) + dm.totalTokens);
+    const providerId = dm.providerId ?? null;
+    const modelId = dm.modelId ?? null;
+    const key = providerModelKey(providerId, modelId);
+    const inner = dailyMap.get(dm.dayIndex) ?? new Map<string, DailyModelBucket>();
+    const existing = inner.get(key) ?? {
+      providerId,
+      providerName: resolveProviderName(providerId, opts.resolveProviderName),
+      modelId,
+      totalTokens: 0,
+      inputTokens: 0,
+      cacheReadTokens: 0,
+      cacheCreationTokens: 0,
+    };
+    existing.totalTokens += dm.totalTokens;
+    existing.inputTokens += dm.inputTokens ?? 0;
+    existing.cacheReadTokens += dm.cacheReadTokens ?? 0;
+    existing.cacheCreationTokens += dm.cacheCreationTokens ?? 0;
+    inner.set(key, existing);
     dailyMap.set(dm.dayIndex, inner);
   }
   const dailyModelUsage: AppUsageSnapshot["dailyModelUsage"] = [];
@@ -178,24 +229,53 @@ export function buildAppUsageSnapshot(
     dailyModelUsage.push({
       date: dayIndexToDate(di),
       models: inner
-        ? [...inner.entries()].map(([modelId, totalTokens]) => ({ modelId, totalTokens }))
+        ? [...inner.values()].map((entry) => ({
+            providerId: entry.providerId,
+            providerName: entry.providerName,
+            modelId: entry.modelId,
+            totalTokens: entry.totalTokens,
+            inputTokens: entry.inputTokens,
+            cacheReadTokens: entry.cacheReadTokens,
+            cacheCreationTokens: entry.cacheCreationTokens,
+            cacheHitRate: computeCacheHitRate(
+              entry.inputTokens,
+              entry.cacheCreationTokens,
+              entry.cacheReadTokens,
+            ),
+          }))
         : [],
     });
   }
 
-  // 模型排行 + favorite
+  // 供应商 + 模型排行 + favorite
   const totalModelTokens = result.models.reduce((s, m) => s + m.totalTokens, 0);
-  const models = result.models.map((m) => ({
-    modelId: m.modelId,
-    totalTokens: m.totalTokens,
-    inputTokens: m.inputTokens,
-    outputTokens: m.outputTokens,
-    requestCount: m.requestCount,
-    share: totalModelTokens > 0 ? m.totalTokens / totalModelTokens : 0,
-  }));
+  const models = result.models.map((m) => {
+    const providerId = m.providerId ?? null;
+    const cacheReadTokens = m.cacheReadTokens ?? 0;
+    const cacheCreationTokens = m.cacheCreationTokens ?? 0;
+    return {
+      providerId,
+      providerName: resolveProviderName(providerId, opts.resolveProviderName),
+      modelId: m.modelId,
+      totalTokens: m.totalTokens,
+      inputTokens: m.inputTokens,
+      outputTokens: m.outputTokens,
+      cacheReadTokens,
+      cacheCreationTokens,
+      cacheHitRate: computeCacheHitRate(m.inputTokens, cacheCreationTokens, cacheReadTokens),
+      requestCount: m.requestCount,
+      share: totalModelTokens > 0 ? m.totalTokens / totalModelTokens : 0,
+    };
+  });
   const favoriteModel =
     models.length > 0
-      ? { modelId: models[0].modelId, totalTokens: models[0].totalTokens, share: models[0].share }
+      ? {
+          providerId: models[0].providerId,
+          providerName: models[0].providerName,
+          modelId: models[0].modelId,
+          totalTokens: models[0].totalTokens,
+          share: models[0].share,
+        }
       : null;
 
   const tools = result.tools.map((t) => ({
@@ -208,6 +288,7 @@ export function buildAppUsageSnapshot(
 
   return {
     range: opts.range,
+    ...(opts.range !== "all" ? { startTime: opts.since, endTime: opts.until } : {}),
     generatedAt: opts.generatedAt,
     timeZone: opts.timeZone,
     source: "agent-db",

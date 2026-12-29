@@ -281,6 +281,7 @@ export interface SessionUsageSeed {
 }
 
 interface ContextWindowProjectionState {
+  cache?: NonNullable<SessionUsageState["contextWindow"]>["cache"];
   maxTokens: number | null;
   touchedByEvent: boolean;
   usedTokens: number;
@@ -1019,6 +1020,9 @@ export class ProductProjection {
     const currentContextWindow = current.contextWindow;
     if (currentContextWindow) {
       this.contextWindowState.usedTokens = currentContextWindow.usedTokens;
+      if (currentContextWindow.cache) {
+        this.contextWindowState.cache = currentContextWindow.cache;
+      }
     }
     // 未知容量也有内部用量事实；迟到的恢复种子不能覆盖真实 ModelComplete/Compact 水位。
     if (this.contextWindowState.usedTokens > 0) {
@@ -1027,6 +1031,9 @@ export class ProductProjection {
     const seededContextWindow = seed.contextWindow;
     if (!Number.isFinite(seededContextWindow.usedTokens) || seededContextWindow.usedTokens <= 0) {
       return;
+    }
+    if (seededContextWindow.cache) {
+      this.contextWindowState.cache = seededContextWindow.cache;
     }
     const cumulative = {
       inputTokens: seed.cumulative?.inputTokens ?? current.cumulative.inputTokens,
@@ -4092,7 +4099,8 @@ export class ProductProjection {
       typeof payload.message === "string" && payload.message.trim().length > 0
         ? payload.message.trim().slice(0, 200)
         : undefined;
-    if (fraction === undefined && message === undefined && total === undefined) return [];
+    const imageSlots = Array.isArray(payload.imageSlots) ? payload.imageSlots.slice(0, 16) : undefined;
+    if (fraction === undefined && message === undefined && total === undefined && !imageSlots) return [];
     return [
       {
         op: "row.upserted",
@@ -4102,6 +4110,7 @@ export class ProductProjection {
             ...(fraction !== undefined ? { fraction } : {}),
             ...(total !== undefined ? { total } : {}),
             ...(message !== undefined ? { message } : {}),
+            ...(imageSlots ? { imageSlots } : {}),
             updatedAt: this.ms(event),
           },
         },
@@ -6085,6 +6094,9 @@ export class ProductProjection {
     const previousContextWindow = this.snapshot.usage.contextWindow;
     if (previousContextWindow) {
       this.contextWindowState.usedTokens = previousContextWindow.usedTokens;
+      if (previousContextWindow.cache) {
+        this.contextWindowState.cache = previousContextWindow.cache;
+      }
     }
     const contextWindowChanged =
       contextWindow !== undefined &&
@@ -6156,6 +6168,9 @@ export class ProductProjection {
                             usedTokens: this.contextWindowState.usedTokens,
                             maxTokens: contextWindow,
                             autoCompactThresholdTokens: null,
+                            ...(this.contextWindowState.cache
+                              ? { cache: this.contextWindowState.cache }
+                              : {}),
                           },
                 },
               }
@@ -6194,7 +6209,7 @@ export class ProductProjection {
     // subagent ModelComplete 的 usage 仍不是主会话水位，但它携带的
     // fileChanges 是 child session 自己的 workspace 事实，必须独立投影到 child turn header。
     const supportsFileChangeSummary = isMainTurn || payload.querySource === "subagent";
-    const usage = payload.usage as ModelUsage;
+    const usage = payload.usage as ModelUsage | undefined;
     const deltas: ConversationDelta[] = [];
     const turnId = this.turnIdOf(event);
     const headerRowId = this.turnHeaderRowIdByTurnId.get(turnId);
@@ -6228,15 +6243,33 @@ export class ProductProjection {
             // Bug 根因：Renderer 观察 running 快照的时机不可靠，continuous 可合并更新，
             // replayable 也可能首次恢复即终态。单 Turn token 必须在权威事件投影中累计。
             ...(isMainTurn
-              ? { outputTokens: (headerRow.outputTokens ?? 0) + (usage.outputTokens ?? 0) }
+              ? { outputTokens: (headerRow.outputTokens ?? 0) + (usage?.outputTokens ?? 0) }
               : {}),
           },
         });
       }
     }
     if (!isMainTurn) return [...deltas, ...retryClearDeltas];
-    const usedTokens = getModelUsageContextTokens(usage) ?? 0;
-    this.contextWindowState.usedTokens = usedTokens;
+    const reportedUsedTokens = getModelUsageContextTokens(usage);
+    const hasReportedCache = Boolean(payload.cacheHit);
+    const hasRealInputOrCache =
+      (usage?.inputTokens ?? 0) > 0 ||
+      (usage?.cacheReadTokens ?? 0) > 0 ||
+      (usage?.cacheWriteTokens ?? 0) > 0;
+    // 未上报 usage（如旧外部执行器返回全 0/缺失）时保留上一有效水位与缓存，避免切换模型后缓存行闪烁消失。
+    if (reportedUsedTokens !== undefined && reportedUsedTokens > 0) {
+      this.contextWindowState.usedTokens = reportedUsedTokens;
+    }
+    if (hasReportedCache) {
+      this.contextWindowState.cache = payload.cacheHit;
+    }
+    const usedTokens = this.contextWindowState.usedTokens;
+    const effectiveCache =
+      hasReportedCache
+        ? payload.cacheHit
+        : !hasRealInputOrCache
+          ? (this.contextWindowState.cache ?? this.snapshot.usage.contextWindow?.cache)
+          : undefined;
     const maxTokens = payload.contextWindow ?? this.contextWindowState.maxTokens;
     const cumulative = this.snapshot.usage.cumulative;
     deltas.push({
@@ -6253,16 +6286,16 @@ export class ProductProjection {
                   maxTokens,
                   autoCompactThresholdTokens:
                     this.snapshot.usage.contextWindow?.autoCompactThresholdTokens ?? null,
-                  ...(payload.cacheHit ? { cache: payload.cacheHit } : {}),
+                  ...(effectiveCache ? { cache: effectiveCache } : {}),
                   ...(payload.contextUsageBreakdown && payload.contextUsageBreakdown.length > 0
                     ? { breakdown: payload.contextUsageBreakdown }
                     : {}),
                 },
           cumulative: {
-            inputTokens: cumulative.inputTokens + (usage.inputTokens ?? 0),
-            outputTokens: cumulative.outputTokens + (usage.outputTokens ?? 0),
-            cacheReadTokens: cumulative.cacheReadTokens + (usage.cacheReadTokens ?? 0),
-            cacheWriteTokens: cumulative.cacheWriteTokens + (usage.cacheWriteTokens ?? 0),
+            inputTokens: cumulative.inputTokens + (usage?.inputTokens ?? 0),
+            outputTokens: cumulative.outputTokens + (usage?.outputTokens ?? 0),
+            cacheReadTokens: cumulative.cacheReadTokens + (usage?.cacheReadTokens ?? 0),
+            cacheWriteTokens: cumulative.cacheWriteTokens + (usage?.cacheWriteTokens ?? 0),
           },
         },
       },
@@ -6382,9 +6415,10 @@ export class ProductProjection {
       });
     }
 
-    // compact 成功 → context 水位立即回落（usage.contextWindow 更新）。
+    // compact 成功 → context 水位立即回落（usage.contextWindow 更新），并清除旧前缀缓存统计。
     if (status === "success" && tokensAfter !== undefined) {
       this.contextWindowState.usedTokens = tokensAfter;
+      this.contextWindowState.cache = undefined;
       const maxTokens =
         this.snapshot.usage.contextWindow?.maxTokens ?? this.contextWindowState.maxTokens;
       deltas.push({
@@ -7160,6 +7194,7 @@ function toProtocolToolCallDisplay(
     case "list_models":
     // ResumeWorkflowRun 的恢复卡。
     case "resume_workflow_run":
+    case "image_gallery":
       return display;
     default:
       return undefined;

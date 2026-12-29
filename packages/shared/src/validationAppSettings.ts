@@ -31,6 +31,31 @@ import {
   sourceServerRecordSchema,
   sourceServerWorkspaceHistoryEntrySchema,
 } from "./source-server/contracts.js";
+import {
+  CUA_INK_BRUSH_COLOR_DEFAULT,
+  CUA_INK_QUICK_COLORS_DEFAULT,
+  CUA_INK_BRUSH_WIDTH_DEFAULT,
+  CUA_INK_BRUSH_WIDTH_MAX,
+  CUA_INK_BRUSH_WIDTH_MIN,
+  CUA_INK_LEGEND_MAX_LENGTH,
+  CUA_LEGACY_OFFICIAL_PLUGIN_ID,
+  CUA_KEEP_ALIVE_DEFAULT_MINUTES,
+  CUA_KEEP_ALIVE_MAX_MINUTES,
+  CUA_KEEP_ALIVE_MIN_MINUTES,
+  CUA_MINI_WINDOW_MIN_HEIGHT,
+  CUA_MINI_WINDOW_MIN_WIDTH,
+  CUA_SHORTCUT_DEFAULTS,
+  miniSkydiveBarGeometrySchema,
+  VOICE_INPUT_LANGUAGE_DEFAULT,
+  VOICE_INPUT_PROVIDER_DEFAULT,
+  VOICE_INPUT_TRANSPORT_DEFAULT,
+  voiceInputProviderSchema,
+  voiceInputTransportSchema,
+} from "./cuaDriver.js";
+import {
+  DEFAULT_IMAGE_GENERATION_SETTINGS,
+  imageGenerationSettingsSchema,
+} from "./imageGeneration.js";
 
 /** 引导职业枚举；单独导出供 onboarding 记录回填 settings 时做窄化校验。 */
 const appSettingsOccupationSchema = z.enum([
@@ -59,25 +84,43 @@ export const localePreferenceSchema = z.enum(["system", ...SUPPORTED_LOCALES]);
 export const REPLY_LANGUAGE_MAX_LENGTH = 256;
 export const replyLanguageSchema = z.string().trim().min(1).max(REPLY_LANGUAGE_MAX_LENGTH);
 const zcodeInteractionBehaviorSchema = z.enum(["queue", "guide"]);
-export const DEFAULT_ENTRY_DECIDER_TIMEOUT_MS = 1_500;
-export const DEFAULT_ENTRY_DECIDER_CONFIDENCE_THRESHOLD = 0.75;
-const entryDeciderSettingsObjectSchema = z.object({
-  enabled: z.boolean().default(false),
-  providerId: nonEmptyStringSchema.optional(),
-  model: nonEmptyStringSchema.optional(),
-  timeoutMs: z.number().int().min(100).max(30_000).default(DEFAULT_ENTRY_DECIDER_TIMEOUT_MS),
-  confidenceThreshold: z.number().min(0).max(1).default(DEFAULT_ENTRY_DECIDER_CONFIDENCE_THRESHOLD),
-  endpointPath: nonEmptyStringSchema.optional(),
-});
-export const entryDeciderSettingsSchema = entryDeciderSettingsObjectSchema;
-const entryDeciderPatchSchema = z.object({
-  enabled: z.boolean().optional(),
-  providerId: nonEmptyStringSchema.optional(),
-  model: nonEmptyStringSchema.optional(),
-  timeoutMs: z.number().int().min(100).max(30_000).optional(),
-  confidenceThreshold: z.number().min(0).max(1).optional(),
-  endpointPath: nonEmptyStringSchema.optional(),
-});
+const cuaVisualModelSettingsSchema = z.preprocess(
+  // 空串/null 是「跟随当前会话视觉模型」的删除哨兵：patch 可携带，完整解析时归一为 undefined。
+  (value) => (value === "" || value === null ? undefined : value),
+  z
+    .object({
+      providerId: z.string().trim().min(1).max(256),
+      model: z.string().trim().min(1).max(256),
+    })
+    .strict()
+    .optional(),
+);
+const cuaShortcutsSettingsSchema = z
+  .object({
+    miniWindow: z.string().trim().min(1).max(64).default(CUA_SHORTCUT_DEFAULTS.miniWindow),
+    screenInk: z.string().trim().min(1).max(64).default(CUA_SHORTCUT_DEFAULTS.screenInk),
+    inkPalette: z.string().trim().min(1).max(64).default(CUA_SHORTCUT_DEFAULTS.inkPalette),
+    inkClear: z.string().trim().min(1).max(64).default(CUA_SHORTCUT_DEFAULTS.inkClear),
+    voiceCommand: z.string().trim().min(1).max(64).default(CUA_SHORTCUT_DEFAULTS.voiceCommand),
+    feedbackBar: z.string().trim().min(1).max(64).default(CUA_SHORTCUT_DEFAULTS.feedbackBar),
+  })
+  .strict();
+const miniSkydiveShortcutsSettingsSchema = z
+  .object({
+    summon: z.string().trim().min(1).max(64).default(CUA_SHORTCUT_DEFAULTS.voiceCommand),
+    toggleBar: z.string().trim().min(1).max(64).default(CUA_SHORTCUT_DEFAULTS.feedbackBar),
+  })
+  .strict();
+const cuaMiniWindowGeometrySettingsSchema = z
+  .object({
+    x: z.number().int(),
+    y: z.number().int(),
+    width: z.number().int().min(CUA_MINI_WINDOW_MIN_WIDTH),
+    height: z.number().int().min(CUA_MINI_WINDOW_MIN_HEIGHT),
+    pinned: z.boolean().catch(true).default(true),
+  })
+  .strict();
+const voiceInputProviderSettingsSchema = voiceInputProviderSchema;
 // launch.md「The user's choice」：读文件时未知取值（降级后读到新版本写的值）按「跟随」处理，
 // 不能让一个偏好字段把整份设置读坏。
 const dynamicWorkflowModeSettingSchema = z.enum(DYNAMIC_WORKFLOW_MODES).optional().catch(undefined);
@@ -285,6 +328,32 @@ function sanitizeEmbeddedBrowserViewportPreference(value: unknown): unknown {
   // 显示偏好不是关键启动状态，单字段损坏不应让整份 setting.json 被隔离。
   // 读取时只丢弃坏偏好并回到默认值；patch 写入仍严格拒绝非法尺寸与缩放。
   return next;
+}
+
+function migrateCuaEnabledFromLegacyPlugin(value: unknown): unknown {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return value;
+  const raw = value as Record<string, unknown>;
+  if (raw.cuaEnabledMigrationInitialized === true) return value;
+  // 显式 cuaEnabled：视为已完成迁移，只补标记，绝不覆盖用户显式值。
+  if ("cuaEnabled" in raw && typeof raw.cuaEnabled === "boolean") {
+    return { ...raw, cuaEnabledMigrationInitialized: true };
+  }
+  // 兼容把旧插件开关随设置或 config 形状一起传入的升级场景：只认旧官方 computer-use 插件。
+  const legacyPlugins =
+    raw.enabledPlugins && typeof raw.enabledPlugins === "object" && !Array.isArray(raw.enabledPlugins)
+      ? (raw.enabledPlugins as Record<string, unknown>)
+      : raw.plugins && typeof raw.plugins === "object" && !Array.isArray(raw.plugins)
+        ? ((raw.plugins as Record<string, unknown>).enabledPlugins as Record<string, unknown> | undefined)
+        : undefined;
+  if (!legacyPlugins || typeof legacyPlugins !== "object" || Array.isArray(legacyPlugins)) {
+    return value;
+  }
+  if (!(CUA_LEGACY_OFFICIAL_PLUGIN_ID in legacyPlugins)) return value;
+  return {
+    ...raw,
+    cuaEnabled: legacyPlugins[CUA_LEGACY_OFFICIAL_PLUGIN_ID] === true,
+    cuaEnabledMigrationInitialized: true,
+  };
 }
 
 function migrateRemoteBoundaryIntroAcknowledgement(value: unknown): unknown {
@@ -575,6 +644,60 @@ function migrateLegacyWorkspaceSession(value: unknown): unknown {
   return migrated;
 }
 
+/**
+ * MiniSkydive 独立配置一次性迁移（在唯一解析出口 appSettingsSchema 预处理中执行，幂等）。
+ * 设计依据（spec §2.3）：升级用户迁移非总开关偏好以免体验突变，但绝不从 cuaEnabled 继承
+ * miniSkydiveEnabled，防止升级后意外抢占 Alt+Shift+Space 全局快捷键。
+ */
+function migrateMiniSkydiveSettings(value: unknown): unknown {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return value;
+  const raw = value as Record<string, unknown>;
+  if (raw.miniSkydiveSettingsMigrated === true) return value;
+
+  const next: Record<string, unknown> = { ...raw, miniSkydiveSettingsMigrated: true };
+  const copyIfMissing = (targetKey: string, legacyValue: unknown, isValid: (v: unknown) => boolean) => {
+    if (next[targetKey] !== undefined && next[targetKey] !== null && next[targetKey] !== "") return;
+    if (legacyValue === undefined || legacyValue === null || legacyValue === "") return;
+    if (isValid(legacyValue)) next[targetKey] = legacyValue;
+  };
+  const isBool = (v: unknown) => typeof v === "boolean";
+  const isStr = (v: unknown) => typeof v === "string" && v.trim().length > 0;
+  const isModel = (v: unknown) =>
+    Boolean(v && typeof v === "object" && isStr((v as Record<string, unknown>).providerId) && isStr((v as Record<string, unknown>).model));
+
+  copyIfMissing("miniSkydiveKeepAliveMinutes", raw.cuaKeepAliveMinutes, (v) => typeof v === "number" && Number.isInteger(v) && v >= 0 && v <= 10);
+  copyIfMissing("miniSkydiveProactiveScreenWatch", raw.cuaProactiveScreenWatch, isBool);
+  copyIfMissing("miniSkydiveEarlyActionOnPartial", raw.cuaEarlyActionOnPartial, isBool);
+  copyIfMissing("miniSkydiveSlowBashEnabled", raw.cuaSlowBashEnabled, isBool);
+  copyIfMissing("miniSkydivePersistentDesktopMemory", raw.cuaPersistentDesktopMemory, isBool);
+  copyIfMissing("miniSkydiveShowVirtualCursor", raw.cuaShowVirtualCursor, isBool);
+  copyIfMissing("miniSkydiveDisplayTarget", raw.cuaDisplayTarget, isStr);
+  copyIfMissing("miniSkydiveVisualModel", raw.cuaVisualModel, isModel);
+  copyIfMissing("miniSkydiveFallbackVisualModel", raw.cuaFallbackVisualModel, isModel);
+  copyIfMissing("miniSkydiveRealtimeModel", raw.cuaRealtimeModel, isModel);
+  copyIfMissing("miniSkydiveMicSource", raw.cuaMicSource, (v) => v === "renderer" || v === "python");
+  copyIfMissing("miniSkydiveVadBackend", raw.cuaVadBackend, (v) => v === "energy" || v === "silero");
+  copyIfMissing("miniSkydiveVadHangoverMs", raw.cuaVadHangoverMs, (v) => typeof v === "number" && v >= 150 && v <= 2500);
+  copyIfMissing("miniSkydiveAsrMode", raw.cuaAsrMode, (v) => v === "ws" || v === "local" || v === "http");
+  copyIfMissing("miniSkydiveAsrLocalProfile", raw.cuaAsrLocalProfile, (v) => v === "sensevoice-small" || v === "paraformer-zh" || v === "whisper-small");
+  copyIfMissing("miniSkydiveTtsEnabled", raw.cuaTtsEnabled, isBool);
+  copyIfMissing("miniSkydiveTtsMode", raw.cuaTtsMode, (v) => v === "native" || v === "http");
+
+  // cuaShortcuts 在 schema 中带默认值；仅当用户显式提供过对应子键（或完整非默认结构）时才迁移快捷键，
+  // 避免把未经用户修改的默认 cuaShortcuts 对象误判为显式自定义。
+  if (raw.cuaShortcuts && typeof raw.cuaShortcuts === "object" && !Array.isArray(raw.cuaShortcuts)) {
+    const cuaSc = raw.cuaShortcuts as Record<string, unknown>;
+    const existingMs =
+      next.miniSkydiveShortcuts && typeof next.miniSkydiveShortcuts === "object" && !Array.isArray(next.miniSkydiveShortcuts)
+        ? { ...(next.miniSkydiveShortcuts as Record<string, unknown>) }
+        : {};
+    if (existingMs.summon === undefined && isStr(cuaSc.voiceCommand)) existingMs.summon = cuaSc.voiceCommand;
+    if (existingMs.toggleBar === undefined && isStr(cuaSc.feedbackBar)) existingMs.toggleBar = cuaSc.feedbackBar;
+    if (Object.keys(existingMs).length > 0) next.miniSkydiveShortcuts = existingMs;
+  }
+  return next;
+}
+
 const appSettingsObjectSchema = z.object({
   recentProjects: z.array(z.string()).default([]),
   locale: localeSchema.default("zh-CN"),
@@ -627,16 +750,123 @@ const appSettingsObjectSchema = z.object({
   defaultPermissionMode: defaultPermissionModeSchema.default(DEFAULT_NEW_SESSION_PERMISSION_MODE),
   // 新会话默认入口模式（native / intent）；只影响新会话草稿与新建会话，不改变既有会话。
   defaultGovernanceMode: defaultGovernanceModeSchema.default(DEFAULT_GOVERNANCE_MODE),
-  // 入口单次 Decider 分流配置：默认关闭；凭据复用 providerId 对应 Provider，独立 key 不落盘。
-  entryDecider: entryDeciderSettingsObjectSchema.default({
-    enabled: false,
-    timeoutMs: DEFAULT_ENTRY_DECIDER_TIMEOUT_MS,
-    confidenceThreshold: DEFAULT_ENTRY_DECIDER_CONFIDENCE_THRESHOLD,
+  // CUA 唯一总开关（新版 trycua/cua-driver）：默认关闭；旧 computer-use 插件开关一次性迁移。
+  // 旧 setting.json 含已移除的 entryDecider 字段时由 zod 对象默认剥离（宽容忽略）。
+  cuaEnabled: z.boolean().default(false),
+  cuaEnabledMigrationInitialized: z.boolean().default(false),
+  cuaKeepAliveMinutes: z
+    .number()
+    .int()
+    .min(CUA_KEEP_ALIVE_MIN_MINUTES)
+    .max(CUA_KEEP_ALIVE_MAX_MINUTES)
+    .catch(CUA_KEEP_ALIVE_DEFAULT_MINUTES)
+    .default(CUA_KEEP_ALIVE_DEFAULT_MINUTES),
+  cuaShowVirtualCursor: z.boolean().default(true),
+  /** 空闲主动盯屏开关（仅 is_idle 空闲期生效；默认关，不影响任务执行期间的每步截图确认）。 */
+  cuaProactiveScreenWatch: z.boolean().default(false),
+  /** 边说边抢跑安全前置动作（默认开）。 */
+  cuaEarlyActionOnPartial: z.boolean().default(true),
+  /** 慢脑受控 Bash/PowerShell 辅助工具（默认开，按用户要求保留原版能力）。 */
+  cuaSlowBashEnabled: z.boolean().default(true),
+  /** 横栏长期会话跨轮桌面记忆（默认开；一次性 CuaTask 仍保持会话隔离回收）。 */
+  cuaPersistentDesktopMemory: z.boolean().default(true),
+  /** 多屏目标显示器（"auto" 自动跟随光标/活动窗口，或显示器 ID）。 */
+  cuaDisplayTarget: z.string().trim().min(1).max(64).default("auto"),
+  /** 备用视觉模型（主模型 502/503/504 或异常时自动切换）。 */
+  cuaFallbackVisualModel: cuaVisualModelSettingsSchema,
+  /** 可选实时全双工语音模型（配置 OpenAI Realtime 或 Gemini Live 时自动启用 llm/realtime_bridge.py）。 */
+  cuaRealtimeModel: cuaVisualModelSettingsSchema,
+  /** 横栏麦克风采集源：renderer（带回声消除/降噪 30ms 直传 WS /v1/session）或 python（原版 audio/mic.py）。 */
+  cuaMicSource: z.enum(["renderer", "python"]).catch("renderer").default("renderer"),
+  /** 原版音频断句 VAD 后端：energy（纯 Python 0 ONNX 默认）或 silero。 */
+  cuaVadBackend: z.enum(["energy", "silero"]).catch("energy").default("energy"),
+  /** VAD 静音断句时长（ms，默认 450ms）。 */
+  cuaVadHangoverMs: z.number().int().min(150).max(2500).catch(450).default(450),
+  /** 原版 audio/asr.py 识别模式：ws（直连 Zeno 现有 SenseVoice WS）/ local / http。 */
+  cuaAsrMode: z.enum(["ws", "local", "http"]).catch("ws").default("ws"),
+  /** 本地 sherpa-onnx 模型档位（仅 asrMode=local 时使用）。 */
+  cuaAsrLocalProfile: z
+    .enum(["sensevoice-small", "paraformer-zh", "whisper-small"])
+    .catch("sensevoice-small")
+    .default("sensevoice-small"),
+  /** 语音播报开关（audio/tts.py，默认关）。 */
+  cuaTtsEnabled: z.boolean().default(false),
+  /** 语音播报模式：native（Windows 原生 SAPI 0 MB）或 http（OpenAI 兼容 /v1/audio/speech）。 */
+  cuaTtsMode: z.enum(["native", "http"]).catch("native").default("native"),
+  cuaVoiceEarlyAction: z.boolean().default(true),
+  cuaVisualModel: cuaVisualModelSettingsSchema,
+  cuaInkLegend: z.string().max(CUA_INK_LEGEND_MAX_LENGTH).default(""),
+  cuaInkBrushColor: z
+    .string()
+    .trim()
+    .min(1)
+    .max(64)
+    .catch(CUA_INK_BRUSH_COLOR_DEFAULT)
+    .default(CUA_INK_BRUSH_COLOR_DEFAULT),
+  cuaInkQuickColors: z
+    .array(z.string().trim().regex(/^#[0-9a-fA-F]{6}$/))
+    .length(4)
+    .catch([...CUA_INK_QUICK_COLORS_DEFAULT])
+    .default([...CUA_INK_QUICK_COLORS_DEFAULT]),
+  cuaInkBrushWidth: z
+    .number()
+    .int()
+    .min(CUA_INK_BRUSH_WIDTH_MIN)
+    .max(CUA_INK_BRUSH_WIDTH_MAX)
+    .catch(CUA_INK_BRUSH_WIDTH_DEFAULT)
+    .default(CUA_INK_BRUSH_WIDTH_DEFAULT),
+  /** 单屏画笔发送成功后是否自动清屏（默认 true）。 */
+  cuaInkAutoClearAfterSend: z.boolean().default(true),
+  cuaShortcuts: cuaShortcutsSettingsSchema.default({ ...CUA_SHORTCUT_DEFAULTS }),
+  cuaMiniWindowEnabled: z.boolean().default(true),
+  cuaMiniWindowGeometry: cuaMiniWindowGeometrySettingsSchema.optional(),
+  /** MiniSkydive 反馈横栏拖动后的记忆位置（DIP）。 */
+  miniSkydiveBarGeometry: miniSkydiveBarGeometrySchema.optional(),
+  // MiniSkydive 独立可选扩展配置：与 cua* 命名空间彻底解耦，默认关闭、未安装零占用。
+  miniSkydiveEnabled: z.boolean().default(false),
+  miniSkydiveSettingsMigrated: z.boolean().default(false),
+  miniSkydiveKeepAliveMinutes: z.number().int().min(0).max(10).catch(3).default(3),
+  miniSkydiveProactiveScreenWatch: z.boolean().default(false),
+  miniSkydiveEarlyActionOnPartial: z.boolean().default(true),
+  miniSkydiveSlowBashEnabled: z.boolean().default(true),
+  miniSkydivePersistentDesktopMemory: z.boolean().default(true),
+  miniSkydiveShowVirtualCursor: z.boolean().default(true),
+  miniSkydiveDisplayTarget: z.string().trim().min(1).max(64).catch("auto").default("auto"),
+  miniSkydiveVisualModel: cuaVisualModelSettingsSchema,
+  miniSkydiveFallbackVisualModel: cuaVisualModelSettingsSchema,
+  miniSkydiveRealtimeModel: cuaVisualModelSettingsSchema,
+  miniSkydiveMicSource: z.enum(["renderer", "python"]).catch("renderer").default("renderer"),
+  miniSkydiveVadBackend: z.enum(["energy", "silero"]).catch("energy").default("energy"),
+  miniSkydiveVadHangoverMs: z.number().int().min(150).max(2500).catch(450).default(450),
+  miniSkydiveAsrMode: z.enum(["ws", "local", "http"]).catch("ws").default("ws"),
+  miniSkydiveAsrLocalProfile: z
+    .enum(["sensevoice-small", "paraformer-zh", "whisper-small"])
+    .catch("sensevoice-small")
+    .default("sensevoice-small"),
+  miniSkydiveTtsEnabled: z.boolean().default(false),
+  miniSkydiveTtsMode: z.enum(["native", "http"]).catch("native").default("native"),
+  miniSkydiveShortcuts: miniSkydiveShortcutsSettingsSchema.default({
+    summon: CUA_SHORTCUT_DEFAULTS.voiceCommand,
+    toggleBar: CUA_SHORTCUT_DEFAULTS.feedbackBar,
   }),
+  voiceInputProvider: voiceInputProviderSettingsSchema
+    .catch(VOICE_INPUT_PROVIDER_DEFAULT)
+    .default(VOICE_INPUT_PROVIDER_DEFAULT),
+  voiceInputTransport: voiceInputTransportSchema
+    .catch(VOICE_INPUT_TRANSPORT_DEFAULT)
+    .default(VOICE_INPUT_TRANSPORT_DEFAULT),
+  voiceInputBaseUrl: z.string().max(2048).default(""),
+  // 存于加密凭据库的标记占位（VOICE_INPUT_API_KEY_STORED_SENTINEL）或空串；绝不写明文 Key。
+  voiceInputApiKey: z.string().max(4096).default(""),
+  voiceInputModel: z.string().max(256).default(""),
+  voiceInputLanguage: z
+    .string()
+    .trim()
+    .max(32)
+    .catch(VOICE_INPUT_LANGUAGE_DEFAULT)
+    .default(VOICE_INPUT_LANGUAGE_DEFAULT),
   // 长耗时工具精准取消开关：默认关闭，仅显式 true 启用（Ticket 05 Pass 5A-3a）。
   workerToolCancellationEnabled: z.boolean().default(false),
-  // 多路并发写仓默认使用受管 Worktree 隔离（票 06）：默认关闭；仅在单次批量派发 ≥2 个可写 Worker 时生效。
-  workerDefaultWorktreeIsolation: z.boolean().default(false),
   pluginAutoRecommendationEnabled: z.boolean().default(false),
   modelIoFullRetentionEnabled: z.boolean().default(false),
   dynamicWorkflowMode: dynamicWorkflowModeSettingSchema,
@@ -656,6 +886,10 @@ const appSettingsObjectSchema = z.object({
   proactiveSuggestionsEnabled: z.boolean().optional(),
   memoryEnabled: z.boolean().default(false),
   claudeMemEnabled: z.boolean().default(false),
+  // 原生图片生成配置：旧 setting.json 缺省或损坏时回退默认配置，避免整份设置失效。
+  imageGeneration: imageGenerationSettingsSchema
+    .catch(DEFAULT_IMAGE_GENERATION_SETTINGS)
+    .default(DEFAULT_IMAGE_GENERATION_SETTINGS),
   // 手改出的非法值（空串、超长）按未设置处理，不能让这一项把整份设置读坏。
   replyLanguage: replyLanguageSchema.optional().catch(undefined),
   lastWorkspaceSession: z.array(appWorkspaceSessionEntrySchema).default([]),
@@ -688,7 +922,8 @@ const appSettingsObjectSchema = z.object({
 
 export const appSettingsSchema = z.preprocess(
   (value) =>
-    sanitizeEmbeddedBrowserViewportPreference(
+    migrateMiniSkydiveSettings(
+      sanitizeEmbeddedBrowserViewportPreference(
       sanitizeDesktopWallpaper(
         sanitizeDesktopWindowSize(
           migrateMessageStreamShowReasoningDefault(
@@ -699,7 +934,7 @@ export const appSettingsSchema = z.preprocess(
                     migrateLegacyWorkspaceSession(
                       migrateLegacyBuiltinAgentCliProviders(
                         migrateRemoteBoundaryIntroAcknowledgement(
-                          migrateTaskAutoArchiveReset(value),
+                          migrateTaskAutoArchiveReset(migrateCuaEnabledFromLegacyPlugin(value)),
                         ),
                       ),
                     ),
@@ -707,6 +942,7 @@ export const appSettingsSchema = z.preprocess(
                 ),
               ),
             ),
+          ),
           ),
         ),
       ),
@@ -751,9 +987,68 @@ export const appSettingsPatchSchema = z.object({
   askUserQuestionAutoResolutionEnabled: z.boolean().optional(),
   defaultPermissionMode: defaultPermissionModeSchema.optional(),
   defaultGovernanceMode: defaultGovernanceModeSchema.optional(),
-  entryDecider: entryDeciderPatchSchema.optional(),
+  cuaEnabled: z.boolean().optional(),
+  // 一次性迁移标记：仅供首次升级迁移写入，UI 不暴露。
+  cuaEnabledMigrationInitialized: z.boolean().optional(),
+  cuaKeepAliveMinutes: z.number().int().min(CUA_KEEP_ALIVE_MIN_MINUTES).max(CUA_KEEP_ALIVE_MAX_MINUTES).optional(),
+  cuaShowVirtualCursor: z.boolean().optional(),
+  cuaProactiveScreenWatch: z.boolean().optional(),
+  cuaEarlyActionOnPartial: z.boolean().optional(),
+  cuaSlowBashEnabled: z.boolean().optional(),
+  cuaPersistentDesktopMemory: z.boolean().optional(),
+  cuaDisplayTarget: z.string().trim().min(1).max(64).optional(),
+  cuaFallbackVisualModel: z.union([z.object({ providerId: z.string().trim().min(1).max(256), model: z.string().trim().min(1).max(256) }).strict(), z.literal("")]).nullish(),
+  cuaRealtimeModel: z.union([z.object({ providerId: z.string().trim().min(1).max(256), model: z.string().trim().min(1).max(256) }).strict(), z.literal("")]).nullish(),
+  cuaMicSource: z.enum(["renderer", "python"]).optional(),
+  cuaVadBackend: z.enum(["energy", "silero"]).optional(),
+  cuaVadHangoverMs: z.number().int().min(150).max(2500).optional(),
+  cuaAsrMode: z.enum(["ws", "local", "http"]).optional(),
+  cuaAsrLocalProfile: z.enum(["sensevoice-small", "paraformer-zh", "whisper-small"]).optional(),
+  cuaTtsEnabled: z.boolean().optional(),
+  cuaTtsMode: z.enum(["native", "http"]).optional(),
+  cuaVoiceEarlyAction: z.boolean().optional(),
+  // 空对象/null 表示「删除选择、回到跟随当前会话模型」；normalizeSettingsPatch 会归一成删除。
+  cuaVisualModel: z.union([z.object({ providerId: z.string().trim().min(1).max(256), model: z.string().trim().min(1).max(256) }).strict(), z.literal("")]).nullish(),
+  cuaInkLegend: z.string().max(CUA_INK_LEGEND_MAX_LENGTH).optional(),
+  cuaInkBrushColor: z.string().trim().min(1).max(64).optional(),
+  cuaInkQuickColors: z
+    .array(z.string().trim().regex(/^#[0-9a-fA-F]{6}$/))
+    .length(4)
+    .optional(),
+  cuaInkBrushWidth: z.number().int().min(CUA_INK_BRUSH_WIDTH_MIN).max(CUA_INK_BRUSH_WIDTH_MAX).optional(),
+  cuaInkAutoClearAfterSend: z.boolean().optional(),
+  cuaShortcuts: cuaShortcutsSettingsSchema.partial().optional(),
+  cuaMiniWindowEnabled: z.boolean().optional(),
+  cuaMiniWindowGeometry: cuaMiniWindowGeometrySettingsSchema.optional(),
+  /** MiniSkydive 反馈横栏拖动后的记忆位置（DIP）。 */
+  miniSkydiveBarGeometry: miniSkydiveBarGeometrySchema.optional(),
+  miniSkydiveEnabled: z.boolean().optional(),
+  miniSkydiveSettingsMigrated: z.boolean().optional(),
+  miniSkydiveKeepAliveMinutes: z.number().int().min(0).max(10).optional(),
+  miniSkydiveProactiveScreenWatch: z.boolean().optional(),
+  miniSkydiveEarlyActionOnPartial: z.boolean().optional(),
+  miniSkydiveSlowBashEnabled: z.boolean().optional(),
+  miniSkydivePersistentDesktopMemory: z.boolean().optional(),
+  miniSkydiveShowVirtualCursor: z.boolean().optional(),
+  miniSkydiveDisplayTarget: z.string().trim().min(1).max(64).optional(),
+  miniSkydiveVisualModel: z.union([z.object({ providerId: z.string().trim().min(1).max(256), model: z.string().trim().min(1).max(256) }).strict(), z.literal("")]).nullish(),
+  miniSkydiveFallbackVisualModel: z.union([z.object({ providerId: z.string().trim().min(1).max(256), model: z.string().trim().min(1).max(256) }).strict(), z.literal("")]).nullish(),
+  miniSkydiveRealtimeModel: z.union([z.object({ providerId: z.string().trim().min(1).max(256), model: z.string().trim().min(1).max(256) }).strict(), z.literal("")]).nullish(),
+  miniSkydiveMicSource: z.enum(["renderer", "python"]).optional(),
+  miniSkydiveVadBackend: z.enum(["energy", "silero"]).optional(),
+  miniSkydiveVadHangoverMs: z.number().int().min(150).max(2500).optional(),
+  miniSkydiveAsrMode: z.enum(["ws", "local", "http"]).optional(),
+  miniSkydiveAsrLocalProfile: z.enum(["sensevoice-small", "paraformer-zh", "whisper-small"]).optional(),
+  miniSkydiveTtsEnabled: z.boolean().optional(),
+  miniSkydiveTtsMode: z.enum(["native", "http"]).optional(),
+  miniSkydiveShortcuts: miniSkydiveShortcutsSettingsSchema.partial().optional(),
+  voiceInputProvider: voiceInputProviderSettingsSchema.optional(),
+  voiceInputTransport: voiceInputTransportSchema.optional(),
+  voiceInputBaseUrl: z.string().max(2048).optional(),
+  voiceInputApiKey: z.string().max(4096).optional(),
+  voiceInputModel: z.string().max(256).optional(),
+  voiceInputLanguage: z.string().trim().min(1).max(32).optional(),
   workerToolCancellationEnabled: z.boolean().optional(),
-  workerDefaultWorktreeIsolation: z.boolean().optional(),
   pluginAutoRecommendationEnabled: z.boolean().optional(),
   modelIoFullRetentionEnabled: z.boolean().optional(),
   // 空串是「删除选择、回到跟随」的哨兵：RPC 会吞掉 undefined，normalizeSettingsPatch 把它归一成删除。
@@ -789,6 +1084,7 @@ export const appSettingsPatchSchema = z.object({
   proactiveSuggestionsEnabled: z.boolean().optional(),
   memoryEnabled: z.boolean().optional(),
   claudeMemEnabled: z.boolean().optional(),
+  imageGeneration: imageGenerationSettingsSchema.optional(),
   replyLanguage: replyLanguageSchema.optional(),
   lastWorkspaceSession: z.array(appWorkspaceSessionEntrySchema).optional(),
   lastActiveWorkspace: appWorkspaceSessionEntrySchema.nullable().optional(),

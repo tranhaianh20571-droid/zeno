@@ -6,6 +6,16 @@ function normalizeToolName(value: string | null | undefined): string {
 
 export function isZCodeCuaToolName(value: string | null | undefined): boolean {
   const normalized = normalizeToolName(value);
+  // 工单 02：新原生 CUA 3 工具（CuaApps/CuaOverlay/CuaTask）与 Antigravity zcode-host
+  // 的 mcp__zcode-host__zcode_cua_apps|overlay|task 同时识别为 CUA 卡片。
+  const compact = normalized.replace(/[-_]/gu, "");
+  if (compact === "cuaapps" || compact === "cuaoverlay" || compact === "cuatask") return true;
+  if (normalized.includes("zcode-cua-")) return true;
+  if (normalized.startsWith("zcode-cua-")) return true;
+  // trycua/cua-driver MCP 工具（mcp__cua_driver__apps|computer 及 Antigravity mcp_cua_driver_*）。
+  // 必须带 cua-driver 词边界，避免误伤第三方裸 "apps" / "computer" 工具。
+  // trycua/cua-driver Packed 工具：仅识别带 cua_driver / cua-driver / cua__driver 前缀的工具名，绝不误判裸 apps/computer。
+  if (/(?:^|-)cua-+driver(?:-|$)/u.test(normalized)) return true;
   // server key 段为 computer-use。feat: mcp__computer-use__*；
   // main v3.5.3 的 plugin MCP 命名约定给 plugin server 加 namespace：
   // mcp__plugin_zcode-cua_computer-use__*（归一化后 server 段前是单连字符 cua-computer-use，

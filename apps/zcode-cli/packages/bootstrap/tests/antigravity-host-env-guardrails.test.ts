@@ -25,6 +25,7 @@ import {
   buildAntigravitySystemPromptAppend,
   filterAntigravityMcpServers,
   filterAntigravityToolManifest,
+  isForbiddenZCodeServerNameForAntigravity,
   isForbiddenZCodeToolForAntigravity,
   prepareAntigravityProfileEnvironment,
   resolveAntigravityGuardrailScriptPath,
@@ -848,11 +849,22 @@ describe("Antigravity host environment, browser/CUA guardrails, and profile hook
       }
       expect(isForbiddenZCodeToolForAntigravity("safe_extension_tool")).toBe(false);
       expect(isForbiddenZCodeToolForAntigravity("browser_navigate")).toBe(false);
+      // 2026-12-27：旧 computer-use MCP server 名称在 Antigravity 边界一律过滤。
+      for (const legacyCuaServerName of [
+        "computer-use",
+        "computer_use",
+        "plugin:computer-use:computer-use",
+        "plugin:computer_use:computer-use",
+      ]) {
+        expect(isForbiddenZCodeServerNameForAntigravity(legacyCuaServerName)).toBe(true);
+      }
 
       const rawServers = [
         { args: ["server.js"], command: "node", name: "zcode-host" },
         { command: "node", name: "zcode-native-tools" },
         { command: "node", name: "zcode-subagents" },
+        { args: ["cua.js"], command: "node", name: "computer-use" },
+        { args: ["cua.js"], command: "node", name: "plugin:computer-use:computer-use" },
         {
           command: "node",
           name: "custom-tools",
@@ -903,6 +915,14 @@ describe("Antigravity host environment, browser/CUA guardrails, and profile hook
       const sessionNew = logEntries(log, "session_new").at(-1);
       const params = sessionNew?.params as Record<string, unknown>;
       const mcpServers = params.mcpServers as Array<Record<string, unknown>>;
+      // 旧 computer-use server 在边界被过滤，session/new 不注入。
+      expect(
+        mcpServers.some((server) =>
+          String(server.name ?? "")
+            .toLowerCase()
+            .includes("computer-use"),
+        ),
+      ).toBe(false);
       expect(mcpServers.find((server) => server.name === "custom-tools")).toEqual({
         command: "node",
         name: "custom-tools",

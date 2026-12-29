@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type {
   AppUsageRange,
+  AppUsageRequest,
   AppUsageSnapshot,
   CodingPlanUsageRange,
   CodingPlanUsageSnapshot,
@@ -188,7 +189,7 @@ export function useUsageStats(
   };
 }
 
-export function useAppUsageStats(range: AppUsageRange) {
+export function useAppUsageStats(request: AppUsageRequest | AppUsageRange) {
   const { usageStatsService } = useServices();
   const [state, setState] = useState<AppUsageStatsState>({
     snapshot: null,
@@ -196,6 +197,9 @@ export function useAppUsageStats(range: AppUsageRange) {
     error: null,
   });
   const requestVersionRef = useRef(0);
+  const range = typeof request === "string" ? request : request.range;
+  const since = typeof request === "string" ? undefined : request.since;
+  const until = typeof request === "string" ? undefined : request.until;
 
   const refresh = useCallback(async () => {
     const requestVersion = requestVersionRef.current + 1;
@@ -210,6 +214,8 @@ export function useAppUsageStats(range: AppUsageRange) {
       const snapshot = await usageStatsService.getAppUsageSnapshot({
         range,
         timeZone,
+        ...(since !== undefined ? { since } : {}),
+        ...(until !== undefined ? { until } : {}),
       });
       if (requestVersionRef.current !== requestVersion) {
         return;
@@ -222,6 +228,8 @@ export function useAppUsageStats(range: AppUsageRange) {
       const message = getErrorMessage(error);
       logger.warn("[useAppUsageStats] 读取本地使用统计失败", {
         range,
+        since,
+        until,
         timeZone,
         error: message,
       });
@@ -231,7 +239,7 @@ export function useAppUsageStats(range: AppUsageRange) {
         error: message,
       }));
     }
-  }, [range, usageStatsService]);
+  }, [range, since, until, usageStatsService]);
 
   useEffect(() => {
     void refresh();

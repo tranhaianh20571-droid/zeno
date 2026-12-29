@@ -8,6 +8,10 @@ import {
   CLAUDE_MEM_OFFLINE_TOOL_MESSAGE,
   CLAUDE_MEM_RULES_MAX_CHARS,
   CLAUDE_MEM_RULES_TIMEOUT_MS,
+  CLAUDE_MEM_SEMANTIC_CONTEXT_DEFAULT_LIMIT,
+  CLAUDE_MEM_SEMANTIC_CONTEXT_MAX_CHARS,
+  CLAUDE_MEM_SEMANTIC_CONTEXT_MIN_PROMPT_CHARS,
+  CLAUDE_MEM_SEMANTIC_CONTEXT_TIMEOUT_MS,
   CLAUDE_MEM_TOOL_HTTP_ERROR_MAX_CHARS,
   CLAUDE_MEM_TOOL_RESPONSE_MAX_BYTES,
   CLAUDE_MEM_TOOL_TIMEOUT_MS,
@@ -28,6 +32,7 @@ import {
   type ClaudeMemRuntimeState,
   type ClaudeMemRuntimeTimeouts,
   type ClaudeMemSearchInput,
+  type ClaudeMemSemanticContextInput,
   type ClaudeMemTimelineInput,
   type ClaudeMemTranscriptSegmentInput,
 } from "@zcode/contracts/claude-mem";
@@ -40,11 +45,15 @@ import {
 const CONTEXT_TRUNCATION_NOTICE =
   "\n\n[claude-mem context truncated: exceeded 25,000-character safety ceiling]";
 const RULES_TRUNCATION_NOTICE = "\n\n[claude-mem rules truncated: exceeded 10,000-character limit]";
+const SEMANTIC_TRUNCATION_NOTICE =
+  "\n\n[claude-mem semantic recall truncated: exceeded 10,000-character limit]";
 
 type FetchLike = typeof fetch;
 
 interface RequestTextInput {
   readonly port: number;
+  readonly baseUrl?: string;
+  readonly token?: string;
   readonly method: "GET" | "POST";
   readonly path: string;
   readonly body?: unknown;
@@ -226,11 +235,38 @@ function extractRules(responseText: string): ExtractedRule[] {
   return [];
 }
 
+function extractSemanticContextPayload(responseText: string): {
+  readonly context: string;
+  readonly hitKeys: readonly string[];
+} | null {
+  const trimmed = responseText.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = asRecord(JSON.parse(trimmed));
+    if (!parsed) return null;
+    const rawContext = typeof parsed.context === "string" ? parsed.context.trim() : "";
+    if (!rawContext) return null;
+    const hitKeys: string[] = [];
+    if (Array.isArray(parsed.hits)) {
+      for (const hit of parsed.hits) {
+        const record = asRecord(hit);
+        const id = record?.id;
+        if (typeof id === "number" && Number.isFinite(id)) hitKeys.push(`id:${id}`);
+        else if (typeof id === "string" && id.trim()) hitKeys.push(`id:${id.trim()}`);
+      }
+    }
+    return { context: rawContext, hitKeys };
+  } catch {
+    return null;
+  }
+}
+
 export class ClaudeMemRuntimeClient implements ClaudeMemRuntimePort {
   readonly #options: ClaudeMemRuntimeClientOptions;
   readonly #fetch: FetchLike;
   readonly #timeouts: ClaudeMemRuntimeTimeouts;
   readonly #seenRulesBySession = new Map<string, Set<string>>();
+  readonly #seenSemanticBySession = new Map<string, Set<string>>();
   /** Sessions whose context was compacted; next rules lookup tells the Worker to forget delivered rules. */
   readonly #restartedRuleSessions = new Set<string>();
   readonly #pendingCaptures = new Set<Promise<void>>();
@@ -243,6 +279,7 @@ export class ClaudeMemRuntimeClient implements ClaudeMemRuntimePort {
     this.#timeouts = {
       injectMs: options.timeouts?.injectMs ?? CLAUDE_MEM_CONTEXT_INJECT_TIMEOUT_MS,
       rulesMs: options.timeouts?.rulesMs ?? CLAUDE_MEM_RULES_TIMEOUT_MS,
+      semanticMs: options.timeouts?.semanticMs ?? CLAUDE_MEM_SEMANTIC_CONTEXT_TIMEOUT_MS,
       captureMs: options.timeouts?.captureMs ?? CLAUDE_MEM_CAPTURE_TIMEOUT_MS,
       toolMs: options.timeouts?.toolMs ?? CLAUDE_MEM_TOOL_TIMEOUT_MS,
     };
@@ -284,9 +321,11 @@ export class ClaudeMemRuntimeClient implements ClaudeMemRuntimePort {
     if (sessionId === undefined) {
       for (const id of this.#seenRulesBySession.keys()) this.#restartedRuleSessions.add(id);
       this.#seenRulesBySession.clear();
+      this.#seenSemanticBySession.clear();
       return;
     }
     this.#seenRulesBySession.delete(sessionId);
+    this.#seenSemanticBySession.delete(sessionId);
     this.#restartedRuleSessions.add(sessionId);
   }
 
@@ -307,6 +346,8 @@ export class ClaudeMemRuntimeClient implements ClaudeMemRuntimePort {
     const query = params.toString();
     const result = await this.#requestText({
       port: state.workerPort,
+      ...(state.workerUrl ? { baseUrl: state.workerUrl } : {}),
+      ...(state.workerToken ? { token: state.workerToken } : {}),
       method: "GET",
       path: `/api/context/inject${query ? `?${query}` : ""}`,
       timeoutMs: this.#timeouts.injectMs,
@@ -342,6 +383,8 @@ export class ClaudeMemRuntimeClient implements ClaudeMemRuntimePort {
     });
     const result = await this.#requestText({
       port: state.workerPort,
+      ...(state.workerUrl ? { baseUrl: state.workerUrl } : {}),
+      ...(state.workerToken ? { token: state.workerToken } : {}),
       method: "POST",
       path: "/api/context/rules",
       body,
@@ -362,6 +405,54 @@ export class ClaudeMemRuntimeClient implements ClaudeMemRuntimePort {
     for (const rule of fresh) seen.add(rule.key);
     const combined = fresh.map((rule) => rule.text).join("\n");
     return boundChars(combined, CLAUDE_MEM_RULES_MAX_CHARS, RULES_TRUNCATION_NOTICE);
+  }
+
+  async getSemanticContext(input: ClaudeMemSemanticContextInput): Promise<string | null> {
+    const state = await this.resolveSettings();
+    if (!state.enabled || state.semanticInjectEnabled !== true) return null;
+    const sessionId = input.sessionId?.trim();
+    const query = input.prompt?.trim() ?? "";
+    if (!sessionId || query.length < CLAUDE_MEM_SEMANTIC_CONTEXT_MIN_PROMPT_CHARS) return null;
+    const projects = input.projects?.map((item) => item.trim()).filter(Boolean);
+    const body = compactRecord({
+      q: query,
+      project: input.project?.trim() || undefined,
+      projects: projects && projects.length > 0 ? projects : undefined,
+      cwd: input.cwd?.trim() || undefined,
+      limit: input.limit ?? CLAUDE_MEM_SEMANTIC_CONTEXT_DEFAULT_LIMIT,
+      format: input.format,
+      platformSource: input.platformSource?.trim() || undefined,
+      budgetMs: this.#timeouts.semanticMs,
+      includeScores: true,
+    });
+    const result = await this.#requestText({
+      port: state.workerPort,
+      ...(state.workerUrl ? { baseUrl: state.workerUrl } : {}),
+      ...(state.workerToken ? { token: state.workerToken } : {}),
+      method: "POST",
+      path: "/api/context/semantic",
+      body,
+      timeoutMs: this.#timeouts.semanticMs,
+      signal: input.signal,
+      accept: "application/json",
+    });
+    if (result.kind !== "response" || !result.ok) return null;
+    const extracted = extractSemanticContextPayload(result.text);
+    if (!extracted) return null;
+    let seen = this.#seenSemanticBySession.get(sessionId);
+    if (!seen) {
+      seen = new Set();
+      this.#seenSemanticBySession.set(sessionId, seen);
+    }
+    const dedupKeys =
+      extracted.hitKeys.length > 0 ? extracted.hitKeys : [`text:${extracted.context}`];
+    if (dedupKeys.every((key) => seen.has(key))) return null;
+    for (const key of dedupKeys) seen.add(key);
+    return boundChars(
+      extracted.context,
+      CLAUDE_MEM_SEMANTIC_CONTEXT_MAX_CHARS,
+      SEMANTIC_TRUNCATION_NOTICE,
+    );
   }
 
   captureSessionInit(input: ClaudeMemCaptureSessionInitInput): void {
@@ -593,6 +684,8 @@ export class ClaudeMemRuntimeClient implements ClaudeMemRuntimePort {
       if (!state.enabled) return;
       const result = await this.#requestText({
         port: state.workerPort,
+        ...(state.workerUrl ? { baseUrl: state.workerUrl } : {}),
+        ...(state.workerToken ? { token: state.workerToken } : {}),
         method: "POST",
         path,
         body,
@@ -622,8 +715,10 @@ export class ClaudeMemRuntimeClient implements ClaudeMemRuntimePort {
     (timer as { unref?: () => void }).unref?.();
     try {
       const headers: Record<string, string> = { accept: input.accept };
+      if (input.token) headers.authorization = `Bearer ${input.token}`;
       if (input.body !== undefined) headers["content-type"] = "application/json";
-      const response = await this.#fetch(`http://127.0.0.1:${input.port}${input.path}`, {
+      const baseUrl = input.baseUrl ?? `http://127.0.0.1:${input.port}`;
+      const response = await this.#fetch(`${baseUrl}${input.path}`, {
         method: input.method,
         headers,
         body: input.body === undefined ? undefined : JSON.stringify(input.body),
@@ -660,6 +755,8 @@ export class ClaudeMemRuntimeClient implements ClaudeMemRuntimePort {
   ): Promise<string> {
     const result = await this.#requestText({
       port: state.workerPort,
+      ...(state.workerUrl ? { baseUrl: state.workerUrl } : {}),
+      ...(state.workerToken ? { token: state.workerToken } : {}),
       method,
       path,
       body,

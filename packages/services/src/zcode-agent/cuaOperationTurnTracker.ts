@@ -1,4 +1,8 @@
-import { resolveWorkspaceKey, type ZCodeComputerUseOperationEvent } from "@zcode/shared";
+import {
+  resolveWorkspaceKey,
+  type CuaTaskLifecycleEvent,
+  type ZCodeComputerUseOperationEvent,
+} from "@zcode/shared";
 import type { PipSessionEvent } from "@zcode/zcode-cua/pip-session";
 
 export interface CuaOperationWorkspaceTarget {
@@ -19,11 +23,33 @@ export interface CuaOperationStateReporter {
 }
 
 export interface CuaOperationTurnTracker {
-  accept(workspace: CuaOperationWorkspaceTarget, event: ZCodeComputerUseOperationEvent): void;
-  /** 当前是否存在仍在执行 Computer Use 工具的 turn。 */
+  /** 同时接受旧 `computer-use/operation-event` 与新 `cuaTask*` 生命周期事件。 */
+  accept(
+    workspace: CuaOperationWorkspaceTarget,
+    event: ZCodeComputerUseOperationEvent | CuaTaskLifecycleEvent,
+  ): void;
+  /** 显式入口：新 CUA 任务生命周期事件（cuaTaskQueued/Started/Step/SoftPaused/Ended）。 */
+  acceptCuaTaskEvent(workspace: CuaOperationWorkspaceTarget, event: CuaTaskLifecycleEvent): void;
+  /** 当前是否存在仍在执行 Computer Use / CUA 任务的 turn（含跨 turn 的活跃任务）。 */
   hasActiveTurn(): boolean;
   clearWorkspaceKey(workspaceKey: string): void;
   clearAll(): void;
+}
+
+interface ActiveCuaTask {
+  taskId: string;
+  workspaceKey: string;
+  workspacePath: string;
+  workspaceIdentity?: string;
+  sessionId: string;
+  turnId: string;
+  targetApp?: string;
+  owner?: string;
+  step?: number;
+  softPaused: boolean;
+  /** 引用计数：queued/started 各持有一次引用，ended 释放；跨 turn 存活。 */
+  refs: number;
+  started: boolean;
 }
 
 interface TrackerLogger {
@@ -75,6 +101,7 @@ export function createCuaOperationTurnTracker(options: {
    */
   const computerUseScheduledCalls = new Set<string>();
   const activeTurns = new Map<string, ActiveTurnRecord>();
+  const activeTasks = new Map<string, ActiveCuaTask>();
   const retiredTurnKeys = new Set<string>();
   const retiredTurnKeyOrder: string[] = [];
   const seenEventIds = new Set<string>();
@@ -165,10 +192,88 @@ export function createCuaOperationTurnTracker(options: {
     }
   }
 
+  function reportTask(task: ActiveCuaTask, active: boolean, refresh = false): void {
+    const record: ActiveTurnRecord = {
+      active,
+      workspaceKey: task.workspaceKey,
+      sessionKey: sessionKeyFor(task.workspaceKey, task.sessionId),
+      turnKey: turnKeyFor(sessionKeyFor(task.workspaceKey, task.sessionId), task.turnId),
+      sessionId: task.sessionId,
+      turnId: task.turnId,
+      workspacePath: task.workspacePath,
+      ...(task.workspaceIdentity ? { workspaceIdentity: task.workspaceIdentity } : {}),
+    };
+    report(record, active, refresh);
+  }
+
+  function acceptCuaTaskEvent(
+    workspace: CuaOperationWorkspaceTarget,
+    event: CuaTaskLifecycleEvent,
+  ): void {
+    const workspaceKey = resolveWorkspaceKey(workspace);
+    const existing = activeTasks.get(event.taskId);
+    if (event.kind === "cuaTaskEnded") {
+      if (!existing) return;
+      activeTasks.delete(event.taskId);
+      reportTask(existing, false);
+      if (activeTurns.size === 0 && activeTasks.size === 0) notifyBoundary("idle");
+      return;
+    }
+    const sessionId = event.sessionId ?? existing?.sessionId ?? "";
+    const turnId = event.turnId ?? existing?.turnId ?? "";
+    let task = existing;
+    if (!task) {
+      task = {
+        taskId: event.taskId,
+        workspaceKey,
+        workspacePath: workspace.workspacePath,
+        ...(workspace.workspaceIdentity ? { workspaceIdentity: workspace.workspaceIdentity } : {}),
+        sessionId,
+        turnId,
+        softPaused: false,
+        refs: 0,
+        started: false,
+      };
+      activeTasks.set(event.taskId, task);
+    } else {
+      if (event.sessionId) task.sessionId = event.sessionId;
+      if (event.turnId) task.turnId = event.turnId;
+    }
+    if (event.targetApp !== undefined) task.targetApp = event.targetApp;
+    if (event.owner !== undefined) task.owner = event.owner;
+    if (event.step !== undefined) task.step = event.step;
+    if (event.kind === "cuaTaskQueued") {
+      task.refs += 1;
+      reportTask(task, true);
+      if (activeTurns.size === 0 && activeTasks.size === 1) notifyBoundary("active");
+      return;
+    }
+    if (event.kind === "cuaTaskStarted") {
+      if (!task.started) {
+        task.started = true;
+        task.refs += 1;
+      }
+      reportTask(task, true);
+      if (activeTurns.size === 0 && activeTasks.size === 1) notifyBoundary("active");
+      return;
+    }
+    if (event.kind === "cuaTaskSoftPaused") {
+      task.softPaused = true;
+      reportTask(task, true, true);
+      return;
+    }
+    // cuaTaskStep：仅刷新安全截止时间/步骤摘要。
+    reportTask(task, true, true);
+  }
+
   function accept(
     workspace: CuaOperationWorkspaceTarget,
-    event: ZCodeComputerUseOperationEvent,
+    event: ZCodeComputerUseOperationEvent | CuaTaskLifecycleEvent,
   ): void {
+    if (!("eventId" in event)) {
+      acceptCuaTaskEvent(workspace, event);
+      return;
+    }
     const workspaceKey = resolveWorkspaceKey(workspace);
     const sessionKey = sessionKeyFor(workspaceKey, event.sessionId);
     const eventKey = `${workspaceKey}\0${event.eventId}`;
@@ -294,6 +399,12 @@ export function createCuaOperationTurnTracker(options: {
     for (const record of activeTurns.values()) {
       if (record.workspaceKey === workspaceKey) clearTurn(record.turnKey);
     }
+    for (const task of activeTasks.values()) {
+      if (task.workspaceKey !== workspaceKey) continue;
+      activeTasks.delete(task.taskId);
+      reportTask(task, false);
+    }
+    if (activeTurns.size === 0 && activeTasks.size === 0) notifyBoundary("idle");
     const workspacePrefix = `${workspaceKey}\0`;
     for (const key of currentTurnBySession.keys()) {
       if (key.startsWith(workspacePrefix)) currentTurnBySession.delete(key);
@@ -320,6 +431,8 @@ export function createCuaOperationTurnTracker(options: {
 
   function clearAll(): void {
     for (const record of activeTurns.values()) clearTurn(record.turnKey);
+    for (const task of activeTasks.values()) reportTask(task, false);
+    activeTasks.clear();
     currentTurnBySession.clear();
     lastSeqBySession.clear();
     computerUseScheduledCalls.clear();
@@ -331,7 +444,8 @@ export function createCuaOperationTurnTracker(options: {
 
   return {
     accept,
-    hasActiveTurn: () => activeTurns.size > 0,
+    acceptCuaTaskEvent,
+    hasActiveTurn: () => activeTurns.size > 0 || activeTasks.size > 0,
     clearWorkspaceKey,
     clearAll,
   };

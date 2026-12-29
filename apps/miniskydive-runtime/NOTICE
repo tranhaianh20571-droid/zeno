@@ -1,0 +1,21 @@
+MiniSkydive Runtime (vendored for Zeno)
+Copyright 2026 MiG-NJU / MiniSkydive contributors
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Upstream repository: https://github.com/MiG-NJU/MiniSkydive
+
+Modifications made in Zeno:
+1. api/security.py: Optional bearer-token auth via SKYDIVE_LOCAL_AUTH_TOKEN
+   (HTTP Authorization header and WebSocket Authorization header or ?token= query param)
+   checked with hmac.compare_digest.
+2. api/server.py: Bounded LRU session cache (SKYDIVE_MAX_CACHED_SESSIONS, default 4),
+   explicit gc.collect() on DELETE /v1/sessions/{session_id}, active_task_count in /health,
+   live proactive_screen_watch toggle in GET/POST /v1/config, and SKYDIVE_LAZY_AUDIO=1
+   skip of startup/config ASR prewarming.
+3. llm/client.py: Added `openai_responses` dialect supporting OpenAI Responses API
+   (/responses) for both streaming fast actions (SSE response.output_text.delta /
+   response.completed) and non-streaming low-thinking reflection, including image_url
+   -> input_image conversion and cached_tokens extraction.
+4. cli.py: Added `openai_responses` to --dialect choices and --lazy-audio flag.
+5. pyproject.toml: Split audio dependencies (sherpa-onnx, onnxruntime, sounddevice)
+   into optional [audio] extra so pure-vision installs stay lightweight.

@@ -1,17 +1,27 @@
 import {
   CompactPhase,
   CompactReason,
+  CompactTimelineStatus,
   CompactTrigger,
   CoreErrorType,
   DEFAULT_COMPACT_CONTEXT_WINDOW,
   SessionEventType,
+  createMessageId,
   createModelUsageSummaryFromEvents,
+  createPartId,
   runWithContextAsync,
   traceContextToLogContext,
   estimateMessageTokens,
   shouldAutoCompact,
 } from "../deps.js";
-import type { AutoCompactTokenOverride, SessionEvent, TraceContext, TurnId } from "../deps.js";
+import type {
+  AutoCompactTokenOverride,
+  ExternalTurnExecutorPort,
+  ModelSelection,
+  SessionEvent,
+  TraceContext,
+  TurnId,
+} from "../deps.js";
 import type { RuntimeMessageEntry } from "../../agent/message-history.js";
 import {
   throwIfTurnAborted,
@@ -33,9 +43,15 @@ import type {
   CompactAttemptOutcome,
   ReactiveCompactLoopContext,
 } from "./turn-loop-state.js";
-import { recordTurnUsageFact } from "./usage-observability.js";
+import { recordModelUsageFact, recordTurnUsageFact } from "./usage-observability.js";
 import { findLatestCommittedAssistantUsage, latestContextTokens } from "./turn-model-step-usage.js";
 import { rollOverTotalTokensBudget } from "../helpers/total-tokens-budget.js";
+import { persistCompactTimelineEvent } from "./compact-active-helpers.js";
+import {
+  createModelId,
+  createModelProviderId,
+  getModelUsageContextTokens,
+} from "@zcode/contracts";
 
 export async function executeManualCompact(
   this: AgentRuntimeInternal,
@@ -46,6 +62,8 @@ export async function executeManualCompact(
   abortSignal?: AbortSignal,
   inputId?: string,
   model?: Model,
+  externalExecutor?: ExternalTurnExecutorPort,
+  externalSelection?: ModelSelection,
 ): Promise<TurnResult> {
   const events: SessionEvent[] = [];
   const startedAt = Date.now();
@@ -78,18 +96,29 @@ export async function executeManualCompact(
 
     try {
       throwIfTurnAborted(abortSignal);
-      const compactResult = await this.compactActiveConversation(
-        customInstructions,
-        turnTraceContext,
-        events,
-        {
-          abortSignal,
-          compactReason: CompactReason.UserRequested,
-          phase: CompactPhase.StandaloneTurn,
-          ...(inputId ? { sourceCommandId: inputId } : {}),
-          ...(model ? { model } : {}),
-        },
-      );
+      const compactResult =
+        externalExecutor?.compactSession && externalSelection
+          ? await executeExternalManualCompact.call(this, {
+              abortSignal,
+              customInstructions,
+              events,
+              externalExecutor,
+              externalSelection,
+              inputId,
+              turnTraceContext,
+            })
+          : await this.compactActiveConversation(
+              customInstructions,
+              turnTraceContext,
+              events,
+              {
+                abortSignal,
+                compactReason: CompactReason.UserRequested,
+                phase: CompactPhase.StandaloneTurn,
+                ...(inputId ? { sourceCommandId: inputId } : {}),
+                ...(model ? { model } : {}),
+              },
+            );
       throwIfTurnAborted(abortSignal);
 
       const turnUsage = createModelUsageSummaryFromEvents(events);
@@ -174,6 +203,136 @@ export async function executeManualCompact(
   }).finally(() => {
     this.finishActiveTurn(activeTurn);
   });
+}
+
+async function executeExternalManualCompact(
+  this: AgentRuntimeInternal,
+  input: {
+    abortSignal?: AbortSignal;
+    customInstructions: string | undefined;
+    events: SessionEvent[];
+    externalExecutor: ExternalTurnExecutorPort;
+    externalSelection: ModelSelection;
+    inputId?: string;
+    turnTraceContext: TraceContext;
+  },
+): Promise<{ displayText: string; tokenCount: number }> {
+  const startedAt = Date.now();
+  const preCompactTokenCount = latestContextTokens(
+    this.messageHistory.borrowReadOnlyRuntimeEntries(),
+  );
+  const compactTimeline = {
+    operationId: `cmp_${crypto.randomUUID()}`,
+    messageId: createMessageId(),
+    partId: createPartId(),
+    trigger: CompactTrigger.Manual,
+    phase: CompactPhase.StandaloneTurn,
+    compactReason: CompactReason.UserRequested,
+    ...(input.inputId ? { sourceCommandId: input.inputId } : {}),
+    startedAt,
+    preCompactTokenCount,
+  };
+  await persistCompactTimelineEvent(
+    this,
+    SessionEventType.CompactStarted,
+    this.buildCompactTimelinePayload(compactTimeline, {
+      status: CompactTimelineStatus.Started,
+    }),
+    input.turnTraceContext,
+    input.events,
+  );
+  try {
+    const result = await input.externalExecutor.compactSession!({
+      sessionId: this.sessionId,
+      turnId: (input.turnTraceContext.turnId ?? `turn_${crypto.randomUUID()}`) as TurnId,
+      traceContext: input.turnTraceContext,
+      selection: input.externalSelection,
+      workspaceRoot: this.workspaceRoot,
+      workingDirectory: this.workingDirectory,
+      mode: this.getMode(),
+      planEnabled: this.getPlanEnabled(),
+      governanceMode: this.getGovernanceMode(),
+      ...(input.customInstructions ? { customInstructions: input.customInstructions } : {}),
+      abortSignal: input.abortSignal ?? new AbortController().signal,
+    });
+    if (!result.compacted) {
+      await persistCompactTimelineEvent(
+        this,
+        SessionEventType.CompactCompleted,
+        this.buildCompactTimelinePayload(compactTimeline, {
+          endedAt: Date.now(),
+          replace: true,
+          status: CompactTimelineStatus.Skipped,
+        }),
+        input.turnTraceContext,
+        input.events,
+      );
+      return {
+        displayText: "Context is up to date; no compression needed",
+        tokenCount: preCompactTokenCount,
+      };
+    }
+    const postCompactTokenCount =
+      result.contextUsed ?? getModelUsageContextTokens(result.usage) ?? preCompactTokenCount;
+    const hasRealUsage =
+      result.usage !== undefined &&
+      ((result.usage.inputTokens ?? 0) > 0 ||
+        (result.usage.outputTokens ?? 0) > 0 ||
+        (result.usage.cacheReadTokens ?? 0) > 0 ||
+        (result.usage.cacheWriteTokens ?? 0) > 0 ||
+        (result.usage.totalTokens ?? 0) > 0);
+    if (hasRealUsage && result.usage) {
+      await recordModelUsageFact(this, {
+        events: input.events,
+        model: {
+          providerId: createModelProviderId(input.externalSelection.providerId),
+          modelId: createModelId(input.externalSelection.modelId),
+          options: {
+            ...(input.externalSelection.options?.reasoningLevel
+              ? { reasoningLevel: input.externalSelection.options.reasoningLevel }
+              : {}),
+          },
+        },
+        networkEventStartIndex: input.events.length,
+        querySource: "compact",
+        result: {
+          finishReason: result.stopReason ?? "end_turn",
+          usage: result.usage,
+        },
+        startedAt,
+        status: "completed",
+        toolCallCount: 0,
+        traceContext: input.turnTraceContext,
+      });
+    }
+    await persistCompactTimelineEvent(
+      this,
+      SessionEventType.CompactCompleted,
+      this.buildCompactTimelinePayload(compactTimeline, {
+        endedAt: Date.now(),
+        postCompactTokenCount,
+        replace: true,
+        status: CompactTimelineStatus.Completed,
+        truePostCompactTokenCount: postCompactTokenCount,
+      }),
+      input.turnTraceContext,
+      input.events,
+    );
+    return {
+      displayText: "Compacted",
+      tokenCount: postCompactTokenCount,
+    };
+  } catch (error) {
+    await this.finishCompactTimelineFailure({
+      abortSignal: input.abortSignal,
+      attempt: 1,
+      error,
+      events: input.events,
+      timeline: compactTimeline,
+      traceContext: input.turnTraceContext,
+    });
+    throw error;
+  }
 }
 
 export async function autoCompactIfNeeded(

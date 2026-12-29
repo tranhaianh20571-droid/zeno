@@ -276,7 +276,7 @@ describe("Intent system-prompt-append documents the batch approval card", () => 
     const intentAppend = renderAntigravitySystemPromptAppend({ ...input, governanceMode: "intent" });
     expect(intentAppend).toContain(ZCODE_REQUEST_DOC_EDIT_TOOL);
     expect(intentAppend).toContain("Never probe-fail writes");
-    expect(intentAppend).toContain("ExitPlanMode");
+    expect(intentAppend).toContain("ExitPlanMode is not available");
     expect(intentAppend).toContain("Accepting Worker output");
     expect(intentAppend).toContain("zcode_worker_worktree");
     const metaNew = buildAntigravitySessionMeta(

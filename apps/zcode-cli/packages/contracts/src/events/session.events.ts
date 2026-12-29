@@ -1013,6 +1013,8 @@ export interface ToolCallProgressPayload {
   outputPreview?: ExecutionOutputPreview;
   stdoutTail?: string;
   stderrTail?: string;
+  /** GenerateImage 增量完成槽位（UI 据此即时替换骨架，不给模型看）。 */
+  imageSlots?: import("@zcode/shared").ImageGalleryDisplayItem[];
 }
 
 export interface ToolCallResultPayload {

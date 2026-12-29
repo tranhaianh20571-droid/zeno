@@ -82,6 +82,27 @@ export function formatMonth(locale: string, dateKey: string): string {
   }).format(date);
 }
 
+export interface ProviderModelIdentity {
+  providerId?: string | null;
+  providerName?: string | null;
+  modelId: string | null;
+}
+
+export function resolveProviderModelKey(item: ProviderModelIdentity): string {
+  const providerId = item.providerId?.trim() ?? "";
+  const modelId = item.modelId?.trim() || "__unknown__";
+  return `${providerId}\0${modelId}`;
+}
+
+export function resolveProviderDisplayLabel(
+  item: Pick<ProviderModelIdentity, "providerId" | "providerName">,
+): string | null {
+  const providerName = item.providerName?.trim();
+  if (providerName) return providerName;
+  const providerId = item.providerId?.trim();
+  return providerId || null;
+}
+
 export function resolveModelLabel(
   intl: ReturnType<typeof useZCodeIntl>["intl"],
   modelId: string | null,
@@ -89,6 +110,16 @@ export function resolveModelLabel(
   return (
     modelId?.trim() || intl.formatMessage({ id: "settings.usage.unknownModel" })
   );
+}
+
+export function resolveProviderModelLabel(
+  intl: Pick<ReturnType<typeof useZCodeIntl>["intl"], "formatMessage">,
+  item: ProviderModelIdentity,
+): string {
+  const modelLabel =
+    item.modelId?.trim() || intl.formatMessage({ id: "settings.usage.unknownModel" });
+  const providerLabel = resolveProviderDisplayLabel(item);
+  return providerLabel ? `${providerLabel} · ${modelLabel}` : modelLabel;
 }
 
 export function UsageMetricCard({

@@ -42,6 +42,15 @@ import {
   genUiInspectParamsSchema,
   genUiInspectResultSchema,
 } from "../gen-ui/inspectProtocol.js";
+import {
+  imageGenerateCancelParamsSchema,
+  imageGenerateCancelResultSchema,
+  imageGenerateParamsSchema,
+  imageGenerateResultItemSchema,
+  imageGenerateResultSchema,
+  imageInspectParamsSchema,
+  imageInspectResultSchema,
+} from "../imageGeneration.js";
 import { zcodeAutomationBotDeliveryTargetSchema } from "../bots.js";
 import { executionOutputPreviewSchema } from "../execution-output-preview.js";
 import { completeModelPropertiesDataSchema } from "../model-config.js";
@@ -111,10 +120,19 @@ import {
   defaultPermissionModeSchema,
 } from "../app-runtime-preferences.js";
 import {
-  entryDeciderSettingsSchema,
   integratedTerminalShellSelectionSchema,
   replyLanguageSchema,
 } from "../validationAppSettings.js";
+import {
+  zcodeCuaAppsParamsSchema,
+  zcodeCuaAppsResultSchema,
+  zcodeCuaModelParamsSchema,
+  zcodeCuaModelResultSchema,
+  zcodeCuaOverlayParamsSchema,
+  zcodeCuaOverlayResultSchema,
+  zcodeCuaTaskParamsSchema,
+  zcodeCuaTaskResultSchema,
+} from "../cuaDriver.js";
 import { zcodeTaskModeSchema } from "../zcode-task-mode-schema.js";
 import {
   OFFICIAL_AUTH_CONSUMER_KINDS,
@@ -2121,8 +2139,16 @@ export const zcodeUsageStatsParamsSchema = z
   .object({
     range: z.enum(APP_USAGE_RANGES),
     timeZone: z.string().optional(),
+    since: z.number().int().nonnegative().optional(),
+    until: z.number().int().nonnegative().optional(),
   })
-  .strict();
+  .strict()
+  .refine(
+    (value) =>
+      value.range !== "custom" ||
+      (value.since !== undefined && value.until !== undefined && value.since <= value.until),
+    { message: "custom range requires valid since <= until" },
+  );
 export const zcodeUsageStatsResultSchema = appUsageSnapshotSchema;
 export const zcodeTaskTokenUsageParamsSchema = z
   .object({
@@ -2246,12 +2272,10 @@ export const zcodeSessionRuntimePreferencesResultSchema = z
     defaultPermissionMode: defaultPermissionModeSchema.default(DEFAULT_NEW_SESSION_PERMISSION_MODE),
     // 新会话默认入口模式（native / intent）；旧 Host 缺席按 native 解析。
     defaultGovernanceMode: defaultGovernanceModeSchema.default(DEFAULT_GOVERNANCE_MODE),
-    // 入口单次 Decider 分流配置（Ticket 05 Pass 5A-2）；旧 Host 缺席即关闭，CLI 只在创建/冷恢复时读取。
-    entryDecider: entryDeciderSettingsSchema.optional(),
+    // CUA 唯一总开关（新版 trycua/cua-driver）；旧 Host 缺席即关闭，CLI 创建/冷恢复时物化。
+    cuaEnabled: z.boolean().optional(),
     // 长耗时工具精准取消开关（Ticket 05 Pass 5A-3a）；旧 Host 缺席即关闭，仅显式 true 启用。
     workerToolCancellationEnabled: z.boolean().optional(),
-    // 多路并发写仓默认使用受管 Worktree 隔离（票 06）；旧 Host 缺席即关闭。
-    workerDefaultWorktreeIsolation: z.boolean().optional(),
     integratedTerminalShell: integratedTerminalShellSelectionSchema.optional(),
     // 兼容旧 Host：缺少字段时在协议解析边界使用当前默认策略。
     modelContextBudgetStrategy: zcodeModelContextBudgetStrategySchema.default(
@@ -2960,6 +2984,30 @@ export const zcodeGenUiInspectParamsSchema = genUiInspectParamsSchema;
 export type ZCodeGenUiInspectParams = z.infer<typeof zcodeGenUiInspectParamsSchema>;
 export const zcodeGenUiInspectResultSchema = genUiInspectResultSchema;
 export type ZCodeGenUiInspectResult = z.infer<typeof zcodeGenUiInspectResultSchema>;
+
+/** Agent 请求 Host 图片生成服务批量生图（1..4 项，客户端 n=1 并发）。 */
+export const zcodeImageGenerateParamsSchema = imageGenerateParamsSchema;
+export type ZCodeImageGenerateParams = z.infer<typeof zcodeImageGenerateParamsSchema>;
+export const zcodeImageGenerateResultSchema = imageGenerateResultSchema;
+export type ZCodeImageGenerateResult = z.infer<typeof zcodeImageGenerateResultSchema>;
+export const zcodeImageGenerateCancelParamsSchema = imageGenerateCancelParamsSchema;
+export const zcodeImageGenerateCancelResultSchema = imageGenerateCancelResultSchema;
+/** Agent 请求 Host 按需验图（1 张压缩图 / 2x2 Contact Sheet / GIF 关键帧条带）。 */
+export const zcodeImageInspectParamsSchema = imageInspectParamsSchema;
+export type ZCodeImageInspectParams = z.infer<typeof zcodeImageInspectParamsSchema>;
+export const zcodeImageInspectResultSchema = imageInspectResultSchema;
+export type ZCodeImageInspectResult = z.infer<typeof zcodeImageInspectResultSchema>;
+/** Host → agent 增量生图进度通知：requestId 关联在途批次，index 对应 requests[] 槽位。 */
+export const zcodeImageGenerateProgressNotificationSchema = z
+  .object({
+    requestId: nonEmptyString,
+    index: z.number().int().min(0).max(3),
+    result: imageGenerateResultItemSchema,
+  })
+  .strict();
+export type ZCodeImageGenerateProgressNotification = z.infer<
+  typeof zcodeImageGenerateProgressNotificationSchema
+>;
 
 export const zcodeUserInputOptionSchema = z
   .object({
@@ -3791,6 +3839,7 @@ export const zcodePluginOperationProgressNotificationSchema = z
 export type ZCodePluginOperationProgressNotification = z.infer<
   typeof zcodePluginOperationProgressNotificationSchema
 >;
+
 export const zcodePluginsResolveSuggestedReferenceParamsSchema = z
   .object({
     workspace: zcodeWorkspaceRefSchema,
@@ -4497,6 +4546,10 @@ export const workerWorktreeAcquireParamsSchema = z
     agentId: z.string().min(1),
     executionId: z.string().min(1),
     batchId: z.string().min(1).optional(),
+    // 发起会话的真实执行目录（任务级 worktree 会话即其 root_path）；Host 侧仍优先查 tasks-index 并做归属校验。
+    cwd: z.string().min(1).optional(),
+    // 多 workspace 共享 CLI 连接启用 sessionWorkspaceRoutingEnabled 时会自动附带路由字段，必须被 .strict() 允许。
+    workspace: zcodeWorkspaceRefSchema.optional(),
   })
   .strict();
 export const workerWorktreeAcquireResultSchema = z.union([
@@ -4529,6 +4582,7 @@ export const workerWorktreeInspectParamsSchema = z
     executionId: z.string().min(1),
     includePatch: z.boolean().optional(),
     maxBytes: z.number().int().positive().optional(),
+    workspace: zcodeWorkspaceRefSchema.optional(),
   })
   .strict();
 export const workerWorktreeFileChangeSchema = z
@@ -4562,6 +4616,7 @@ export const workerWorktreeMergeParamsSchema = z
     commitMode: z.enum(["patch", "commit"]).optional(),
     commitMessage: z.string().optional(),
     userAuthorizedRework: z.boolean().optional(),
+    workspace: zcodeWorkspaceRefSchema.optional(),
   })
   .strict();
 export const workerWorktreeMergeResultSchema = z.union([
@@ -4600,6 +4655,7 @@ export const workerWorktreeDiscardParamsSchema = z
     agentId: z.string().min(1),
     executionId: z.string().min(1),
     operationId: z.string().min(1).optional(),
+    workspace: zcodeWorkspaceRefSchema.optional(),
   })
   .strict();
 export const workerWorktreeDiscardResultSchema = z
@@ -4779,6 +4835,17 @@ export const zcodeProtocolMethods = {
   interactionBrowserExecute: "interaction/browserExecute",
   // Gen UI 沙箱预检反向请求：agent 发起，host 转给 main 离屏 Chromium 沙箱执行 DOM 体检与截图。
   interactionGenUiInspect: "interaction/genUiInspect",
+  // CUA 反向请求（工单 01）：只读窗口发现 / overlay 标注 / CuaTask 调度 / CUA 模型端口。
+  interactionCuaApps: "interaction/cuaApps",
+  interactionCuaOverlay: "interaction/cuaOverlay",
+  interactionCuaTask: "interaction/cuaTask",
+  interactionCuaModel: "interaction/cuaModel",
+  // 原生图片生成反向请求：agent 发起，Host IImageGenerationService 直接执行（唯一写入所有者）。
+  interactionImageGenerate: "interaction/imageGenerate",
+  interactionImageGenerateCancel: "interaction/imageGenerateCancel",
+  interactionImageInspect: "interaction/imageInspect",
+  // Host → agent 通知：并发生图时每张完成即推送增量进度（fire-and-forget，复用 client.notify 的 ZCodeProtocolMethod 类型）。
+  imageGenerateProgress: "interaction/imageGenerateProgress",
   // Worker 按需受管 Worktree 反向端口：设备侧 Host 独占目录、记录、合并与清理。
   workerWorktreeAcquire: "workerWorktree/acquire",
   workerWorktreeInspect: "workerWorktree/inspect",
@@ -4884,6 +4951,22 @@ export const zcodeProtocolSessionMethodContracts = {
   [zcodeProtocolMethods.interactionGenUiInspect]: {
     params: zcodeGenUiInspectParamsSchema,
     result: zcodeGenUiInspectResultSchema,
+  },
+  [zcodeProtocolMethods.interactionCuaApps]: {
+    params: zcodeCuaAppsParamsSchema,
+    result: zcodeCuaAppsResultSchema,
+  },
+  [zcodeProtocolMethods.interactionCuaOverlay]: {
+    params: zcodeCuaOverlayParamsSchema,
+    result: zcodeCuaOverlayResultSchema,
+  },
+  [zcodeProtocolMethods.interactionCuaTask]: {
+    params: zcodeCuaTaskParamsSchema,
+    result: zcodeCuaTaskResultSchema,
+  },
+  [zcodeProtocolMethods.interactionCuaModel]: {
+    params: zcodeCuaModelParamsSchema,
+    result: zcodeCuaModelResultSchema,
   },
 } as const satisfies Partial<
   Record<ZCodeProtocolMethod, { params: z.ZodTypeAny; result: z.ZodTypeAny }>

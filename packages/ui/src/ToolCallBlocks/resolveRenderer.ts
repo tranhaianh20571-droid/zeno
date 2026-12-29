@@ -1,4 +1,5 @@
 import { SessionToolCallBlock, isSessionToolName } from "@/ToolCallBlocks/session/contract.js";
+import { GenerateImageToolCallBlock, InspectGeneratedImageToolCallBlock, isImageGenerationToolName } from "@/ToolCallBlocks/renderers/generate-image.js";
 // ============================================================
 // 工具卡 renderer 注册表：tool identity → 具体 renderer 组件
 // ============================================================
@@ -34,6 +35,10 @@ import {
 import { CuaToolCallBlock, isCuaToolCall } from "@/ToolCallBlocks/renderers/cua.js";
 import { GoalToolCallBlock } from "@/ToolCallBlocks/renderers/goal.js";
 import { NodeReplToolCallBlock } from "@/ToolCallBlocks/renderers/node-repl.js";
+import {
+  ZcodeBrowserToolCallBlock,
+  isZcodeBrowserToolCall,
+} from "@/ToolCallBlocks/renderers/zcodeBrowserTool.js";
 import { McpToolCallBlock, readMcpToolPresentation } from "@/ToolCallBlocks/renderers/mcp.js";
 import { PlanGuidanceToolCallBlock } from "@/ToolCallBlocks/renderers/plan-guidance.js";
 import { ReadToolCallBlock } from "@/ToolCallBlocks/renderers/read.js";
@@ -53,6 +58,13 @@ import { resolveToolCallIdentity } from "@/lib/toolIdentity.js";
 import type { ToolCallBlockRenderContext } from "@/ToolCallBlocks/shared.js";
 
 export function resolveToolCallRenderer(context: ToolCallBlockRenderContext) {
+  const imageToolName = context.toolCallNode.toolCall.toolName ?? context.toolCallNode.toolCall.kind;
+  if (isImageGenerationToolName(imageToolName)) {
+    return imageToolName.toLowerCase().includes("inspect_generated_image") || imageToolName === "InspectGeneratedImage"
+      ? InspectGeneratedImageToolCallBlock
+      : GenerateImageToolCallBlock;
+  }
+
   if (isCuaToolCall(context.toolCallNode.toolCall)) {
     return CuaToolCallBlock;
   }
@@ -63,8 +75,13 @@ export function resolveToolCallRenderer(context: ToolCallBlockRenderContext) {
   const toolCall = context.toolCallNode.toolCall;
   const toolName = toolCall.toolName ?? toolCall.kind;
   if (isSessionToolName(toolName)) return SessionToolCallBlock;
-  // 参数生成和中途停止尚未经过执行归一化，必须让 Local 名称也复用同一卡片与文案。
-  if (toolName === "ToolSearch" || toolName === "LocalToolSearch") {
+  // 参数生成和中途停止尚未经过执行归一化，必须让 Local 及 Antigravity zcode_tool_search 名称也复用同一卡片与文案。
+  if (
+    toolName === "ToolSearch" ||
+    toolName === "LocalToolSearch" ||
+    toolName === "mcp__zcode-host__zcode_tool_search" ||
+    toolName === "zcode_tool_search"
+  ) {
     return ToolSearchToolCallBlock;
   }
 
@@ -111,6 +128,12 @@ export function resolveToolCallRenderer(context: ToolCallBlockRenderContext) {
   }
   if (isResolveWorkflowQuestionToolCall(context.toolCallNode.toolCall)) {
     return ResolveWorkflowQuestionToolCallBlock;
+  }
+
+  // Antigravity 浏览器工具（zcode_browser_*，含 MCP 全名与历史旧名）同样经 MCP 注册；
+  // 必须在通用 MCP 分流之前认领，渲染原生浏览器摘要与截图预览而不是插头图标 + 原始 JSON。
+  if (isZcodeBrowserToolCall(toolCall)) {
+    return ZcodeBrowserToolCallBlock;
   }
 
   // 宿主 Node REPL 也通过 MCP 注册，因此同样带有 mcp_tool presentation。

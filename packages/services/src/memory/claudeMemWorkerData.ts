@@ -343,18 +343,6 @@ export async function activateStagedManagedBun(input: {
   return destPath;
 }
 
-export async function resolveClaudeMemCommandEnv(
-  baseEnv: NodeJS.ProcessEnv,
-  resolveProxyEnv?: () => Promise<Record<string, string>>,
-): Promise<NodeJS.ProcessEnv> {
-  if (!resolveProxyEnv) return baseEnv;
-  try {
-    return { ...baseEnv, ...(await resolveProxyEnv()) };
-  } catch {
-    return baseEnv;
-  }
-}
-
 interface ManagedClaudeMemWorkerHandle {
   readonly pid?: number;
   kill(signal?: NodeJS.Signals | number): void;

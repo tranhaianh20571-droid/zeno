@@ -125,11 +125,27 @@ ZCode 原生文件型记忆体系（`~/.zcode/cli/memories/projects/` + `MEMORY.
         - 内容区保持左右双栏（左侧记忆列表：每条展示本地化**类型徽章**、标题、预览、时间与单条删除按钮；右侧详情面板：展示类型徽章、时间、标题与完整正文/关联信息）；底部保留分页控件。
       - **抽屉同步**：高级设置抽屉内的「按项目清空」与「存储管理」保持可用且与主浏览区共享同一 `projects`、`status` 和刷新回调，任一处清理后双向即时同步。
       - **10 套语言包全量本地化**，遵守 `DESIGN.md`（`text-ui-*` 字号、`min-w-0` 响应式防溢出）与 Oxlint React Hooks 规则零新增警告。
+12. **每轮语义自动召回开关、Worker 代理优先与可用性回落、本地语义索引原位状态与诊断第 5 项（2026-12-28）**
+    - **每轮语义自动召回开关（`semanticInjectEnabled`，默认关闭）**：
+      - 共享契约（`ClaudeMemStatus`、`ClaudeMemInstallInput`、`ClaudeMemSettingsPatch`、`ClaudeMemSettingsFile`）与 `claudeMemConfig` 新增 `semanticInjectEnabled`（默认 `false`，同步写入顶层 `semanticInjectEnabled` 与顶层/`env` 的 `CLAUDE_MEM_SEMANTIC_INJECT`）；设置抽屉提供独立开关（`TID_CLAUDE_MEM_SEMANTIC_INJECT_SWITCH`），切换后落盘并按既有规则重启运行中的 Worker。
+      - CLI 运行时契约（`ClaudeMemRuntimeState`、`ClaudeMemRuntimePort`、`ClaudeMemRuntimeClient`）新增 `semanticInjectEnabled` 与 `getSemanticContext(...)`：
+        - 仅在 `enabled === true && semanticInjectEnabled === true` 且规范化后的用户输入不少于 20 字符时请求 `POST /api/context/semantic`（携带 `q`、`project`、`cwd`、`platformSource`、`limit: 5`、`budgetMs: 800`、`includeScores: true`），关闭时零请求零开销；
+        - 响应按会话内已注入观察 ID（若返回 `hits`）或正文文本去重，单次注入受安全字符上限约束（`CLAUDE_MEM_SEMANTIC_CONTEXT_MAX_CHARS = 10_000`），`resetSession(sessionId)`（如 compaction/rewind）时清空去重集合；
+        - 原生回合（`apps/zcode-cli/packages/core/src/runtime/methods/turn.ts`）与 Antigravity 回合（`apps/zcode-cli/packages/adapters/src/antigravity/acp-turn-executor.ts`）均与 `getSmartRules` 并行拉取并作为 `<system-reminder>` 追加在当轮用户上下文，不改写启动 `systemPromptAppend` 或 `context_prefix`，零破坏 Prompt Cache。
+    - **Worker 代理透传（Zeno 内代理优先、不可用自动回落环境代理、强制本地回环豁免）**：
+      - `packages/services/src/node.ts` 解析 `claude-mem` 有效代理时遵循 **Zeno 应用内代理 > 进程环境变量 > OS 系统代理 > 直连**；当高优先级命中 Zeno 应用内代理（`source === "settings"`）时，先执行极短超时 TCP 探活（默认 `400ms`），连通则使用 Zeno 内代理，不可用则记录 `warn` 日志并自动回落至进程环境变量 → OS 系统代理 → 直连。
+      - `ClaudeMemService.startWorker()` 复用 `#resolveCommandEnv()` 获取代理环境补丁，采用大小写不敏感安全合并，并在存在任意代理 URL 时强制将 `127.0.0.1,localhost,::1` 并入 `NO_PROXY` / `no_proxy`，避免 Worker 下载 `vector-v1` / HuggingFace 模型被代理阻断，同时防止本地摘要模型（如 `http://127.0.0.1:8789/v1`）与本地回环通信被误拐进代理。
+      - `startWorker()` 在确认旧 Worker 已退出、准备拉起新 Worker 前清扫 `<dataDir>/runtime/vector-v1.install-*` 残缺临时目录，绝不干扰运行中 Worker 的正常安装。
+    - **本地语义索引状态原位展示、一键准备与诊断第 5 项**：
+      - 共享契约新增 `ClaudeMemMeaningSearchState = "off" | "standby" | "installing" | "loading" | "ready" | "unavailable"` 与 `ClaudeMemMeaningSearchStatus`（`state`、`indexed`、`total`、`model?`、`reason?`），additive 挂载至 `ClaudeMemStatus.meaningSearch`。
+      - `ClaudeMemWorkerClient` 新增 `getMeaningSearchStatus()`（`GET /api/search/status`）与 `startMeaningSearchBackfill()`（`POST /api/search/backfill`）；`ClaudeMemService.getStatus()` 在 Worker 健康时读取实时 `meaningSearch`，并暴露 `prepareSemanticIndex()`（经 `IMemoryService.prepareClaudeMemSemanticIndex` 暴露）。
+      - `ClaudeMemService.diagnose()` 顺序增加第 5 项检查 `semantic_index`：关闭 `searchByMeaning` 返回 `pass`（标注已关闭）；Worker 离线返回 `warn`（标注需先恢复 Worker）；`ready` 返回 `pass`（展示 `indexed/total`）；`standby` / `installing` / `loading` 返回 `warn`（提示尚未装完或构建中及 `indexed/total`）；`unavailable` 返回 `fail`（透出原因）。
+      - UI 保持极简无堆砌：主卡片顶部不新增状态条；仅在设置抽屉既有「本地语义检索」开关行下方原位展示 1 行紧凑副状态（就绪 / 正在准备 / 待建索引 / 回退关键词）与按需出现的轻操作按钮（「立即准备」/「重试」），抽屉打开且处于 `installing` / `loading` 时按 3 秒温和轮询刷新直至收敛；10 套语言包全量补齐。
 
 ## 3. 状态所有者
 
-- **记忆存储、配置、Worker 生命周期与诊断唯一所有者**：`ClaudeMemService`（落盘于 `<zenoDataRoot>/claude-mem/`），同时拥有托管 Bun 下载切换、托管插件检查与原子升级、DB 备份、空间裁剪与 `VACUUM` 缩容、随 Host 启停与 `ensureWorkerRunning()` 单飞拉起、端到端无痕诊断及 24 小时后台调度生命周期。
-- **运行时注入唯一所有者**：CLI Core `initializeClaudeMemContext` / `refreshClaudeMemAfterCompaction` / `fetchClaudeMemRulesEntry` 与 Antigravity `AntigravityClaudeMemClient`，均只消费 `CLAUDE_MEM_MEMORY_PROMPT` 和 Worker HTTP API，不存在任何回退到原生 `MEMORY.md` 的分支。
+- **记忆存储、配置、Worker 生命周期与诊断唯一所有者**：`ClaudeMemService`（落盘于 `<zenoDataRoot>/claude-mem/`），同时拥有托管 Bun 下载切换、托管插件检查与原子升级、DB 备份、空间裁剪与 `VACUUM` 缩容、随 Host 启停与 `ensureWorkerRunning()` 单飞拉起、Worker 代理探活回落与语义索引状态/补建触发、端到端无痕诊断及 24 小时后台调度生命周期。
+- **运行时注入唯一所有者**：CLI Core `initializeClaudeMemContext` / `refreshClaudeMemAfterCompaction` / `fetchClaudeMemRulesEntry` / `fetchClaudeMemSemanticContextEntry` 与 Antigravity `AntigravityClaudeMemRuntime`，均只消费 `CLAUDE_MEM_MEMORY_PROMPT` 和 Worker HTTP API，不存在任何回退到原生 `MEMORY.md` 的分支。
 
 ## 4. 验收场景
 
@@ -168,3 +184,8 @@ ZCode 原生文件型记忆体系（`~/.zcode/cli/memories/projects/` + `MEMORY.
     - 一级视图显示每个项目一行 + 右侧「清理」按钮（带 `AlertDialog` 二次确认），确认清理后仅清空目标项目并 `VACUUM` 缩容，刷新列表与 DB 大小；点击项目行进入二级明细视图，顶部显示 `← 所有项目` 面包屑、类型分类筛选下拉框（含 `所有类型` 及 `提示词`/`摘要`/`发现`/`错误修复`/`变更`/`功能` 等各类型实时精确计数，切换某一类型后其余类型计数不归零）、项目内搜索与「清理本项目」；
     - 每条记忆带类型徽章，点击删除单条 `prompt` / `summary` / `observation` 时按 `recordKind` 精准删除对应表记录，绝不误删其他表同数字 ID 记录；
     - 10 套语言包全补齐，修改 React 组件后 Oxlint（含 `react/exhaustive-deps` 与 `react/rules-of-hooks`）零新增告警。
+12. 每轮语义自动召回、Worker 代理探活回落与语义索引状态/诊断（§2.12）：
+    - 默认配置 `semanticInjectEnabled: false`、`CLAUDE_MEM_SEMANTIC_INJECT: "false"`；关闭时原生与 Antigravity 回合零 `/api/context/semantic` 请求；抽屉开启后落盘并触发 `POST /api/context/semantic` 按当轮提问注入 `<system-reminder>`，同会话内已注入观察 ID 不重复注入，`resetSession` 后清空去重；
+    - Zeno 应用内代理连通时优先透传给 Worker 与外网下载；Zeno 应用内代理端口不可达时自动回落至环境变量代理（或系统代理/直连），且存在代理时 `NO_PROXY`/`no_proxy` 必含 `127.0.0.1,localhost,::1`；`startWorker()` 启动新进程前清扫残缺 `<dataDir>/runtime/vector-v1.install-*`；
+    - `getStatus()` 在 Worker 健康时返回 `meaningSearch`（`state`/`indexed`/`total`/`model`/`reason`），`prepareClaudeMemSemanticIndex()` 触发 `POST /api/search/backfill` 并返回刷新状态；
+    - `diagnoseClaudeMem()` 输出 5 项检查（新增 `semantic_index`），抽屉「本地语义检索」下方原位显示 1 行副状态及「立即准备/重试」按钮，主卡片无冗余堆砌，10 套语言包齐全且 Oxlint 零新增告警。

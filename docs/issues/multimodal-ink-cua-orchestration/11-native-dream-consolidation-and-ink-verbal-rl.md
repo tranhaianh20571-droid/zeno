@@ -1,6 +1,8 @@
 # 11 — 原生 Dream 闲时治理（记忆防累加 + 画笔 Verbal RL 慢环）与开关收口
 
-Status: ready-for-agent
+Status: wontfix
+
+> **Superseded (2026-12-27)**：画笔 Verbal RL / Dream 慢环随 [10](./10-personalization-online-rl-fast-loop-and-memory-isolation.md) 一并裁减，详见 [docs/specs/cua-driver-and-single-screen-ink.md](../../specs/cua-driver-and-single-screen-ink.md) §1。
 
 ## Parent
 

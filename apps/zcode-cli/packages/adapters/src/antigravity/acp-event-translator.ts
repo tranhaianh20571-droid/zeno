@@ -24,7 +24,7 @@ import {
   mergeFiles,
   normalizeAntigravityMcpToolName,
   normalizeToolStatus,
-  parseUsage,
+  parseUsageUpdate,
   recordValue,
   stringValue,
   summarizeTodos,
@@ -59,6 +59,11 @@ export interface AntigravityAcpEventTranslatorOptions {
     readonly roleHint?: string;
     readonly params?: unknown;
   }) => { readonly childSessionId?: string; readonly subagentRole?: string } | undefined;
+  /** 工单 02：解析到子代理归因时回调（写入 CuaTask.origin 与 zcode-host 权限归因）。 */
+  readonly onChildAttribution?: (attribution: {
+    readonly childSessionId?: string;
+    readonly subagentRole?: string;
+  }) => void;
   readonly subagentProjector?: AntigravitySubagentToolProjectionResolver;
   /** Enabled zcode-host MCP tool names for strict safe-call auto-approval. */
   readonly zcodeHostTools?: readonly string[];
@@ -70,6 +75,8 @@ export interface AntigravityAcpTranslationResult {
   readonly response: string;
   readonly toolCallCount: number;
   readonly usage?: ModelUsage;
+  readonly contextWindowSize?: number;
+  readonly contextUsed?: number;
 }
 
 interface ActiveReasoning {
@@ -105,6 +112,7 @@ export function createAntigravityAcpEventTranslator(
     ...(options.zcodeHostTools ? { zcodeHostTools: options.zcodeHostTools } : {}),
     ...(options.platform ? { platform: options.platform } : {}),
     resolveToolCallRawInput: (toolCallId) => toolCallRawInputs.get(toolCallId),
+    ...(options.onChildAttribution ? { onChildAttribution: options.onChildAttribution } : {}),
   });
   const modelId = options.modelId;
   let assistantMessageId: string | undefined;
@@ -116,6 +124,8 @@ export function createAntigravityAcpEventTranslator(
   const segmentTexts: string[] = [""];
   let toolCallCount = 0;
   let usage: ModelUsage | undefined;
+  let contextWindowSize: number | undefined;
+  let contextUsed: number | undefined;
 
   const ensureMessageId = async (): Promise<string> => {
     if (!assistantMessageId) {
@@ -627,8 +637,10 @@ export function createAntigravityAcpEventTranslator(
         return;
       }
       case "usage_update": {
-        const parsed = parseUsage(update);
-        if (parsed) usage = parsed;
+        const parsed = parseUsageUpdate(update);
+        if (parsed.usage) usage = parsed.usage;
+        if (parsed.contextWindowSize !== undefined) contextWindowSize = parsed.contextWindowSize;
+        if (parsed.contextUsed !== undefined) contextUsed = parsed.contextUsed;
         return;
       }
       case "plan": {
@@ -679,6 +691,8 @@ export function createAntigravityAcpEventTranslator(
       response,
       toolCallCount,
       ...(usage ? { usage } : {}),
+      ...(contextWindowSize !== undefined ? { contextWindowSize } : {}),
+      ...(contextUsed !== undefined ? { contextUsed } : {}),
     };
   };
 

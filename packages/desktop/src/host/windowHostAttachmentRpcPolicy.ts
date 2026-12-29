@@ -11,6 +11,7 @@ import {
   IMcpSyncService,
   IFeedbackService,
   IGenUiService,
+  IImageGenerationService,
   IHighspeedCardService,
   createWindowProjectChangesService,
   type ServiceExposurePolicy,
@@ -69,6 +70,8 @@ const WEB_REMOTE_REPLAYABLE_ALLOWED_CHANNELS = new Set<string>([
   ServiceChannels.Commands,
   ServiceChannels.Hooks,
   ServiceChannels.Memory,
+  // 手机远控与桌面共享图片库：只含公开配置与图片流，API Key 永不下发（仅 hasApiKey/apiKeyMasked）。
+  ServiceChannels.ImageGeneration,
   ServiceChannels.OutputStyle,
   ServiceChannels.SettingsSync,
   ServiceChannels.Bots,

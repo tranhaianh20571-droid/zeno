@@ -68,7 +68,7 @@ const WORKER_DISPATCH_ITEM_PROPERTIES: Record<string, unknown> = {
     type: "string",
     enum: ["worktree"],
     description:
-      "Optional. Set 'worktree' to run a writable Worker in an isolated Host-managed git worktree. Mutually exclusive with read_only.",
+      "Optional (Intent built-in writable Worker only; mutually exclusive with read_only). Omit by default (shared directory) for a single routine Worker or parallel Workers touching disjoint files/modules. Pass 'worktree' when: (1) parallel writable Workers may overlap on files or shared types/entrypoints, (2) tasks need independent build/test runs, (3) comparing options or high-risk edits you may cleanly discard, or (4) the user explicitly requests worktree isolation. Never pass for read-only tasks.",
   },
 };
 
@@ -203,7 +203,7 @@ export function buildZcodeHostWorkerTools(context: ZcodeHostRuntimeContext): Too
   const dispatchWorker: ToolDefinition = {
     name: "zcode_worker_dispatch",
     description:
-      "Dispatch Zeno native execution worker(s) in Intent mode to modify project source code, or pass read_only: true for an independent cross-model read-only review/audit without approval. For ordinary codebase search, symbol lookup, or call-chain location always prefer Explore (or Antigravity built-in research); reserve read_only Worker for cross-model independent review or explicit role/acceptance criteria. Pass EITHER single-worker fields (role, description, prompt, ...) OR workers: [...] (1-16 items, same item fields). When one request needs multiple independent workers (e.g. different roles or models), prefer a single call with workers: [...] so the user approves once in one merged confirmation card and all workers launch in parallel. Runs asynchronously in the background and notifies you automatically when finished — do not poll zcode_worker_status. Only usable in Intent mode.",
+      "Dispatch Zeno native execution worker(s) in Intent mode to modify project source code, or pass read_only: true for an independent cross-model read-only review/audit without approval. For ordinary codebase search, symbol lookup, or call-chain location always prefer Explore (or Antigravity built-in research); reserve read_only Worker for cross-model independent review or explicit role/acceptance criteria. Worktree isolation: omit isolation by default (shared directory) for a single routine Worker or parallel Workers editing disjoint files/modules; proactively pass isolation: 'worktree' when parallel writable Workers may touch overlapping files/shared types/entrypoints, need independent build/test runs, compare options or perform high-risk edits you may cleanly discard, or when the user explicitly requests isolation; never pass isolation for read-only tasks. Pass EITHER single-worker fields (role, description, prompt, ...) OR workers: [...] (1-16 items, same item fields). When one request needs multiple independent workers (e.g. different roles or models), prefer a single call with workers: [...] so the user approves once in one merged confirmation card and all workers launch in parallel. Runs asynchronously in the background and notifies you automatically when finished — do not poll zcode_worker_status. Only usable in Intent mode.",
     inputSchema: DISPATCH_INPUT_SCHEMA,
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
     async execute(args): Promise<ToolCallResult> {

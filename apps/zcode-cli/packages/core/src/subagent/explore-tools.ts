@@ -12,6 +12,10 @@ export const EXPLORE_AGENT_ALLOWED_TOOLS = [
   "WebFetch",
   "WebSearch",
   "TodoWrite",
+  // CUA 原生 3 工具：子代理不禁用 CUA（Spec §2.1）。
+  "CuaApps",
+  "CuaOverlay",
+  "CuaTask",
 ] as const;
 
 export type ExploreAgentAllowedTool = (typeof EXPLORE_AGENT_ALLOWED_TOOLS)[number];
@@ -24,6 +28,9 @@ export const EXPLORE_AGENT_EMBEDDED_SEARCH_ALLOWED_TOOLS = [
   "WebFetch",
   "WebSearch",
   "TodoWrite",
+  "CuaApps",
+  "CuaOverlay",
+  "CuaTask",
 ] as const;
 
 const EXPLORE_AGENT_DESCRIPTION_TOOL_PRIORITY = [

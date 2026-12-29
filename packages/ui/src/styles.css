@@ -8,6 +8,7 @@
 @import "./highspeed/highspeed-share.css";
 @import "./nativeMediaControls.css";
 @source "../../../node_modules/streamdown/dist/*.js"; /* 感觉这行也是不好使呢*/
+@source "../../desktop/src/renderer/miniskydive";
 
 @plugin "@tailwindcss/typography";
 @plugin "../lucide-colors.mjs";

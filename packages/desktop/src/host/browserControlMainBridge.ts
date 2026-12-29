@@ -135,6 +135,15 @@ export function createBrowserControlMainBridge(deps: {
   getDefaultBrowser?: () => Promise<BrowserUseDefaultBrowser | undefined>;
   postToMain: (message: BrowserExecuteRequestMessage) => void;
   timeoutMs?: number;
+  /** 可选：发送给 Main 前按远程 scope 改写命令（例如 SSH localhost 自动端口转发）。 */
+  prepareCommand?(
+    scope: {
+      readonly remoteSessionId?: string;
+      readonly workspacePath?: string;
+      readonly workspaceIdentity?: string;
+    },
+    command: BrowserCommand,
+  ): Promise<BrowserCommand>;
   materializeRecording?(input: {
     artifact: BrowserRecordingArtifact;
     localPath: string;
@@ -244,14 +253,20 @@ export function createBrowserControlMainBridge(deps: {
         };
       }
       const startedAt = Date.now();
+      const effectiveCommand = deps.prepareCommand
+        ? await deps.prepareCommand(
+            { remoteSessionId, workspacePath, workspaceIdentity },
+            command,
+          )
+        : command;
       // 固定等待的 transport budget 为请求时长加 2 秒，覆盖等待本身和传输开销。
       // 否则 waitForTimeout(>=30s) 会在 timer 正常完成前被 host bridge 误判超时。
       const requestTimeoutMs =
-        command.method === "playwrightWaitForTimeout"
-          ? command.timeoutMs + 2_000
-          : command.method === "playwright"
-            ? ("timeoutMs" in command.action
-                ? (command.action.timeoutMs ?? timeoutMs)
+        effectiveCommand.method === "playwrightWaitForTimeout"
+          ? effectiveCommand.timeoutMs + 2_000
+          : effectiveCommand.method === "playwright"
+            ? ("timeoutMs" in effectiveCommand.action
+                ? (effectiveCommand.action.timeoutMs ?? timeoutMs)
                 : timeoutMs) + 2_000
             : timeoutMs;
       return await new Promise<BrowserCommandResult>((resolve) => {
@@ -289,7 +304,7 @@ export function createBrowserControlMainBridge(deps: {
             error: {
               code: "timeout",
               message: `browser command ${command.method} timed out after ${requestTimeoutMs}ms`,
-              sideEffect: mayHaveSideEffects(command) ? "uncertain" : "none",
+              sideEffect: mayHaveSideEffects(effectiveCommand) ? "uncertain" : "none",
             },
             elapsedMs: Date.now() - startedAt,
           });
@@ -297,13 +312,13 @@ export function createBrowserControlMainBridge(deps: {
         entry = {
           resolve,
           timer,
-          method: command.method,
+          method: effectiveCommand.method,
           startedAt,
           workspacePath,
           ...(workspaceIdentity ? { workspaceIdentity } : {}),
           ...(remoteSessionId ? { remoteSessionId } : {}),
-          ...(command.method === "recordingStatus" && command.outputPath
-            ? { outputPath: command.outputPath }
+          ...(effectiveCommand.method === "recordingStatus" && effectiveCommand.outputPath
+            ? { outputPath: effectiveCommand.outputPath }
             : {}),
         };
         pending.set(requestId, entry);
@@ -322,7 +337,7 @@ export function createBrowserControlMainBridge(deps: {
             remoteSessionId,
             clientMode,
             sessionContext,
-            command,
+            command: effectiveCommand,
           });
         } catch (error) {
           clearTimeout(timer);

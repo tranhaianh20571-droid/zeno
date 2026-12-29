@@ -169,11 +169,14 @@ describe("bundled dynamic-workflows skill", () => {
     const contents = await Promise.all(SKILL_FILES.map((name) => readSkillFile(name)));
     for (const text of contents) expect(text.length).toBeGreaterThan(0);
 
-    // 双向对齐：技能目录里的每个文件都是必需资产（bundled-skills.ts 缺一拒绝整包），
-    // 契约里也不得残留已不存在的文件（否则 stage/SEA 构建永远失败）。
+    // 双向对齐：dynamic-workflows 目录里的每个文件都是必需资产（bundled-skills.ts 缺一拒绝整包），
+    // 契约里也不得残留该技能已不存在的文件（否则 stage/SEA 构建永远失败）。
     const pinned = new Set(BUNDLED_SKILL_PACK_REQUIRED_PATHS);
     for (const name of SKILL_FILES) expect(pinned).toContain(`skills/${SKILL_NAME}/${name}`);
-    expect(pinned.size).toBe(SKILL_FILES.length);
+    const pinnedForSkill = [...pinned].filter((path) => path.startsWith(`skills/${SKILL_NAME}/`));
+    expect(pinnedForSkill).toHaveLength(SKILL_FILES.length);
+    // 技能包同时内置 computer-use 技能，确保契约与磁盘文件对齐。
+    expect(pinned).toContain("skills/computer-use/SKILL.md");
   });
 
   it("embeds the facade verbatim, once, and stays under the Skill tool's byte cap", async () => {

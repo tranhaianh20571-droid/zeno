@@ -9,11 +9,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useSettings } from "@/hooks/useSettingService.js";
 import type { CuaOsSupport, CuaPermissionKind, RemoteTarget } from "@zcode/shared";
-import {
-  DesktopCommandIds,
-  isRemoteWorkspaceIdentity,
-  ZCODE_CUA_OFFICIAL_PLUGIN_ID,
-} from "@zcode/shared";
+import { DesktopCommandIds, isRemoteWorkspaceIdentity } from "@zcode/shared";
 import { isCuaPermissionStatusAvailable, type CuaPermissionRestartOptions } from "@zcode/services";
 import { Button } from "@/components/ui/button.js";
 import { toast } from "@/components/ui/toast.js";
@@ -32,11 +28,10 @@ import {
   shouldRestartHelperAfterCuaPermissionReturn,
   type CuaPermissionReturnRecoveryClaim,
 } from "@/lib/cuaPermissionAction.js";
-import { usePluginManagementStore } from "@/store/pluginManagementStore.js";
 import { SettingsBadge, SettingsGroupCard, SettingsRow } from "@/settings/SettingsPageParts.js";
 import { StatusDot, type StatusDotTone } from "@/settings/StatusDot.js";
 import { supportsLocalMacCuaPermissionOnboarding } from "@/lib/cuaPlatform.js";
-import { runAfterSuccessfulPluginEnabledChange } from "@/settings/pluginEnabledChange.js";
+import { ComputerUseAdvancedSection } from "@/settings/ComputerUseAdvancedSection.js";
 import { createCuaPermissionOnboardingOperationId } from "@/lib/cuaPermissionOnboardingOperation.js";
 import { waitForAccessibilityNotStale } from "@/settings/cuaPermissionRestartVerify.js";
 import { requiredCuaPermissionsForFreshStatus } from "@/settings/cuaPermissionPreparation.js";
@@ -71,7 +66,8 @@ export function ComputerUseSection({
   const { intl } = useZCodeIntl();
   const services = useServices();
   const platform = usePlatform();
-  const pluginManagementService = services.pluginManagementService;
+  // 设置页所有字段统一走 useSettings()（直连 settingService 只落盘不刷新共享 snapshot）。
+  const { settings: appSettings, update: updateAppSettings } = useSettings();
   // cuaPermissionService 在 main 是可选字段（远端 host 无 CUA）；下方各 handler 在缺失时早退。
   const cuaPermissionService = services.cuaPermissionService;
   const isLocalWorkspace =
@@ -122,38 +118,36 @@ export function ComputerUseSection({
 
   const macOsBelowCuaFloor = osSupport?.kind === "macos-below-minimum";
 
-  // 总开关 = zcode-cua 插件启用态（读自插件管理 store；切换即同步启用/禁用插件及其 MCP + skill）。
-  const plugins = usePluginManagementStore((state) => state.plugins);
-  const setPluginEnabled = usePluginManagementStore((state) => state.setEnabled);
-  const initializePlugins = usePluginManagementStore((state) => state.initialize);
-  const togglingPluginId = usePluginManagementStore((state) => state.togglingPluginId);
-  const cuaPlugin = plugins.find((plugin) => plugin.id === ZCODE_CUA_OFFICIAL_PLUGIN_ID);
-  const cuaEnabled = cuaPlugin?.enabled ?? false;
-  const cuaToggling = togglingPluginId === ZCODE_CUA_OFFICIAL_PLUGIN_ID;
-
-  const initRef = useRef(false);
-  useEffect(() => {
-    if (
-      initRef.current ||
-      !supportsComputerUseSettings ||
-      !workspacePath ||
-      !pluginManagementService
-    )
-      return;
-    initRef.current = true;
-    // 复用 Plugins 分区同一条初始化路径，确保 store 已加载 zcode-cua 的 enabled 态。
-    void initializePlugins({
-      workspacePath,
-      workspaceIdentity,
-      pluginService: pluginManagementService,
-    });
-  }, [
-    supportsComputerUseSettings,
-    workspacePath,
-    workspaceIdentity,
-    pluginManagementService,
-    initializePlugins,
-  ]);
+  // 卸载守卫：异步 fetch / 重启 / 切换完成时若组件已卸载，跳过 setState。
+  const mountedRef = useRef(true);
+  // 总开关 = cuaEnabled（唯一 CUA 开关；旧官方 computer-use 插件开关首次升级时已一次性迁移）。
+  const cuaEnabled = appSettings?.cuaEnabled === true;
+  const [cuaSaving, setCuaSaving] = useState(false);
+  const onToggleCuaEnabled = useCallback(
+    async (next: boolean) => {
+      setCuaSaving(true);
+      try {
+        await updateAppSettings({ cuaEnabled: next });
+        if (!next) {
+          toast(intl.formatMessage({ id: "settings.computerUse.disabledToast" }));
+        } else if (supportsLocalMacWorkspace) {
+          refresh();
+        }
+      } catch (error) {
+        if (mountedRef.current) {
+          toast(
+            intl.formatMessage(
+              { id: "settings.computerUse.advanced.saveFailed" },
+              { error: error instanceof Error ? error.message : String(error) },
+            ),
+          );
+        }
+      } finally {
+        if (mountedRef.current) setCuaSaving(false);
+      }
+    },
+    [updateAppSettings, intl, supportsLocalMacWorkspace, refresh],
+  );
 
   const [restarting, setRestarting] = useState(false);
   // 重启 single-flight：授权返回回调、双击和手动按钮共享同一 operation，不并发轮换 broker 凭据。
@@ -168,18 +162,6 @@ export function ComputerUseSection({
   }, [path, workspaceIdentity]);
   // 重启 Helper 后验证仍持续 stale → 显示"重启 ZCode"兜底按钮。accessibility 变 granted 时自愈清除。
   const [verifyTimedOut, setVerifyTimedOut] = useState(false);
-  // 卸载守卫：异步 fetch / 重启 / 切换完成时若组件已卸载，跳过 setState。
-  const mountedRef = useRef(true);
-  const pluginToggleGenerationRef = useRef(0);
-  const pluginToggleContextKey = [
-    workspacePath ?? "",
-    workspaceIdentity ?? "",
-    localWorkspacePath ?? "",
-    remoteSessionId ?? "",
-    remoteTarget ? "remote" : "local",
-  ].join("\u0000");
-  const pluginToggleContextKeyRef = useRef(pluginToggleContextKey);
-  pluginToggleContextKeyRef.current = pluginToggleContextKey;
   const helperContextKey = [path ?? "", workspaceIdentity?.trim() ?? ""].join("\u0000");
   const helperContextKeyRef = useRef(helperContextKey);
   helperContextKeyRef.current = helperContextKey;
@@ -191,7 +173,6 @@ export function ComputerUseSection({
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
-      pluginToggleGenerationRef.current += 1;
       permissionStatusCheckTokenRef.current = null;
       const operationId = activeOnboardingOperationIdRef.current;
       activeOnboardingOperationIdRef.current = null;
@@ -284,7 +265,7 @@ export function ComputerUseSection({
       restartPromiseRef.current = operation;
       return operation;
     },
-    [path, workspaceIdentity, services, refresh, intl],
+    [path, workspaceIdentity, services, cuaPermissionService, refresh, intl],
   );
 
   const applyPendingGrant = useCallback(
@@ -323,47 +304,6 @@ export function ComputerUseSection({
     if (typeof platform.executeDesktopCommand !== "function") return;
     await platform.executeDesktopCommand(DesktopCommandIds.RelaunchApp);
   }, [platform]);
-
-  const onTogglePlugin = useCallback(
-    async (next: boolean) => {
-      if (!pluginManagementService) return;
-      const operationGeneration = ++pluginToggleGenerationRef.current;
-      const operationContextKey = pluginToggleContextKey;
-      // 切换 zcode-cua 插件 = 同步其 MCP server + skill 一起启用/禁用。
-      const completed = await runAfterSuccessfulPluginEnabledChange({
-        submit: () => setPluginEnabled(ZCODE_CUA_OFFICIAL_PLUGIN_ID, next, pluginManagementService),
-        isCurrent: () =>
-          mountedRef.current &&
-          pluginToggleGenerationRef.current === operationGeneration &&
-          pluginToggleContextKeyRef.current === operationContextKey,
-        onSuccess: () => {
-          if (supportsLocalMacWorkspace) {
-            // 权限状态和手动授权入口只在 macOS Computer Use 设置页展示。启用插件不得自动打开
-            // macOS Permissions modal；刷新状态即可，避免打断用户当前工作流。
-            refresh();
-          }
-          if (!next) {
-            toast(intl.formatMessage({ id: "settings.computerUse.disabledToast" }));
-          }
-        },
-      });
-      if (!completed && mountedRef.current) {
-        const message = usePluginManagementStore.getState().error;
-        if (message) {
-          toast(message);
-        }
-      }
-    },
-    [
-      path,
-      pluginManagementService,
-      pluginToggleContextKey,
-      refresh,
-      setPluginEnabled,
-      supportsLocalMacWorkspace,
-      intl,
-    ],
-  );
 
   // 打开 macOS 系统设置引导用户授权指定权限（Accessibility / Screen Recording）。
   const openPermissionSettings = useCallback(
@@ -509,7 +449,16 @@ export function ComputerUseSection({
         }
       }
     },
-    [platform, path, services, workspaceIdentity, intl, applyPendingGrant, refresh],
+    [
+      platform,
+      path,
+      cuaPermissionService,
+      helperContextKey,
+      workspaceIdentity,
+      intl,
+      applyPendingGrant,
+      refresh,
+    ],
   );
 
   const onManualRestart = useCallback((): void => {
@@ -612,7 +561,6 @@ export function ComputerUseSection({
   // 输入框常驻入口的显隐。隐藏开关用 useSettings().update 写入
   // （直连 settingService 只落盘不刷新共享 snapshot，输入框按钮读不到新值）。
   // 乐观更新本地开关，失败回滚并提示。
-  const { settings: appSettings, update: updateAppSettings } = useSettings();
   const [composerEntryHiddenOverride, setComposerEntryHiddenOverride] = useState<boolean | null>(
     null,
   );
@@ -717,8 +665,8 @@ export function ComputerUseSection({
                 id: "settings.computerUse.toggleLabel",
               })}
               checked={cuaEnabled}
-              disabled={cuaToggling || !workspacePath}
-              onCheckedChange={(checked) => void onTogglePlugin(checked)}
+              disabled={cuaSaving || !appSettings}
+              onCheckedChange={(checked) => void onToggleCuaEnabled(checked)}
             />
           }
         />
@@ -747,7 +695,16 @@ export function ComputerUseSection({
         />
       </SettingsGroupCard>
 
-      {/* CUA 未启用时隐藏下方权限配置，只留总开关，避免一堆禁用项。 */}
+      {/* 即使 cuaEnabled === false 也保留运行环境卡与全局共享语音输入设置，便于先安装驱动再启用总开关。 */}
+      {appSettings ? (
+        <ComputerUseAdvancedSection
+          services={services}
+          settings={appSettings}
+          update={updateAppSettings}
+          enabled={cuaEnabled}
+        />
+      ) : null}
+
       {cuaEnabled && supportsLocalMacWorkspace ? (
         <>
           {/* macOS 版本低于 CUA Helper 承诺地板时，授权在低版本系统上无法完成

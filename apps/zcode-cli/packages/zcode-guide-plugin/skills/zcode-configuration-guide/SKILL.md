@@ -79,6 +79,17 @@ Within a level, `.zcode` is scanned before `.agents`. A deeper working-directory
 - Enable/disable state is stored under `plugins` in `~/.zcode/cli/config.json`. A built-in plugin can be disabled but not uninstalled.
 - Marketplaces can be added (via the **`+`** button on the Discover tab) from a GitHub repository, a Git URL, a local directory, or a file.
 
+## Zeno product modes and Antigravity integration
+
+- **Composer governance modes**: **Native** (main agent acts directly under execution policy **Build / Guarded / YOLO**) versus **Intent** (main agent is read-only + Gen UI prototypes + workspace documents via `RequestDocEdit` / `zcode_request_doc_edit`, delegating code changes to writable Workers with optional `isolation: "worktree"`).
+- **Built-in capabilities**:
+  - **Browser Use**: Native sessions use `agent.browsers` (`node_repl`); Antigravity sessions use `zcode-host` `zcode_browser_*` tools.
+  - **Computer Use**: Native desktop control uses `cua_driver` MCP (`apps` and `computer`, default `background` delivery); load the `computer-use` skill before driving a native desktop app.
+  - **Gen UI & Image Generation**: Session visualization HTML fragments render via `::visualize{...}`; native image generation uses `GenerateImage` / `zcode_generate_image` (configured in **Settings → Image Generation**).
+  - **Memory**: Unified `claude-mem` memory (`memory_*` tools) when enabled.
+  - **Plugin discovery, scheduled automations, cross-session control, and topic attachments**: Deferred by default. Native sessions load them via `ToolSearch` + `DeferredToolCall` (`SearchPlugins` / `SuggestPluginInstall`, `Cron*`, `ListSessions` / `ReadSession` / etc., `ReadTopicResource`). Antigravity sessions load the same host-backed capabilities via `zcode_tool_search` + `zcode_call_tool` (`zcode_search_plugins`, `zcode_suggest_plugin_install`, `zcode_cron_*`, `zcode_session_*`, `zcode_project_list`, `zcode_read_topic_resource`). Dynamic workflows and off-peak tasks are native-only.
+- **Antigravity isolated profile sync**: Zeno syncs active skills, translated plugin subagents, MCP servers, and targeted hooks into the isolated Antigravity profile automatically, while excluding native-only skills that conflict with Antigravity (`control-browser`, `control-browser-compact`, `web-gui-tester`, `dynamic-workflows`). The `computer-use` skill IS synced for `cua_driver` MCP. Mode, reply-language, and output-style changes are appended as `<system-reminder>` deltas at turn time to preserve prompt caching.
+
 ## Choosing where to configure
 
 - Personal, used across projects → user scope (`~/.zcode/...` or `~/.agents/...`).

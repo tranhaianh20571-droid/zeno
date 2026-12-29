@@ -243,12 +243,15 @@ export function createProtocolPluginDiscoveryPort(
         (await server.deps.sessionStore?.messages({ sessionID: sessionId as SessionId })) ?? [];
       for (const message of messages)
         for (const part of message.parts) {
-          if (
-            part.type !== "tool" ||
-            part.tool !== "SuggestPluginInstall" ||
-            part.state.status !== "completed"
-          )
-            continue;
+          if (part.type !== "tool" || part.state.status !== "completed") continue;
+          const isNativeSuggest = part.tool === "SuggestPluginInstall";
+          const isDirectMcpSuggest =
+            part.tool === "mcp__zcode-host__zcode_suggest_plugin_install";
+          const isDeferredSuggest =
+            part.tool === "mcp__zcode-host__zcode_call_tool" &&
+            (part.state.input as { name?: unknown } | undefined)?.name ===
+              "zcode_suggest_plugin_install";
+          if (!isNativeSuggest && !isDirectMcpSuggest && !isDeferredSuggest) continue;
           try {
             const result = SuggestPluginInstallOutputSchema.safeParse(
               JSON.parse(part.state.output),

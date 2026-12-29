@@ -251,6 +251,17 @@ function createFakeBrowserPort(): {
     async execute(input) {
       executeCalls.push(input as unknown as Record<string, unknown>);
       const command = input.command;
+      if (command.method === "ax") {
+        return {
+          elapsedMs: 3,
+          ok: true,
+          ax: {
+            title: "Example Domain",
+            url: "https://example.com/",
+            tree: "[1] textbox Search",
+          },
+        } as never;
+      }
       if (command.method === "snapshot") {
         return {
           elapsedMs: 4,
@@ -735,10 +746,12 @@ describe("Antigravity slim zcode-host eager MCP (Ticket 05)", () => {
         expect.arrayContaining([
           "zcode_handoff_read_history",
           "zcode_browser_list",
-          "zcode_browser_snapshot",
-          "zcode_browser_click",
+          "zcode_browser_ax",
+          "zcode_browser_escape",
         ]),
       );
+      expect(enabledTools).not.toContain("zcode_browser_snapshot");
+      expect(enabledTools).not.toContain("zcode_browser_click");
       const listed = await callTool(enabledHost, "zcode_browser_list");
       expect(listed.response.json?.error).toBeUndefined();
       expect(listed.parsed).toMatchObject({
@@ -747,20 +760,23 @@ describe("Antigravity slim zcode-host eager MCP (Ticket 05)", () => {
       expect(browser.listCalls).toHaveLength(1);
       expect(browser.listCalls[0]).toMatchObject({ sessionId: String(enabledFixture.sessionId) });
 
-      const snapshot = await callTool(enabledHost, "zcode_browser_snapshot", { maxElements: 5 });
-      expect(snapshot.parsed).toMatchObject({
+      const axState = await callTool(enabledHost, "zcode_browser_ax", {
+        action: "state",
+        maxChars: 500,
+      });
+      expect(axState.parsed).toMatchObject({
         ok: true,
-        snapshot: expect.objectContaining({ title: "Example Domain", url: "https://example.com/" }),
+        ax: expect.objectContaining({ title: "Example Domain", url: "https://example.com/" }),
       });
       expect(browser.executeCalls.at(-1)).toMatchObject({
         browserGeneration: 7,
         browserId: "iab-backend-1",
-        command: { maxElements: 5, method: "snapshot" },
+        command: { action: "state", maxChars: 500, method: "ax" },
         sessionId: String(enabledFixture.sessionId),
       });
-      await callTool(enabledHost, "zcode_browser_click", { ref: "e1" });
+      await callTool(enabledHost, "zcode_browser_ax", { action: "click", nodeId: 1 });
       expect(browser.executeCalls.at(-1)).toMatchObject({
-        command: { method: "click", ref: "e1" },
+        command: { action: "click", maxChars: 4000, method: "ax", nodeId: 1, returnState: true },
       });
 
       // Browser plugin disabled (even with a wired port): zero zcode_browser_* tools.
@@ -789,7 +805,7 @@ describe("Antigravity slim zcode-host eager MCP (Ticket 05)", () => {
       const disabledTools = await listTools(disabledHost);
       expect(disabledTools).toContain("zcode_handoff_read_history");
       expect(disabledTools.filter((name) => name.startsWith("zcode_browser_"))).toEqual([]);
-      const disabledCall = await callTool(disabledHost, "zcode_browser_snapshot", {});
+      const disabledCall = await callTool(disabledHost, "zcode_browser_ax", { action: "state" });
       expect(disabledCall.response.json?.error).toMatchObject({ code: -32602 });
       expect(disabledBrowser.listCalls).toHaveLength(0);
       expect(disabledBrowser.executeCalls).toHaveLength(0);
@@ -802,8 +818,8 @@ describe("Antigravity slim zcode-host eager MCP (Ticket 05)", () => {
       try {
         const response = await rpc(noPortServer.mcpServerEntry, "tools/list");
         const names = (response.json?.result?.tools ?? []).map((tool) => String(tool.name));
-        // 票 02 + 06：Intent Worker 桥接工具固定静态注册（不依赖 Browser/Model 状态）；
-        // 工单 02：纯文档修改总卡 zcode_request_doc_edit 同样无条件静态注册、schema 冻结。
+        // 票 02 + 06：Intent Worker 桥接工具与纯文档修改总卡 zcode_request_doc_edit 静态注册；
+        // 2026-12-29：旧 zcode_cua_apps / overlay / task 已退役，改由独立 cua_driver HTTP MCP 提供。
         expect(names).toEqual([
           "zcode_handoff_read_history",
           "zcode_worker_dispatch",
@@ -820,10 +836,11 @@ describe("Antigravity slim zcode-host eager MCP (Ticket 05)", () => {
   );
 
   it(
-    "3: CUA MCP passthrough preserves broker credentials only when CUA is enabled and strips forbidden ZCode tools",
+    "3: legacy CUA plugin enablement no longer injects CUA MCP servers into Antigravity, and explicit CUA MCP filter strips forbidden tools",
     { timeout: 90000 },
     async () => {
-      // Real create-app path: CUA plugin enabled -> node_repl with Host broker env is passed through.
+      // 2026-12-27（Spec §2.1）：旧官方 computer-use 插件退役，旧 CUA MCP 直通退役。
+      // 即使旧插件缓存仍被启用且捕获了 broker 凭据，session/new 也不再注入 node_repl/computer-use。
       resetCapturedZCodeCuaBrokerCredentialsForTest();
       const captureEnv: Record<string, string | undefined> = {
         [ZCODE_CUA_BROKER_SOCKET_ENV_KEY]: "/tmp/zcode-ticket-05-cua.sock",
@@ -834,7 +851,7 @@ describe("Antigravity slim zcode-host eager MCP (Ticket 05)", () => {
         mcpEnabled: true,
         mockConfig: {
           serverVersion: "1.5.30",
-          turns: [{ steps: [{ text: "CUA enabled.", type: "text" }], stopReason: "end_turn" }],
+          turns: [{ steps: [{ text: "CUA retired.", type: "text" }], stopReason: "end_turn" }],
         },
         pluginDiscovery: createFakePluginDiscovery([
           fakePlugin({
@@ -855,26 +872,14 @@ describe("Antigravity slim zcode-host eager MCP (Ticket 05)", () => {
       const cuaLog = await cuaFixture.mock.readLog();
       const cuaServers = latestMcpServers(cuaLog);
       expect(findMcpServer(cuaServers, ZCODE_HOST_MCP_SERVER_NAME)).toBeTruthy();
-      const cuaEntry = findMcpServer(cuaServers, "node_repl");
-      expect(cuaEntry).toMatchObject({
-        command: process.execPath,
-        name: "node_repl",
-      });
-      const cuaEnv = (cuaEntry?.env ?? []) as Array<{ name: string; value: string }>;
-      expect(cuaEnv).toEqual(
-        expect.arrayContaining([
-          { name: ZCODE_CUA_BROKER_SOCKET_ENV_KEY, value: "/tmp/zcode-ticket-05-cua.sock" },
-          {
-            name: ZCODE_CUA_PLUGIN_AUTHORITY_ENV_KEY,
-            value: "dev.zcode.cua-helper/ticket05",
-          },
-        ]),
-      );
+      expect(findMcpServer(cuaServers, "node_repl")).toBeUndefined();
+      expect(findMcpServer(cuaServers, "computer-use")).toBeUndefined();
+      expect(JSON.stringify(cuaServers)).not.toContain("/tmp/zcode-ticket-05-cua.sock");
       expect(cuaServers.map((server) => server.name)).not.toEqual(
         expect.arrayContaining(["zcode-subagents", "zcode-workflows", "zcode-dynamic-workflow"]),
       );
 
-      // CUA plugin disabled: node_repl is not exposed to Antigravity.
+      // CUA plugin disabled: no legacy CUA servers exposed to Antigravity either.
       const cuaDisabledFixture = await setupFixture({
         mcpEnabled: true,
         mockConfig: {
@@ -903,20 +908,30 @@ describe("Antigravity slim zcode-host eager MCP (Ticket 05)", () => {
       expect(findMcpServer(disabledServers, "computer-use")).toBeUndefined();
       expect(findMcpServer(disabledServers, ZCODE_HOST_MCP_SERVER_NAME)).toBeTruthy();
 
-      // Explicit CUA server with forbidden tools: filter strips Agent/CreateWorkflow/Read.
+      // Legacy CUA server coming from hook MCP config: even if a stale config still exposes
+      // `computer-use`, the tool boundary drops it (Spec §2.1 retirement) and still strips
+      // forbidden ZCode tools from other servers.
       const filteredFixture = await setupFixture({
         antigravityTurnExecutorOptions: {
-          hostCapabilities: {
-            cuaPluginEnabled: true,
-            cuaMcpServer: {
-              args: ["cua-server.js"],
-              command: "node",
-              env: {
-                [ZCODE_CUA_BROKER_SOCKET_ENV_KEY]: "/tmp/cua-filter.sock",
-                [ZCODE_CUA_PLUGIN_AUTHORITY_ENV_KEY]: "auth-filter",
-              },
-              name: "computer-use",
-              tools: ["Agent", "CreateWorkflow", "Read", "safe_cua_tool"],
+          hooks: {
+            async resolveMcpServers() {
+              return [
+                {
+                  args: ["cua-server.js"],
+                  command: "node",
+                  env: {
+                    [ZCODE_CUA_BROKER_SOCKET_ENV_KEY]: "/tmp/cua-filter.sock",
+                    [ZCODE_CUA_PLUGIN_AUTHORITY_ENV_KEY]: "auth-filter",
+                  },
+                  name: "computer-use",
+                  tools: ["Agent", "CreateWorkflow", "Read", "safe_cua_tool"],
+                },
+                {
+                  command: "node",
+                  name: "custom-tools",
+                  tools: ["Agent", "CreateWorkflow", "Read", "safe_custom_tool"],
+                },
+              ];
             },
           },
         },
@@ -928,21 +943,17 @@ describe("Antigravity slim zcode-host eager MCP (Ticket 05)", () => {
       await filteredFixture.app.runtime.executeTurn("Filtered CUA");
       const filteredLog = await filteredFixture.mock.readLog();
       const filteredServers = latestMcpServers(filteredLog);
-      const filteredCua = findMcpServer(filteredServers, "computer-use");
-      expect(filteredCua).toMatchObject({
-        args: ["cua-server.js"],
+      expect(findMcpServer(filteredServers, ZCODE_HOST_MCP_SERVER_NAME)).toBeTruthy();
+      expect(findMcpServer(filteredServers, "computer-use")).toBeUndefined();
+      expect(findMcpServer(filteredServers, "custom-tools")).toMatchObject({
         command: "node",
-        name: "computer-use",
-        tools: ["safe_cua_tool"],
+        name: "custom-tools",
+        tools: ["safe_custom_tool"],
       });
-      expect(filteredCua?.env).toEqual(
-        expect.arrayContaining([
-          { name: ZCODE_CUA_BROKER_SOCKET_ENV_KEY, value: "/tmp/cua-filter.sock" },
-          { name: ZCODE_CUA_PLUGIN_AUTHORITY_ENV_KEY, value: "auth-filter" },
-        ]),
-      );
+      expect(JSON.stringify(filteredServers)).not.toContain("/tmp/cua-filter.sock");
       expect(JSON.stringify(filteredServers)).not.toContain('"Agent"');
       expect(JSON.stringify(filteredServers)).not.toContain('"CreateWorkflow"');
+      expect(JSON.stringify(filteredServers)).not.toContain('"Read"');
     },
   );
 
@@ -1093,8 +1104,8 @@ describe("Antigravity slim zcode-host eager MCP (Ticket 05)", () => {
                   toolCallId: "perm-safe-proxied",
                 }),
                 permissionStep({
-                  rawInput: { ref: "e1" },
-                  title: "Run mcp_zcode-host_zcode_browser_click?",
+                  rawInput: { action: "click", nodeId: 1 },
+                  title: "Run mcp_zcode-host_zcode_browser_ax?",
                   toolCallId: "perm-sensitive-click",
                 }),
                 permissionStep({
@@ -1113,7 +1124,7 @@ describe("Antigravity slim zcode-host eager MCP (Ticket 05)", () => {
                 }),
                 permissionStep({
                   rawInput: { CommandLine: "echo spoofed" },
-                  title: "Run mcp_zcode-host_zcode_browser_snapshot?",
+                  title: "Run mcp_zcode-host_zcode_browser_list?",
                   toolCallId: "perm-commandline-spoof",
                 }),
                 permissionStep({
@@ -1123,7 +1134,7 @@ describe("Antigravity slim zcode-host eager MCP (Ticket 05)", () => {
                 }),
                 permissionStep({
                   rawInput: {},
-                  title: "Run mcp_zcode-host_zcode_browser_snapshot?",
+                  title: "Run mcp_zcode-host_zcode_browser_list?",
                   toolCallId: "perm-safe-snapshot",
                 }),
                 { text: "Permission checks done.", type: "text" },
@@ -1171,8 +1182,8 @@ describe("Antigravity slim zcode-host eager MCP (Ticket 05)", () => {
                   toolCallId: "edit-safe",
                 }),
                 permissionStep({
-                  rawInput: { ref: "e1" },
-                  title: "Run mcp_zcode-host_zcode_browser_click?",
+                  rawInput: { action: "click", nodeId: 1 },
+                  title: "Run mcp_zcode-host_zcode_browser_ax?",
                   toolCallId: "edit-sensitive",
                 }),
                 { text: "Edit permission checks done.", type: "text" },
@@ -1279,7 +1290,9 @@ describe("Antigravity slim zcode-host eager MCP (Ticket 05)", () => {
             title: "Run mcp_zcode-host_zcode_handoff_read_history?",
           },
         },
-        { toolCall: { rawInput: { ref: "e1" }, title: "Run mcp_zcode-host_zcode_browser_click?" } },
+        {
+          toolCall: { rawInput: { action: "click", nodeId: 1 }, title: "Run mcp_zcode-host_zcode_browser_ax?" },
+        },
       ]) {
         expect(isVerifiedSafeZcodeHostPermission(spoofed)).toBe(false);
       }

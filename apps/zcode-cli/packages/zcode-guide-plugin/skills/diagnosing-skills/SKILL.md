@@ -49,6 +49,7 @@ A skill is a directory containing a `SKILL.md`. Frontmatter is a `---`-delimited
 10. **A plugin skill disappears because the plugin is disabled or suppressed** — a disabled plugin contributes no skill roots. → Enable the plugin in **Settings → Plugin Management**, or remove it from the suppressed-built-ins list.
 11. **Path-versus-name confusion** — a skill is invoked by `name` or `plugin:skill`, not by file path and not with a leading `/`. → Reference the exact name.
 12. **The whole skill subsystem is off** — no skills appear and the skill tool reports it is not configured. The skill feature or `skills.enabled` is false. → Set both to `true` (both default to true).
+13. **Skill is visible in Settings but missing inside an Antigravity session** — the Antigravity profile sync excludes skills incompatible with the Antigravity host (`control-browser`, `control-browser-compact`, `web-gui-tester`, `dynamic-workflows`, `antigravity-guide`, `learn`, `browser`, `browser-use`, `computer_use`, `cua`, `zcode-cua`, `migrate-workflows`, `agy-customizations`). The `computer-use` skill IS synced for `cua_driver` MCP. → Check whether the skill name is in that exclusion list before assuming a discovery failure.
 
 ## 5. Localization workflow (in order; stop when the cause is found)
 

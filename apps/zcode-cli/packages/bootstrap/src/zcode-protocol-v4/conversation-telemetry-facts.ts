@@ -226,7 +226,29 @@ function cronCreateAutomationId(content: unknown): string | undefined {
     }
   }
   const parsed = recordValue(value);
-  return optionalString(recordValue(parsed.automation).automationId);
+  const direct = optionalString(recordValue(parsed.automation).automationId);
+  if (direct) return direct;
+  // 兼容 MCP tools/call 返回 { content: [{ type: "text", text: "{\"automation\":{...}}" }] } 封装。
+  if (Array.isArray(parsed.content)) {
+    for (const block of parsed.content) {
+      const item = recordValue(block);
+      if (item.type === "text" && typeof item.text === "string") {
+        const nested = cronCreateAutomationId(item.text);
+        if (nested) return nested;
+      }
+    }
+  }
+  return undefined;
+}
+
+function isCronCreateScheduledCall(toolName: string, input: unknown): boolean {
+  if (toolName === "CronCreate" || toolName === "mcp__zcode-host__zcode_cron_create") {
+    return true;
+  }
+  if (toolName === "mcp__zcode-host__zcode_call_tool") {
+    return recordValue(input).name === "zcode_cron_create";
+  }
+  return false;
 }
 
 function totalTokensOf(usage: Record<string, unknown>): number {
@@ -338,6 +360,8 @@ export class ConversationTelemetryFactNormalizer {
   private readonly firstStreamChunks = new BoundedKeySet();
   private readonly sourceCommandByTurn = new BoundedValueMap<string>();
   private readonly toolNameByCall = new BoundedValueMap<string>();
+  /** 修复原因：Antigravity 经 mcp__zcode-host__zcode_call_tool 包装调用 zcode_cron_create，记录目标身份以补齐 automationId 归因。 */
+  private readonly cronCreateByCall = new BoundedValueMap<boolean>();
   private readonly modelBySession = new BoundedValueMap<{
     modelName: string;
     modelProvider: string;
@@ -590,7 +614,11 @@ export class ConversationTelemetryFactNormalizer {
         const payload = event.payload as ToolCallScheduledPayload;
         const rawPayload = recordValue(event.payload);
         const toolCallId = String(payload.toolCallId);
-        this.toolNameByCall.set(`${turnKey ?? sessionId}\0${toolCallId}`, payload.toolName);
+        const callKey = `${turnKey ?? sessionId}\0${toolCallId}`;
+        this.toolNameByCall.set(callKey, payload.toolName);
+        if (isCronCreateScheduledCall(payload.toolName, payload.input)) {
+          this.cronCreateByCall.set(callKey, true);
+        }
         return conversationTelemetryFactSchema.parse({
           ...base,
           kind: "tool.lifecycle",
@@ -636,11 +664,15 @@ export class ConversationTelemetryFactNormalizer {
                   ? "failed"
                   : "completed"
                 : "failed";
+        const isCronCreate = toolName === "CronCreate" || this.cronCreateByCall.get(key) === true;
         const automationId =
-          phase === "completed" && toolName === "CronCreate"
+          phase === "completed" && isCronCreate
             ? cronCreateAutomationId(result?.result.content)
             : undefined;
-        if (phase === "completed" || phase === "failed") this.toolNameByCall.delete(key);
+        if (phase === "completed" || phase === "failed") {
+          this.toolNameByCall.delete(key);
+          this.cronCreateByCall.delete(key);
+        }
         return conversationTelemetryFactSchema.parse({
           ...base,
           kind: "tool.lifecycle",
@@ -887,6 +919,7 @@ export class ConversationTelemetryFactNormalizer {
     this.sourceCommandByTurn.delete(turnKey);
     this.firstStreamChunks.deletePrefix(`${turnKey}\0`);
     this.toolNameByCall.deletePrefix(`${turnKey}\0`);
+    this.cronCreateByCall.deletePrefix(`${turnKey}\0`);
   }
 
   clearSession(sessionId: string): void {
@@ -894,6 +927,7 @@ export class ConversationTelemetryFactNormalizer {
     this.sourceCommandByTurn.deletePrefix(prefix);
     this.firstStreamChunks.deletePrefix(prefix);
     this.toolNameByCall.deletePrefix(prefix);
+    this.cronCreateByCall.deletePrefix(prefix);
     this.modelBySession.delete(sessionId);
     this.completedModelRequests.deletePrefix(prefix);
   }
@@ -923,6 +957,25 @@ function parseJson(text: string): unknown {
   }
 }
 
+function resolvePluginDiscoveryToolName(
+  toolName: string,
+  input: unknown,
+): typeof SEARCH_PLUGINS_TOOL_NAME | typeof SUGGEST_PLUGIN_INSTALL_TOOL_NAME | undefined {
+  if (toolName === SEARCH_PLUGINS_TOOL_NAME || toolName === "mcp__zcode-host__zcode_search_plugins")
+    return SEARCH_PLUGINS_TOOL_NAME;
+  if (
+    toolName === SUGGEST_PLUGIN_INSTALL_TOOL_NAME ||
+    toolName === "mcp__zcode-host__zcode_suggest_plugin_install"
+  )
+    return SUGGEST_PLUGIN_INSTALL_TOOL_NAME;
+  if (toolName === "mcp__zcode-host__zcode_call_tool" && input && typeof input === "object") {
+    const wrappedName = (input as { name?: unknown }).name;
+    if (wrappedName === "zcode_search_plugins") return SEARCH_PLUGINS_TOOL_NAME;
+    if (wrappedName === "zcode_suggest_plugin_install") return SUGGEST_PLUGIN_INSTALL_TOOL_NAME;
+  }
+  return undefined;
+}
+
 export class PluginDiscoveryFactNormalizer {
   private readonly calls = new Map<string, TrackedCall>();
 
@@ -943,10 +996,10 @@ export class PluginDiscoveryFactNormalizer {
 
     switch (event.type) {
       case SessionEventType.ToolCallScheduled: {
-        const { toolName } = event.payload as ToolCallScheduledPayload;
-        if (toolName !== SEARCH_PLUGINS_TOOL_NAME && toolName !== SUGGEST_PLUGIN_INSTALL_TOOL_NAME)
-          return null;
-        this.calls.set(key, { toolName });
+        const { toolName, input } = event.payload as ToolCallScheduledPayload;
+        const resolvedToolName = resolvePluginDiscoveryToolName(toolName, input);
+        if (!resolvedToolName) return null;
+        this.calls.set(key, { toolName: resolvedToolName });
         if (this.calls.size > MAX_TRACKED_PLUGIN_CALLS)
           this.calls.delete(this.calls.keys().next().value!);
         return null;

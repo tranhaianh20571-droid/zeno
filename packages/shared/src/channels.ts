@@ -93,6 +93,15 @@ import type {
   DesktopWindowChromeState,
   WindowControlsOverlayMetrics,
   WindowControlsOverlayReadyPayload,
+  OpenScreenInkOverlayOptions,
+  OpenScreenInkOverlayResult,
+  RevealMiniWindowForBackgroundReplyOptions,
+  RevealMiniWindowForBackgroundReplyResult,
+  ExpandMiniWindowToMainOptions,
+  MiniWindowSelectSessionPayload,
+  FocusTaskRequest,
+  ScreenInkCuaTaskSnapshot,
+  ScreenInkOverlayEvent,
 } from "./platform.js";
 import type { BrowserViewportSize } from "./browser-use/command-metadata.js";
 import type {
@@ -100,6 +109,11 @@ import type {
   OpenCuaPermissionOnboardingOptions,
   PrepareCuaHelperPermissionDragResult,
 } from "./cuaAccessibilitySettings.js";
+import type {
+  CuaToolId,
+  CuaToolInstallProgress,
+  CuaToolInstallStatus,
+} from "./cuaDriver.js";
 
 // ============================================================================
 // RPC 服务频道 —— 通过 ChannelServer/ChannelClient 传输
@@ -109,6 +123,8 @@ import type {
 export const ServiceChannels = {
   File: "file",
   MediaPreview: "media-preview",
+  /** 原生图片生成（配置、双协议客户端、图片库）唯一 Host 服务 */
+  ImageGeneration: "image-generation",
   System: "system",
   Terminal: "terminal",
   /** Git 服务 */
@@ -385,6 +401,61 @@ export const PlatformChannels = {
   OpenFeedbackDialog: "zcode:open-feedback-dialog",
   /** Main → Renderer：打开我的工单面板 */
   OpenTicketsPanel: "zcode:open-tickets-panel",
+  /** Renderer → Main：呼出单屏画笔（Alt+D 或浮条纠偏） */
+  OpenScreenInkOverlay: "zcode:open-screen-ink-overlay",
+  /** Renderer → Main：取消并关闭单屏画笔 */
+  CancelScreenInkOverlay: "zcode:cancel-screen-ink-overlay",
+  SetScreenInkMousePassThrough: "zcode:set-screen-ink-mouse-pass-through",
+  SetScreenInkMouseChromeRegions: "zcode:set-screen-ink-mouse-chrome-regions",
+  /** Main → Renderer：画笔结果回传事件 */
+  ScreenInkOverlayResult: "zcode:screen-ink-overlay-result",
+  /** Renderer → Main：获取当前共享画笔暂存草稿（主窗与小浮屏同步） */
+  GetScreenInkStagedDraft: "zcode:get-screen-ink-staged-draft",
+  /** Renderer → Main：移除单条画笔暂存截图 */
+  RemoveScreenInkStagedItem: "zcode:remove-screen-ink-staged-item",
+  /** Renderer → Main：清空指定或全部画笔暂存截图 */
+  ClearScreenInkStagedDraft: "zcode:clear-screen-ink-staged-draft",
+  /** Main → Renderer：共享画笔暂存草稿变化（广播给主窗与小浮屏） */
+  ScreenInkStagedDraftChanged: "zcode:screen-ink-staged-draft-changed",
+  /** Main → Renderer：通知目标窗口（小浮屏可见时优先小浮屏，否则主窗）发出全部暂存项 */
+  ScreenInkSendStagedDraft: "zcode:screen-ink-send-staged-draft",
+  /** Renderer → Main：上报主窗或小浮屏当前显示的会话目标（双端独立追踪，含辅助会话） */
+  ReportDisplayedSession: "zcode:report-displayed-session",
+  /** 小浮屏 → Main：首次打开时读取主窗最小化/后台前最后显示的会话 */
+  GetMiniWindowInitialTarget: "zcode:get-mini-window-initial-target",
+  /** Main → Renderer：CUA 活跃任务变化（用于目标胶囊显隐） */
+  ScreenInkCuaTaskChanged: "zcode:screen-ink-cua-task-changed",
+  /** Renderer → Main：主窗后台/最小化时唤出后台小浮窗流式回复（Track H 联动） */
+  RevealMiniWindowForBackgroundReply: "zcode:reveal-mini-window-for-background-reply",
+  /** Renderer → Main：唤出/收回后台小浮窗（默认全局快捷键 Alt+Space） */
+  ToggleMiniWindow: "zcode:toggle-mini-window",
+  /** MiniSkydive 桌面控制（仅 desktop-local） */
+  GetMiniSkydiveStatus: "zcode:miniskydive-get-status",
+  InstallMiniSkydive: "zcode:miniskydive-install",
+  InstallMiniSkydiveAudio: "zcode:miniskydive-install-audio",
+  UninstallMiniSkydiveAudio: "zcode:miniskydive-uninstall-audio",
+  InstallMiniSkydiveSileroVad: "zcode:miniskydive-install-silero-vad",
+  UninstallMiniSkydiveSileroVad: "zcode:miniskydive-uninstall-silero-vad",
+  UninstallMiniSkydive: "zcode:miniskydive-uninstall",
+  CancelMiniSkydiveInstall: "zcode:miniskydive-cancel-install",
+  /** Main → Renderer：MiniSkydive 安装/卸载流式进度 */
+  MiniSkydiveInstallProgress: "zcode:miniskydive-install-progress",
+  GetMiniSkydiveDisplays: "zcode:miniskydive-get-displays",
+  SetMiniSkydiveDisplay: "zcode:miniskydive-set-display",
+  ToggleMiniSkydiveBar: "zcode:miniskydive-toggle-bar",
+  ShowMiniSkydiveBar: "zcode:miniskydive-show-bar",
+  HideMiniSkydiveBar: "zcode:miniskydive-hide-bar",
+  StopMiniSkydiveTask: "zcode:miniskydive-stop-task",
+  /** Renderer → Main：小浮窗空白区拖动（start/move/end，Main 以光标与初始 bounds 计算无漂移位移） */
+  DragMiniWindow: "zcode:drag-mini-window",
+  /** Renderer → Main：切换后台小浮窗置顶图钉 */
+  SetMiniWindowPinned: "zcode:set-mini-window-pinned",
+  /** Renderer → Main：小浮窗「在主窗口展开」，定位主窗到同一会话并隐藏小浮窗 */
+  ExpandMiniWindowToMain: "zcode:expand-mini-window-to-main",
+  /** Main → 小浮窗 renderer：切换到指定会话（后台画笔回复/定位） */
+  MiniWindowSelectSession: "zcode:mini-window-select-session",
+  /** Main → 主窗口 renderer：定位到指定会话（小浮窗「在主窗口展开」） */
+  FocusTask: "zcode:focus-task",
   /** Main → Renderer：窗口全屏状态变化 */
   WindowFullscreenChanged: "zcode:window-fullscreen-changed",
   /** Renderer → Main：读取窗口最大化状态与系统原生圆角能力 */
@@ -426,6 +497,16 @@ export const PlatformChannels = {
   OpenCuaPermissionOnboarding: "zcode:open-cua-permission-onboarding",
   /** Renderer → Main：取消当前 renderer 发起的一次权限引导 participant */
   CancelCuaPermissionOnboarding: "zcode:cancel-cua-permission-onboarding",
+  /** Renderer → Main：查询按需 CUA 工具（cua-driver / sensevoice）安装状态 */
+  GetCuaToolStatus: "zcode:get-cua-tool-status",
+  /** Renderer → Main：触发按需下载安装 CUA 工具 */
+  InstallCuaTool: "zcode:install-cua-tool",
+  /** Renderer → Main：取消正在进行的 CUA 工具安装 */
+  CancelCuaToolInstall: "zcode:cancel-cua-tool-install",
+  /** Renderer → Main：卸载托管目录中的 CUA 工具 */
+  UninstallCuaTool: "zcode:uninstall-cua-tool",
+  /** Main → Renderer：推送 CUA 工具下载/校验/解压进度 */
+  CuaToolInstallProgress: "zcode:cua-tool-install-progress",
   /**
    * Renderer → Main：预热并缓存已验证的 Helper 路径 + bundle 指纹。
    * 必须在拖拽浮窗挂载时调用 —— dragstart 链路里不允许任何异步 I/O。
@@ -695,6 +776,48 @@ export const InternalChannels = {
   ScopedServicePortReleased: "zcode:scoped-service-port-released",
   /** main → renderer：在线 Source 的配置专用 MessagePort */
   SourceSettingsServicePort: "zcode:source-settings-service-port",
+  /** main → 单屏画笔窗口 renderer：转发主窗口 Local Host 的 MessagePort（作为第二 attachment） */
+  ScreenInkServicePort: "zcode:screen-ink-service-port",
+  /** 画笔窗口内部 IPC（仅允许画笔窗口自身 sender 调用） */
+  ScreenInkCapturePrimaryScreen: "zcode:screen-ink-capture-primary-screen",
+  ScreenInkSubmitComposite: "zcode:screen-ink-submit-composite",
+  /** 画笔窗口 → Main：边说边画实时轻量合图喂帧（供工单 03 使用） */
+  ScreenInkSubmitLiveFrame: "zcode:screen-ink-submit-live-frame",
+  ScreenInkRequestClose: "zcode:screen-ink-request-close",
+  ScreenInkNotifyStroke: "zcode:screen-ink-notify-stroke",
+  ScreenInkNotifyVoiceSpeaking: "zcode:screen-ink-notify-voice-speaking",
+  /** 画笔窗口 → Main：点击底栏「画笔纠偏」/ 切到桌面执行时立即软暂停活跃 CuaTask */
+  ScreenInkRequestCorrection: "zcode:screen-ink-request-correction",
+  ScreenInkRendererReady: "zcode:screen-ink-renderer-ready",
+  ScreenInkContextUpdated: "zcode:screen-ink-context-updated",
+  /** Main → 画笔窗口：桌面语音指挥开关变化（通知画笔内语音按钮开始/停止录音） */
+  ScreenInkDesktopVoiceCommand: "zcode:screen-ink-desktop-voice-command",
+  /** Main → 画笔窗口：鼠标穿透模式状态变化（由全局 Esc 或主进程同步触发） */
+  ScreenInkMouseModeChanged: "zcode:screen-ink-mouse-mode-changed",
+  /** Main → 画笔窗口：鼠标穿透态下全局 Ctrl+方向键步进工具栏 */
+  ScreenInkStepTool: "zcode:screen-ink-step-tool",
+  /** 画笔窗口 → Main：连按两下 Enter 或点击发送按钮，触发发出全部暂存项 */
+  ScreenInkSendStagedRequest: "zcode:screen-ink-send-staged-request",
+  /** MiniSkydive 反馈横栏内部 IPC */
+  MiniSkydiveBarReady: "zcode:miniskydive-bar-ready",
+  MiniSkydiveBarStateChanged: "zcode:miniskydive-bar-state-changed",
+  MiniSkydiveBarSubmit: "zcode:miniskydive-bar-submit",
+  MiniSkydiveBarStop: "zcode:miniskydive-bar-stop",
+  MiniSkydiveBarHide: "zcode:miniskydive-bar-hide",
+  MiniSkydiveBarSavePosition: "zcode:miniskydive-bar-save-position",
+  MiniSkydiveBarServicePort: "zcode:miniskydive-bar-service-port",
+  MiniSkydiveBarLiveToggle: "zcode:miniskydive-bar-live-toggle",
+  MiniSkydiveBarAudioChunk: "zcode:miniskydive-bar-audio-chunk",
+  MiniSkydiveBarAudioEnd: "zcode:miniskydive-bar-audio-end",
+  MiniSkydiveBarTtsToggle: "zcode:miniskydive-bar-tts-toggle",
+  /** 画笔窗口 → Main：状态面板纯文本指令（steer 活跃任务或 startTask 新建后台任务） */
+  ScreenInkSubmitText: "zcode:screen-ink-submit-text",
+  /** 画笔窗口 → Main：切换全屏画笔 / 底部紧凑状态面板 */
+  ScreenInkSetCompactPanel: "zcode:screen-ink-set-compact-panel",
+  /** 画笔窗口 → Main：停止/中止指定或活跃 CuaTask */
+  ScreenInkAbortTask: "zcode:screen-ink-abort-task",
+  /** Main → 画笔窗口：面板模式变化（全屏画笔 / 状态胶囊） */
+  ScreenInkPanelModeChanged: "zcode:screen-ink-panel-mode-changed",
   /** preload → renderer：主进程已确认系统通知展示，renderer 可播放提示音 */
   TaskNotificationSound: "zcode:task-notification-sound",
   /** main → 宿主 renderer：插件 UI 沙箱的 MessagePort 组（port2[]），payload { sandboxId, initId, names } */
@@ -1250,6 +1373,26 @@ export interface PlatformChannelMap {
     request: { operationId: string };
     response: void;
   };
+  [PlatformChannels.GetCuaToolStatus]: {
+    request: CuaToolId;
+    response: CuaToolInstallStatus;
+  };
+  [PlatformChannels.InstallCuaTool]: {
+    request: CuaToolId;
+    response: CuaToolInstallStatus;
+  };
+  [PlatformChannels.CancelCuaToolInstall]: {
+    request: CuaToolId;
+    response: boolean;
+  };
+  [PlatformChannels.UninstallCuaTool]: {
+    request: CuaToolId;
+    response: CuaToolInstallStatus;
+  };
+  [PlatformChannels.CuaToolInstallProgress]: {
+    request: CuaToolInstallProgress;
+    response: void;
+  };
   [PlatformChannels.OAuthRegisterState]: {
     request: OAuthStateRegistration;
     response: void;
@@ -1463,6 +1606,118 @@ export interface PlatformChannelMap {
   };
   [PlatformChannels.SettingsChanged]: {
     request: void;
+    response: void;
+  };
+  [PlatformChannels.OpenScreenInkOverlay]: {
+    request: OpenScreenInkOverlayOptions | undefined;
+    response: OpenScreenInkOverlayResult;
+  };
+  [PlatformChannels.CancelScreenInkOverlay]: {
+    request: string | undefined;
+    response: void;
+  };
+  [PlatformChannels.SetScreenInkMousePassThrough]: {
+    request: boolean;
+    response: void;
+  };
+  [PlatformChannels.SetScreenInkMouseChromeRegions]: {
+    request: { rects: Array<{ x: number; y: number; width: number; height: number }> };
+    response: void;
+  };
+  [PlatformChannels.ScreenInkOverlayResult]: {
+    request: ScreenInkOverlayEvent;
+    response: void;
+  };
+  [PlatformChannels.ScreenInkCuaTaskChanged]: {
+    request: ScreenInkCuaTaskSnapshot | null;
+    response: void;
+  };
+  [PlatformChannels.RevealMiniWindowForBackgroundReply]: {
+    request: RevealMiniWindowForBackgroundReplyOptions | undefined;
+    response: RevealMiniWindowForBackgroundReplyResult;
+  };
+  [PlatformChannels.ToggleMiniWindow]: {
+    request: void;
+    response: void;
+  };
+  [PlatformChannels.GetMiniSkydiveStatus]: {
+    request: void;
+    response: import("./platform.js").MiniSkydiveRuntimeStatus;
+  };
+  [PlatformChannels.InstallMiniSkydive]: {
+    request: void;
+    response: import("./platform.js").MiniSkydiveRuntimeStatus;
+  };
+  [PlatformChannels.InstallMiniSkydiveAudio]: {
+    request: void;
+    response: import("./platform.js").MiniSkydiveRuntimeStatus;
+  };
+  [PlatformChannels.UninstallMiniSkydiveAudio]: {
+    request: void;
+    response: import("./platform.js").MiniSkydiveRuntimeStatus;
+  };
+  [PlatformChannels.InstallMiniSkydiveSileroVad]: {
+    request: void;
+    response: import("./platform.js").MiniSkydiveRuntimeStatus;
+  };
+  [PlatformChannels.UninstallMiniSkydiveSileroVad]: {
+    request: void;
+    response: import("./platform.js").MiniSkydiveRuntimeStatus;
+  };
+  [PlatformChannels.UninstallMiniSkydive]: {
+    request: void;
+    response: import("./platform.js").MiniSkydiveRuntimeStatus;
+  };
+  [PlatformChannels.CancelMiniSkydiveInstall]: {
+    request: void;
+    response: boolean;
+  };
+  [PlatformChannels.MiniSkydiveInstallProgress]: {
+    request: import("./platform.js").MiniSkydiveInstallProgress;
+    response: void;
+  };
+  [PlatformChannels.GetMiniSkydiveDisplays]: {
+    request: void;
+    response: { displayTarget: string; displays: import("./platform.js").MiniSkydiveDisplayInfo[] };
+  };
+  [PlatformChannels.SetMiniSkydiveDisplay]: {
+    request: string;
+    response: void;
+  };
+  [PlatformChannels.ToggleMiniSkydiveBar]: {
+    request: void;
+    response: boolean;
+  };
+  [PlatformChannels.ShowMiniSkydiveBar]: {
+    request: void;
+    response: void;
+  };
+  [PlatformChannels.HideMiniSkydiveBar]: {
+    request: void;
+    response: void;
+  };
+  [PlatformChannels.StopMiniSkydiveTask]: {
+    request: void;
+    response: void;
+  };
+  [PlatformChannels.DragMiniWindow]: {
+    request: { phase: "start" | "move" | "end"; dx?: number; dy?: number };
+    response: void;
+  };
+  [PlatformChannels.SetMiniWindowPinned]: {
+    request: boolean;
+    response: void;
+  };
+  [PlatformChannels.ExpandMiniWindowToMain]: {
+    request: ExpandMiniWindowToMainOptions | undefined;
+    response: void;
+  };
+  [PlatformChannels.MiniWindowSelectSession]: {
+    request: MiniWindowSelectSessionPayload;
+    response: void;
+  };
+  [PlatformChannels.FocusTask]: {
+    request: FocusTaskRequest;
     response: void;
   };
   [PlatformChannels.ApplicationLocaleChanged]: {

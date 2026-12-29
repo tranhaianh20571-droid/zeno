@@ -84,6 +84,7 @@ import {
   type SettingsShareTaskTarget,
 } from "@/conversation-share-interaction/SettingsShareManagement.js";
 import { ModelProviderSection } from "@/settings/ModelProviderSection.js";
+import { ImageGenerationSettingsSection } from "@/settings/image-generation/ImageGenerationSettingsSection.js";
 import { useCodingPlanUpgradeDialog } from "@/settings/CodingPlanUpgradeDialogProvider.js";
 import { useEnterpriseCodingPlanProducts } from "@/settings/model-provider-section/useEnterpriseCodingPlanProducts.js";
 import { UsageStatsSection, type UsageStatsSectionTab } from "@/settings/UsageStatsSection.js";
@@ -103,6 +104,8 @@ import { MemorySettingsPage } from "@/settings/MemorySettingsSection.js";
 import { PersonalizationSection } from "@/settings/PersonalizationSection.js";
 import { BrowserSettingsSection } from "@/settings/BrowserSettingsSection.js";
 import { ComputerUseSection } from "@/settings/ComputerUseSection.js";
+import { ScreenInkSettingsSection } from "@/settings/ScreenInkSettingsSection.js";
+import { MiniSkydiveSettingsSection } from "@/settings/MiniSkydiveSettingsSection.js";
 import { ShortcutSettingsSection } from "@/settings/ShortcutSettingsSection.js";
 import {
   SettingsSearch,
@@ -1313,6 +1316,21 @@ export function SettingsPage({
     },
     [localHostServices.settingService, platform],
   );
+  const handleMiniWindowEnabledChange = useCallback(
+    async (enabled: boolean) => {
+      await runSettingsActionAsync({
+        featureId: "settings.desktop",
+        action: "toggle_mini_window",
+        trigger: "switch",
+        operation: () => updateSharedSettings({ cuaMiniWindowEnabled: enabled }),
+        completed: {
+          resultSource: "shared_settings",
+          stateAfter: enabled ? "enabled" : "disabled",
+        },
+      });
+    },
+    [updateSharedSettings],
+  );
   // keep-awake：走 useSettings 统一写盘 + syncAppSettings，和 Automations/创建页入口共享同一状态源。
   const handleKeepAwakeWhileRunningChange = useCallback(
     async (enabled: boolean) => {
@@ -1892,6 +1910,8 @@ export function SettingsPage({
                               notificationSoundEnabled={notificationSoundEnabled}
                               closeToTrayOnWindows={closeToTrayOnWindows}
                               keepAwakeWhileRunning={sharedSettings?.keepAwakeWhileRunning ?? false}
+                              miniWindowEnabled={sharedSettings?.cuaMiniWindowEnabled !== false}
+                              onMiniWindowEnabledChange={handleMiniWindowEnabledChange}
                               mobilePushEnabled={sharedSettings?.mobilePushEnabled ?? true}
                               onMobilePushEnabledChange={handleMobilePushEnabledChange}
                               desktopChromiumHardwareAccelerationEnabled={
@@ -2176,6 +2196,8 @@ export function SettingsPage({
                                 }
                               />
                             </ServiceProvider>
+                          ) : activeSection === "imageGeneration" ? (
+                            <ImageGenerationSettingsSection />
                           ) : activeSection === "personalization" ? (
                             // 个性化指令编辑的是本机 ~/.zcode/AGENTS.md（Agent 实际读取的文件）。
                             // 仅桌面本地入口可编辑：手机远控的 base services 可能归属远程
@@ -2332,6 +2354,15 @@ export function SettingsPage({
                               onEmbeddedBrowserAllowInsecureCertificatesChange={
                                 handleEmbeddedBrowserAllowInsecureCertificatesChange
                               }
+                            />
+                          ) : activeSection === "screenInk" ? (
+                            <ScreenInkSettingsSection />
+                          ) : activeSection === "miniSkydive" ? (
+                            <MiniSkydiveSettingsSection
+                              isDesktop={Boolean(isDesktop)}
+                              remoteSessionId={activeWorkspaceTab?.remoteSessionId}
+                              remoteTarget={activeWorkspaceTab?.remoteTarget}
+                              workspaceIdentity={activeWorkspaceIdentity}
                             />
                           ) : activeSection === "computerUse" ? (
                             <ComputerUseSection

@@ -58,8 +58,26 @@ describe("buildAppUsageSnapshot", () => {
     };
     result.toolTotals = { toolCallCount: 20, toolErrorCount: 5 };
     result.models = [
-      { modelId: "a", totalTokens: 800, inputTokens: 640, outputTokens: 160, requestCount: 8 },
-      { modelId: "b", totalTokens: 200, inputTokens: 160, outputTokens: 40, requestCount: 2 },
+      {
+        providerId: "official-ds",
+        modelId: "deepseek-flash",
+        totalTokens: 800,
+        inputTokens: 640,
+        outputTokens: 160,
+        cacheCreationTokens: 0,
+        cacheReadTokens: 480,
+        requestCount: 8,
+      },
+      {
+        providerId: "relay-1",
+        modelId: "deepseek-flash",
+        totalTokens: 200,
+        inputTokens: 160,
+        outputTokens: 40,
+        cacheCreationTokens: 0,
+        cacheReadTokens: 120,
+        requestCount: 2,
+      },
     ];
     result.tools = [
       { toolName: "Read", callCount: 12, errorCount: 2, avgDurationMs: 50 },
@@ -71,8 +89,26 @@ describe("buildAppUsageSnapshot", () => {
       { dayIndex: 7, totalTokens: 600, turnCount: 7, toolCallCount: 12 },
     ];
     result.dayModels = [
-      { dayIndex: 7, modelId: "a", totalTokens: 500 },
-      { dayIndex: 7, modelId: "b", totalTokens: 100 },
+      {
+        dayIndex: 7,
+        providerId: "official-ds",
+        modelId: "deepseek-flash",
+        totalTokens: 500,
+        inputTokens: 400,
+        cacheCreationTokens: 0,
+        cacheReadTokens: 320,
+        requestCount: 5,
+      },
+      {
+        dayIndex: 7,
+        providerId: "relay-1",
+        modelId: "deepseek-flash",
+        totalTokens: 100,
+        inputTokens: 80,
+        cacheCreationTokens: 0,
+        cacheReadTokens: 20,
+        requestCount: 2,
+      },
     ];
 
     const snapshot = buildAppUsageSnapshot(result, {
@@ -82,6 +118,8 @@ describe("buildAppUsageSnapshot", () => {
       generatedAt: until,
       since,
       until,
+      resolveProviderName: (providerId) =>
+        providerId === "official-ds" ? "DeepSeek 官方" : "中转站 A",
     });
 
     expect(snapshot.source).toBe("agent-db");
@@ -97,7 +135,9 @@ describe("buildAppUsageSnapshot", () => {
     expect(snapshot.summary.currentStreakDays).toBe(2);
     expect(snapshot.summary.longestStreakDays).toBe(2);
     expect(snapshot.summary.peakDayTokens).toBe(600);
-    expect(snapshot.summary.favoriteModel?.modelId).toBe("a");
+    expect(snapshot.summary.favoriteModel?.providerId).toBe("official-ds");
+    expect(snapshot.summary.favoriteModel?.providerName).toBe("DeepSeek 官方");
+    expect(snapshot.summary.favoriteModel?.modelId).toBe("deepseek-flash");
     expect(snapshot.summary.favoriteModel?.share).toBeCloseTo(0.8, 5);
 
     // heatmap 覆盖 8 天（since..until inclusive），缺失日补 level 0
@@ -105,11 +145,25 @@ describe("buildAppUsageSnapshot", () => {
     expect(cells.length).toBe(8);
     expect(snapshot.heatmap.maxTokens).toBe(600);
 
-    // trend: until 当天有两个模型
+    // trend: until 当天同名模型按 providerId 分开统计，且命中率各自计算
     const lastDay = snapshot.dailyModelUsage.at(-1);
     expect(lastDay?.models.length).toBe(2);
+    expect(lastDay?.models[0]).toMatchObject({
+      providerId: "official-ds",
+      providerName: "DeepSeek 官方",
+      modelId: "deepseek-flash",
+      cacheHitRate: 0.8,
+    });
+    expect(lastDay?.models[1]).toMatchObject({
+      providerId: "relay-1",
+      providerName: "中转站 A",
+      modelId: "deepseek-flash",
+      cacheHitRate: 0.25,
+    });
 
     expect(snapshot.models[0].share).toBeCloseTo(0.8, 5);
+    expect(snapshot.models[0].cacheHitRate).toBeCloseTo(0.75, 5);
+    expect(snapshot.models[1].providerId).toBe("relay-1");
     expect(snapshot.tools[0].errorRate).toBeCloseTo(2 / 12, 5);
   });
 
@@ -143,6 +197,77 @@ describe("buildAppUsageSnapshot", () => {
     expect(snapshot.summary.longestSessionMs).toBe(9_000);
     expect(snapshot.summary.longestStreakDays).toBe(3);
     expect(snapshot.summary.currentStreakDays).toBe(0);
+  });
+
+  it("separates cn: prefixed and unprefixed models and handles custom range", () => {
+    const since = 3 * DAY;
+    const until = 5 * DAY;
+    const result = emptyResult();
+    result.models = [
+      {
+        providerId: "relay-1",
+        modelId: "cn:hy4.1-flash",
+        totalTokens: 500,
+        inputTokens: 400,
+        outputTokens: 100,
+        cacheCreationTokens: 0,
+        cacheReadTokens: 300,
+        requestCount: 2,
+      },
+      {
+        providerId: "relay-1",
+        modelId: "hy4.1-flash",
+        totalTokens: 300,
+        inputTokens: 200,
+        outputTokens: 100,
+        cacheCreationTokens: 0,
+        cacheReadTokens: 0,
+        requestCount: 1,
+      },
+    ];
+    result.dayModels = [
+      {
+        dayIndex: 4,
+        providerId: "relay-1",
+        modelId: "cn:hy4.1-flash",
+        totalTokens: 500,
+        inputTokens: 400,
+        cacheCreationTokens: 0,
+        cacheReadTokens: 300,
+        requestCount: 2,
+      },
+      {
+        dayIndex: 4,
+        providerId: "relay-1",
+        modelId: "hy4.1-flash",
+        totalTokens: 300,
+        inputTokens: 0,
+        cacheCreationTokens: 0,
+        cacheReadTokens: 0,
+        requestCount: 1,
+      },
+    ];
+
+    const snapshot = buildAppUsageSnapshot(result, {
+      range: "custom",
+      timeZone: "UTC",
+      tzOffsetMs: 0,
+      generatedAt: until,
+      since,
+      until,
+      resolveProviderName: () => "中转站",
+    });
+
+    expect(snapshot.range).toBe("custom");
+    expect(snapshot.startTime).toBe(since);
+    expect(snapshot.endTime).toBe(until);
+    expect(snapshot.dailyModelUsage).toHaveLength(3);
+    const activeDay = snapshot.dailyModelUsage[1]!;
+    expect(activeDay.models).toHaveLength(2);
+    expect(activeDay.models[0]?.modelId).toBe("cn:hy4.1-flash");
+    expect(activeDay.models[0]?.cacheHitRate).toBe(0.75);
+    expect(activeDay.models[1]?.modelId).toBe("hy4.1-flash");
+    expect(activeDay.models[1]?.cacheHitRate).toBeNull();
   });
 
   it("resolveTzOffsetMs returns a finite offset for a named zone", () => {

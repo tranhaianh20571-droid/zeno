@@ -16,7 +16,9 @@ import type {
   CollaborationMode,
   AutomationPort,
   BrowserControlPort,
+  CuaPort,
   GenUiInspectPort,
+  ImageGenerationPort,
   CoordinatorResponsePort,
   DynamicWorkflowRunPort,
   DynamicWorkflowSnippetPort,
@@ -251,8 +253,14 @@ export interface ToolExecutionContext {
   executionPort?: ExecutionPort;
   /** browser-use 控制端口；node_repl 的 agent.browsers.* 经此执行。缺省则 browser 不可用。 */
   browserControlPort?: BrowserControlPort;
+  /** Host CUA 端口（CuaApps/CuaOverlay/CuaTask）；缺省或 cuaEnabled=false 时返回 CUA_DISABLED。 */
+  cuaPort?: CuaPort;
+  /** CUA 唯一总开关（cuaEnabled）；由 runtime config 物化。 */
+  cuaEnabled?: boolean;
   /** Gen UI 离屏沙箱预检端口；InspectGenUi 经此在桌面真实沙箱渲染校验 HTML 片段。 */
   genUiInspectPort?: GenUiInspectPort;
+  /** 原生图片生成/按需验图端口；GenerateImage / InspectGeneratedImage 经此调用 Host 服务。 */
+  imageGenerationPort?: ImageGenerationPort;
   /** 官方 browser-use plugin docs 资产目录；只在 browser-use 启用时用于 agent.browsers.documentation()。 */
   browserDocumentationRoot?: string;
   fileSystemPort?: FileSystemPort;

@@ -15,6 +15,7 @@ export type {
   ClaudeMemRuntimeState,
   ClaudeMemRuntimeTimeouts,
   ClaudeMemSearchInput,
+  ClaudeMemSemanticContextInput,
   ClaudeMemTimelineInput,
   ClaudeMemTranscriptSegmentInput,
 } from "@zcode/contracts/claude-mem";

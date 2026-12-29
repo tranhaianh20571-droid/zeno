@@ -20,6 +20,7 @@ import {
   EXTERNAL_WORKER_WAKE_MAX_BYTES,
   formatExternalBackgroundWakePrompt,
 } from "../src/runtime/helpers/external-wake-prompt.js";
+import { extractExternalTurnImages } from "../src/runtime/methods/external-turn.js";
 import {
   WORKER_MODELS_LIST_MAX_BYTES,
   WORKER_STATUS_TARGET_MAX_BYTES,
@@ -224,6 +225,49 @@ function createFakeRuntime(options: FakeRuntimeOptions = {}) {
 
   return { brokerRequests, events, host, launch, persistedParts, runtime, sendMessage, tasks };
 }
+
+describe("extractExternalTurnImages", () => {
+  it("extracts base64 image data URLs and skips non-image or invalid entries", () => {
+    const result = extractExternalTurnImages([
+      {
+        contentBlock: {
+          type: "image",
+          mediaType: "image/png",
+          dataUrl: "data:image/png;base64,iVBORw0KGgo=",
+          source: { id: "a", kind: "inline", mimeType: "image/png", placeholder: "p1" },
+        },
+        filename: "screen-annotation.png",
+        metadata: {},
+        mime: "image/png",
+        url: "zcode-artifact://s/a",
+      },
+      {
+        contentBlock: { type: "text", text: "not an image" },
+        metadata: {},
+        mime: "text/plain",
+        url: "x",
+      },
+      {
+        contentBlock: {
+          type: "image",
+          mediaType: "image/jpeg",
+          dataUrl: "https://example.com/not-inline.jpg",
+          source: { id: "b", kind: "inline", mimeType: "image/jpeg", placeholder: "p2" },
+        },
+        metadata: {},
+        mime: "image/jpeg",
+        url: "https://example.com/not-inline.jpg",
+      },
+    ] as never);
+    expect(result).toEqual([
+      {
+        mimeType: "image/png",
+        dataBase64: "iVBORw0KGgo=",
+        fileName: "screen-annotation.png",
+      },
+    ]);
+  });
+});
 
 describe("formatExternalBackgroundWakePrompt", () => {
   it("wraps worker result in the shared [Subagent hand-back] frame and unescapes XML once", () => {

@@ -1,12 +1,19 @@
-import { AlertTriangle, CheckCircle2, X, XCircle } from "lucide-react";
-import type { ClaudeMemDiagnosticsResult } from "@zcode/shared";
+import { AlertTriangle, CheckCircle2, Loader2, X, XCircle } from "lucide-react";
+import {
+  CLAUDE_MEM_MIN_SAFE_BUN_VERSION_WINDOWS,
+  type ClaudeMemDiagnosticsResult,
+  type ClaudeMemStatus,
+} from "@zcode/shared";
 import type { ClaudeMemUiState } from "@/settings/claudeMemViewState.js";
 import {
   TID_CLAUDE_MEM_DIAGNOSTICS_PANEL,
   TID_CLAUDE_MEM_INSTALL_BUTTON,
   TID_CLAUDE_MEM_MODEL_SELECT,
   TID_CLAUDE_MEM_ONBOARDING_CARD,
+  TID_CLAUDE_MEM_PLUGIN_UPDATE_BANNER,
   TID_CLAUDE_MEM_SATISFIED_DEPENDENCIES,
+  TID_CLAUDE_MEM_UPGRADE_BUN,
+  TID_CLAUDE_MEM_UPGRADE_PLUGIN,
 } from "@zcode/shared/test-ids";
 import { Alert, AlertDescription } from "@/components/ui/alert.js";
 import { Button } from "@/components/ui/button.js";
@@ -256,6 +263,132 @@ export function ClaudeMemDiagnosticsPanel({ result, onClose }: ClaudeMemDiagnost
           </div>
         ))}
       </div>
+    </div>
+  );
+}
+
+export function ClaudeMemBunLeakBanner({
+  status,
+  upgradingBun,
+  disabled,
+  bunUpgradeError,
+  onUpgradeBun,
+}: {
+  readonly status?: Partial<ClaudeMemStatus> | null;
+  readonly upgradingBun: boolean;
+  readonly disabled: boolean;
+  readonly bunUpgradeError: string | null;
+  readonly onUpgradeBun?: () => void;
+}) {
+  const { intl } = useOptionalZCodeIntl();
+  if (status?.bunLeakWarning !== true) return null;
+  return (
+    <div
+      data-testid="claude-mem-bun-leak-warning"
+      role="status"
+      className="space-y-1.5 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-ui-sm text-foreground"
+    >
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+        <span className="min-w-0 flex-1">
+          {intl.formatMessage(
+            { id: "settings.memory.claudeMem.bunLeakWarning" },
+            {
+              version: status.bunVersion?.trim() || "?",
+              minVersion: CLAUDE_MEM_MIN_SAFE_BUN_VERSION_WINDOWS,
+            },
+          )}
+        </span>
+        {onUpgradeBun ? (
+          <div className="flex shrink-0 items-center gap-1.5">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={disabled}
+              data-testid={TID_CLAUDE_MEM_UPGRADE_BUN}
+              onClick={onUpgradeBun}
+            >
+              {upgradingBun ? (
+                <>
+                  <Loader2 className="mr-1.5 size-3.5 animate-spin" aria-hidden="true" />
+                  {intl.formatMessage({ id: "settings.memory.claudeMem.bunUpgrade.upgrading" })}
+                </>
+              ) : (
+                intl.formatMessage({ id: "settings.memory.claudeMem.bunUpgrade.action" })
+              )}
+            </Button>
+          </div>
+        ) : null}
+      </div>
+      {bunUpgradeError ? (
+        <div
+          data-testid="claude-mem-bun-upgrade-error"
+          className="break-words text-ui-xs text-destructive"
+        >
+          {bunUpgradeError}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+export function ClaudeMemPluginUpdateBanner({
+  status,
+  upgradingPlugin,
+  disabled,
+  onUpgradePlugin,
+}: {
+  readonly status?: Partial<ClaudeMemStatus> | null;
+  readonly upgradingPlugin: boolean;
+  readonly disabled: boolean;
+  readonly onUpgradePlugin?: () => void;
+}) {
+  const { intl } = useOptionalZCodeIntl();
+  if (status?.pluginUpdateAvailable !== true || !status.latestPluginVersion) return null;
+  return (
+    <div
+      data-testid={TID_CLAUDE_MEM_PLUGIN_UPDATE_BANNER}
+      role="status"
+      className={
+        status.pluginUpdateMajor
+          ? "flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-ui-sm text-foreground"
+          : "flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-surface px-3 py-2 text-ui-sm text-foreground"
+      }
+    >
+      <span className="min-w-0 flex-1">
+        {intl.formatMessage(
+          {
+            id: status.pluginUpdateMajor
+              ? "settings.memory.claudeMem.pluginUpdate.majorAvailable"
+              : "settings.memory.claudeMem.pluginUpdate.available",
+          },
+          {
+            latest: status.latestPluginVersion,
+            current: status.pluginVersion?.trim() || "?",
+          },
+        )}
+      </span>
+      {onUpgradePlugin ? (
+        <div className="flex shrink-0 items-center gap-1.5">
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={disabled}
+            data-testid={TID_CLAUDE_MEM_UPGRADE_PLUGIN}
+            onClick={onUpgradePlugin}
+          >
+            {upgradingPlugin ? (
+              <>
+                <Loader2 className="mr-1.5 size-3.5 animate-spin" aria-hidden="true" />
+                {intl.formatMessage({ id: "settings.memory.claudeMem.pluginUpdate.updating" })}
+              </>
+            ) : (
+              intl.formatMessage({ id: "settings.memory.claudeMem.pluginUpdate.action" })
+            )}
+          </Button>
+        </div>
+      ) : null}
     </div>
   );
 }

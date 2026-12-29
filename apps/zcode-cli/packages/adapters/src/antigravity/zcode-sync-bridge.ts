@@ -150,6 +150,7 @@ export class AntigravityZcodeSyncBridge {
       env: snapshot.env ?? process.env,
       ...(snapshot.plugins ? { plugins: snapshot.plugins } : {}),
       servers: snapshot.mcp?.servers ?? {},
+      workingDirectory: input.workingDirectory,
     });
     const hooks = await this.#hookSync.sync({
       snapshot: {

@@ -78,6 +78,8 @@ export {
 } from "./hooks/index.js";
 
 export { ZCodeIntlProvider, useZCodeIntl, LocaleSwitcher } from "./i18n/index.js";
+export { logger } from "./logger.js";
+export { Spinner } from "./components/ui/spinner.js";
 export { ResourceManagerApp } from "./resource-manager/ResourceManagerApp.js";
 export type {
   ResourceManagerAppProps,

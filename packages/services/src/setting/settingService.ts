@@ -136,7 +136,9 @@ function shouldPersistSettingsMigrations(rawValue: unknown): boolean {
       readIncompleteLegacyTeamConnections(rawValue).length === 0) ||
     raw.closeToTrayOnWindowsMigrationInitialized !== true ||
     raw.messageStreamShowReasoningMigrationInitialized !== true ||
-    raw.taskAutoArchiveResetVersion !== 1
+    raw.taskAutoArchiveResetVersion !== 1 ||
+    // MiniSkydive 独立配置迁移标记：首次解析迁移后立即落盘，避免后续显式改回旧值再被迁移覆盖。
+    raw.miniSkydiveSettingsMigrated !== true
   );
 }
 
@@ -491,6 +493,16 @@ export function createSettingServiceWithMigrations(dependencies: SettingServiceD
         const merged = appSettingsSchema.parse({
           ...current,
           ...validatedPatch,
+          // miniSkydiveShortcuts 是带默认值的嵌套对象：patch 只传 summon 或 toggleBar 时需与已存值深合并，
+          // 否则另一个快捷键会被默认值重置。
+          ...(validatedPatch.miniSkydiveShortcuts
+            ? {
+                miniSkydiveShortcuts: {
+                  ...current.miniSkydiveShortcuts,
+                  ...validatedPatch.miniSkydiveShortcuts,
+                },
+              }
+            : {}),
         });
 
         if (writesConnections) {

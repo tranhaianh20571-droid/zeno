@@ -549,8 +549,17 @@ describe("Antigravity ZCode skills, commands, plugin agents and plain MCP sync (
         expect(manifest.exclude).toContain(excluded);
       }
       expect(manifest.exclude).toEqual(
-        expect.arrayContaining(["antigravity-guide", "learn", "browser", "computer-use"]),
+        expect.arrayContaining([
+          "antigravity-guide",
+          "learn",
+          "browser",
+          "control-browser",
+          "control-browser-compact",
+          "web-gui-tester",
+          "dynamic-workflows",
+        ]),
       );
+      expect(manifest.exclude).not.toContain("computer-use");
       const entryPaths = manifest.entries.map((entry) => resolve(entry.path));
       const wrappedRoot = join(
         paths.profileDir,

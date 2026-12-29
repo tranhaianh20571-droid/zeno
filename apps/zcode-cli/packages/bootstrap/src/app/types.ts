@@ -16,6 +16,7 @@ import type {
   BackgroundTaskCancelResult,
   BrowserControlPort,
   GenUiInspectPort,
+  ImageGenerationPort,
   CollaborationMode,
   ContextSourcePort,
   DynamicWorkflowRunArtifact,
@@ -229,8 +230,12 @@ export interface ZCodeAppOptions {
   onToolExecResource?: (sample: ZCodeToolExecResource) => void;
   /** browser-use 控制端口；注入后 node_repl 的 agent.browsers.* 可用。缺省则不可用。 */
   browserControlPort?: BrowserControlPort;
+  /** 工单 02：Host CUA 端口（CuaApps/CuaOverlay/CuaTask）；缺省时 3 工具返回 CUA_DISABLED。 */
+  cuaPort?: import("@zcode/contracts").CuaPort;
   /** Gen UI 离屏沙箱预检端口；Desktop 宿主注入，供 InspectGenUi 与 Antigravity zcode_inspect_gen_ui 使用。 */
   genUiInspectPort?: GenUiInspectPort;
+  /** 原生图片生成/按需验图端口；协议 Host 注入，供 GenerateImage / InspectGeneratedImage 使用。 */
+  imageGenerationPort?: ImageGenerationPort;
   /** 可由协议宿主注入的进程级 node_repl Browser broker；缺省时 app 自建并拥有。 */
   nodeReplBrowserBroker?: NodeReplBrowserBroker;
   fileSystemPort?: FileSystemPort;

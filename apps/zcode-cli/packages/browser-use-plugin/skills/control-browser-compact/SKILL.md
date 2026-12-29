@@ -47,3 +47,4 @@ nodeRepl.write(await agent.documentation.get("workflow")); // full baseline work
 - JavaScript dialogs are never auto-accepted: an action or batch aborts with `abortReason: "dialog"` and surfaces the dialog type and message in `action.dialog` / `ax.dialog`; handle it only through `tab.getJsDialog()` / `tab.handleDialog(...)` after deciding (ask the user first when risky), then read fresh `tab.ax.state()`.
 - IAB tabs persist for the current ZCode process until `tab.close()`, the user closes them, or the process exits; `tabs.finalize({ keep })` only marks deliverable/handoff. Do not close research/source tabs merely because the turn ends.
 - Only the `js` tool drives this browser. Do not use external browser MCP tools or shell browsers for it.
+- Keep user-facing progress non-technical (for example, "opening the browser" or "checking the page"); never expose "Node REPL", "CDP", or "webview" to the user.

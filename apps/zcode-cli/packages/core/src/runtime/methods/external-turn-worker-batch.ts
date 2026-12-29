@@ -125,9 +125,6 @@ export function createExternalWorkerBatchDispatch(
 
     const profile = findWorkerProfile(runtime);
     const parentSelection: ModelSelection | undefined = runtime.getSessionModelSelection();
-    const writableCount = list.filter((item) => item.readOnly !== true).length;
-    const autoIsolation =
-      runtime.config.workerDefaultWorktreeIsolation === true && writableCount >= 2;
     const prepared: PreparedBatchWorker[] = [];
 
     // 确认弹窗前全量预检：任一项非法即整体拒绝，绝不出现「弹了一半卡」或「启动了半个批次」。
@@ -158,16 +155,13 @@ export function createExternalWorkerBatchDispatch(
       const effectiveIsolation =
         item.readOnly === true
           ? undefined
-          : item.isolation === "worktree" || autoIsolation
+          : item.isolation === "worktree"
             ? ("worktree" as const)
             : undefined;
       if (effectiveIsolation && !runtime.workerWorktreePort) {
         return {
           status: "invalid_request",
-          message:
-            item.isolation === "worktree"
-              ? `${label}: isolation: 'worktree' is not supported because the current Host does not provide managed Worker worktrees (unsupported-host). Nothing was dispatched to the shared directory.`
-              : `${label}: default worktree isolation is enabled but the current Host does not support managed Worker worktrees. Disable the setting, run fewer concurrent writable Workers serially, or remove isolation.`,
+          message: `${label}: isolation: 'worktree' is not supported because the current Host does not provide managed Worker worktrees (unsupported-host). Nothing was dispatched to the shared directory.`,
         };
       }
       const effectiveItem: ExternalTurnWorkerDispatchInput = effectiveIsolation

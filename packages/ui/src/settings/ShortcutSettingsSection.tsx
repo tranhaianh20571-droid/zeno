@@ -1,17 +1,25 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { RotateCcw } from "lucide-react";
+import { Check, Pencil, RotateCcw, X } from "lucide-react";
 import {
+  CUA_SHORTCUT_DEFAULTS,
+  isValidCuaGlobalShortcut,
+  normalizeCuaShortcutAccelerator,
+  resolveCuaPaletteShortcut,
   SHORTCUT_COMMANDS,
   getDefaultShortcutBindings,
+  type CuaShortcuts,
   type ShortcutCommandId,
 } from "@zcode/shared";
 import { Button } from "@/components/ui/button.js";
+import { Input } from "@/components/ui/input.js";
+import { Kbd, KbdGroup } from "@/components/ui/kbd.js";
 import { toast } from "@/components/ui/toast.js";
 import { useConfirmDialogStore } from "@/store/confirmDialogStore.js";
 import { usePlatform } from "@/hooks/usePlatform.js";
 import { useSettings } from "@/hooks/useSettingService.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { logger } from "@/logger.js";
+import { useSettingsSearchTarget } from "@/settings-search/SettingsSearchTarget.js";
 import {
   buildShortcutOverridesAfterAppend,
   buildShortcutOverridesAfterSteal,
@@ -21,6 +29,7 @@ import {
 } from "@/shortcuts/conflicts.js";
 import { formatShortcutBindingLabel } from "@/shortcuts/label.js";
 import {
+  recordCuaShortcutEvent,
   resolveEffectiveShortcutBindings,
   setShortcutRecordingActive,
 } from "@/shortcuts/bindings.js";
@@ -37,7 +46,7 @@ import { useShortcutRecording } from "@/settings/useShortcutRecording.js";
  * 命令级「+」追加；同命令物理等价重复在录制入口拒绝。
  */
 export function ShortcutSettingsSection({ isDesktop = false }: { isDesktop?: boolean }) {
-  const { intl } = useZCodeIntl();
+  const { intl, locale } = useZCodeIntl();
   const { settings, update } = useSettings();
   const platform = usePlatform();
   const [query, setQuery] = useState("");
@@ -49,11 +58,158 @@ export function ShortcutSettingsSection({ isDesktop = false }: { isDesktop?: boo
 
   const overrides = settings?.shortcutBindings;
   const effective = useMemo(() => resolveEffectiveShortcutBindings(overrides), [overrides]);
+  const cuaShortcuts: Required<CuaShortcuts> = useMemo(
+    () => ({
+      miniWindow: settings?.cuaShortcuts?.miniWindow ?? CUA_SHORTCUT_DEFAULTS.miniWindow,
+      screenInk: settings?.cuaShortcuts?.screenInk ?? CUA_SHORTCUT_DEFAULTS.screenInk,
+      inkPalette: settings?.cuaShortcuts?.inkPalette ?? CUA_SHORTCUT_DEFAULTS.inkPalette,
+      inkClear: settings?.cuaShortcuts?.inkClear ?? CUA_SHORTCUT_DEFAULTS.inkClear,
+      voiceCommand: settings?.cuaShortcuts?.voiceCommand ?? CUA_SHORTCUT_DEFAULTS.voiceCommand,
+      feedbackBar: settings?.cuaShortcuts?.feedbackBar ?? CUA_SHORTCUT_DEFAULTS.feedbackBar,
+    }),
+    [settings?.cuaShortcuts],
+  );
+  const [editingCuaKey, setEditingCuaKey] = useState<keyof CuaShortcuts | null>(null);
+  const [cuaDraftValue, setCuaDraftValue] = useState("");
+  const [cuaDraftError, setCuaDraftError] = useState<string | null>(null);
+  const cuaScreenInkTarget = useSettingsSearchTarget("settings.computerUse.ink.screenInkShortcut");
+  const cuaMiniWindowTarget = useSettingsSearchTarget("settings.computerUse.miniWindow.shortcut");
+  const cuaVoiceCommandTarget = useSettingsSearchTarget(
+    "settings.computerUse.voiceCommand.shortcut",
+  );
+
+  const hasCuaShortcutOverrides =
+    cuaShortcuts.miniWindow !== CUA_SHORTCUT_DEFAULTS.miniWindow ||
+    cuaShortcuts.screenInk !== CUA_SHORTCUT_DEFAULTS.screenInk ||
+    cuaShortcuts.inkClear !== CUA_SHORTCUT_DEFAULTS.inkClear ||
+    cuaShortcuts.voiceCommand !== CUA_SHORTCUT_DEFAULTS.voiceCommand;
+
   const commandLabel = useCallback(
     (commandId: ShortcutCommandId) =>
       intl.formatMessage({ id: `settings.shortcuts.command.${commandId}` }),
     [intl],
   );
+
+  const cuaShortcutRows = useMemo(
+    () =>
+      isDesktop
+        ? [
+            {
+              key: "miniWindow" as const,
+              label: intl.formatMessage({ id: "settings.computerUse.miniWindow.shortcut" }),
+              scopeLabel: intl.formatMessage({ id: "settings.shortcuts.scopeSystemGlobal" }),
+              defaultValue: CUA_SHORTCUT_DEFAULTS.miniWindow,
+              value: cuaShortcuts.miniWindow,
+              searchId: "settings.computerUse.miniWindow.shortcut",
+              target: cuaMiniWindowTarget,
+            },
+            {
+              key: "screenInk" as const,
+              label: intl.formatMessage({ id: "settings.computerUse.ink.screenInkShortcut" }),
+              scopeLabel: intl.formatMessage({ id: "settings.shortcuts.scopeSystemGlobal" }),
+              defaultValue: CUA_SHORTCUT_DEFAULTS.screenInk,
+              value: cuaShortcuts.screenInk,
+              searchId: "settings.computerUse.ink.screenInkShortcut",
+              target: cuaScreenInkTarget,
+            },
+            {
+              key: "voiceCommand" as const,
+              label: intl.formatMessage({ id: "settings.computerUse.voiceCommand.shortcut" }),
+              scopeLabel: intl.formatMessage({ id: "settings.shortcuts.scopeSystemGlobal" }),
+              defaultValue: CUA_SHORTCUT_DEFAULTS.voiceCommand,
+              value: cuaShortcuts.voiceCommand,
+              searchId: "settings.computerUse.voiceCommand.shortcut",
+              target: cuaVoiceCommandTarget,
+            },
+            {
+              key: "inkClear" as const,
+              label: locale.toLowerCase().startsWith("zh")
+                ? "清空当前画布笔迹"
+                : "Clear canvas ink",
+              scopeLabel: intl.formatMessage({ id: "settings.shortcuts.scopeInkCanvas" }),
+              defaultValue: CUA_SHORTCUT_DEFAULTS.inkClear,
+              value: cuaShortcuts.inkClear,
+            },
+          ].filter((row) => {
+            const keyword = query.trim().toLowerCase();
+            if (!keyword && keySearch.binding === null) return true;
+            if (keySearch.binding !== null) {
+              return (
+                row.value.toLowerCase().replaceAll("cmdorctrl", "ctrl") ===
+                keySearch.binding.toLowerCase().replaceAll("cmdorctrl", "ctrl")
+              );
+            }
+            return (
+              row.label.toLowerCase().includes(keyword) ||
+              row.key.toLowerCase().includes(keyword) ||
+              row.value.toLowerCase().includes(keyword)
+            );
+          })
+        : [],
+    [
+      cuaMiniWindowTarget,
+      cuaScreenInkTarget,
+      cuaShortcuts.miniWindow,
+      cuaShortcuts.screenInk,
+      cuaShortcuts.inkClear,
+      cuaShortcuts.voiceCommand,
+      cuaVoiceCommandTarget,
+      intl,
+      isDesktop,
+      keySearch.binding,
+      locale,
+      query,
+    ],
+  );
+
+  const inkBuiltinShortcutRows = useMemo(() => {
+    if (!isDesktop) return [];
+    const isZh = locale.toLowerCase().startsWith("zh");
+    const inkScope = intl.formatMessage({ id: "settings.shortcuts.scopeInkCanvas" });
+    const rows = [
+      {
+        id: "ink-step-tool",
+        label: isZh ? "切换鼠标 / 画笔 / 文字 / 橡皮" : "Cycle Mouse / Pen / Label / Eraser",
+        keys: ["Ctrl", "← / → / ↑ / ↓"],
+        scopeLabel: isZh ? `${inkScope} / 穿透` : `${inkScope} / pass`,
+      },
+      {
+        id: "ink-send-direct",
+        label: isZh
+          ? "直接发送截图标注并切回鼠标态（是否清屏见画笔设置）"
+          : "Send annotation directly and return to mouse mode",
+        keys: ["Enter"],
+        scopeLabel: inkScope,
+      },
+      {
+        id: "ink-undo-redo",
+        label: isZh ? "撤销 / 重做笔迹" : "Undo / Redo ink",
+        keys: ["Ctrl+Z", "Ctrl+Shift+Z"],
+        scopeLabel: inkScope,
+      },
+      {
+        id: "ink-escape",
+        label: isZh
+          ? "双击退出画笔与小浮窗（单击收起调色面板）"
+          : "Double-press Esc to exit ink & mini-window (single closes palette)",
+        keys: ["Esc", "Esc"],
+        scopeLabel: isZh ? `${inkScope} / 穿透` : `${inkScope} / pass`,
+      },
+    ];
+    const keyword = query.trim().toLowerCase();
+    if (!keyword && keySearch.binding === null) return rows;
+    if (keySearch.binding !== null) {
+      const target = keySearch.binding.toLowerCase().replaceAll("cmdorctrl", "ctrl");
+      return rows.filter((row) =>
+        row.keys.some((k) => k.toLowerCase().replaceAll(" ", "").includes(target.replaceAll(" ", ""))),
+      );
+    }
+    return rows.filter(
+      (row) =>
+        row.label.toLowerCase().includes(keyword) ||
+        row.keys.some((k) => k.toLowerCase().includes(keyword)),
+    );
+  }, [intl, isDesktop, keySearch.binding, locale, query]);
 
   const visibleCommands = useMemo(() => {
     const keyword = query.trim().toLowerCase();
@@ -177,10 +333,49 @@ export function ShortcutSettingsSection({ isDesktop = false }: { isDesktop?: boo
     [overrides, persistBindings, isDesktop, intl, commandLabel],
   );
 
+  const persistCuaShortcut = useCallback(
+    async (key: keyof CuaShortcuts, nextRaw: string) => {
+      // 保存前做规范格式校验：防止把 "ctrl z x" 等多段连按文本落盘成无效全局快捷键；
+      // 调色键允许裸单字母（如 B），全局快捷键必须带修饰键或为 F 键。
+      const nextValue =
+        key === "inkPalette"
+          ? resolveCuaPaletteShortcut(nextRaw)
+          : normalizeCuaShortcutAccelerator(nextRaw);
+      if (
+        !nextValue ||
+        (key !== "inkPalette" && !isValidCuaGlobalShortcut(nextValue)) ||
+        (key === "inkPalette" && nextValue === CUA_SHORTCUT_DEFAULTS.inkPalette && nextRaw.trim().toUpperCase() !== "B")
+      ) {
+        setCuaDraftError(intl.formatMessage({ id: "settings.computerUse.advanced.invalidShortcut" }));
+        return;
+      }
+      if (savingRef.current) return;
+      savingRef.current = true;
+      setSaving(true);
+      setSaveFailed(false);
+      setCuaDraftError(null);
+      try {
+        await update({ cuaShortcuts: { ...cuaShortcuts, [key]: nextValue } });
+        setEditingCuaKey(null);
+        setCuaDraftValue("");
+      } catch (error) {
+        logger.error("[shortcuts] 保存全局/画笔快捷键失败", { error: String(error) });
+        setSaveFailed(true);
+      } finally {
+        savingRef.current = false;
+        setSaving(false);
+      }
+    },
+    [cuaShortcuts, intl, update],
+  );
+
   // 「全部恢复默认」是破坏性操作（清空全部自定义键位覆盖），复用全局确认弹窗（Promise 式）防一键误触
   const requestConfirmation = useConfirmDialogStore((state) => state.requestConfirmation);
+  const hasAnyResettableOverride =
+    (overrides !== undefined && Object.keys(overrides).length > 0) ||
+    (isDesktop && hasCuaShortcutOverrides);
   const resetAll = useCallback(async () => {
-    if (!overrides || Object.keys(overrides).length === 0) {
+    if (!hasAnyResettableOverride) {
       return;
     }
     const confirmed = await requestConfirmation({
@@ -188,17 +383,26 @@ export function ShortcutSettingsSection({ isDesktop = false }: { isDesktop?: boo
       title: intl.formatMessage({ id: "settings.shortcuts.resetAllConfirmTitle" }),
       description: intl.formatMessage({ id: "settings.shortcuts.resetAllConfirmDescription" }),
     });
-    if (confirmed) {
+    if (!confirmed) return;
+    if (overrides && Object.keys(overrides).length > 0) {
       void persistBindings({});
     }
-  }, [overrides, persistBindings, requestConfirmation, intl]);
+    if (isDesktop && hasCuaShortcutOverrides) {
+      try {
+        await update({ cuaShortcuts: { ...CUA_SHORTCUT_DEFAULTS } });
+      } catch (error) {
+        logger.error("[shortcuts] 恢复全局/画笔默认快捷键失败", { error: String(error) });
+        setSaveFailed(true);
+      }
+    }
+  }, [hasAnyResettableOverride, hasCuaShortcutOverrides, isDesktop, overrides, persistBindings, requestConfirmation, intl, update]);
 
   // 录制态抑制：录制监听注册晚于 useAppKeyboard 的 capture 监听（同阶段先注册先执行），
   // 不抑制的话录制按下的组合会先触发原命令，改键永远不成功。
   // renderer 通道靠内核标记短路 useAppKeyboard；menu 通道靠 main 摘除菜单 accelerator
   // （macOS 系统菜单先于 renderer 吃键，preventDefault 拦不住）。
   // 按键搜索武装态复用同一套键盘独占（同样是显式意图下捕获组合键，不触发命令）。
-  const keyboardExclusive = recording !== null || keySearch.armed;
+  const keyboardExclusive = recording !== null || keySearch.armed || editingCuaKey !== null;
   useEffect(() => {
     if (!keyboardExclusive) {
       return;
@@ -236,7 +440,7 @@ export function ShortcutSettingsSection({ isDesktop = false }: { isDesktop?: boo
           <Button
             variant="outline"
             onClick={resetAll}
-            disabled={saving || !settings || !overrides || Object.keys(overrides).length === 0}
+            disabled={saving || !settings || !hasAnyResettableOverride}
             data-testid="settings-shortcut-reset-all"
           >
             <RotateCcw className="size-3.5" />
@@ -291,7 +495,7 @@ export function ShortcutSettingsSection({ isDesktop = false }: { isDesktop?: boo
             onClearAll={() => clearAllBindings(entry.id)}
           />
         ))}
-        {visibleCommands.length === 0 ? (
+        {visibleCommands.length === 0 && cuaShortcutRows.length === 0 && inkBuiltinShortcutRows.length === 0 ? (
           <div
             className="border-t border-border px-4 py-8 text-center text-ui-sm text-foreground-subtle"
             data-testid="settings-shortcut-search-empty"
@@ -305,6 +509,201 @@ export function ShortcutSettingsSection({ isDesktop = false }: { isDesktop?: boo
           </div>
         ) : null}
       </div>
+
+      {isDesktop && (cuaShortcutRows.length > 0 || inkBuiltinShortcutRows.length > 0) ? (
+        <div className="min-w-0 space-y-2" data-testid="settings-shortcuts-cua-section">
+          <h3 className="text-ui-sm font-medium text-foreground-subtle">
+            {intl.formatMessage({ id: "settings.shortcuts.cuaGroupTitle" })}
+          </h3>
+          <div className="min-w-0 rounded-xl border border-card-border">
+            <div className="hidden grid-cols-[minmax(0,1fr)_minmax(0,1fr)_80px_40px] rounded-t-xl bg-surface px-4 py-3 text-ui-sm text-foreground-subtle sm:grid">
+              <span>{intl.formatMessage({ id: "settings.shortcuts.columnHeaderCommand" })}</span>
+              <span>{intl.formatMessage({ id: "settings.shortcuts.columnHeaderBinding" })}</span>
+              <span>{intl.formatMessage({ id: "settings.shortcuts.columnHeaderScope" })}</span>
+              <span>{intl.formatMessage({ id: "settings.shortcuts.columnHeaderActions" })}</span>
+            </div>
+            {cuaShortcutRows.map((row) => {
+              const isEditing = editingCuaKey === row.key;
+              const isOverridden = row.value !== row.defaultValue;
+              const parts = row.value.split("+").filter(Boolean);
+              return (
+                <div
+                  key={row.key}
+                  ref={row.target?.ref}
+                  tabIndex={row.target ? -1 : undefined}
+                  data-settings-search-id={row.searchId}
+                  data-settings-search-highlighted={row.target?.highlighted || undefined}
+                  data-testid={`settings-shortcut-row-cua-${row.key}`}
+                  className={`grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 border-t border-border px-4 py-3 text-ui-base first:border-t-0 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_80px_40px] sm:gap-x-0 ${
+                    row.target?.highlighted ? "ring-1 ring-inset ring-input-border-focused" : ""
+                  }`}
+                >
+                  <span className="order-1 flex min-w-0 items-center">
+                    <span className="break-words">{row.label}</span>
+                  </span>
+                  <span className="order-3 flex min-w-0 flex-col items-start gap-1.5 sm:order-2">
+                    {isEditing ? (
+                      <span className="flex w-full max-w-xs flex-col gap-1">
+                        <span className="flex items-center gap-1.5">
+                          <Input
+                            autoFocus
+                            readOnly
+                            size="sm"
+                            spellCheck={false}
+                            className="cursor-default"
+                            value={cuaDraftValue}
+                            placeholder={intl.formatMessage({ id: "settings.shortcuts.recording" })}
+                            data-testid={`settings-shortcut-cua-input-${row.key}`}
+                            onKeyDown={(event) => {
+                              event.preventDefault();
+                              event.stopPropagation();
+                              if (event.key === "Escape") {
+                                setEditingCuaKey(null);
+                                setCuaDraftValue("");
+                                setCuaDraftError(null);
+                                return;
+                              }
+                              const recorded = recordCuaShortcutEvent(event, "global");
+                              if (recorded.kind === "binding") {
+                                setCuaDraftValue(recorded.binding);
+                                setCuaDraftError(null);
+                              } else if (recorded.kind === "invalid") {
+                                setCuaDraftError(
+                                  intl.formatMessage({ id: "settings.computerUse.advanced.invalidShortcut" }),
+                                );
+                              }
+                            }}
+                          />
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon-sm"
+                            disabled={saving}
+                            aria-label={intl.formatMessage({ id: "common.save" })}
+                            data-testid={`settings-shortcut-cua-save-${row.key}`}
+                            onClick={() => void persistCuaShortcut(row.key, cuaDraftValue)}
+                          >
+                            <Check className="size-3.5" />
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon-sm"
+                            disabled={saving}
+                            aria-label={intl.formatMessage({ id: "common.cancel" })}
+                            data-testid={`settings-shortcut-cua-cancel-${row.key}`}
+                            onClick={() => {
+                              setEditingCuaKey(null);
+                              setCuaDraftValue("");
+                              setCuaDraftError(null);
+                            }}
+                          >
+                            <X className="size-3.5" />
+                          </Button>
+                        </span>
+                        {cuaDraftError ? (
+                          <span className="text-ui-xs text-destructive">{cuaDraftError}</span>
+                        ) : null}
+                      </span>
+                    ) : (
+                      <span className="flex min-w-0 max-w-full items-center gap-1.5">
+                        <button
+                          type="button"
+                          disabled={saving || !settings}
+                          aria-label={intl.formatMessage(
+                            { id: "settings.shortcuts.rebindAria" },
+                            { command: row.label },
+                          )}
+                          data-testid={`settings-shortcut-cua-bind-${row.key}`}
+                          className="min-w-0 rounded-lg px-0 py-1 text-left focus-visible:outline-2 focus-visible:outline-offset-4 disabled:cursor-not-allowed disabled:opacity-60"
+                          onClick={() => {
+                            keySearch.disarm();
+                            setRecording(null);
+                            setEditingCuaKey(row.key);
+                            setCuaDraftValue("");
+                            setCuaDraftError(null);
+                          }}
+                        >
+                          <KbdGroup className="flex-wrap">
+                            {parts.map((part, idx) => (
+                              <Kbd
+                                key={`${part}-${idx}`}
+                                className={isOverridden ? "text-brand" : undefined}
+                              >
+                                {part}
+                              </Kbd>
+                            ))}
+                          </KbdGroup>
+                        </button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-sm"
+                          disabled={saving || !settings}
+                          aria-label={intl.formatMessage(
+                            { id: "settings.shortcuts.rebindAria" },
+                            { command: row.label },
+                          )}
+                          data-testid={`settings-shortcut-cua-edit-${row.key}`}
+                          onClick={() => {
+                            keySearch.disarm();
+                            setRecording(null);
+                            setEditingCuaKey(row.key);
+                            setCuaDraftValue("");
+                            setCuaDraftError(null);
+                          }}
+                        >
+                          <Pencil className="size-3.5" />
+                        </Button>
+                      </span>
+                    )}
+                  </span>
+                  <span className="order-2 text-ui-sm text-foreground-subtle sm:order-3">
+                    {row.scopeLabel}
+                  </span>
+                  <Button
+                    type="button"
+                    className="order-4 justify-self-end sm:justify-self-start"
+                    variant="ghost"
+                    size="icon-sm"
+                    disabled={saving || !settings || !isOverridden}
+                    aria-label={intl.formatMessage(
+                      { id: "settings.shortcuts.resetDefaultAria" },
+                      { command: row.label },
+                    )}
+                    data-testid={`settings-shortcut-cua-reset-${row.key}`}
+                    onClick={() => void persistCuaShortcut(row.key, row.defaultValue)}
+                  >
+                    <RotateCcw className="size-3.5" />
+                  </Button>
+                </div>
+              );
+            })}
+            {inkBuiltinShortcutRows.map((row) => (
+              <div
+                key={row.id}
+                data-testid={`settings-shortcut-row-${row.id}`}
+                className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 border-t border-border px-4 py-3 text-ui-base first:border-t-0 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_80px_40px] sm:gap-x-0"
+              >
+                <span className="order-1 flex min-w-0 items-center">
+                  <span className="break-words">{row.label}</span>
+                </span>
+                <span className="order-3 flex min-w-0 flex-wrap items-center gap-1.5 sm:order-2">
+                  <KbdGroup className="flex-wrap">
+                    {row.keys.map((keyLabel) => (
+                      <Kbd key={keyLabel}>{keyLabel}</Kbd>
+                    ))}
+                  </KbdGroup>
+                </span>
+                <span className="order-2 text-ui-sm text-foreground-subtle sm:order-3">
+                  {row.scopeLabel}
+                </span>
+                <span className="order-4" aria-hidden="true" />
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

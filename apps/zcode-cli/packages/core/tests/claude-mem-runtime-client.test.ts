@@ -179,6 +179,7 @@ describe("ClaudeMemRuntimeClient settings and port resolution", () => {
     expect(state).toEqual({
       enabled: false,
       rulesInjectMode: "file",
+      semanticInjectEnabled: false,
       workerPort: 37877,
       dataDir: join(root, "claude-mem"),
       settingsPath: join(root, "claude-mem", "settings.json"),
@@ -379,6 +380,95 @@ describe("ClaudeMemRuntimeClient context injection and smart rules", () => {
     expect(await client.getSmartRules({ sessionId: "sess-2", prompt: "other" })).toBe(
       "Always use pnpm\nPrefer small commits",
     );
+  });
+
+  it("makes zero network calls for per-turn semantic auto-recall when disabled or prompt is too short", async () => {
+    const root = await createTempRoot("zcode-cm-client-semantic-off-");
+    const worker = await startMockWorker((_request, response) => {
+      sendJson(response, 200, {
+        context: "## Relevant Past Work\n- #11 Past fix",
+        count: 1,
+        hits: [{ id: 11 }],
+      });
+    });
+    const defaultClient = await enabledClient(root, worker);
+    expect((await defaultClient.resolveSettings()).semanticInjectEnabled).toBe(false);
+    expect(
+      await defaultClient.getSemanticContext({
+        sessionId: "sess-1",
+        prompt: "This is a long enough prompt that should still be skipped when off",
+        project: "demo",
+      }),
+    ).toBeNull();
+    expect(worker.requests).toHaveLength(0);
+
+    const enabledSemanticClient = await enabledClient(root, worker, {
+      semanticInjectEnabled: true,
+      CLAUDE_MEM_SEMANTIC_INJECT: "true",
+    });
+    expect((await enabledSemanticClient.resolveSettings()).semanticInjectEnabled).toBe(true);
+    expect(
+      await enabledSemanticClient.getSemanticContext({
+        sessionId: "sess-1",
+        prompt: "short prompt",
+        project: "demo",
+      }),
+    ).toBeNull();
+    expect(worker.requests).toHaveLength(0);
+  });
+
+  it("calls POST /api/context/semantic when enabled, deduplicates hits per session, and resets on compaction", async () => {
+    const root = await createTempRoot("zcode-cm-client-semantic-on-");
+    const worker = await startMockWorker((_request, response) => {
+      sendJson(response, 200, {
+        context: "Past decision: always preserve loopback NO_PROXY.",
+        count: 1,
+        hits: [{ id: 42, type: "decision" }],
+      });
+    });
+    const client = await enabledClient(root, worker, {
+      semanticInjectEnabled: true,
+      CLAUDE_MEM_SEMANTIC_INJECT: "true",
+    });
+    const first = await client.getSemanticContext({
+      sessionId: "sess-1",
+      prompt: "How should we configure proxy settings for the local memory worker?",
+      project: "zcode-antigravity",
+      cwd: "/workspace/zcode-antigravity",
+      platformSource: "zcode",
+    });
+    expect(first).toBe("Past decision: always preserve loopback NO_PROXY.");
+    expect(worker.requests).toHaveLength(1);
+    const req = worker.requests[0]!;
+    expect(req.method).toBe("POST");
+    expect(req.pathname).toBe("/api/context/semantic");
+    expect(recordBody(req)).toMatchObject({
+      q: "How should we configure proxy settings for the local memory worker?",
+      project: "zcode-antigravity",
+      cwd: "/workspace/zcode-antigravity",
+      platformSource: "zcode",
+      limit: 5,
+      includeScores: true,
+    });
+
+    // 同会话再次命中同一组 observation ID 时自动去重，不重复注入
+    expect(
+      await client.getSemanticContext({
+        sessionId: "sess-1",
+        prompt: "Remind me again about local memory worker proxy configuration details",
+        project: "zcode-antigravity",
+      }),
+    ).toBeNull();
+
+    // compaction / resetSession 后清空去重表，可重新注入
+    client.resetSession("sess-1");
+    expect(
+      await client.getSemanticContext({
+        sessionId: "sess-1",
+        prompt: "After compaction, check local memory worker proxy configuration details",
+        project: "zcode-antigravity",
+      }),
+    ).toBe("Past decision: always preserve loopback NO_PROXY.");
   });
 
   it("parses the real claude-mem 17.13 rules response and forwards files", async () => {

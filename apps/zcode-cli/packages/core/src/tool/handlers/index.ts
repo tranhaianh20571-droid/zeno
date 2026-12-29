@@ -29,6 +29,11 @@ import { deferredToolCallEntry } from "./deferred-tool-call.js";
 import { toolSearchToolEntry } from "./tool-search.js";
 import { readToolEntry } from "./read.js";
 import { inspectGenUiToolEntry, writeToolEntry } from "./write.js";
+import { generateImageToolEntry, GENERATE_IMAGE_TOOL_NAME } from "./generate-image.js";
+import {
+  inspectGeneratedImageToolEntry,
+  INSPECT_GENERATED_IMAGE_TOOL_NAME,
+} from "./inspect-generated-image.js";
 import { editToolEntry } from "./edit.js";
 import { bashToolEntry, createBashToolEntry } from "./bash.js";
 import type { BashTimeoutPolicy } from "../bash-timeout-policy.js";
@@ -94,6 +99,8 @@ export const builtInTools: ToolEntry[] = [
   readToolEntry,
   writeToolEntry,
   inspectGenUiToolEntry,
+  generateImageToolEntry,
+  inspectGeneratedImageToolEntry,
   editToolEntry,
   // applyPatchToolEntry,
   bashToolEntry,
@@ -165,6 +172,8 @@ export const builtInTools: ToolEntry[] = [
   listModelsToolEntry,
   // MCP 连接中的等待入口；只在 runtime 持有 MCP 会话时注册，本轮是否可见由 getTools(model) 决定。
   waitForMcpServersToolEntry,
+  // 2026-12-29：退役旧原生 CuaApps / CuaOverlay / CuaTask 壳工具（handlers/cua.ts 暂留兼容导出）；
+  // 新桌面控制由内置静态挂载的 `cua_driver` HTTP MCP（Packed 模式：apps / computer）提供。
   // workflowToolEntry,
 ];
 
@@ -265,6 +274,8 @@ interface RegisterBuiltInToolsOptions {
   includeBrowserUse?: boolean;
   /** Gen UI 离屏沙箱预检工具：仅桌面可写会话且宿主提供 genUiInspectPort 时注册。 */
   includeGenUiInspect?: boolean;
+  /** 原生图片生成/按需验图工具：仅协议宿主提供 imageGenerationPort 且非只读核对/子会话时注册。 */
+  includeImageGeneration?: boolean;
   embeddedSearchEnabled?: boolean;
   /** 门控开启时注册 5 个 claude-mem 原生记忆工具；缺省不注册。 */
   includeClaudeMem?: boolean;
@@ -396,6 +407,13 @@ export function registerBuiltInTools(
     if (
       entry.metadata.name === inspectGenUiToolEntry.metadata.name &&
       options.includeGenUiInspect !== true
+    ) {
+      continue;
+    }
+    if (
+      (entry.metadata.name === GENERATE_IMAGE_TOOL_NAME ||
+        entry.metadata.name === INSPECT_GENERATED_IMAGE_TOOL_NAME) &&
+      options.includeImageGeneration !== true
     ) {
       continue;
     }

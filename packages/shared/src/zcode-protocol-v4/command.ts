@@ -228,21 +228,55 @@ export const commandPayloadSchemas = {
       executionId: z.string().min(1),
     })
     .strict(),
-  // Ticket 05 Pass 5A-1：用户 1 跳直达运行中 Worker 的纠偏。非输入控制命令，不排队、不产生 turn；
-  // 经 CommandInbox 串行接纳与 commandId 去重。executionId 复用 RuntimeTaskSnapshot.executionId。
+  // Ticket 05 Pass 5A-1 + 工单 02：用户 1 跳直达运行中 Worker 或运行中 CuaTask 的纠偏。
+  // 非输入控制命令，不排队、不产生 turn；经 CommandInbox 串行接纳与 commandId 去重。
+  // 旧 Worker 目标 { agentId, executionId, toolCallId? } 保留；新增可选 cuaTaskId 作为第二目标，
+  // superRefine 要求二选一且同时出现拒绝（绝不猜测目标）。
   steerWorker: z
     .object({
       sessionId: z.string().min(1),
-      agentId: z.string().min(1),
-      executionId: z.string().min(1),
+      agentId: z.string().min(1).optional(),
+      executionId: z.string().min(1).optional(),
       toolCallId: z.string().min(1).optional(),
+      cuaTaskId: z.string().min(1).optional(),
       message: z
         .string()
         .max(20_000)
         .refine((value) => value.trim().length > 0, { message: "message must not be empty" }),
       commandId: z.string().min(1),
     })
-    .strict(),
+    .strict()
+    .superRefine((value, ctx) => {
+      const hasCuaTask = value.cuaTaskId !== undefined;
+      const hasAgent = value.agentId !== undefined;
+      const hasExecution = value.executionId !== undefined;
+      if (hasCuaTask && (hasAgent || hasExecution || value.toolCallId !== undefined)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["cuaTaskId"],
+          message:
+            "steerWorker accepts either worker target (agentId/executionId/toolCallId) or cuaTaskId, not both",
+        });
+        return;
+      }
+      if (!hasCuaTask) {
+        if (!hasAgent || !hasExecution) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: ["agentId"],
+            message: "steerWorker requires agentId and executionId unless cuaTaskId is provided",
+          });
+        }
+        return;
+      }
+      if (hasAgent || hasExecution) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["agentId"],
+          message: "cuaTaskId target must not carry agentId/executionId",
+        });
+      }
+    }),
   // compact 是输入型维护命令：idle 时立即执行，busy/held 时进入 FIFO。
   // 因为 admission 与当前 revision 无关，不走 CAS；sourceCommandId 提供幂等边界。
   compact: z.object({ modelSelection: modelSelectionSchema.optional() }),
@@ -633,6 +667,8 @@ export const steerWorkerResultStatusSchema = z.enum([
   // Worker 保持运行且不自动整体停止；调用方/入口不得回落父模型或返回已接纳，仅用户显式选择可整体停止。
   "cancellationUnconfirmed",
   "duplicate",
+  // 工单 02：cuaTaskId 目标已不在活跃队列（已完成/中止/不存在），纠偏未投递。
+  "staleTask",
 ]);
 export type SteerWorkerResultStatus = z.infer<typeof steerWorkerResultStatusSchema>;
 
@@ -660,11 +696,14 @@ export const commandResultSchema = z.discriminatedUnion("type", [
       .optional(),
   }),
   z.object({
-    // Ticket 05 Pass 5A-1：直达 Worker 纠偏结果。状态词表见 steerWorkerResultStatusSchema。
+    // Ticket 05 Pass 5A-1 + 工单 02：直达 Worker / CuaTask 纠偏结果。状态词表见 steerWorkerResultStatusSchema。
     type: z.literal("steerWorker"),
     status: steerWorkerResultStatusSchema,
-    agentId: z.string().min(1),
-    executionId: z.string().min(1),
+    /** 工单 02：纠偏目标类型；旧 Host 缺省视为 worker。 */
+    targetKind: z.enum(["worker", "cuaTask"]).optional(),
+    cuaTaskId: z.string().min(1).optional(),
+    agentId: z.string().min(1).optional(),
+    executionId: z.string().min(1).optional(),
     messageId: z.string().min(1).optional(),
     delivery: z.enum(["steered", "queued"]).optional(),
     reasonCode: z.string().min(1).optional(),

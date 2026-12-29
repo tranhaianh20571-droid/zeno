@@ -105,6 +105,8 @@ export interface AgentRuntimeTurnMethods {
     abortSignal?: AbortSignal,
     inputId?: string,
     model?: Model,
+    externalExecutor?: import("@zcode/contracts").ExternalTurnExecutorPort,
+    externalSelection?: import("@zcode/contracts").ModelSelection,
   ): Promise<TurnResult>;
   executeRewindCommand(
     input: string,

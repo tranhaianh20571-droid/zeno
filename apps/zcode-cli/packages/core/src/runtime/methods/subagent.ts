@@ -24,7 +24,7 @@ import {
   defaultScheduler,
   traceContextToLogContext,
 } from "../deps.js";
-import type { EntryDeciderWorkerSnapshot } from "@zcode/contracts";
+import type { RunningWorkerSnapshot } from "@zcode/contracts";
 import type {
   ExploreSubagentRuntimeRequest,
   McpConnectionSnapshot,
@@ -246,12 +246,12 @@ async function readLiveWorkerToolCancellationEnabled(
 }
 
 /**
- * Ticket 05 Pass 5A-2：当前 runtime 登记表中的运行中 Worker 只读投影。
+ * 当前 runtime 登记表中的运行中 Worker 只读投影。
  * 只返回属于本父会话且带 executionId 的 local_agent；不读 metadata.json、不冷恢复。
  */
 export function listRunningWorkerSnapshots(
   this: AgentRuntimeInternal,
-): EntryDeciderWorkerSnapshot[] {
+): RunningWorkerSnapshot[] {
   return Object.values(this.runtimeTaskRegistry.all()).flatMap((task) => {
     if (
       task.type !== "local_agent" ||
@@ -433,6 +433,9 @@ export function createDefaultSubagentPort(
           cwd: request.workingDirectory,
         };
         const mcpConfiguration = this.mcpSession?.read().configuration;
+        // 2026-12-27：旧官方 computer-use 插件退役，以下 officialCua 校验/过滤仅保留旧会话
+        // 回放兼容；新原生 CUA 工具（CuaApps/CuaOverlay/CuaTask）不在这套 MCP/Skill 策略内，
+        // 子代理与 Worker 可直接调用（Spec §2.1）。
         const officialCuaServerNames = computeOfficialCuaServerNames(
           mcpConfiguration?.servers ?? {},
           new Set(mcpConfiguration?.trustedOfficialCuaServerNames ?? []),
@@ -1372,6 +1375,8 @@ async function validateSubagentComputerUseConfiguration(
   cuaPolicy: OfficialCuaPolicy,
   parentSkillPort: SkillPort | undefined,
 ): Promise<void> {
+  // 仅旧官方 computer-use MCP server / 旧 skill 的历史兼容校验；新原生 CUA 工具名由
+  // createOfficialCuaPolicy 显式排除，不会在这里被拒绝。
   const explicitServer = request.profile.mcpServers?.find((serverName) =>
     cuaPolicy.serverNames.has(serverName.trim()),
   );

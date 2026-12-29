@@ -16,6 +16,9 @@
     "lint": "oxlint",
     "lint:fix": "oxlint --fix"
   },
+  "optionalDependencies": {
+    "sharp": "^0.35.6"
+  },
   "dependencies": {
     "@agentclientprotocol/sdk": "^0.21.1",
     "@larksuiteoapi/node-sdk": "1.64.0",
@@ -28,6 +31,7 @@
     "chokidar": "4.0.3",
     "croner": "^10.0.1",
     "ignore": "^5.3.2",
+    "jimp": "^1.6.1",
     "node-forge": "^1.4.0",
     "node-pty": "^1.0.0",
     "smol-toml": "^1.6.1",

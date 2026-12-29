@@ -38,6 +38,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type DragEvent,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
@@ -257,6 +258,23 @@ import {
 import { directWorkerSteerScopeKey } from "@/v4/directWorkerSteerLedger.js";
 import { resolveAttachableShareContext } from "@/lib/conversationShareContext.js";
 import type { DirectWorkerSteerBannerState } from "@/v4/directWorkerSteerView.js";
+import {
+  mergeComposerTextWithScreenInkSegment,
+  type ScreenInkStagedDraftSnapshot,
+} from "@zcode/shared";
+import {
+  SCREEN_INK_READ_COMPOSER_TEXT_EVENT,
+  SCREEN_INK_SUBMIT_STAGED_EVENT,
+  ScreenInkStagedDraftStrip,
+  createV4ScreenInkDeliveryDeps,
+  deliverStagedScreenInkToCurrentChat,
+  getDisplayedMainScreenInkTarget,
+  matchesScreenInkTarget,
+  resolveAppendedScreenInkEntrySection,
+  subscribeDisplayedMainScreenInkTarget,
+  useScreenInkStagedDraft,
+} from "@/screen-ink/index.js";
+import { uploadAttachmentTransaction } from "@/v4/attachmentUploadTransaction.js";
 
 const MODEL_SELECTION_LOADING_STATE: ModelSelectionState = { status: "loading" };
 
@@ -699,6 +717,29 @@ function ConversationComposerImpl({
   const disabled = disabledProp || !remoteAvailable || targetSelectionPending;
   const { intl, locale } = useZCodeIntl();
   const services = useOptionalServices();
+  const {
+    snapshot: stagedInkSnapshot,
+    removeItem: removeStagedInkItem,
+    clearAll: clearStagedInkDraft,
+  } = useScreenInkStagedDraft();
+  const hasStagedInk = stagedInkSnapshot.entries.length > 0;
+  const displayedMainInkTarget = useSyncExternalStore(
+    subscribeDisplayedMainScreenInkTarget,
+    getDisplayedMainScreenInkTarget,
+    () => null,
+  );
+  const explicitStagedTarget = stagedInkSnapshot.targetSession ?? null;
+  const effectiveInkTarget = explicitStagedTarget ?? displayedMainInkTarget;
+  const isStagedInkTargetForThisComposer = effectiveInkTarget
+    ? matchesScreenInkTarget(effectiveInkTarget, {
+        sessionId: sessionId ?? null,
+        workspacePath,
+        workspaceIdentity,
+      })
+    : listenAddToChatEvents;
+  const lastSyncedInkSnapshotRef = useRef<ScreenInkStagedDraftSnapshot>(stagedInkSnapshot);
+  const lastSyncedInkSegmentRef = useRef("");
+  const pendingForcedStagedSnapshotRef = useRef<ScreenInkStagedDraftSnapshot | null>(null);
   const conversationTelemetry = useScopedConversationTelemetrySupervisor({
     workspacePath,
     ...(workspaceIdentity ? { workspaceIdentity } : {}),
@@ -1496,6 +1537,119 @@ function ConversationComposerImpl({
     flushPendingFocus();
   }, [disabled, flushPendingFocus]);
 
+  // 共享画笔暂存草稿（所见即所得：按主窗当前显示的主/辅助会话或画笔显式选定会话匹配，不依赖 DOM 焦点）。
+  // 使用 setTimeout 替代受遮挡节流的 requestAnimationFrame，保证前台画笔覆盖时 Enter 立即显示。
+  useEffect(() => {
+    if (disabled || !isStagedInkTargetForThisComposer) return;
+    const applySync = () => {
+      const prevSnapshot = lastSyncedInkSnapshotRef.current;
+      const prevSegment = lastSyncedInkSegmentRef.current;
+      const nextSegment = stagedInkSnapshot.formattedText;
+      if (prevSegment === nextSegment && prevSnapshot.revision === stagedInkSnapshot.revision) {
+        return true;
+      }
+      const inputApi = inputApiRef.current;
+      if (!inputApi) return false;
+      const appendedEntrySection = resolveAppendedScreenInkEntrySection(
+        prevSnapshot,
+        stagedInkSnapshot,
+      );
+      const currentText = inputApi.getMarkdown();
+      const nextText = mergeComposerTextWithScreenInkSegment({
+        currentText,
+        previousSegment: prevSegment,
+        nextSegment,
+        appendedEntrySection,
+      });
+      lastSyncedInkSnapshotRef.current = stagedInkSnapshot;
+      lastSyncedInkSegmentRef.current = nextSegment;
+      if (nextText !== currentText) {
+        inputApi.setText(nextText);
+        updateText(nextText);
+        scheduleDraftPersist();
+      }
+      return true;
+    };
+    if (applySync()) return;
+    const timer = window.setTimeout(applySync, 16);
+    return () => window.clearTimeout(timer);
+  }, [
+    disabled,
+    isStagedInkTargetForThisComposer,
+    scheduleDraftPersist,
+    stagedInkSnapshot,
+    updateText,
+  ]);
+
+  useEffect(() => {
+    if (disabled || typeof window === "undefined") return;
+    const handleReadComposerText = (event: Event) => {
+      if (!isStagedInkTargetForThisComposer) return;
+      const detail = (event as CustomEvent<{ text: string | null }>).detail;
+      if (!detail || detail.text !== null) return;
+      detail.text = inputApiRef.current?.getMarkdown() ?? textRef.current;
+    };
+    const handleSubmitStaged = (event: Event) => {
+      const detail = (
+        event as CustomEvent<{
+          event: {
+            snapshot: ScreenInkStagedDraftSnapshot;
+            targetSession?: import("@zcode/shared").ScreenInkTargetSession | null;
+          };
+          handled: boolean;
+        }>
+      ).detail;
+      if (!detail || detail.handled) return;
+      const snapshot = detail.event.snapshot;
+      if (snapshot.entries.length === 0) return;
+      const target =
+        detail.event.targetSession ??
+        snapshot.targetSession ??
+        getDisplayedMainScreenInkTarget();
+      const matches = target
+        ? matchesScreenInkTarget(target, {
+            sessionId: sessionId ?? null,
+            workspacePath,
+            workspaceIdentity,
+          })
+        : listenAddToChatEvents;
+      if (!matches) return;
+      detail.handled = true;
+      pendingForcedStagedSnapshotRef.current = snapshot;
+      // 若 React state 尚未刷出最新暂存分段，同步合并到编辑器再触发当前显示窗格 submit。
+      const inputApi = inputApiRef.current;
+      if (inputApi) {
+        const currentText = inputApi.getMarkdown();
+        const nextText = mergeComposerTextWithScreenInkSegment({
+          currentText,
+          previousSegment: lastSyncedInkSegmentRef.current,
+          nextSegment: snapshot.formattedText,
+        });
+        lastSyncedInkSnapshotRef.current = snapshot;
+        lastSyncedInkSegmentRef.current = snapshot.formattedText;
+        if (nextText !== currentText) {
+          inputApi.setText(nextText);
+          updateText(nextText);
+        }
+      }
+      void latestSubmitRef.current?.();
+    };
+    window.addEventListener(SCREEN_INK_READ_COMPOSER_TEXT_EVENT, handleReadComposerText);
+    window.addEventListener(SCREEN_INK_SUBMIT_STAGED_EVENT, handleSubmitStaged);
+    return () => {
+      window.removeEventListener(SCREEN_INK_READ_COMPOSER_TEXT_EVENT, handleReadComposerText);
+      window.removeEventListener(SCREEN_INK_SUBMIT_STAGED_EVENT, handleSubmitStaged);
+    };
+  }, [
+    disabled,
+    isStagedInkTargetForThisComposer,
+    listenAddToChatEvents,
+    sessionId,
+    updateText,
+    workspaceIdentity,
+    workspacePath,
+  ]);
+
   // 刷新/关窗前落盘当前草稿。
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -1543,6 +1697,7 @@ function ConversationComposerImpl({
   const hasDraftToSubmit =
     hasText ||
     hasAttachments ||
+    (hasStagedInk && isStagedInkTargetForThisComposer) ||
     hasCodeCommentContexts ||
     hasWebElementContexts ||
     hasPptxElementReferences ||
@@ -1552,6 +1707,7 @@ function ConversationComposerImpl({
   const hasComposerDraftContent =
     textPresence.raw ||
     hasAttachments ||
+    hasStagedInk ||
     hasCodeCommentContexts ||
     hasWebElementContexts ||
     hasPptxElementReferences ||
@@ -1935,6 +2091,97 @@ function ConversationComposerImpl({
           sendAction.fail({ failureStage: "attachment_not_ready" });
           return;
         }
+        const effectiveStagedSnapshot =
+          pendingForcedStagedSnapshotRef.current ?? stagedInkSnapshot;
+        pendingForcedStagedSnapshotRef.current = null;
+        const submittedStagedEntries = effectiveStagedSnapshot.entries;
+        const submittedStageIds = submittedStagedEntries.map((entry) => entry.stageId);
+        let stagedAttachmentRefs: AttachmentRef[] = [];
+        if (submittedStagedEntries.length > 0) {
+          const agent = services?.zcodeAgentService;
+          if (!agent) {
+            throw new Error("screen_ink_agent_unavailable");
+          }
+          const deps = createV4ScreenInkDeliveryDeps(
+            agent as unknown as Parameters<typeof createV4ScreenInkDeliveryDeps>[0],
+            {
+              setActiveSession(target) {
+                useZCodeSessionStore
+                  .getState()
+                  .setActiveTaskId(
+                    target.workspacePath,
+                    target.sessionId,
+                    target.workspaceIdentity,
+                  );
+                useZCodeSessionStore
+                  .getState()
+                  .requestTimelineBottom(
+                    target.workspacePath,
+                    target.sessionId,
+                    target.workspaceIdentity,
+                  );
+              },
+            },
+          );
+          if (!attachmentSessionId && readyAttachmentRefs.length === 0) {
+            const stagedResult = await deliverStagedScreenInkToCurrentChat(
+              {
+                snapshot: effectiveStagedSnapshot,
+                text: trimmed || effectiveStagedSnapshot.formattedText,
+                entrySource: submittedStagedEntries[0]?.entrySource ?? "alt-d",
+              },
+              {
+                workspacePath,
+                ...(workspaceIdentity ? { workspaceIdentity } : {}),
+                activeSessionId: sessionId ?? null,
+              },
+              deps,
+            );
+            if (!stagedResult.ok) {
+              throw new Error(stagedResult.error ?? "screen_ink_send_failed");
+            }
+            if (stagedResult.sentStageIds && stagedResult.sentStageIds.length > 0) {
+              await clearStagedInkDraft(stagedResult.sentStageIds);
+            }
+            lastSyncedInkSegmentRef.current = "";
+            inputApiRef.current?.clear();
+            updateText("");
+            sendAction.complete({ resultSource: "authority_ack", admissionResult: "accepted" });
+            return;
+          }
+          const uploadSessionId = attachmentSessionId ?? sessionId;
+          if (!uploadSessionId) {
+            throw new Error("screen_ink_session_unavailable");
+          }
+          stagedAttachmentRefs = await Promise.all(
+            submittedStagedEntries.map(async (entry) => {
+              const fileName = `screen-annotation-${entry.index}.png`;
+              const uploaded = await uploadAttachmentTransaction(
+                agent as unknown as Parameters<typeof uploadAttachmentTransaction>[0],
+                {
+                  workspacePath,
+                  ...(workspaceIdentity ? { workspaceIdentity } : {}),
+                },
+                {
+                  sessionId: uploadSessionId,
+                  fileName,
+                  mime: entry.composite.mime,
+                  dataBase64: entry.composite.dataBase64,
+                },
+              );
+              return {
+                ref: uploaded.ref,
+                fileName,
+                mime: entry.composite.mime,
+                bytes: Math.floor((entry.composite.dataBase64.length * 3) / 4),
+              } satisfies AttachmentRef;
+            }),
+          );
+        }
+        const combinedAttachmentRefs =
+          stagedAttachmentRefs.length > 0
+            ? [...readyAttachmentRefs, ...stagedAttachmentRefs]
+            : readyAttachmentRefs;
         // 外部上下文不走协议附件；按 selection -> code comment -> web -> PPTX 的固定尾块顺序
         // 序列化，历史 user row 才能按相反顺序无损解析并隐藏内部 prompt block。
         //
@@ -2004,7 +2251,7 @@ function ConversationComposerImpl({
           ...(requestedDelivery ? { requestedDelivery } : {}),
           ...(heldQueueDisposition ? { heldQueueDisposition } : {}),
           ...(expectedHeldQueueItemIds ? { expectedHeldQueueItemIds } : {}),
-          ...(readyAttachmentRefs.length > 0 ? { attachments: readyAttachmentRefs } : {}),
+          ...(combinedAttachmentRefs.length > 0 ? { attachments: combinedAttachmentRefs } : {}),
           ...(contextAttachmentCount > 0 ? { contextAttachmentCount } : {}),
           ...(submittedShareContext
             ? {
@@ -2054,6 +2301,10 @@ function ConversationComposerImpl({
         setHeldQueueConfirmation(null);
         // 发送成功或 ACK 丢失后由权威 projection 结算：清本次提交捕获的内容，
         // prompt history 已在真实发送前同步写盘，避免首发 promote 丢失或误清新 scope。
+        if (submittedStageIds.length > 0) {
+          await clearStagedInkDraft(submittedStageIds);
+          lastSyncedInkSegmentRef.current = "";
+        }
         await settleSubmittedContent();
         sendAction.complete({ resultSource: "authority_ack", admissionResult: "accepted" });
       } catch (error) {
@@ -2117,6 +2368,10 @@ function ConversationComposerImpl({
       workspaceKey,
       workspacePath,
       onSubmissionSettled,
+      attachmentSessionId,
+      clearStagedInkDraft,
+      services,
+      stagedInkSnapshot,
     ],
   );
   latestSubmitRef.current = submit;
@@ -2845,14 +3100,24 @@ function ConversationComposerImpl({
   // 进入 edit scope 时等正文载入后再显示顶部内容，使高度变化只发生一次。
   const editPresentationReady =
     !isComposerEditScopeId(draftScopeId) || appliedDraftScopeId === draftScopeId;
-  const topContentNode = !editPresentationReady ? null : editBar && attachmentsTopContentNode ? (
-    <div className="flex w-full max-w-full flex-col gap-2">
-      {editBar}
-      {attachmentsTopContentNode}
-    </div>
-  ) : (
-    (editBar ?? attachmentsTopContentNode)
-  );
+  const stagedInkStripNode =
+    hasStagedInk && isStagedInkTargetForThisComposer ? (
+      <ScreenInkStagedDraftStrip
+        snapshot={stagedInkSnapshot}
+        onRemove={removeStagedInkItem}
+        onClear={() => void clearStagedInkDraft()}
+        isZh={locale.toLowerCase().startsWith("zh")}
+      />
+    ) : null;
+  const topContentNode = !editPresentationReady
+    ? null
+    : editBar || stagedInkStripNode || attachmentsTopContentNode ? (
+      <div className="flex w-full max-w-full flex-col gap-2">
+        {editBar}
+        {stagedInkStripNode}
+        {attachmentsTopContentNode}
+      </div>
+    ) : null;
 
   // 发送/停止控制簇（对齐旧 ChatViewComposer.submitControlNode 结构：
   // 左侧 model/thought/usage 簇 + 右侧 stop 或 send）。

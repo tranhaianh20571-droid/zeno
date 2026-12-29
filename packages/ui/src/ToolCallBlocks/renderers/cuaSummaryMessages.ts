@@ -1,5 +1,14 @@
 export const CUA_TOOL_SUMMARY_IDS: Record<string, string> = {
+  // trycua/cua-driver 2b 紧凑 2 MCP 工具（apps + computer）。
+  cua_driver_apps: "chat.toolCall.cua.driverApps",
+  cua_driver_computer: "chat.toolCall.cua.driverComputer",
+  // 工单 02：新原生 / zcode-host CUA 3 工具。
+  cua_apps: "chat.toolCall.cua.cuaApps",
+  cua_overlay: "chat.toolCall.cua.cuaOverlay",
+  cua_task: "chat.toolCall.cua.cuaTask",
   request_access: "chat.toolCall.cua.requestAccess",
+  check_permissions: "chat.toolCall.cua.checkPermissions",
+  bring_to_front: "chat.toolCall.cua.bringToFront",
   list_apps: "chat.toolCall.cua.listApps",
   list_windows: "chat.toolCall.cua.listWindows",
   get_app_state: "chat.toolCall.cua.getAppState",

@@ -123,8 +123,8 @@ function insertUsage(
       `insert into model_usage (
         id, logical_request_id, session_id, turn_id, query_source, provider_id, model_id,
         status, started_at, completed_at, duration_ms, input_tokens, output_tokens,
-        computed_total_tokens
-      ) values (?, ?, ?, ?, 'main_turn', 'e2e-usage-provider', ?, 'completed', ?, ?, ?, ?, ?, ?)`,
+        cache_read_input_tokens, computed_total_tokens
+      ) values (?, ?, ?, ?, 'main_turn', 'e2e-usage-provider', ?, 'completed', ?, ?, ?, ?, ?, ?, ?)`,
     )
     .run(
       input.id,
@@ -137,6 +137,7 @@ function insertUsage(
       input.durationMs,
       Math.floor(input.tokens * 0.8),
       input.tokens - Math.floor(input.tokens * 0.8),
+      Math.floor(input.tokens * 0.4),
       input.tokens,
     );
   database

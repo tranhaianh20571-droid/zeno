@@ -139,6 +139,7 @@ export class ContextBuilder {
           buildDesktopContextSection(
             Boolean(this.config.genUiOutputDirectory),
             this.config.genUiReferenceDirectory,
+            this.config.cuaEnabled === true,
           ),
         );
       }

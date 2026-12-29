@@ -54,6 +54,12 @@ const FORBIDDEN_ZCODE_SERVER_NAMES_LOWER = new Set<string>([
   "zcode-dynamic-workflow",
 ]);
 
+// 2026-12-27（Spec §2.1）：旧官方 computer-use 插件退役，Antigravity 不再注入旧 CUA MCP
+// server（computer-use / plugin:computer-use:*）；即使旧配置或 hook 仍返回这些 server，
+// 也在边界过滤掉，zcode-host 的 zcode_cua_* 是唯一 CUA 面。
+const FORBIDDEN_LEGACY_CUA_SERVER_NAMES_LOWER = new Set<string>(["computer-use", "computer_use"]);
+const FORBIDDEN_LEGACY_CUA_SERVER_PREFIXES_LOWER = ["plugin:computer-use:", "plugin:computer_use:"];
+
 const TOOL_LIST_FIELDS = ["tools", "allowedTools", "enabledTools", "toolAllowlist"] as const;
 
 export function isForbiddenZCodeToolForAntigravity(toolName: string): boolean {
@@ -62,11 +68,20 @@ export function isForbiddenZCodeToolForAntigravity(toolName: string): boolean {
   return FORBIDDEN_ZCODE_TOOL_NAMES_LOWER.has(trimmed.toLowerCase());
 }
 
+function isLegacyCuaServerNameForAntigravity(serverNameLower: string): boolean {
+  return (
+    FORBIDDEN_LEGACY_CUA_SERVER_NAMES_LOWER.has(serverNameLower) ||
+    FORBIDDEN_LEGACY_CUA_SERVER_PREFIXES_LOWER.some((prefix) => serverNameLower.startsWith(prefix))
+  );
+}
+
 export function isForbiddenZCodeServerNameForAntigravity(serverName: string): boolean {
   const trimmed = serverName.trim().toLowerCase();
   if (!trimmed) return false;
   return (
-    FORBIDDEN_ZCODE_SERVER_NAMES_LOWER.has(trimmed) || isForbiddenZCodeToolForAntigravity(trimmed)
+    FORBIDDEN_ZCODE_SERVER_NAMES_LOWER.has(trimmed) ||
+    isLegacyCuaServerNameForAntigravity(trimmed) ||
+    isForbiddenZCodeToolForAntigravity(trimmed)
   );
 }
 
@@ -130,87 +145,6 @@ export function filterAntigravityMcpServers<T>(servers: readonly T[] | undefined
 export function filterAntigravityToolManifest<T>(tools: readonly T[] | undefined): T[] {
   if (!Array.isArray(tools)) return [];
   return filterToolList(tools).items as T[];
-}
-
-/**
- * Normalizes a CUA MCP server descriptor (either an ACP `mcpServers` entry or
- * a ZCode `McpServerConfig`) into an ACP `mcpServers` entry while preserving
- * Host broker credentials/env. Returns undefined when the source is unusable.
- */
-export function normalizeAntigravityCuaMcpServer(
-  source: unknown,
-): (Record<string, unknown> & { readonly name: string }) | undefined {
-  const record = asRecord(source);
-  if (!record) return undefined;
-  const name = readString(record.name) ?? readString(record.serverName) ?? "computer-use";
-  const command = readString(record.command);
-  const url = readString(record.url) ?? readString(record.serverUrl);
-  const toolsFields: Record<string, unknown> = {};
-  for (const field of TOOL_LIST_FIELDS) {
-    if (record[field] !== undefined) toolsFields[field] = record[field];
-  }
-  if (command) {
-    const args = Array.isArray(record.args)
-      ? record.args.filter((arg): arg is string => typeof arg === "string")
-      : [];
-    const env = normalizeMcpEnv(record.env);
-    const cwd = readString(record.cwd);
-    return {
-      ...toolsFields,
-      args,
-      command,
-      ...(cwd ? { cwd } : {}),
-      env,
-      name,
-    };
-  }
-  if (url) {
-    const headers = normalizeMcpHeaders(record.headers);
-    return {
-      ...toolsFields,
-      headers,
-      name,
-      type: "http",
-      url,
-    };
-  }
-  return undefined;
-}
-
-function normalizeMcpEnv(value: unknown): Array<{ name: string; value: string }> {
-  if (Array.isArray(value)) {
-    const entries: Array<{ name: string; value: string }> = [];
-    for (const item of value) {
-      const record = asRecord(item);
-      const name = readString(record?.name);
-      if (!name || typeof record?.value !== "string") continue;
-      entries.push({ name, value: record.value });
-    }
-    return entries;
-  }
-  const record = asRecord(value);
-  if (!record) return [];
-  return Object.entries(record).flatMap(([name, raw]) =>
-    typeof raw === "string" ? [{ name, value: raw }] : [],
-  );
-}
-
-function normalizeMcpHeaders(value: unknown): Array<{ name: string; value: string }> {
-  if (Array.isArray(value)) {
-    const entries: Array<{ name: string; value: string }> = [];
-    for (const item of value) {
-      const record = asRecord(item);
-      const name = readString(record?.name);
-      if (!name || typeof record?.value !== "string") continue;
-      entries.push({ name, value: record.value });
-    }
-    return entries;
-  }
-  const record = asRecord(value);
-  if (!record) return [];
-  return Object.entries(record).flatMap(([name, raw]) =>
-    typeof raw === "string" ? [{ name, value: raw }] : [],
-  );
 }
 
 function filterToolMap(values: Record<string, unknown>): {

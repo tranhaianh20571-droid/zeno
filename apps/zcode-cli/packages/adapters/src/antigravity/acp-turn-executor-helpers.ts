@@ -4,10 +4,12 @@ import {
   createCoreError,
   type BrowserControlPort,
   type GenUiInspectPort,
+  type ImageGenerationPort,
   type CollaborationMode,
   type ExternalTurnExecutionRequest,
   type ExternalTurnExecutionResult,
   type ExternalTurnHost,
+  type ExternalTurnImageAttachment,
   type ExternalTurnSteerResult,
   type Logger,
   type McpPort,
@@ -104,8 +106,10 @@ export interface AntigravityAcpTurnExecutorHooks {
 
 export interface AntigravityHostCapabilitiesSnapshot {
   readonly browserPluginEnabled?: boolean;
-  readonly cuaPluginEnabled?: boolean;
-  readonly cuaMcpServer?: unknown;
+  readonly pluginDiscoveryEnabled?: boolean;
+  readonly automationEnabled?: boolean;
+  readonly sessionControlKind?: "cli" | "app";
+  readonly topicResourceEnabled?: boolean;
 }
 
 export interface AntigravityAcpTurnExecutorOptions {
@@ -118,6 +122,15 @@ export interface AntigravityAcpTurnExecutorOptions {
     readonly profileId: string;
     readonly providerId: string;
     readonly authMethod: AntigravityProfileAuthMethod;
+  }) =>
+    | Promise<Readonly<Record<string, string | undefined>> | undefined>
+    | Readonly<Record<string, string | undefined>>
+    | undefined;
+  /** Optional per-session runtime env resolver (e.g. ZCode Sites official command endpoint). */
+  readonly resolveSessionEnv?: (input: {
+    readonly sessionId: SessionId;
+    readonly workingDirectory: string;
+    readonly workspaceRoot: string;
   }) =>
     | Promise<Readonly<Record<string, string | undefined>> | undefined>
     | Readonly<Record<string, string | undefined>>
@@ -169,12 +182,18 @@ export interface AntigravityAcpTurnExecutorOptions {
   readonly browserControlPort?: BrowserControlPort;
   /** Desktop offscreen Gen UI sandbox inspector reverse-RPC port used by zcode_inspect_gen_ui. */
   readonly genUiInspectPort?: GenUiInspectPort;
-  /** Plugin enablement snapshot + optional CUA MCP server entry for zcode-host. */
+  /** Host image generation / inspection reverse-RPC port used by zcode_generate_image / zcode_inspect_generated_image. */
+  readonly imageGenerationPort?: ImageGenerationPort;
+  /** Plugin enablement snapshot for zcode-host. */
   readonly hostCapabilities?: AntigravityHostCapabilitiesSnapshot;
   /** Flat convenience fields matching hostCapabilities (used by create-app/tests). */
   readonly browserPluginEnabled?: boolean;
-  readonly cuaPluginEnabled?: boolean;
-  readonly cuaMcpServer?: unknown;
+  /** 工单 02：Host CUA 门面（zcode-host zcode_cua_* 3 工具）；每轮优先使用 Core 传入的 request.host.cua。 */
+  readonly getCuaHost?: () => import("@zcode/contracts").CuaHost | undefined;
+  /** 工单 02：Antigravity 原生子代理归因（CuaTask.origin）。 */
+  readonly getCuaOrigin?: () =>
+    | { readonly childSessionId?: string; readonly subagentRole?: string }
+    | undefined;
   /** Shared in-process claude-mem port/bridge injected once by bootstrap. */
   readonly claudeMemClient?: ClaudeMemRuntimePort;
   readonly claudeMemBridge?: ClaudeMemRuntimeBridge;
@@ -719,6 +738,9 @@ export async function resolveAntigravityManagedEnv(input: {
   providerId: string;
   profileId: string;
   authMethod: AntigravityProfileAuthMethod;
+  sessionId?: SessionId;
+  workingDirectory?: string;
+  workspaceRoot?: string;
 }): Promise<Readonly<Record<string, string | undefined>>> {
   const access = input.options.providerRegistry.getProvider?.(input.providerId)?.config?.access;
   const dynamicEnv = await input.options.resolveProfileEnv?.({
@@ -726,12 +748,23 @@ export async function resolveAntigravityManagedEnv(input: {
     profileId: input.profileId,
     providerId: input.providerId,
   });
+  const sessionEnv =
+    input.sessionId !== undefined &&
+    input.workingDirectory !== undefined &&
+    input.workspaceRoot !== undefined
+      ? await input.options.resolveSessionEnv?.({
+          sessionId: input.sessionId,
+          workingDirectory: input.workingDirectory,
+          workspaceRoot: input.workspaceRoot,
+        })
+      : undefined;
   return {
     ...(access?.gcpProject ? { GOOGLE_CLOUD_PROJECT: access.gcpProject } : {}),
     ...(access?.gcpLocation ? { GOOGLE_CLOUD_LOCATION: access.gcpLocation } : {}),
     ...(access?.apiKey ? { GEMINI_API_KEY: access.apiKey } : {}),
     ...input.options.managedEnv,
     ...dynamicEnv,
+    ...sessionEnv,
   };
 }
 
@@ -754,6 +787,30 @@ export function createAbortSignalPromise(abortSignal: AbortSignal): {
       if (abortListener) abortSignal.removeEventListener("abort", abortListener);
     },
   };
+}
+
+/**
+ * 构造 Antigravity ACP `session/prompt` 内容块：始终包含文本块；当服务端未显式禁用
+ * `promptCapabilities.image` 时追加标准 ACP `{ type: "image", data, mimeType }` 块。
+ */
+export function buildAntigravityAcpPromptBlocks(
+  text: string,
+  images: readonly ExternalTurnImageAttachment[] | undefined,
+  supportsPromptImage: boolean | undefined,
+): Array<Record<string, unknown>> {
+  const blocks: Array<Record<string, unknown>> = [{ text, type: "text" }];
+  if (!images || images.length === 0 || supportsPromptImage === false) {
+    return blocks;
+  }
+  for (const image of images) {
+    if (!image.dataBase64 || !image.mimeType) continue;
+    blocks.push({
+      type: "image",
+      data: image.dataBase64,
+      mimeType: image.mimeType,
+    });
+  }
+  return blocks;
 }
 
 export {

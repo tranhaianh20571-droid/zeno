@@ -25,6 +25,7 @@ import { forwardWindowFocusToRenderer } from "./desktop-wallpaper/index.js";
 import {
   buildWindowsTitleBarOverlayForZoomLevel,
   hasCustomWindowsControls,
+  hasWindowsTitleBarOverlay,
   registerCustomWindowsControls,
   MACOS_TRAFFIC_LIGHT_BASE_POSITION,
   syncWindowControlsOverlayForZoomLevel,
@@ -227,7 +228,8 @@ export function applyWindowsTitleBarTheme(
   if (
     process.platform !== "win32" ||
     targetWindow.isDestroyed() ||
-    hasCustomWindowsControls(targetWindow)
+    hasCustomWindowsControls(targetWindow) ||
+    !hasWindowsTitleBarOverlay(targetWindow)
   ) {
     return;
   }

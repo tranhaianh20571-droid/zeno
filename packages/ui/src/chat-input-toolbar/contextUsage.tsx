@@ -80,7 +80,7 @@ const CONTEXT_PROGRESS_TONE_COLORS = [
   "color-mix(in oklab, var(--color-usage-chart-1) 28%, var(--color-surface))",
 ] as const;
 const PERCENT_MAX = 100;
-const CACHE_HIT_RATE_DISPLAY_THRESHOLD = 0.78;
+const CACHE_HIT_RATE_DISPLAY_THRESHOLD = 0;
 
 export function formatContextUsageTokenCount(
   value: number,
@@ -123,8 +123,7 @@ export function formatContextCacheHitRateLabel(
     return null;
   }
 
-  // 生产面板只露出明显缓存收益，避免低命中率分散对上下文容量的注意力；
-  // 开发环境需要观察 provider 的真实低命中值，因此允许绕过 78% 展示阈值。
+  // 产品要求：在生产和开发环境均持续展示有效缓存命中率，不再按 78% 阈值隐藏低命中值。
   if (
     !options.showBelowThreshold &&
     hitRate < CACHE_HIT_RATE_DISPLAY_THRESHOLD

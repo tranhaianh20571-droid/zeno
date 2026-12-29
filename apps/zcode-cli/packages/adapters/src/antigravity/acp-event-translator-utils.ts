@@ -41,38 +41,112 @@ export function extractChunkText(value: unknown): string {
   return "";
 }
 
+export interface ParsedUsageUpdate {
+  readonly usage?: ModelUsage;
+  readonly contextWindowSize?: number;
+  readonly contextUsed?: number;
+}
+
+function resolveUsageSource(update: Record<string, unknown>): Record<string, unknown> {
+  const meta = asRecord(update._meta);
+  const antigravityMeta = asRecord(meta?.antigravity);
+  const turnUsage = asRecord(antigravityMeta?.turnUsage ?? update.turnUsage);
+  return turnUsage ?? update;
+}
+
 export function parseUsage(update: Record<string, unknown>): ModelUsage | undefined {
-  const input = numberValue(
-    update.inputTokens ?? update.input_tokens ?? update.promptTokens ?? update.input,
+  const source = resolveUsageSource(update);
+  const rawInput = numberValue(
+    source.inputTokens ?? source.input_tokens ?? source.promptTokens ?? source.input,
   );
   const output = numberValue(
-    update.outputTokens ?? update.output_tokens ?? update.completionTokens ?? update.output,
+    source.outputTokens ?? source.output_tokens ?? source.completionTokens ?? source.output,
   );
   const cacheRead = numberValue(
-    update.cacheReadTokens ?? update.cache_read_tokens ?? update.cacheRead,
+    source.cachedReadTokens ??
+      source.cached_read_tokens ??
+      source.cacheReadTokens ??
+      source.cache_read_tokens ??
+      source.cacheRead,
   );
   const cacheWrite = numberValue(
-    update.cacheWriteTokens ?? update.cache_write_tokens ?? update.cacheWrite,
+    source.cachedWriteTokens ??
+      source.cached_write_tokens ??
+      source.cacheWriteTokens ??
+      source.cache_write_tokens ??
+      source.cacheWrite,
   );
   const reasoning = numberValue(
-    update.reasoningTokens ?? update.reasoning_tokens ?? update.reasoning,
+    source.thoughtTokens ??
+      source.thought_tokens ??
+      source.reasoningTokens ??
+      source.reasoning_tokens ??
+      source.reasoning,
   );
-  if (input === undefined && output === undefined) {
-    const used = numberValue(update.used);
-    if (used === undefined) return undefined;
+  const reportedTotal = numberValue(source.totalTokens ?? source.total_tokens);
+  const reportedUsed = numberValue(update.used);
+  if (rawInput === undefined && output === undefined) {
+    // 严格区分未知与零：仅当存在正数 used/totalTokens 时才兜底记录水位，不伪造 cache/reasoning 为 0。
+    const fallbackUsed =
+      reportedUsed !== undefined && reportedUsed > 0
+        ? reportedUsed
+        : reportedTotal !== undefined && reportedTotal > 0
+          ? reportedTotal
+          : undefined;
+    if (fallbackUsed === undefined) return undefined;
     return {
-      inputTokens: used,
+      inputTokens: fallbackUsed,
       outputTokens: 0,
-      totalTokens: used,
+      totalTokens: fallbackUsed,
     };
   }
+  const cacheReadSum = cacheRead ?? 0;
+  const cacheWriteSum = cacheWrite ?? 0;
+  const cacheSum = cacheReadSum + cacheWriteSum;
+  const rawInputSum = rawInput ?? 0;
+  const outputSum = output ?? 0;
+  // 真机实测 agy.exe v1.6.4 ACP 的 inputTokens 不包含 cachedReadTokens/cachedWriteTokens
+  // （例如 input=2288, cachedRead=19118, output=22, total=21428）。
+  // Zeno 全仓库统一口径要求 inputTokens 为含缓存的总输入（hitRate = cacheRead / inputTokens），
+  // 故仅当上报总值匹配 uncached + cache + output（或显式使用 agy 的 cached* 字段且 rawInput + output < total）时归一化。
+  const hasAgyCachedField =
+    "cachedReadTokens" in source ||
+    "cached_read_tokens" in source ||
+    "cachedWriteTokens" in source ||
+    "cached_write_tokens" in source;
+  const expectedTotalWithSeparateCache = rawInputSum + cacheSum + outputSum;
+  const targetTotal = reportedTotal ?? reportedUsed;
+  const inputExcludesCache =
+    cacheSum > 0 &&
+    ((targetTotal !== undefined && targetTotal === expectedTotalWithSeparateCache) ||
+      (hasAgyCachedField && (targetTotal === undefined || rawInputSum + outputSum < targetTotal)));
+  const normalizedInput = inputExcludesCache ? rawInputSum + cacheSum : rawInputSum;
+  const totalTokens = normalizedInput + outputSum;
   return {
-    ...(input !== undefined ? { inputTokens: input } : {}),
+    ...(rawInput !== undefined || inputExcludesCache ? { inputTokens: normalizedInput } : {}),
     ...(output !== undefined ? { outputTokens: output } : {}),
     ...(cacheRead !== undefined ? { cacheReadTokens: cacheRead } : {}),
     ...(cacheWrite !== undefined ? { cacheWriteTokens: cacheWrite } : {}),
     ...(reasoning !== undefined ? { reasoningTokens: reasoning } : {}),
-    totalTokens: (input ?? 0) + (output ?? 0),
+    totalTokens,
+  };
+}
+
+export function parseUsageUpdate(update: Record<string, unknown>): ParsedUsageUpdate {
+  const usage = parseUsage(update);
+  const rawSize = numberValue(update.size ?? update.contextWindow ?? update.context_window);
+  const rawUsed = numberValue(update.used);
+  const contextWindowSize = rawSize !== undefined && rawSize > 0 ? rawSize : undefined;
+  const contextUsed =
+    rawUsed !== undefined && rawUsed > 0
+      ? rawUsed
+      : usage?.totalTokens !== undefined && usage.totalTokens > 0
+        ? usage.totalTokens
+        : undefined;
+  return {
+    ...(usage ? { usage } : {}),
+    ...(contextWindowSize !== undefined ? { contextWindowSize } : {}),
+    ...(contextUsed !== undefined ? { contextUsed } : {}),
   };
 }
 

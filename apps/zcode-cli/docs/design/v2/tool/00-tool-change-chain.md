@@ -1,5 +1,67 @@
 # Tool Change Chain Spec
 
+## CUA 2b 收口为 2 个紧凑结构化工具（`apps` + `computer` + `scroll_until`）与统一权限治理（2026-12-29，工单 08）
+
+规格：`docs/specs/cua-trycua-driver-mcp.md`（全篇修订）与 `docs/issues/cua-miniskydive-and-antigravity-cohesion/08-cua-compact-two-tool-facade-scroll-until-and-unified-governance.md`。底层仍直连纯 MIT `trycua/cua-driver` Option C 进程对（`serve --socket` 虚拟光标浮层 + `mcp --embedded --socket` 默认后台/单步前台），不引入 JS REPL 沙箱。
+
+- **对外 2 工具紧凑门面 + `cua-driver` 升级 `v0.88.0`（`packages/shared/src/cuaDriver.ts` + `packages/desktop/src/main/cuaToolInstaller.ts` + `cuaMcpBridge.ts`）**：
+  - `cuaToolInstaller.ts` 内置清单升级至 **`cua-driver-rs-v0.88.0`**（6 平台官方 SHA-256，纯 MIT slim CLI，引入事件驱动等待替代固定 sleep 与 Windows 输入/焦点修复）；
+  - `CuaMcpBridge` 对外 `tools/list` 从 17 个 Option C 工具（77,176 字节）收口为 2 个纯扁平 JSON Schema 工具（零 `oneOf`/`anyOf`，总计 **≤ 5.8 KB / 目标 ~4.8 KB**，直降 ~94%）：`apps`（`action: "list" | "launch" | "focus" | "set_frame" | "permissions" | "clipboard_read" | "clipboard_write"`，覆盖 **8 个**底层工具，支持 `include_apps: true` 单次合并 `list_windows` + `list_apps`）与 `computer`（覆盖 **11 个**底层工具，省略 `steps` 为窗口/桌面观察并透传 `query`/`since`/`tree_format`/`include_accessibility_tree`/`display_only`/`region` 原生裁剪/`capture_id`/`max_image_dimension: 0`/`timeout_ms`，非空 `steps` 支持最多 64 步扁平动作批处理、单步 `delivery_mode`、`foreground_fallback`、`capture_id`、`drag.path` 多点路径、`click.hold`、`invoke_menu` 桥内自动分段、默认 `observe: true` 走 `since: "latest"` + `include_screenshot: false` 零图增量回显，以及新增桥内声明式翻页动作 `scroll_until`）；
+  - 两工具均声明 `annotations: { readOnlyHint: false }`；已安装驱动时 `tools/list` 直接返回编译期静态 2 工具常量（0 子进程、0 磁盘读、字节恒定保 Prompt Cache）；未安装返回 `[]` 并沿用 SSE `GET /mcp` `notifications/tools/list_changed` 热激活；`policy.yaml` 扩展至 22 项（19 核心工具 + 2 光标工具 + 内部 `end_session` 消除 `v0.88.0` 断连清理警告并确保释放 `click.hold`），`cuaToolInstaller.ts` 安装探活校验底层 19 核心工具并排除 `browser*` / `parse_visual_regions` / `kill_app`；
+  - `scroll_until` 作为 `steps` 唯一或最后一步执行（前置校验失败即拒）：独占 `callQueue` 槽位，本地循环 `get_window_state(include_screenshot: false)` + 归一化页指纹触底检测 + `scroll(by: "page")`（支持 `foreground_fallback` 与每步 `AbortSignal` 中断），退出后执行唯一一次终态带图 `get_window_state` 并在 `content` 开头附 `{ scroll_until: { found, query, direction, pages_scrolled, stop_reason, ... } }` 摘要。
+- **统一权限治理（`core/src/permission/decision-helpers.ts`、`core/src/permission/service.ts`、`core/src/runtime/helpers/external-permission.ts`）**：
+  - 不再把 CUA 拆成“主模型读 + Worker 改”：统一识别 `cua_driver` 全部工具（`apps`/`computer` 及历史 17 名/`CuaTask`/`zcode_cua_task`）；
+  - **Intent 模式**：主会话（Native CLI 与 Antigravity）调用 `cua_driver` 任意工具一律 `deny`（`mode.intent.cuaRequiresWorkerDispatch`）引导派发执行 Worker；已批准的可写执行 Worker（`runtimeScope === "subagent"`）免审批直跑（`mode.intent.cuaTaskWorker`）；`read_only: true` Worker 与 `Explore` 因 `readOnlyHint: false` 被 `ReadOnlySubagentPermissionService` 拒绝（`rule.readOnlySubagent`）；
+  - **Native 模式**（Build / Edit / Guarded / YOLO，含 Native CLI 与 Antigravity 主会话）：在 `disallowedTools` 与项目显式 `deny`/`ask` 判定之后，预批放行 `cua_driver`（`tool.cuaDriver.preapproved`），关闭 `cuaEnabled` 时由桥实时返回 `CUA_DISABLED`。
+- **提示词、Skill 与 UI 卡片（`desktop.ts`、`subagent/system-prompt.ts`、`system-prompt-append.ts`、`bundled-skills/skills/computer-use/SKILL.md`、`packages/ui/src/ToolCallBlocks/renderers/cua.tsx`）**：
+  - 三处静态路由契约同步为 `apps` + `computer`、Intent 全量走执行 Worker 与 `scroll_until` 翻页指引（Antigravity `session/resume` 继续逐字节复用 `systemPromptAppendOverride`）；
+  - `computer-use` Skill 同步为 2 工具紧凑手册；
+  - `cua.tsx` 扩展 `cua_driver_apps`（5 动作）与 `cua_driver_computer`（含 `scope: "desktop"` 与 `scroll_until` 步骤徽章/翻页摘要），保留旧 17 工具与旧 `CuaTask`/`mcp__computer-use__*` 只读回放兼容。
+
+## 退役旧 CUA 壳工具并双端静态挂载 `cua_driver` HTTP MCP（2026-12-29，Ticket 03B）
+
+- **Native CLI 内置挂载（`bootstrap/src/app/built-in-cua-mcp.ts`、`create-app.ts`）**：新增 `resolveBuiltInCuaDriverMcpServers(env)`（并导出 `resolveCuaDriverMcpEndpoint`）。从 `options.env ?? process.env` 读取 `ZCODE_CUA_MCP_URL`（`CUA_MCP_URL_ENV`）与 `ZCODE_CUA_MCP_TOKEN`（`CUA_MCP_TOKEN_ENV`），严格校验 `http://127.0.0.1:<port>/...` 或 `http://[::1]:<port>/...`、无 userinfo、token 非空且不含 `\r`/`\n`/`\0`；满足时以 `source: { kind: "builtin" }`、`timeoutMs: 120_000`、`Authorization: Bearer <token>` 静态合并入 `builtInMcpServers`（与 `node_repl` 并列，不可被用户/项目同名配置覆盖，`workspace-mcp-trust` 默认信任 `builtin`）。`cuaEnabled=false` 由 Main 桥实时返回 `CUA_DISABLED`，切换开关不增删工具、不破坏 Prompt Cache。
+- **Antigravity ACP 内置挂载（`adapters/src/antigravity/acp-turn-executor-zcode-host.ts`）**：`buildAntigravitySessionParams` 对 `options.baseEnv ?? process.env` 做同款 loopback 校验，合法时构造 `cua_driver` HTTP MCP entry，纳入 `reservedServerNames`（防外部/hook 同名覆盖）并加入 `mcpServers`；`supportsEagerMcpServers` 为真时紧跟 `zcode-host` 加入 `eagerMcpServers`。`plain-mcp-sync.ts` 原已跳过 `source.kind === "builtin"`，无重复注册。
+- **退役旧壳工具**：
+  - `core/src/tool/handlers/index.ts` 移除 `...cuaToolEntries`（`CuaApps` / `CuaOverlay` / `CuaTask` 不再进入 `builtInTools`，保留 `handlers/cua.ts` 兼容导出；`core/src/tool/index.ts` 仅 re-export `./handlers/index.js`）。
+  - `adapters/src/antigravity/zcode-host-mcp-server.ts` 移除 `buildZcodeHostCuaTools` 注册；`zcode-host-mcp-shared.ts` 将 `zcode_cua_apps` / `zcode_cua_overlay` 移出 `ZCODE_HOST_SAFE_TOOL_NAMES`（保留 `ZCODE_HOST_CUA_TOOL_NAMES` 与 `zcode-host-cua-tools.ts` 兼容导出）。
+- **Intent / 子代理治理**：
+  - `core/src/permission/decision-helpers.ts` 新增 `isCuaDriverMutationTool(toolName, input)` 并扩展 `isCuaTaskToolName(toolName, input?)`：识别 `mcp__cua_driver__apps` / `mcp_cua_driver_apps`（非空 `launch` 或 `focus === true`）与 `mcp__cua_driver__computer` / `mcp_cua_driver_computer`（`actions` 非空数组）为桌面变更动作，纯读取返回 `false`，兼容旧 `CuaTask` / `zcode_cua_task`。（注：`permission/service.ts` 与 `runtime/helpers/external-permission.ts` 未在 WS-B 所有权内，后续需在调用点传入 `context.input` 并识别 `cua_driver` 变更。）
+  - `core/src/subagent/computer-use-policy.ts` 更新 `isNativeCuaToolName` 放行 `cua_driver`、`mcp__cua_driver__*` 与 `mcp_cua_driver_*`，并补充 `mcp_zcode-host_zcode_cua_`（保留原有 `mcp__zcode-host__zcode_cua_` 与 `mcp__zcode_host__zcode_cua_`）。
+
+## Antigravity 浏览器工具收敛为 6 个 AX 优先工具与 `<in-app-browser-context>` 注入（2026-12-29，工单 05）
+
+规格：`docs/specs/antigravity-browser-and-cua-cohesion.md` §2.1–2.3。本改动只作用于 **Antigravity ACP 会话挂载的 `zcode-host` Eager MCP 浏览器工具面**；原生 ZCode 模型的 `agent.browsers` JS API、`BrowserCommand` 协议、`BrowserControlPort` 方法集与 native `ToolEntry` 均不改字段/枚举。
+
+- **模型可见投影（`zcode-host-browser-tools.ts` / `zcode-host-mcp-shared.ts`）**：`tools/list` 中 `zcode_browser_*` 严格只有 6 个紧凑工具：
+  - `zcode_browser_list`（只读 `readOnlyHint: true`）：列出可用 backend 及 `defaultBrowser` / `defaultBrowserConnected`；
+  - `zcode_browser_open`（变更）：入参 `{ url(必填), browserId?, newTab? }`，底层走共享 `selectBrowserForUrl`（`@zcode/contracts/browser-control`）+ `selectTabForUrl` 同域原地复用 + IAB `browserVisibilitySet(true)` 展开侧边栏，并 1 跳返回 `{ browserId, tabId, reused, url, title, ax }`；用户默认 Chrome/Edge 扩展未连接时返回明确错误，绝不静默回退 IAB；显式传 `browserId` 找不到时报错不切换；
+  - `zcode_browser_tabs`（混合 `readOnlyHint: false`）：`action: "list" | "activate" | "claim" | "close"`（默认 `list`），按稳定 `tabId` 操作（`list` 同时返回受控 `tabs` 与可认领 `userTabs`）；
+  - `zcode_browser_ax`（混合 `readOnlyHint: false`）：直连 `{ method: "ax" }`，`action: "state" | "click" | "type" | "batch"`（`batch.steps` 1–20 步 `{kind:"click"|"type", nodeId, text?}`，可选 `maxChars` 默认 4000、范围 256–20000，`returnState` 默认 `true`），自动 settle 回显最新 AX，遇 JS 弹窗/导航/新 tab 安全中止并透出 `action` / `dialog`；
+  - `zcode_browser_screenshot`（只读）：参数 `{ browserId?, tabId?, ref?, fullPage? }`，图片走 `ToolCallResult.images`（MCP `image` 内容块），文本 `payload` 只含 `{ ok, bytes, mimeType, url?, title? }`，绝不内嵌 base64；
+  - `zcode_browser_escape`（变更）：`kind: "click" | "scroll" | "press" | "drag" | "evaluate" | "handle_dialog"`，分别转发到 `click` / `scroll` / `press` / `drag` / `evaluate` / `handleDialog` `BrowserCommand`。
+  - **退役旧 12 个单步工具名**：`zcode_browser_get_state` / `zcode_browser_snapshot` / `zcode_browser_navigate` / `zcode_browser_click` / `zcode_browser_fill` / `zcode_browser_type` / `zcode_browser_press` / `zcode_browser_scroll` / `zcode_browser_evaluate` 及旧只读语义 `zcode_browser_tabs` 不再出现在 `tools/list`。历史会话已落盘的旧工具调用只由 UI 渲染层做只读回放兼容（工单 06），服务端不再执行或暴露这些工具名。
+- **共享路由下沉（`packages/contracts/src/interfaces/browser-control.port.ts`）**：`selectBrowserForUrl` / `selectDefaultBrowser` / `selectTabForUrl` / `defaultBrowserPreference` / `isPreferredBrowser` 迁入 `browser-control.port.ts`（经 `@zcode/contracts` 与 `@zcode/contracts/browser-control` 同步公开，纯函数零 Node 依赖；不新增源文件以避免在 `managed: false` 的 `zcode-cli` 下触发 `unmanaged-new-file`）；`core/src/browser-client/selection.ts` 改为纯 re-export，保持 Native `agent.browsers` 调用路径与签名不变；adapters 不新增对 core 的依赖。
+- **权限与生命周期（`zcode-host-permission-policy.ts` / `zcode-host-mcp-server.ts`）**：静态注册不变（`browserPluginEnabled` + `browserControlPort` 存在时一次性挂到 `zcode-host`）；`ZCODE_HOST_BROWSER_READ_TOOL_NAMES` = `zcode_browser_list` / `zcode_browser_screenshot`（入 `ZCODE_HOST_SAFE_TOOL_NAMES` 走 ACP provenance 校验后免审批）；`ZCODE_HOST_BROWSER_MUTATION_TOOL_NAMES` = `zcode_browser_open` / `zcode_browser_tabs` / `zcode_browser_ax` / `zcode_browser_escape`（因 `tabs`/`ax` 同工具内含变更 action，权限按工具名粒度归变更组，沿用 ACP 变更审批，不加入 `isZcodeHostImmediateAcpAllow`）。旧 9 个退役单步名同时移出只读白名单。取消语义经 `ToolCallContext.signal` 透传到 `BrowserControlPort.execute`。
+- **ambient 输入链（`core/src/runtime/methods/turn.ts`）**：外部 turn 在调 `runExternalTurn` 前对普通用户输入调用 `formatBrowserAmbientUserInput(input, options?.browserAmbientContext, effectiveInputOrigin)`（`background_task` 仍走 `formatExternalBackgroundWakePrompt`，`bot:` clientId 不传 desktop origin 以排除 Design Mode 声明）；`persistUserPrompt` / UI 用户气泡仍只写原始 `displayInput`。
+- **提示词与缓存（`system-prompt-append.ts`）**：新增静态 `### Browser control` 段，修正 `agent.browsers` / `tab.ax` 误引用为真实 `zcode_browser_*` + AX Fast Path 优先 + 网页绝不走桌面 CUA + 非技术汇报约束；`ANTIGRAVITY_DESKTOP_CUA_CONTRACT` 中浏览器指向那一条同步为 `zcode_browser_open` / `zcode_browser_ax` / `zcode_browser_escape`（其余 CUA 条目不动）。全部为编译期静态字符串，不随工具开关/locale 变化；`session/new` 持久化 `systemPromptAppend`，`session/resume` 仍经 `systemPromptAppendOverride` 逐字节复用。
+- **测试**：`core/tests/external-turn-ambient-browser-context.test.ts`、`core/tests/browser-selection.test.ts`（共享实现原断言不变）、`adapters/tests/antigravity-zcode-host-browser-tools.test.ts`、`adapters/tests/antigravity-command-shell-and-summary.test.ts`。注意 `packages/bootstrap/tests/antigravity-zcode-host-mcp.test.ts` 中 3 处引用旧 `zcode_browser_snapshot`/`zcode_browser_click` 的集成断言需同步替换为 `zcode_browser_ax` / `zcode_browser_escape`。
+
+## GenerateImage 尺寸期望说明与默认格式/多模型契约（2026-12-27 验收修订）
+
+规格：`docs/specs/native-image-generation-and-gallery.md` §2.5/§2.8 与 `21-native-image-generation.md`。
+- **不改字段名/数量/顺序与权限**：`GenerateImageInputSchema` 仍为 `requests`（字段顺序 `prompt, label, size, aspect_ratio, output_format, frame_count, frame_duration_ms, quality, complexity, reference_image, save_to` 不变）；权限、`save_to` Intent 硬拒、`ImageGenerationPort` 接口签名、反向 RPC 方法与 v4 `image_gallery` strict union 均不变。
+- **静态文案一次性更新（tools 段字节仅升级时变化一次）**：`size` 描述改为「期望尺寸，上游可能调整实际像素与比例，不要向用户承诺精确像素」；`output_format` 描述说明未指定时回退设置页默认格式（可为 `gif`），带 `reference_image` 改图时建议显式传静态格式；`quality` 标注 `xhigh`/`max` 仅部分模型支持；`IMAGE_GENERATION_VISUAL_GUIDANCE` 与 Antigravity `zcode_generate_image` 描述同步。上述文本均为编译期常量，不随 locale/模型动态变化，同会话缓存前缀稳定。
+- **模型回退归属 Host**：多模型列表与路由类失败回退只在 Host `IImageGenerationService` 执行，CLI handler、broker 与 Antigravity 工具不复制重试逻辑；返回结果 `images[].model` 为实际出图模型，仅在发生回退时 `images[]` 项附带可选 `fallbackFrom?: string[]`（schema additive 可选字段，不进 `display` 必填项，不影响 strict union）。
+
+## 原生图片生成与按需验图工具（2026-12-27，工单 02）
+
+规格：`apps/zcode-cli/docs/design/v2/tool/21-native-image-generation.md` 与 `docs/specs/native-image-generation-and-gallery.md`。
+- **工具与反向 RPC**：新增原生内置 `GenerateImage` / `InspectGeneratedImage` 与 Antigravity `zcode-host` 的 `zcode_generate_image` / `zcode_inspect_generated_image`；通过 `ImageGenerationPort` → `createProtocolImageGenerationBroker` 发送 `interaction/imageGenerate`（含 `interaction/imageGenerateCancel` 取消）、`interaction/imageInspect`，由 Host `IImageGenerationService` 唯一执行与落盘。
+- **双通道输出**：发给模型的 `modelContent` 仅极简纯文本 JSON（`GenerateImage`）或按需 1 张合成图（`InspectGeneratedImage`）；UI 内联画廊走 `row.output.display`（`kind: "image_gallery"`，在 contracts 与 v4 toolDisplay 三处 strict union 同步登记）与运行中 `row.progress.imageSlots`。
+- **权限边界**：Intent / Native 默认写图片库免审批；Intent 显式 `save_to` 在 `PermissionService`、`evaluateExternalPermission`、broker 与工具执行体多层 fail-closed；非 Intent 显式 `save_to` 返回 `ask`。
+- **测试**：`core/tests/generate-image-tool.test.ts`、`core/tests/inspect-generated-image.test.ts`、`bootstrap/tests/image-generation-broker.test.ts`、`adapters/tests/antigravity-image-generation.test.ts`。
+
 ## Worker 按需受管 Worktree、WorkerWorktree 工具与只读 Worker（2026-12-26，票 06）
 
 规格：`docs/specs/worker-optional-worktree-isolation.md`、`docs/specs/intent-worker-separation-and-antigravity-orchestration.md §2.5`。

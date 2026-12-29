@@ -3,7 +3,7 @@
   "name": "@zcode/zcode-cua-plugin",
   "version": "0.6.6",
   "private": true,
-  "description": "ZCode CUA SDK and skill package; execution is provided by the shared node_repl host.",
+  "description": "Deprecated ZCode CUA SDK compatibility package; the legacy computer-use plugin is retired and not seeded or injected.",
   "license": "Apache-2.0",
   "type": "module",
   "main": "./scripts/computer-use-client.mjs",

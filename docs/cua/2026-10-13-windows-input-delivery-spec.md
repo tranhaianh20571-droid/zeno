@@ -1,5 +1,7 @@
 # Windows 输入派发优化总纲（14 工具底层，不改模型面）
 
+> **Superseded (2026-12-27)**：旧「auto-upgrade 自动升级前台」语义已由 [docs/specs/cua-driver-and-single-screen-ink.md](../../specs/cua-driver-and-single-screen-ink.md) 与 [docs/issues/cua-redesign/01](../issues/cua-redesign/01-cua-driver-host-service-and-lease.md) 取代——默认严格后台优先，后台不可达时返回结构化 `background_unavailable`，**不自动升级前台**；显式前台必须携带绑定 `taskId + 动作/步骤` 的 `foregroundGrantId`。其余已验证的 Windows 行为基线（UIPI 预检、焦点 shield、Chromium PostMessage 特例、scroll/drag/VCL/GTK/WinForms 回归、条件恢复三条件与排水/节拍）仍作为回归基线保留。
+
 > 状态：2026-10-18 极简架构（v3）——派发收敛为「三级阶梯 + 窗口类型路由 + 物理动作排队」；
 > 仅物理动作（激活/SendInput/恢复/scroll/drag/全局键盘）进程内排队，后台 UIA/PostMessage 不过闸。
 > S3 具体计划：[Windows 输入派发 S3 实施计划](./2026-10-16-windows-input-s3-dispatch-plan.md)（已 superseded，保留历史）。

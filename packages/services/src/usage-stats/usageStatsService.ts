@@ -88,6 +88,8 @@ export function createUsageStatsService(
       return dependencies.zcodeAgentService.getAppUsageStats({
         range: request.range,
         timeZone: request.timeZone,
+        ...(request.since !== undefined ? { since: request.since } : {}),
+        ...(request.until !== undefined ? { until: request.until } : {}),
       });
     },
     async getCodingPlanUsageSnapshot(

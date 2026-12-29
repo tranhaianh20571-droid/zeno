@@ -57,6 +57,11 @@ import type {
   OpenCuaPermissionOnboardingOptions,
   PrepareCuaHelperPermissionDragResult,
 } from "./cuaAccessibilitySettings.js";
+import type {
+  CuaToolId,
+  CuaToolInstallProgress,
+  CuaToolInstallStatus,
+} from "./cuaDriver.js";
 import type { BrowserViewportSize } from "./browser-use/command-metadata.js";
 import type { BrowserUseExtensionBrowser } from "./browser-use/backend.js";
 import type {
@@ -502,6 +507,347 @@ export interface WindowScreenshotResult {
   contentType: string;
   size: number;
 }
+
+// ============================================================================
+// 单主屏用户画笔（工单 04）与后台小浮窗联动平台契约
+// ============================================================================
+
+export type ScreenInkEntrySourceKind = "correction-bar" | "alt-d";
+
+export interface OpenScreenInkOverlayOptions {
+  /** 入口来源：浮条/小浮窗「纠偏」进入默认纠偏目标并软暂停；Alt+D 默认当前对话 */
+  source?: ScreenInkEntrySourceKind;
+  /** 已知要纠偏的 CuaTask id（浮条/小浮窗进入时可指定） */
+  cuaTaskId?: string;
+  /** 主窗口 webContents.id（用于把当前对话结果投递回正确的主窗口会话上下文） */
+  originWebContentsId?: number;
+}
+
+export interface OpenScreenInkOverlayResult {
+  opened: boolean;
+  entrySource: ScreenInkEntrySourceKind;
+  sessionId?: string;
+  reason?: string;
+}
+
+/** 画笔窗口从 Main 收到的一次性会话上下文（含主屏物理尺寸、入口与 UI 标签参数） */
+export interface ScreenInkSessionContext {
+  sessionId: string;
+  entrySource: ScreenInkEntrySourceKind;
+  requestedCuaTaskId?: string;
+  originWebContentsId?: number;
+  /** 主屏 DIP 宽高与 bounds（逻辑坐标空间，与指针 clientX/clientY 同源） */
+  screenDip: { width: number; height: number; x: number; y: number; scaleFactor: number };
+  /** 主屏物理像素尺寸（截图底图尺寸空间） */
+  screenPhysical: { width: number; height: number };
+  /** 设置项快照（打开时读取，后续由 onSettingsChanged 刷新） */
+  settings: {
+    /** CUA 总开关：决定画笔底部是否常显「桌面执行 ↔ ZCode 会话」目标切换按钮 */
+    cuaEnabled?: boolean;
+    cuaInkBrushColor?: string;
+    cuaInkQuickColors?: string[];
+    cuaInkBrushWidth?: number;
+    cuaInkLegend?: string;
+    /** 发送成功后是否自动清屏（清除墨迹、旁注与指令文本，默认 true）。 */
+    cuaInkAutoClearAfterSend?: boolean;
+    cuaShortcuts?: {
+      miniWindow: string;
+      screenInk: string;
+      inkPalette: string;
+      inkClear?: string;
+      voiceCommand?: string;
+    };
+    voiceInputProvider?: string;
+    voiceInputTransport?: string;
+  };
+  locale: Locale;
+  /** 桌面语音指挥意图态（Alt+Shift+Space 触发）；画笔 renderer 据此自动开启/停止录音，冷启动 context 兜底不丢信号 */
+  desktopVoiceCommandActive?: boolean;
+  /**
+   * 是否有可用的 Host attachment（画笔窗口已 attach 主窗口 Local Host 时由 renderer 自报；
+   * 无 Host 时退化为纯 IPC 抓图 + 平台投递）。
+   */
+  hasHostAttachment: boolean;
+  /** 打开时是否默认进入鼠标穿透态（主窗在后台/最小化/被遮挡时为 true，前台显示时为 false）。 */
+  initialMousePassThrough?: boolean;
+  /** 每次打开递增，用于复用隐藏窗口时让 renderer 重置工具态（鼠标 vs 画笔）。 */
+  openSequence?: number;
+  /** 本次打开的默认目标会话（前台=主窗当前显示的主/辅助会话；后台=小浮屏当前会话，缺省主窗最后显示会话）。 */
+  defaultTargetSession?: ScreenInkTargetSession | null;
+}
+
+export interface ScreenInkTargetSession {
+  sessionId: string | null;
+  workspacePath: string;
+  workspaceIdentity?: string;
+  title?: string;
+  isSideChat?: boolean;
+  parentSessionId?: string;
+}
+
+/** Main → 画笔窗口：会话配置已就绪，可以挂载画布 */
+export interface ScreenInkReadyPayload {
+  session: ScreenInkSessionContext;
+}
+
+/** Main → 画笔窗口：更新 CUA 运行态投影（来自 Host 广播或画笔查询） */
+export interface ScreenInkCuaRuntimeEvent {
+  activeTask: { taskId: string; appName: string } | null;
+}
+
+/** 任务终态快照（来自 Host 队列广播 lastEnded，供画笔状态胶囊展示结果）。 */
+export interface ScreenInkCuaTaskEndedInfo {
+  taskId: string;
+  targetApp?: string;
+  outcome: "completed" | "failed" | "aborted";
+  summary?: string;
+}
+
+/** Main → 画笔窗口：任务运行态快照（活跃进度或最近一次终态结果）。 */
+export interface ScreenInkCuaTaskSnapshot {
+  taskId: string;
+  appName: string;
+  step?: number;
+  maxSteps?: number;
+  softPaused?: boolean;
+  summary?: string;
+  ended?: ScreenInkCuaTaskEndedInfo;
+}
+
+/** 画笔窗口 → Main：切换全屏画笔 / 底部紧凑状态面板（compact=true 时附带屏幕绝对 DIP 矩形）。 */
+export interface ScreenInkCompactPanelRequest {
+  sessionId: string;
+  compact: boolean;
+  rect?: { x: number; y: number; width: number; height: number };
+}
+
+/** 画笔窗口 → Main：状态面板纯文本指令（有活跃任务时 steer，无活跃任务时 startTask）。 */
+export interface ScreenInkSubmitTextRequest {
+  sessionId: string;
+  text: string;
+}
+
+/** Main → 画笔窗口：面板模式变化（Main 主动恢复全屏画笔时通知 renderer）。 */
+export interface ScreenInkPanelModeEvent {
+  mode: "pen" | "status";
+}
+
+/** 画笔窗口 → Main：落笔事件（Main 转发给 Track D 的软暂停策略） */
+export interface ScreenInkStrokeNotification {
+  sessionId: string;
+}
+
+/** 画笔窗口 → Main：合图完成后存盘的图片结果（用于纠偏落盘 imagePath 或主会话附件引用） */
+export interface ScreenInkCompositePayload {
+  sessionId: string;
+  dataBase64: string;
+  mime: "image/png" | "image/jpeg";
+  width: number;
+  height: number;
+  screenDip: { width: number; height: number };
+}
+
+export interface ScreenInkSendResultRequest extends ScreenInkCompositePayload {
+  target: "current-chat" | "correct-cua-task";
+  cuaTaskId: string | null;
+  payloadText: string;
+  annotationBlock: string;
+  instruction: string;
+  source: ScreenInkEntrySourceKind;
+  entrySource: ScreenInkEntrySourceKind;
+  /** 结构化旁注锚点（供纠偏构造 CuaScreenAnnotationPayload 并配合 imagePath 传给大脑）。 */
+  structuredAnnotation?: import("./cuaDriver.js").CuaScreenAnnotationPayload;
+  /** "stage" 仅暂存到共享输入框缓冲；缺省/"send" 保持立即投递兼容旧调用。 */
+  deliveryAction?: "stage" | "send";
+  /** 可选幂等 commandId（用于防止重复暂存）。 */
+  commandId?: string;
+  /** 画笔底栏显式选定的目标会话（含辅助会话）；缺省按当前显示会话路由。 */
+  targetSession?: ScreenInkTargetSession | null;
+}
+
+export interface ScreenInkStagedDraftEntry {
+  stageId: string;
+  commandId: string;
+  index: number;
+  createdAt: number;
+  entrySource: ScreenInkEntrySourceKind;
+  annotationBlock: string;
+  instruction: string;
+  composite: Omit<ScreenInkCompositePayload, "sessionId">;
+  targetSession?: ScreenInkTargetSession | null;
+}
+
+export interface ScreenInkStagedDraftSnapshot {
+  revision: number;
+  entries: ScreenInkStagedDraftEntry[];
+  formattedText: string;
+  targetSession?: ScreenInkTargetSession | null;
+}
+
+export interface ScreenInkSendStagedDraftEvent {
+  requestId: string;
+  snapshot: ScreenInkStagedDraftSnapshot;
+  entrySource: ScreenInkEntrySourceKind;
+  targetSession?: ScreenInkTargetSession | null;
+}
+
+export interface ScreenInkSendStagedRequest {
+  sessionId?: string;
+  requestId?: string;
+  targetSession?: ScreenInkTargetSession | null;
+}
+
+export interface ScreenInkStepToolEvent {
+  direction: "prev" | "next";
+}
+
+export interface ScreenInkCancelRequest {
+  sessionId?: string;
+  reason?: string;
+}
+
+export interface ScreenInkOperationResult {
+  ok: boolean;
+  status?: string;
+  error?: string;
+  sessionId?: string;
+  artifactUri?: string;
+  /** 本次指令对应的 CuaTask（startTask 新建或 steer 目标）。 */
+  taskId?: string;
+}
+
+/** MiniSkydive 运行环境与进程状态（Settings 页只读展示）。 */
+export interface MiniSkydiveInstallProgress {
+  phase: "creating-venv" | "installing-base" | "installing-audio" | "ready" | "cancelled" | "error";
+  percent: number;
+  message?: string;
+  installDir?: string;
+}
+
+export interface MiniSkydiveRuntimeStatus {
+  installed: boolean;
+  enabled?: boolean;
+  serviceAuthorityMode?: string;
+  progress?: MiniSkydiveInstallProgress;
+  installing: boolean;
+  audioInstalling?: boolean;
+  running: boolean;
+  pid?: number;
+  port?: number;
+  installDir: string;
+  activeTasks: number;
+  proactiveScreenWatch: boolean;
+  displayTarget?: string;
+  pythonMicActive?: boolean;
+  realtimeProvider?: string | null;
+  audioCapabilities?: {
+    onnxruntime: boolean;
+    sherpa_onnx: boolean;
+    sounddevice: boolean;
+    websockets: boolean;
+    /** 本地是否已就绪 silero_vad.onnx（按 vad.py _locate_silero_onnx 检索顺序探测）。 */
+    silero_vad?: boolean;
+    /** silero_vad.onnx 来源；shared-userdata / runtime 不可由 Zeno 卸载误删。 */
+    silero_vad_source?: "venv" | "managed-models" | "shared-userdata" | "runtime" | null;
+    silero_vad_path?: string;
+  };
+  error?: string;
+}
+
+/** MiniSkydive 多显示器条目（来自 GET /v1/displays）。 */
+export interface MiniSkydiveDisplayInfo {
+  id: string | number;
+  name?: string;
+  width?: number;
+  height?: number;
+  primary?: boolean;
+}
+
+/** MiniSkydive 反馈横栏实时快照（Main → 横栏 renderer，仅含精简展示态）。 */
+export interface MiniSkydiveBarSnapshot {
+  visible: boolean;
+  phase: "idle" | "listening" | "thinking" | "acting" | "paused" | "error";
+  taskId?: string;
+  activeStep?: number;
+  summary?: string;
+  error?: string;
+  liveOn?: boolean;
+  speaking?: boolean;
+  partialTranscript?: string;
+  vadBackend?: string;
+  asrMode?: string;
+  micSource?: "renderer" | "python";
+  ttsEnabled?: boolean;
+  pythonMicActive?: boolean;
+  realtimeProvider?: string | null;
+  recentActivity: Array<{ at: number; text: string }>;
+}
+
+/** 主窗口收到后台回复联动请求（Track H revealMiniWindowForBackgroundReply 钩子） */
+export interface RevealMiniWindowForBackgroundReplyOptions {
+  sessionId?: string;
+  workspacePath?: string;
+  reason?: string;
+}
+
+export interface RevealMiniWindowForBackgroundReplyResult {
+  revealed: boolean;
+  reason?: string;
+}
+
+// ============================================================================
+// 后台小浮窗（工单 05 Track H）平台契约
+// ============================================================================
+
+/** 小浮窗「在主窗口展开」：定位主窗到同一会话并隐藏小浮窗。 */
+export interface ExpandMiniWindowToMainOptions {
+  sessionId?: string;
+  workspacePath?: string;
+  workspaceIdentity?: string;
+}
+
+/** Main → 小浮窗 renderer：后台画笔回复/展开定位时切换到指定会话。 */
+export interface MiniWindowSelectSessionPayload {
+  sessionId: string;
+  workspacePath?: string;
+  workspaceIdentity?: string;
+}
+
+/** Main → 主窗口 renderer：定位到指定会话（小浮窗「在主窗口展开」）。 */
+export interface FocusTaskRequest {
+  taskId: string;
+  workspacePath?: string;
+  workspaceIdentity?: string;
+}
+
+/** 画笔结果回传事件：主窗口收到 current-chat 结果后在主窗口上下文内投递 sendText / createSession。 */
+export type ScreenInkOverlayEvent =
+  | {
+      kind: "send";
+      sessionId: string;
+      target: "current-chat" | "correct-cua-task";
+      cuaTaskId: string | null;
+      entrySource: ScreenInkEntrySourceKind;
+      payloadText: string;
+      annotationBlock: string;
+      instruction: string;
+      composite: {
+        dataBase64: string;
+        mime: "image/png" | "image/jpeg";
+        width: number;
+        height: number;
+        screenDip: { width: number; height: number };
+      };
+      /** Main 预生成，供 steer commandId 幂等使用 */
+      commandId: string;
+      /** 画笔底栏显式选定的目标会话（含辅助会话）；缺省按当前显示会话路由。 */
+      targetSession?: ScreenInkTargetSession | null;
+    }
+  | {
+      kind: "closed";
+      sessionId: string;
+      reason?: string;
+    };
 
 export type ChromeBrowserDataImportError =
   | "chrome_profile_not_found"
@@ -1087,6 +1433,16 @@ export interface IPlatformService {
   prepareCuaHelperPermissionDrag?(): Promise<PrepareCuaHelperPermissionDragResult>;
   /** 从权限浮窗把 Helper.app 拖进 macOS 权限列表。Desktop only。 */
   startCuaHelperPermissionDrag?(): void;
+  /** 查询按需下载 CUA 工具（cua-driver / sensevoice）的安装状态。Desktop local only。 */
+  getCuaToolStatus?(toolId: CuaToolId): Promise<CuaToolInstallStatus>;
+  /** 触发按需下载并校验安装指定 CUA 工具（强制 SHA-256 与动态代理）。Desktop local only。 */
+  installCuaTool?(toolId: CuaToolId): Promise<CuaToolInstallStatus>;
+  /** 取消指定 CUA 工具正在进行的下载、校验或解压。Desktop local only。 */
+  cancelCuaToolInstall?(toolId: CuaToolId): Promise<boolean>;
+  /** 卸载指定 CUA 工具并清理托管版本目录。Desktop local only。 */
+  uninstallCuaTool?(toolId: CuaToolId): Promise<CuaToolInstallStatus>;
+  /** 订阅 CUA 工具下载/校验/解压进度事件，返回 disposer。Desktop local only。 */
+  onCuaToolInstallProgress?(handler: (progress: CuaToolInstallProgress) => void): () => void;
 
   /** 上报 OAuth state 给 main process，用于 deep link 路由 */
   registerOAuthState(payload: OAuthStateRegistration): void;
@@ -1446,6 +1802,81 @@ export interface IPlatformService {
 
   /** 设置文件由桌面菜单命令更新后的通知，renderer 用于刷新 settings snapshot。 */
   onSettingsChanged?(callback: () => void): () => void;
+
+  /**
+   * 呼出单主屏画笔（工单 04）：默认 Alt+D 入口；浮条/小浮窗「纠偏」传 source: "correction-bar"。
+   * Desktop only；Web / 手机远控不实现。
+   */
+  openScreenInkOverlay?(options?: OpenScreenInkOverlayOptions): Promise<OpenScreenInkOverlayResult>;
+  /** 取消并关闭单屏画笔（清空并退出）。Desktop only。 */
+  cancelScreenInkOverlay?(reason?: string): Promise<void>;
+  /**
+   * 画笔期间鼠标穿透：true 时点击直达底层屏幕（带 forward 转发鼠标位置，鼠标移回工具栏区域自动恢复）；
+   * false 恢复画布绘制。仅画笔窗口 / 主窗口有效，非 Windows 平台由 Main 按能力降级。
+   */
+  setScreenInkMousePassThrough?(ignore: boolean): Promise<void>;
+  /** 上报画笔 UI 热区矩形（屏幕 DIP 坐标），供 Main 在鼠标穿透态轮询光标命中并临时恢复鼠标事件 */
+  setScreenInkMouseChromeRegions?(rects: Array<{ x: number; y: number; width: number; height: number }>): Promise<void>;
+  /** 画笔结果/关闭回传事件（主窗口用它投递到当前活跃会话并联动后台回复）。Desktop only。 */
+  onScreenInkResult?(handler: (result: ScreenInkOverlayEvent) => void): () => void;
+  /** 获取共享画笔暂存草稿快照（主窗与小浮屏共用）。Desktop only。 */
+  getScreenInkStagedDraft?(): Promise<ScreenInkStagedDraftSnapshot>;
+  /** 移除单条共享画笔暂存项。Desktop only。 */
+  removeScreenInkStagedItem?(stageId: string): Promise<ScreenInkStagedDraftSnapshot>;
+  /** 清空指定 stageIds（缺省全部）共享画笔暂存项。Desktop only。 */
+  clearScreenInkStagedDraft?(stageIds?: string[]): Promise<ScreenInkStagedDraftSnapshot>;
+  /** 订阅共享画笔暂存草稿变更。Desktop only。 */
+  onScreenInkStagedDraftChanged?(
+    handler: (snapshot: ScreenInkStagedDraftSnapshot) => void,
+  ): () => void;
+  /** 订阅 Main 发出的「立即发送全部暂存项」指令（小浮屏可见时只发给小浮屏，否则主窗）。Desktop only。 */
+  onScreenInkSendStagedDraft?(
+    handler: (event: ScreenInkSendStagedDraftEvent) => void,
+  ): () => void;
+  /** 上报主窗或小浮屏当前显示的会话目标（双端独立追踪，含辅助会话）。Desktop only。 */
+  reportDisplayedSession?(input: {
+    surface: "main" | "mini";
+    target: ScreenInkTargetSession | null;
+  }): void;
+  /** 获取小浮屏首次打开的默认目标会话（主窗最小化/后台前最后显示的会话）。Desktop only。 */
+  getMiniWindowInitialTarget?(): Promise<ScreenInkTargetSession | null>;
+  /** 订阅本机 CUA 活跃任务投影（只读事实，绝不启动驱动）。Desktop only。 */
+  onScreenInkCuaTaskChanged?(handler: (task: ScreenInkCuaTaskSnapshot | null) => void): () => void;
+  /** 主窗后台/最小化时收到画笔提问回复：唤出后台小浮窗流式展示（Track H 接线）。 */
+  revealMiniWindowForBackgroundReply?(
+    options?: RevealMiniWindowForBackgroundReplyOptions,
+  ): Promise<RevealMiniWindowForBackgroundReplyResult>;
+
+  /** 唤出/收回后台小浮窗（默认全局快捷键 Alt+Space，Main 控制器拥有实例生命周期）。Desktop only。 */
+  toggleMiniWindow?(): Promise<void>;
+  /** MiniSkydive 桌面控制：查询状态/安装/卸载/显隐反馈横栏。Desktop local only。 */
+  getMiniSkydiveStatus?(): Promise<MiniSkydiveRuntimeStatus>;
+  installMiniSkydive?(): Promise<MiniSkydiveRuntimeStatus>;
+  installMiniSkydiveAudio?(): Promise<MiniSkydiveRuntimeStatus>;
+  uninstallMiniSkydiveAudio?(): Promise<MiniSkydiveRuntimeStatus>;
+  installMiniSkydiveSileroVad?(): Promise<MiniSkydiveRuntimeStatus>;
+  uninstallMiniSkydiveSileroVad?(): Promise<MiniSkydiveRuntimeStatus>;
+  uninstallMiniSkydive?(): Promise<MiniSkydiveRuntimeStatus>;
+  cancelMiniSkydiveInstall?(): Promise<boolean>;
+  onMiniSkydiveInstallProgress?(
+    handler: (progress: MiniSkydiveInstallProgress) => void,
+  ): () => void;
+  getMiniSkydiveDisplays?(): Promise<{ displayTarget: string; displays: MiniSkydiveDisplayInfo[] }>;
+  setMiniSkydiveDisplay?(displayTarget: string): Promise<void>;
+  toggleMiniSkydiveBar?(): Promise<boolean>;
+  showMiniSkydiveBar?(): Promise<void>;
+  hideMiniSkydiveBar?(): Promise<void>;
+  stopMiniSkydiveTask?(): Promise<void>;
+  /** 切换后台小浮窗置顶图钉（默认开启，blur 不隐藏不沉底）。Desktop only。 */
+  setMiniWindowPinned?(pinned: boolean): Promise<void>;
+  /** 在小浮窗与主窗口之间展开：定位主窗到同一会话并隐藏小浮窗。Desktop only。 */
+  expandMiniWindowToMain?(options?: ExpandMiniWindowToMainOptions): Promise<void>;
+  /** 订阅 Main 要求小浮窗切换到指定会话（后台画笔回复/定位）。Desktop only。 */
+  onMiniWindowSelectSession?(
+    handler: (payload: MiniWindowSelectSessionPayload) => void,
+  ): () => void;
+  /** 订阅 Main 要求主窗口定位到指定会话（小浮窗「在主窗口展开」）。Desktop only。 */
+  onFocusTask?(handler: (request: FocusTaskRequest) => void): () => void;
 
   /** 桌面主进程解析后的应用语言变化；独立轻量窗口没有 settingService 时使用。 */
   onApplicationLocaleChanged?(callback: (locale: Locale) => void): () => void;

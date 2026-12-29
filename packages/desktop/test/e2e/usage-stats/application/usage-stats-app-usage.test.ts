@@ -24,12 +24,13 @@ describe("Usage Stats App Usage E2E", () => {
     await assertBodyIncludes(["e2e-model-alpha", "e2e-model-beta"]);
     await assertBodyIncludesAny(["Token Activity", "Token 活动"]);
     await assertBodyIncludesAny(["Daily Token Trend", "每日 Token 趋势图"]);
+    await assertBodyIncludesAny(["Daily cache hit trend", "每日缓存命中趋势图"]);
     await assertBodyIncludesAny(["Model Usage", "模型用量"]);
     // tokenNumberFormat 按 locale compact：英文为 9.5K，中文在 1 万以下保留 9510。
     await assertBodyIncludesAny(["9.5K", "9,510", "9510"]);
 
-    await clickButtonByText(["Last 7 days", "近 7 日"]);
-    await assertPressedButton(["Last 7 days", "近 7 日"]);
+    await openDateRangePicker();
+    await clickButtonByText(["Last 7 days", "近 7 天"]);
     await assertBodyIncludes(["e2e-model-alpha", "e2e-model-beta"]);
     // 7d 使用精确时间戳边界，恰好第 7 天的 fixture 会落在窗口外。
     await assertBodyIncludesAny(["2.4K", "2,406", "2406"]);
@@ -39,8 +40,8 @@ describe("Usage Stats App Usage E2E", () => {
     await clickButtonByText(["Cumulative", "累计"]);
     await assertPressedButton(["Cumulative", "累计"]);
 
-    await clickButtonByText(["Last 30 days", "近 30 日"]);
-    await assertPressedButton(["Last 30 days", "近 30 日"]);
+    await openDateRangePicker();
+    await clickButtonByText(["Last 30 days", "近 30 天"]);
     await assertBodyIncludes(["e2e-model-gamma"]);
     await assertBodyIncludesAny(["4.5K", "4,510", "4510"]);
   });
@@ -78,6 +79,12 @@ async function openAppUsage(): Promise<void> {
     async () => /Token activity|Token 活动/i.test(await $("body").getText()),
     { timeout: 30_000, timeoutMsg: "App Usage 数据没有完成加载" },
   );
+}
+
+async function openDateRangePicker(): Promise<void> {
+  const trigger = await $('button[aria-label="选择统计时间范围"], button[aria-label="Select usage time range"]');
+  await trigger.waitForDisplayed({ timeout: 10_000 });
+  await trigger.click();
 }
 
 async function clickButtonByText(labels: string[]): Promise<void> {

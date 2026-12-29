@@ -1,6 +1,8 @@
 # 09 — Windows CUA 驱动接入、独占租约、3 分钟热保活与后台互斥单显（含双脑盲审与语音抢跑重点验证）
 
-Status: ready-for-agent
+Status: wontfix
+
+> **Superseded (2026-12-27)**：经技术路线重构，原从零自研驱动 + 双脑盲审 + 语音抢跑方案已由基于 `trycua/cua-driver`（MIT）+ `MiniSkydive` 交互的精简方案取代，见 [docs/specs/cua-driver-and-single-screen-ink.md](../../specs/cua-driver-and-single-screen-ink.md) 与 [docs/issues/cua-redesign/01–03](../cua-redesign/01-cua-driver-host-service-and-lease.md)。
 
 ## Parent
 

@@ -12,6 +12,7 @@ export const WINDOWS_WINDOW_CONTROLS_BASE_RIGHT_PADDING_PX = 136;
 export const WINDOWS_TITLE_BAR_HEIGHT_PX = 48;
 const MACOS_TRAFFIC_LIGHT_MIN_POSITION_PX = 4;
 const customWindowsControls = new WeakSet<BrowserWindow>();
+const windowsTitleBarOverlays = new WeakSet<BrowserWindow>();
 
 export function registerCustomWindowsControls(window: BrowserWindow) {
   customWindowsControls.add(window);
@@ -19,6 +20,14 @@ export function registerCustomWindowsControls(window: BrowserWindow) {
 
 export function hasCustomWindowsControls(window: BrowserWindow) {
   return customWindowsControls.has(window);
+}
+
+export function registerWindowsTitleBarOverlay(window: BrowserWindow) {
+  windowsTitleBarOverlays.add(window);
+}
+
+export function hasWindowsTitleBarOverlay(window: BrowserWindow) {
+  return windowsTitleBarOverlays.has(window);
 }
 
 export function resolveMacOSWindowButtonPositionForZoomLevel(zoomLevel: number): Point {
@@ -101,6 +110,13 @@ export function syncWindowControlsOverlayForZoomLevel(
       targetWindow.webContents.send(PlatformChannels.WindowControlsOverlayChanged, {
         rightPaddingPx: WINDOWS_WINDOW_CONTROLS_BASE_RIGHT_PADDING_PX,
       });
+      return;
+    }
+    if (!hasWindowsTitleBarOverlay(targetWindow)) {
+      // Bug 根因：单屏画笔、后台小浮窗等 frame:false 辅助窗口复用了主 preload，会在启动时发送
+      // WindowControlsOverlayReady，但它们并未开启 titleBarOverlay；直接调 setTitleBarOverlay
+      // 会抛出 "TypeError: Titlebar overlay is not enabled" 导致主进程未捕获异常。
+      // 只有显式登记过 titleBarOverlay 的窗口（如更新状态窗）才允许同步原生 titleBarOverlay。
       return;
     }
     // Windows titleBarOverlay 的原生窗控不会跟 renderer 页面缩放自动同步。

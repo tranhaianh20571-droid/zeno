@@ -1,17 +1,18 @@
 import { RefreshCcw } from "lucide-react";
 import { Fragment, lazy, useState } from "react";
-import { APP_USAGE_RANGES } from "@zcode/shared";
-import type { AppUsageRange, AppUsageSnapshot } from "@zcode/shared";
+import type { AppUsageSnapshot } from "@zcode/shared";
 import { Button } from "@/components/ui/button.js";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { useAppUsageStats } from "@/hooks/useUsageStats.js";
+import {
+  AppUsageDateRangePicker,
+  resolveAppUsagePresetRange,
+  type AppUsageDateRangeValue,
+} from "@/settings/usage-stats/AppUsageDateRangePicker.js";
 import { UsageChartLoadBoundary } from "@/settings/usage-stats/UsageChartLoadBoundary.js";
 import { UsageHeatmap } from "@/settings/usage-stats/UsageHeatmap.js";
 import { UsageStatsErrorNotice } from "@/settings/usage-stats/UsageStatsErrorNotice.js";
 import {
-  USAGE_STATS_TABS_LIST_CLASS,
-  USAGE_STATS_TABS_TRIGGER_CLASS,
   UsageEmptyState,
   formatCompactNumber,
   formatSummaryCompactTokenUsage,
@@ -25,6 +26,11 @@ const AppUsageDailyModelTrendChart = lazy(() =>
     default: module.AppUsageDailyModelTrendChart,
   })),
 );
+const AppUsageDailyCacheTrendChart = lazy(() =>
+  import("@/settings/usage-stats/AppUsageDailyCacheTrendChart.js").then((module) => ({
+    default: module.AppUsageDailyCacheTrendChart,
+  })),
+);
 const AppUsageModelUsagePieChart = lazy(() =>
   import("@/settings/usage-stats/AppUsageModelUsagePieChart.js").then((module) => ({
     default: module.AppUsageModelUsagePieChart,
@@ -33,20 +39,30 @@ const AppUsageModelUsagePieChart = lazy(() =>
 
 export function AppUsagePanel() {
   const { intl, locale } = useZCodeIntl();
-  const [range, setRange] = useState<AppUsageRange>("7d");
+  const [dateRange, setDateRange] = useState<AppUsageDateRangeValue>(() =>
+    resolveAppUsagePresetRange("7d"),
+  );
   const { snapshot: lifetimeSnapshot, refresh: refreshLifetime } = useAppUsageStats("all");
-  const { snapshot, loading, error, refresh } = useAppUsageStats(range);
+  const { snapshot, loading, error, refresh } = useAppUsageStats({
+    range: "custom",
+    since: dateRange.since,
+    until: dateRange.until,
+  });
+
+  const rangeHeader = (
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="text-ui-base font-medium text-foreground">
+        {intl.formatMessage({ id: "settings.usage.appUsageRangeTitle" })}
+      </div>
+      <AppUsageDateRangePicker value={dateRange} onChange={setDateRange} />
+    </div>
+  );
 
   if (loading && !snapshot) {
     return (
       <div className="space-y-5">
         <AppUsageLifetimeSummaryStrip snapshot={lifetimeSnapshot} />
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="text-ui-base font-medium text-foreground">
-            {intl.formatMessage({ id: "settings.usage.appUsageRangeTitle" })}
-          </div>
-          <AppUsageRangeTabs range={range} onRangeChange={setRange} />
-        </div>
+        {rangeHeader}
         {/* Bugfix: App Usage 只聚合本地 session 历史，不能复用 Coding Plan 的 monitor API 加载说明。 */}
         <UsageEmptyState
           title={intl.formatMessage({ id: "settings.usage.loadingTitle" })}
@@ -62,12 +78,7 @@ export function AppUsagePanel() {
     return (
       <div className="space-y-5">
         <AppUsageLifetimeSummaryStrip snapshot={lifetimeSnapshot} />
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="text-ui-base font-medium text-foreground">
-            {intl.formatMessage({ id: "settings.usage.appUsageRangeTitle" })}
-          </div>
-          <AppUsageRangeTabs range={range} onRangeChange={setRange} />
-        </div>
+        {rangeHeader}
         {error ? <UsageStatsErrorNotice error={error} /> : null}
         <UsageEmptyState
           title={intl.formatMessage({ id: "settings.usage.emptyTitle" })}
@@ -85,17 +96,12 @@ export function AppUsagePanel() {
       {lifetimeSnapshot?.heatmap.weeks.length ? (
         <UsageHeatmap locale={locale} intl={intl} weeks={lifetimeSnapshot.heatmap.weeks} />
       ) : null}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="text-ui-base font-medium text-foreground">
-          {intl.formatMessage({ id: "settings.usage.appUsageRangeTitle" })}
-        </div>
-        <AppUsageRangeTabs range={range} onRangeChange={setRange} />
-      </div>
+      {rangeHeader}
       {error ? <UsageStatsErrorNotice error={error} /> : null}
 
       <UsageChartLoadBoundary
         scope="settings.usage.app-daily-model-chart"
-        resetKeys={[snapshot.range, snapshot.generatedAt]}
+        resetKeys={[snapshot.range, snapshot.startTime, snapshot.endTime, snapshot.generatedAt]}
         loadingDescription={intl.formatMessage({
           id: "settings.usage.appUsageLoadingDescription",
         })}
@@ -103,8 +109,29 @@ export function AppUsagePanel() {
         <AppUsageDailyModelTrendChart snapshot={snapshot} />
       </UsageChartLoadBoundary>
       <UsageChartLoadBoundary
+        scope="settings.usage.app-daily-cache-chart"
+        resetKeys={[
+          snapshot.range,
+          snapshot.startTime,
+          snapshot.endTime,
+          snapshot.generatedAt,
+          "daily-cache",
+        ]}
+        loadingDescription={intl.formatMessage({
+          id: "settings.usage.appUsageLoadingDescription",
+        })}
+      >
+        <AppUsageDailyCacheTrendChart snapshot={snapshot} />
+      </UsageChartLoadBoundary>
+      <UsageChartLoadBoundary
         scope="settings.usage.app-model-pie-chart"
-        resetKeys={[snapshot.range, snapshot.generatedAt, "model-pie"]}
+        resetKeys={[
+          snapshot.range,
+          snapshot.startTime,
+          snapshot.endTime,
+          snapshot.generatedAt,
+          "model-pie",
+        ]}
         loadingDescription={intl.formatMessage({
           id: "settings.usage.appUsageLoadingDescription",
         })}
@@ -135,9 +162,7 @@ export function AppUsageLifetimeSummaryStrip({ snapshot }: { snapshot: AppUsageS
   const items = [
     {
       label: intl.formatMessage({ id: "settings.usage.lifetimeTotalTokens" }),
-      value: snapshot
-        ? formatSummaryCompactTokenUsage(locale, snapshot.summary.totalTokens)
-        : "--",
+      value: snapshot ? formatSummaryCompactTokenUsage(locale, snapshot.summary.totalTokens) : "--",
     },
     {
       label: intl.formatMessage({ id: "settings.usage.lifetimePeakTokens" }),
@@ -205,29 +230,4 @@ export function formatAppUsageDuration(
     parts.push(`${minutes} ${intl.formatMessage({ id: "settings.usage.duration.minute" })}`);
   }
   return parts.join(" ");
-}
-
-function AppUsageRangeTabs({
-  range,
-  onRangeChange,
-}: {
-  range: AppUsageRange;
-  onRangeChange: (range: AppUsageRange) => void;
-}) {
-  const { intl } = useZCodeIntl();
-  return (
-    <Tabs
-      value={range}
-      onValueChange={(value) => onRangeChange(value as AppUsageRange)}
-      className="shrink-0"
-    >
-      <TabsList className={USAGE_STATS_TABS_LIST_CLASS}>
-        {APP_USAGE_RANGES.filter((option) => option !== "all").map((option) => (
-          <TabsTrigger key={option} value={option} className={USAGE_STATS_TABS_TRIGGER_CLASS}>
-            {intl.formatMessage({ id: `settings.usage.range.${option}` })}
-          </TabsTrigger>
-        ))}
-      </TabsList>
-    </Tabs>
-  );
 }

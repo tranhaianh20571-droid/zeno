@@ -1,11 +1,14 @@
 import { structuredPatch } from "diff";
 import {
   SessionEventType,
+  createModelId,
+  createModelProviderId,
   type ExternalTurnAssistantMessageCompletion,
   type ExternalTurnExecutionResult,
   type ExternalTurnExecutorPort,
   type ExternalTurnFileCheckpointRequest,
   type ExternalTurnHost,
+  type ExternalTurnImageAttachment,
   type ExternalTurnPermissionDecision,
   type ExternalTurnPermissionRequest,
   type ExternalTurnUserInputRequest,
@@ -28,6 +31,7 @@ import {
 } from "../deps.js";
 import type { HookRunResult, TraceContext, TurnState } from "../deps.js";
 import type { AgentRuntimeInternal } from "../internal.js";
+import type { ResolvedTurnAttachment } from "../types.js";
 import { recordTurnFileChange } from "../helpers/turn-file-changes.js";
 import { buildTurnFileChangeSummary } from "../helpers/turn-file-changes.js";
 import {
@@ -64,6 +68,15 @@ import {
 } from "./external-turn-steering.js";
 import { createExternalTurnWorkerHost } from "./external-turn-workers.js";
 import { createExternalTurnDocEditHost } from "./doc-edit.js";
+import { createExternalTurnPluginDiscoveryHost } from "./external-turn-plugin-discovery.js";
+import { createExternalTurnAutomationHost } from "./external-turn-automation.js";
+import { createExternalTurnSessionControlHost } from "./external-turn-session-control.js";
+import { createExternalTurnTopicResourceHost } from "./external-turn-topic-resource.js";
+import { buildExternalTurnPromptInput } from "./external-turn-context.js";
+import { readCurrentReplyLanguage } from "./context-refresh.js";
+import { readCatalogModelContextWindow } from "../model-selection.js";
+import { recordMainTurnCacheHitUsage } from "./turn-model-step-usage.js";
+import { recordModelUsageFact } from "./usage-observability.js";
 
 interface ExternalTurnHostOptions {
   abortSignal?: AbortSignal;
@@ -71,6 +84,32 @@ interface ExternalTurnHostOptions {
   selection: ModelSelection;
   traceContext: TraceContext;
   userMessageId: MessageId;
+  pluginDiscoveryUi: boolean;
+  automationId?: string;
+  isAutomationTurn: boolean;
+}
+
+/** 从 resolveTurnAttachments 产物中提取合法 base64 图片附件（剥离 data URL 前缀供 ACP image 块使用）。 */
+export function extractExternalTurnImages(
+  resolvedAttachments: readonly ResolvedTurnAttachment[] | undefined,
+): ExternalTurnImageAttachment[] {
+  if (!resolvedAttachments || resolvedAttachments.length === 0) return [];
+  const images: ExternalTurnImageAttachment[] = [];
+  for (const item of resolvedAttachments) {
+    const block = item.contentBlock;
+    if (block.type !== "image" || !block.dataUrl) continue;
+    const match = /^data:([^;,]+);base64,([A-Za-z0-9+/=\r\n]+)$/i.exec(block.dataUrl);
+    if (!match) continue;
+    const mimeType = (block.mediaType || match[1] || "image/png").trim().toLowerCase();
+    const dataBase64 = match[2]!.replace(/[\r\n]/g, "");
+    if (!mimeType.startsWith("image/") || !dataBase64) continue;
+    images.push({
+      mimeType,
+      dataBase64,
+      ...(item.filename ? { fileName: item.filename } : {}),
+    });
+  }
+  return images;
 }
 
 export async function runExternalTurn(
@@ -78,6 +117,19 @@ export async function runExternalTurn(
   options: {
     abortSignal: AbortSignal;
     attachments?: TurnState["attachments"];
+    resolvedAttachments?: readonly ResolvedTurnAttachment[];
+    displayInput?: string;
+    inputSource?: string;
+    inputVisibility?: "user-visible" | "model-only";
+    inputOrigin?: "desktop" | "mobile";
+    isBotClient?: boolean;
+    intent?: import("@zcode/contracts").TurnInputIntentMetadata;
+    browserAmbientContext?: { tabCount: number; currentUrl?: string };
+    sharedContextRefs?: import("@zcode/contracts").TurnInputIntentMetadata["sharedContextRefs"];
+    pluginDiscoveryUi?: boolean;
+    automationId?: string;
+    isAutomationTurn?: boolean;
+    outputStyle?: { readonly name: string; readonly prompt: string };
     events: SessionEvent[];
     executor: ExternalTurnExecutorPort;
     input: string;
@@ -87,13 +139,26 @@ export async function runExternalTurn(
     userMessageId: MessageId;
   },
 ): Promise<ExternalTurnExecutionResult> {
+  const pluginDiscoveryUi = options.pluginDiscoveryUi === true;
+  const isAutomationTurn = options.isAutomationTurn === true;
   const hostState = createExternalTurnHost(this, {
     abortSignal: options.abortSignal,
     events: options.events,
     selection: options.selection,
     traceContext: options.traceContext,
     userMessageId: options.userMessageId,
+    pluginDiscoveryUi,
+    automationId: options.automationId,
+    isAutomationTurn,
   });
+  const replyLanguage = await readCurrentReplyLanguage(
+    this,
+    options.traceContext,
+    options.abortSignal,
+  );
+  const effectiveOutputStyle = options.outputStyle?.prompt.trim()
+    ? { name: options.outputStyle.name, prompt: options.outputStyle.prompt }
+    : null;
   // 每个外部 turn 都是新的用户任务：单轮 Intent 授权（运行命令 / Worker 派发）不跨轮保留。
   clearRuntimeIntentTurnGrants(this);
   const steeringPump: ExternalTurnSteeringPump = startExternalTurnSteeringPump(
@@ -121,10 +186,20 @@ export async function runExternalTurn(
     governanceMode: this.getGovernanceMode(),
     taskType: this.config.taskType,
     memoryPromptMode: this.config.memory?.memoryPromptMode,
+    ...(this.config.additionalDirectories?.length
+      ? { additionalDirectories: this.config.additionalDirectories }
+      : {}),
+    ...(replyLanguage !== undefined ? { replyLanguage } : {}),
+    outputStyle: effectiveOutputStyle,
+    pluginDiscoveryUi,
+    ...(options.automationId ? { automationId: options.automationId } : {}),
+    isAutomationTurn,
     abortSignal: options.abortSignal,
     host: hostState.host,
   };
   let result: ExternalTurnExecutionResult;
+  const turnStartedAt = Date.now();
+  const networkEventStartIndex = options.events.length;
   try {
     // Outer lifecycle hooks run directly in ZCode's native HookRunner (Workspace
     // Hook Trust + UI HookRun* events are enforced by the runner itself).
@@ -148,13 +223,28 @@ export async function runExternalTurn(
         toolCallCount: 0,
       };
     } else {
-      const initialPrompt = appendLifecycleHookContexts(options.input, [
+      const enrichedInput = await buildExternalTurnPromptInput(this, {
+        input: options.input,
+        displayInput: options.displayInput,
+        inputSource: options.inputSource,
+        inputVisibility: options.inputVisibility,
+        inputOrigin: options.inputOrigin,
+        isBotClient: options.isBotClient,
+        intent: options.intent,
+        browserAmbientContext: options.browserAmbientContext,
+        resolvedAttachments: options.resolvedAttachments,
+        sharedContextRefs: options.sharedContextRefs,
+      });
+      const initialPrompt = appendLifecycleHookContexts(enrichedInput, [
         ...sessionStartHookResult.additionalContexts,
         ...userPromptHookResult.additionalContexts,
       ]);
+      // 仅首轮透传解析后的图片附件；stop hook 续跑不再重复附带图像数据。
+      const images = extractExternalTurnImages(options.resolvedAttachments);
       result = await options.executor.executeTurn({
         ...baseTurnRequest,
         input: initialPrompt,
+        ...(images.length > 0 ? { images } : {}),
       });
       let stopContinuationCount = 0;
       while (true) {
@@ -197,10 +287,17 @@ export async function runExternalTurn(
   await steeringPump.stop();
   if (this.externalTurnSteering === steeringPump) this.externalTurnSteering = undefined;
 
+  const hasRealUsage =
+    result.usage !== undefined &&
+    ((result.usage.inputTokens ?? 0) > 0 ||
+      (result.usage.outputTokens ?? 0) > 0 ||
+      (result.usage.cacheReadTokens ?? 0) > 0 ||
+      (result.usage.cacheWriteTokens ?? 0) > 0 ||
+      (result.usage.totalTokens ?? 0) > 0);
   await hostState.completeAssistantMessage({
     completed: Date.now(),
     finish: result.stopReason === "cancelled" ? "cancelled" : "stop",
-    ...(result.usage ? { usage: result.usage } : {}),
+    ...(hasRealUsage && result.usage ? { usage: result.usage } : {}),
   });
   const response = await normalizeGenUiReferencesForRuntime(this, result.response);
   if (response !== result.response) result = { ...result, response };
@@ -228,20 +325,58 @@ export async function runExternalTurn(
     this.currentTurnFileChanges,
     String(options.userMessageId),
   );
+  const rawContextWindow =
+    result.contextWindowSize ?? readCatalogModelContextWindow(this, options.selection);
+  const contextWindow =
+    typeof rawContextWindow === "number" &&
+    Number.isFinite(rawContextWindow) &&
+    rawContextWindow > 0
+      ? Math.floor(rawContextWindow)
+      : undefined;
+  const cacheHit =
+    hasRealUsage && result.usage ? recordMainTurnCacheHitUsage(this, result.usage) : undefined;
   const modelCompleteEvent = this.createEvent(
     SessionEventType.ModelComplete,
     {
       content: result.response,
+      ...(contextWindow !== undefined ? { contextWindow } : {}),
       stopReason: result.stopReason ?? "end_turn",
       querySource: "main_turn",
       toolCallCount: result.toolCallCount,
-      usage: result.usage ?? { inputTokens: 0, outputTokens: 0, totalTokens: 0 },
+      usage: hasRealUsage && result.usage ? result.usage : {},
+      ...(cacheHit ? { cacheHit } : {}),
       ...(fileChanges ? { fileChanges } : {}),
     },
     options.traceContext,
   );
   await this.appendEvent(modelCompleteEvent, options.traceContext);
   options.events.push(modelCompleteEvent);
+  if (hasRealUsage && result.usage) {
+    await recordModelUsageFact(this, {
+      assistantMessageId: hostState.getAssistantMessageId(),
+      events: options.events,
+      model: {
+        providerId: createModelProviderId(options.selection.providerId),
+        modelId: createModelId(options.selection.modelId),
+        options: {
+          ...(options.selection.options?.reasoningLevel
+            ? { reasoningLevel: options.selection.options.reasoningLevel }
+            : {}),
+        },
+      },
+      networkEventStartIndex,
+      parentUserMessageId: options.userMessageId,
+      querySource: "main_turn",
+      result: {
+        finishReason: result.stopReason ?? "end_turn",
+        usage: result.usage,
+      },
+      startedAt: turnStartedAt,
+      status: result.stopReason === "cancelled" ? "cancelled" : "completed",
+      toolCallCount: result.toolCallCount,
+      traceContext: options.traceContext,
+    });
+  }
   this.lastAssistantCompletedAtMs = Date.now();
   // 外部 turn 结束即收回本轮运行命令授权与本轮 Worker 派发授权。
   clearRuntimeIntentTurnGrants(this);
@@ -254,6 +389,7 @@ function createExternalTurnHost(
 ): {
   host: ExternalTurnHost;
   completeAssistantMessage: (update?: ExternalTurnAssistantMessageCompletion) => Promise<void>;
+  getAssistantMessageId: () => MessageId | undefined;
 } {
   const traceContext = options.traceContext;
   let assistantMessageId: MessageId | undefined;
@@ -412,6 +548,7 @@ function createExternalTurnHost(
       intentCommandRunAuthorized: isRuntimeIntentCommandRunAuthorized(runtime),
       intentApprovedDocPaths: getRuntimeIntentApprovedDocPaths(runtime),
       zcodeHostSafe: input.zcodeHostSafe === true,
+      ...(input.zcodeHostToolName ? { zcodeHostToolName: input.zcodeHostToolName } : {}),
       ...(input.childSessionId ? { runtimeScope: "subagent" as const } : {}),
     });
     if (ruleDecision?.decision === "ask") {
@@ -732,11 +869,65 @@ function createExternalTurnHost(
     traceContext,
     ...(options.abortSignal ? { abortSignal: options.abortSignal } : {}),
   });
+  const pluginDiscovery = createExternalTurnPluginDiscoveryHost(runtime, {
+    traceContext,
+    events: options.events,
+    abortSignal: options.abortSignal,
+    pluginDiscoveryUi: options.pluginDiscoveryUi,
+  });
+  const automation = createExternalTurnAutomationHost(runtime, {
+    traceContext,
+    events: options.events,
+    abortSignal: options.abortSignal,
+    selection: options.selection,
+    automationId: options.automationId,
+    isAutomationTurn: options.isAutomationTurn,
+  });
+  const sessionControl = createExternalTurnSessionControlHost(runtime, {
+    traceContext,
+    events: options.events,
+    abortSignal: options.abortSignal,
+  });
+  const topicResource = createExternalTurnTopicResourceHost(runtime, {
+    traceContext,
+    abortSignal: options.abortSignal,
+  });
+  // 工单 02：Antigravity zcode-host 的 zcode_cua_* 3 工具经此调用 Host CUA 门面，
+  // 与原生 Core CuaApps/CuaOverlay/CuaTask 共用同一 cuaPort 实现/权限；origin 归因由 Core 注入。
+  const cua = runtime.cuaPort
+    ? {
+        apps: (request: Parameters<NonNullable<typeof runtime.cuaPort>["apps"]>[0]) =>
+          runtime.cuaPort!.apps(request),
+        overlay: (command: Parameters<NonNullable<typeof runtime.cuaPort>["overlay"]>[0]) =>
+          runtime.cuaPort!.overlay(command),
+        task: (request: Parameters<NonNullable<typeof runtime.cuaPort>["task"]>[0]) =>
+          runtime.cuaPort!.task({
+            ...request,
+            origin: {
+              sessionId: String(runtime.sessionId),
+              ...(traceContext.turnId ? { turnId: String(traceContext.turnId) } : {}),
+              workspaceKey: runtime.workspaceRoot,
+              ...(request.origin?.childSessionId
+                ? { childSessionId: request.origin.childSessionId }
+                : {}),
+              ...(request.origin?.subagentRole
+                ? { subagentRole: request.origin.subagentRole }
+                : {}),
+            },
+          }),
+        isEnabled: () => runtime.config.cuaEnabled === true,
+      }
+    : undefined;
   const host: ExternalTurnHost = {
     beginAssistantMessageSegment,
     childSessions,
     completeAssistantMessage,
     docEdit,
+    pluginDiscovery,
+    automation,
+    ...(sessionControl ? { sessionControl } : {}),
+    ...(topicResource ? { topicResource } : {}),
+    ...(cua ? { cua } : {}),
     emitEvent,
     ensureAssistantMessage,
     listSessionEntries,
@@ -749,7 +940,11 @@ function createExternalTurnHost(
     upsertPart,
     workers,
   };
-  return { completeAssistantMessage, host };
+  return {
+    completeAssistantMessage,
+    getAssistantMessageId: () => assistantMessageId,
+    host,
+  };
 }
 
 function callPermissionBroker(

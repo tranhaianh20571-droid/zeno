@@ -62,6 +62,7 @@ export interface AntigravityPlainMcpSyncInput {
   readonly enabled?: boolean;
   readonly servers: Readonly<Record<string, McpServerConfig>>;
   readonly plugins?: readonly PluginMetadata[];
+  readonly workingDirectory?: string;
   readonly env?: Readonly<Record<string, string | undefined>>;
   readonly allowsWorkspaceServer?: (
     name: string,
@@ -143,7 +144,9 @@ export class AntigravityPlainMcpSync {
         continue;
       }
 
-      const resolvedConfig = resolveMcpServerVariables(rawConfig, env);
+      const owningPlugin = findOwningPlugin(name, input.plugins);
+      const pluginEnv = buildPluginTemplateEnv(env, owningPlugin, input.workingDirectory);
+      const resolvedConfig = resolveMcpServerVariables(rawConfig, pluginEnv, owningPlugin);
       const partition = normalizePartition(
         (await this.#hooks?.partitionUiPluginMcp?.({
           config: resolvedConfig,
@@ -319,9 +322,53 @@ function normalizePartition(result: AntigravityMcpPartitionResult): {
   return typeof result === "string" ? { route: result } : result;
 }
 
+function findOwningPlugin(
+  serverName: string,
+  plugins: readonly PluginMetadata[] | undefined,
+): PluginMetadata | undefined {
+  if (!plugins?.length || !serverName) return undefined;
+  return plugins.find(
+    (plugin) =>
+      plugin.enabled !== false &&
+      (plugin.mcpServerNames.includes(serverName) ||
+        serverName.startsWith(`plugin:${plugin.name}:`)),
+  );
+}
+
+function buildPluginTemplateEnv(
+  baseEnv: Readonly<Record<string, string | undefined>>,
+  plugin: PluginMetadata | undefined,
+  workingDirectory: string | undefined,
+): Readonly<Record<string, string | undefined>> {
+  const projectDir =
+    workingDirectory?.trim() || baseEnv.CLAUDE_PROJECT_DIR || baseEnv.ZCODE_PROJECT_DIR;
+  return {
+    ...baseEnv,
+    ...(projectDir
+      ? {
+          CLAUDE_PROJECT_DIR: baseEnv.CLAUDE_PROJECT_DIR ?? projectDir,
+          ZCODE_PROJECT_DIR: baseEnv.ZCODE_PROJECT_DIR ?? projectDir,
+        }
+      : {}),
+    ...(plugin?.rootPath
+      ? {
+          CLAUDE_PLUGIN_ROOT: plugin.rootPath,
+          ZCODE_PLUGIN_ROOT: plugin.rootPath,
+        }
+      : {}),
+    ...(plugin?.dataPath
+      ? {
+          CLAUDE_PLUGIN_DATA: plugin.dataPath,
+          ZCODE_PLUGIN_DATA: plugin.dataPath,
+        }
+      : {}),
+  };
+}
+
 function resolveMcpServerVariables(
   config: McpServerConfig,
   env: Readonly<Record<string, string | undefined>>,
+  plugin?: PluginMetadata,
 ): McpServerConfig {
   if (config.type === "stdio") {
     const lookup: Record<string, string | undefined> = {
@@ -330,17 +377,17 @@ function resolveMcpServerVariables(
     };
     return {
       ...config,
-      command: resolveTemplate(config.command, lookup, false),
+      command: resolveTemplate(config.command, lookup, false, plugin),
       ...(config.args
-        ? { args: config.args.map((arg) => resolveTemplate(arg, lookup, false)) }
+        ? { args: config.args.map((arg) => resolveTemplate(arg, lookup, false, plugin)) }
         : {}),
-      ...(config.cwd ? { cwd: resolveTemplate(config.cwd, lookup, false) } : {}),
+      ...(config.cwd ? { cwd: resolveTemplate(config.cwd, lookup, false, plugin) } : {}),
       ...(config.env
         ? {
             env: Object.fromEntries(
               Object.entries(config.env).map(([key, value]) => [
                 key,
-                resolveTemplate(value, lookup, true),
+                resolveTemplate(value, lookup, true, plugin),
               ]),
             ),
           }
@@ -350,13 +397,13 @@ function resolveMcpServerVariables(
   const lookup: Record<string, string | undefined> = { ...env };
   return {
     ...config,
-    url: resolveTemplate(config.url, lookup, false),
+    url: resolveTemplate(config.url, lookup, false, plugin),
     ...(config.headers
       ? {
           headers: Object.fromEntries(
             Object.entries(config.headers).map(([key, value]) => [
               key,
-              resolveTemplate(value, lookup, true),
+              resolveTemplate(value, lookup, true, plugin),
             ]),
           ),
         }
@@ -368,6 +415,7 @@ function resolveTemplate(
   value: string,
   env: Readonly<Record<string, string | undefined>>,
   allowSensitiveEnv: boolean,
+  plugin?: PluginMetadata,
 ): string {
   return value.replace(PLACEHOLDER_PATTERN, (match, rawName: string) => {
     const name = rawName.trim();
@@ -387,10 +435,18 @@ function resolveTemplate(
       default:
         break;
     }
+    if (name.startsWith("user_config.") && plugin) {
+      const key = name.slice("user_config.".length);
+      const option = plugin.userConfig?.[key];
+      if (!allowSensitiveEnv && option?.sensitive === true) return match;
+      const rawValue = plugin.configuredOptions?.[key] ?? option?.default;
+      if (rawValue === undefined || rawValue === null) return match;
+      return Array.isArray(rawValue) ? rawValue.join(",") : String(rawValue);
+    }
     if (name.startsWith("ZCODE_")) return env[name] ?? match;
     if (allowSensitiveEnv && ENV_VARIABLE_PATTERN.test(name)) return env[name] ?? match;
     // Non-sensitive fields must not expand arbitrary secret-like env values;
-    // only plugin path variables and explicit ZCODE_* variables are resolved.
+    // only plugin path variables, non-sensitive user_config, and explicit ZCODE_* variables are resolved.
     return match;
   });
 }

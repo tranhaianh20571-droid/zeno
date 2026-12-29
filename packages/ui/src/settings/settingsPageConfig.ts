@@ -20,6 +20,8 @@ import {
   Blocks,
   Globe2,
   Cable,
+  PenLine,
+  Sparkles,
   WandSparkles,
   HardDrive,
   Keyboard,
@@ -27,6 +29,7 @@ import {
   RefreshCw,
   User,
   Waypoints,
+  ImageIcon,
 } from "lucide-react";
 import { isSettingsSectionEnabled, type SettingsSectionId } from "@/lib/settingsNavigation.js";
 import type { Theme } from "@/useTheme.js";
@@ -81,6 +84,12 @@ const BASE_SETTINGS_SECTIONS: SettingsSectionDefinition[] = [
     icon: Package,
     titleId: "settings.modelProviderTitle",
     groupId: "basics",
+  },
+  {
+    id: "imageGeneration",
+    icon: ImageIcon,
+    titleId: "settings.imageGeneration.title",
+    groupId: "agentCapabilities",
   },
   // 个性化（用户自定义指令）是 Agent 能力组的第一项：编辑 ~/.zcode/AGENTS.md，
   // 对所有会话生效（spec：docs/ui/settings-personalization.md）。
@@ -165,6 +174,20 @@ const BASE_SETTINGS_SECTIONS: SettingsSectionDefinition[] = [
     titleId: "settings.computerUse.title",
     groupId: "basics",
   },
+  // 独立单屏画笔设置页（与 MiniSkydive 桌面控制完全解耦，仅发给当前 ZCode 对话）。
+  {
+    id: "screenInk",
+    icon: PenLine,
+    titleId: "settings.screenInk.title",
+    groupId: "basics",
+  },
+  // MiniSkydive 独立可选桌面伴侣扩展（按需安装，不与 CUA 共用槽位）。
+  {
+    id: "miniSkydive",
+    icon: Sparkles,
+    titleId: "miniSkydive.title",
+    groupId: "basics",
+  },
   // 远程设备放在电脑控制下方，保持浏览器与电脑控制两个本机操控入口相邻。
   {
     id: "remoteDevices",
@@ -239,7 +262,11 @@ const BASE_SETTINGS_SECTIONS: SettingsSectionDefinition[] = [
 // 兼容既有只读消费者：默认配置代表不带桌面平台能力的 Web 视图；
 // macOS/Windows/Linux 必须继续通过 createSettingsPageConfig 动态加入 Computer Use。
 export const SETTINGS_SECTIONS = BASE_SETTINGS_SECTIONS.filter(
-  (section) => section.id !== "computerUse" && isSettingsSectionEnabled(section.id),
+  (section) =>
+    section.id !== "computerUse" &&
+    section.id !== "screenInk" &&
+    section.id !== "miniSkydive" &&
+    isSettingsSectionEnabled(section.id),
 );
 
 export interface SettingsPageConfigOptions {
@@ -255,7 +282,12 @@ export function createSettingsPageConfig({
 }: SettingsPageConfigOptions = {}) {
   const showComputerUse = isDesktop || isMacDesktop || isWindowsDesktop;
   const settingsSections = BASE_SETTINGS_SECTIONS.filter((section) => {
-    if (section.id === "computerUse" && !showComputerUse) return false;
+    if (
+      (section.id === "computerUse" || section.id === "screenInk" || section.id === "miniSkydive") &&
+      !showComputerUse
+    ) {
+      return false;
+    }
     return isSettingsSectionEnabled(section.id);
   });
   const settingsSectionGroups = BASE_SETTINGS_SECTION_GROUPS.map((group) => ({
@@ -287,6 +319,8 @@ export type { SettingsSectionId };
 
 /** 依赖本机 Source Server 管理与设备连接的设置页，Web 与手机远控不显示。 */
 const DESKTOP_ONLY_SETTINGS_SECTIONS = new Set<SettingsSectionId>([
+  "screenInk",
+  "miniSkydive",
   "remoteDevices",
   "dataSync",
   "shares",

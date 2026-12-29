@@ -1,6 +1,10 @@
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { PluginLoadOutcome, PluginMetadata } from "@zcode/contracts";
-import { resolvePluginRuntimeFeatures } from "../src/app/plugin-runtime-features.js";
+import {
+  resolveAntigravityHostCapabilities,
+  resolvePluginRuntimeFeatures,
+} from "../src/app/plugin-runtime-features.js";
 import { resolveBuiltInNodeReplMcpServers } from "../src/app/built-in-node-repl.js";
 
 function plugin(id: string, enabled: boolean, rootPath = "/tmp/plugin"): PluginMetadata {
@@ -34,7 +38,7 @@ describe("resolvePluginRuntimeFeatures", () => {
       resolvePluginRuntimeFeatures(outcome([plugin("browser-use@zcode-plugins-official", true)])),
     ).toEqual({
       browserUse: true,
-      browserDocumentationRoot: "/tmp/plugin/docs",
+      browserDocumentationRoot: join("/tmp/plugin", "docs"),
     });
   });
 
@@ -62,7 +66,7 @@ describe("resolvePluginRuntimeFeatures", () => {
       enabledServers.node_repl?.type === "stdio"
         ? enabledServers.node_repl.args?.at(-1)
         : undefined,
-    ).toBe("/tmp/host/dist/mcp/server.js");
+    ).toBe(join("/tmp/host", "dist", "mcp", "server.js"));
     expect(enabledServers.browser_use).toBeUndefined();
   });
 
@@ -76,9 +80,9 @@ describe("resolvePluginRuntimeFeatures", () => {
     ).toEqual({});
   });
 
-  it("serves Computer Use without the Browser Use package", () => {
-    // 回归（2026-09-11）：宿主产物过去只从 browser-use 的 rootPath 取，browser-use 包缺失时
-    // 即便 CUA 启用也拿不到宿主。三个包独立后两个能力对称。
+  it("ignores the retired computer-use plugin and does not register node_repl without Browser Use", () => {
+    // 2026-12-27：旧官方 computer-use 插件退役，node_repl 只由 Browser Use 启用；
+    // 即使旧插件缓存仍被启用，也不再注入 ZCODE_CUA_PLUGIN_ROOT 或拉起宿主。
     const servers = resolveBuiltInNodeReplMcpServers({
       pluginOutcome: outcome([
         plugin("node-repl-host@zcode-plugins-official", true, "/tmp/host"),
@@ -86,20 +90,19 @@ describe("resolvePluginRuntimeFeatures", () => {
       ]),
       workingDirectory: "/workspace",
     });
-    expect(servers.node_repl).toMatchObject({
-      env: { ZCODE_CUA_PLUGIN_ROOT: "/tmp/cua-plugin" },
-      type: "stdio",
-    });
-    // browser-use 不在时不注入它的 root，宿主据此知道浏览器那半边不可用。
-    expect(
-      servers.node_repl?.type === "stdio" ? servers.node_repl.env?.ZCODE_PLUGIN_ROOT : undefined,
-    ).toBeUndefined();
+    expect(servers).toEqual({});
   });
 
-  it("enables the CUA SDK without registering core node_repl tools", () => {
+  it("ignores the retired computer-use plugin in runtime features and Antigravity capabilities", () => {
     expect(
       resolvePluginRuntimeFeatures(outcome([plugin("computer-use@zcode-plugins-official", true)])),
-    ).toEqual({ computerUse: true });
+    ).toEqual({});
+    // 旧 CUA 直通退役：即使旧插件被启用，也不再产出 cuaPluginEnabled/cuaMcpServer。
+    expect(
+      resolveAntigravityHostCapabilities({
+        runtimeFeatures: { browserUse: true },
+      }),
+    ).toEqual({ browserPluginEnabled: true });
   });
 
   // 回归：browser-use 关闭后 node_repl 仍然被注册，宿主照样拉起 stdio 子进程，
@@ -119,7 +122,7 @@ describe("resolvePluginRuntimeFeatures", () => {
     ).toEqual({});
   });
 
-  it("keeps the shared host and CUA runtime roots separate", () => {
+  it("does not register node_repl when Browser Use is disabled even if the retired CUA plugin is enabled", () => {
     const servers = resolveBuiltInNodeReplMcpServers({
       pluginOutcome: outcome([
         plugin("node-repl-host@zcode-plugins-official", true, "/tmp/host"),
@@ -128,14 +131,24 @@ describe("resolvePluginRuntimeFeatures", () => {
       ]),
       workingDirectory: "/workspace",
     });
+    expect(servers).toEqual({});
+  });
 
-    // browser-use 已停用：只注入 CUA 的 root，两个领域各自独立。
+  it("injects only the Browser Use root when both Browser Use and the retired CUA plugin are enabled", () => {
+    const servers = resolveBuiltInNodeReplMcpServers({
+      pluginOutcome: outcome([
+        plugin("node-repl-host@zcode-plugins-official", true, "/tmp/host"),
+        plugin("browser-use@zcode-plugins-official", true, "/tmp/browser-plugin"),
+        plugin("computer-use@zcode-plugins-official", true, "/tmp/cua-plugin"),
+      ]),
+      workingDirectory: "/workspace",
+    });
     expect(servers.node_repl).toMatchObject({
-      env: { ZCODE_CUA_PLUGIN_ROOT: "/tmp/cua-plugin" },
+      env: { ZCODE_PLUGIN_ROOT: "/tmp/browser-plugin" },
       type: "stdio",
     });
     expect(
-      servers.node_repl?.type === "stdio" ? servers.node_repl.env?.ZCODE_PLUGIN_ROOT : undefined,
+      servers.node_repl?.type === "stdio" ? servers.node_repl.env?.ZCODE_CUA_PLUGIN_ROOT : undefined,
     ).toBeUndefined();
   });
 

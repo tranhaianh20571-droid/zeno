@@ -11,7 +11,7 @@ import {
 } from "../subagent/definitions.js";
 import { DEFAULT_ZCODE_MODEL_CONTEXT_BUDGET_STRATEGY, resolveExecutionState } from "@zcode/shared";
 import type { BackgroundBashOutputResult } from "@zcode/shared";
-import type { ModelRequestSessionFeature, EntryDeciderWorkerSnapshot } from "@zcode/contracts";
+import type { ModelRequestSessionFeature, RunningWorkerSnapshot } from "@zcode/contracts";
 import {
   createDenyPermissionBroker,
   createRootTraceContext,
@@ -200,8 +200,14 @@ export class AgentRuntime {
   private readReplyLanguage?: AgentRuntimeDeps["readReplyLanguage"];
   private readWorkerToolCancellationEnabled?: AgentRuntimeDeps["readWorkerToolCancellationEnabled"];
   private browserControlPort?: AgentRuntimeDeps["browserControlPort"];
+  private cuaPort?: AgentRuntimeDeps["cuaPort"];
   private genUiInspectPort?: AgentRuntimeDeps["genUiInspectPort"];
+  private imageGenerationPort?: AgentRuntimeDeps["imageGenerationPort"];
   private workerWorktreePort?: AgentRuntimeDeps["workerWorktreePort"];
+  private automationPort?: AgentRuntimeDeps["automationPort"];
+  private pluginDiscoveryPort?: AgentRuntimeDeps["pluginDiscoveryPort"];
+  private topicResourcePort?: AgentRuntimeDeps["topicResourcePort"];
+  private sessionControlBinding?: AgentRuntimeDeps["sessionControl"];
   /** 模型请求准入端口；随每次模型请求进调用上下文。 */
   private modelRequestAdmission?: AgentRuntimeDeps["modelRequestAdmission"];
   private externalTurnExecutor?: AgentRuntimeDeps["externalTurnExecutor"];
@@ -374,8 +380,14 @@ export class AgentRuntime {
     this.readReplyLanguage = deps.readReplyLanguage;
     this.readWorkerToolCancellationEnabled = deps.readWorkerToolCancellationEnabled;
     this.browserControlPort = deps.browserControlPort;
+    this.cuaPort = deps.cuaPort;
     this.genUiInspectPort = deps.genUiInspectPort;
+    this.imageGenerationPort = deps.imageGenerationPort;
     this.workerWorktreePort = deps.workerWorktreePort;
+    this.automationPort = deps.automationPort;
+    this.pluginDiscoveryPort = deps.pluginDiscoveryPort;
+    this.topicResourcePort = deps.topicResourcePort;
+    this.sessionControlBinding = deps.sessionControl;
     this.modelRequestAdmission = deps.modelRequestAdmission;
     this.externalTurnExecutor = deps.externalTurnExecutor;
     configureOffPeakRuntime(
@@ -989,10 +1001,10 @@ export interface AgentRuntime {
    */
   steerWorker(input: SteerWorkerInput): Promise<SubagentSteerWorkerResult>;
   /**
-   * Ticket 05 Pass 5A-2：只读投影当前 runtime 登记表中属于本会话的运行中 local_agent Worker。
-   * 入口门控与 decider 目标复核共用此单一事实，不另建 Worker 列表缓存。
+   * 只读投影当前 runtime 登记表中属于本会话的运行中 local_agent Worker。
+   * 确定性显式路由（selectedWorkerId / @mention → 运行中 Worker）共用此单一事实，不另建 Worker 列表缓存。
    */
-  listRunningWorkerSnapshots(): EntryDeciderWorkerSnapshot[];
+  listRunningWorkerSnapshots(): RunningWorkerSnapshot[];
   cancelRunningRuntimeBackgroundTasks(input: {
     reason: "subagent_cancelled" | "session_closed";
     traceContext?: TraceContext;
@@ -1056,6 +1068,10 @@ export interface AgentRuntime {
     input: WorkspaceGenerateTextInput,
     options?: { abortSignal?: AbortSignal; traceContext?: TraceContext },
   ): Promise<WorkspaceGenerateTextResult>;
+  generateCuaModel(
+    input: import("./methods/cua-model.js").GenerateCuaModelInput,
+    options?: { abortSignal?: AbortSignal; traceContext?: TraceContext },
+  ): Promise<import("./methods/cua-model.js").GenerateCuaModelResult>;
   testModelConnectivity(
     input: ModelConnectivityTestInput,
     options?: { abortSignal?: AbortSignal; traceContext?: TraceContext },

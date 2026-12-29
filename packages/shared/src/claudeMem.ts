@@ -14,6 +14,8 @@ export const CLAUDE_MEM_SETTINGS_FILENAME = "settings.json";
 export const CLAUDE_MEM_DATABASE_FILENAME = "claude-mem.db";
 export const CLAUDE_MEM_WORKER_PID_FILENAME = "worker.pid";
 export const CLAUDE_MEM_WORKER_PORT_FILENAME = "worker.port";
+export const CLAUDE_MEM_WORKER_URL_ENV_KEY = "CLAUDE_MEM_WORKER_URL";
+export const CLAUDE_MEM_WORKER_TOKEN_ENV_KEY = "CLAUDE_MEM_WORKER_TOKEN";
 export const CLAUDE_MEM_DEFAULT_WORKER_PORT = 37877;
 export const CLAUDE_MEM_MIN_SAFE_BUN_VERSION_WINDOWS = "1.4.5";
 export const CLAUDE_MEM_MIN_VERSION = "17.5.0";
@@ -133,6 +135,68 @@ export function isWindowsBunLeakVersion(bunVersion: string | undefined, platform
 
 export type ClaudeMemViewState = "unconfigured" | "ready" | "degraded";
 
+export type ClaudeMemMeaningSearchState =
+  | "off"
+  | "standby"
+  | "installing"
+  | "loading"
+  | "ready"
+  | "unavailable";
+
+export interface ClaudeMemMeaningSearchStatus {
+  readonly state: ClaudeMemMeaningSearchState;
+  readonly indexed: number;
+  readonly total: number;
+  readonly model?: string | null;
+  readonly reason?: string;
+}
+
+const VALID_CLAUDE_MEM_MEANING_SEARCH_STATES = new Set<ClaudeMemMeaningSearchState>([
+  "off",
+  "standby",
+  "installing",
+  "loading",
+  "ready",
+  "unavailable",
+]);
+
+/** 归一化 Worker `/api/search/status` 与 `/api/search/backfill` 返回的本地语义索引状态。 */
+export function normalizeClaudeMemMeaningSearchStatus(
+  value: unknown,
+): ClaudeMemMeaningSearchStatus | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const record = value as Record<string, unknown>;
+  const rawState = typeof record.state === "string" ? record.state.trim().toLowerCase() : "";
+  if (!VALID_CLAUDE_MEM_MEANING_SEARCH_STATES.has(rawState as ClaudeMemMeaningSearchState)) {
+    return undefined;
+  }
+  const indexed =
+    typeof record.indexed === "number" && Number.isFinite(record.indexed)
+      ? Math.max(0, Math.floor(record.indexed))
+      : 0;
+  const total =
+    typeof record.total === "number" && Number.isFinite(record.total)
+      ? Math.max(0, Math.floor(record.total))
+      : 0;
+  const model =
+    record.model === null
+      ? null
+      : typeof record.model === "string" && record.model.trim().length > 0
+        ? record.model.trim()
+        : undefined;
+  const reason =
+    typeof record.reason === "string" && record.reason.trim().length > 0
+      ? record.reason.trim()
+      : undefined;
+  return {
+    state: rawState as ClaudeMemMeaningSearchState,
+    indexed,
+    total,
+    ...(model !== undefined ? { model } : {}),
+    ...(reason ? { reason } : {}),
+  };
+}
+
 export interface ClaudeMemStatus {
   readonly bunInstalled: boolean;
   readonly pluginInstalled: boolean;
@@ -153,6 +217,8 @@ export interface ClaudeMemStatus {
   readonly observerModelLabel?: string;
   readonly apiBaseUrl?: string;
   readonly searchByMeaning?: boolean;
+  readonly semanticInjectEnabled?: boolean;
+  readonly meaningSearch?: ClaudeMemMeaningSearchStatus;
   readonly redactEnabled?: boolean;
   readonly rulesInjectMode?: ClaudeMemRulesInjectMode;
   readonly autoUpdateEnabled?: boolean;
@@ -212,7 +278,8 @@ export type ClaudeMemDiagnosticCheckId =
   | "config"
   | "worker"
   | "storage_roundtrip"
-  | "observer_model";
+  | "observer_model"
+  | "semantic_index";
 
 export interface ClaudeMemDiagnosticCheck {
   readonly id: ClaudeMemDiagnosticCheckId;
@@ -313,6 +380,7 @@ export interface ClaudeMemSettingsFile {
   readonly observerModelId?: string;
   readonly observerModelLabel?: string;
   readonly searchByMeaning?: boolean;
+  readonly semanticInjectEnabled?: boolean;
   readonly redactEnabled?: boolean;
   readonly rulesInjectMode?: ClaudeMemRulesInjectMode;
   readonly autoUpdateEnabled?: boolean;
@@ -335,6 +403,7 @@ export interface ClaudeMemInstallInput {
   readonly providerId: string;
   readonly modelId: string;
   readonly searchByMeaning?: boolean;
+  readonly semanticInjectEnabled?: boolean;
   readonly redactEnabled?: boolean;
   readonly rulesInjectMode?: ClaudeMemRulesInjectMode;
   readonly autoUpdateEnabled?: boolean;
@@ -354,6 +423,7 @@ export interface ClaudeMemSettingsPatch {
   readonly providerId?: string;
   readonly modelId?: string;
   readonly searchByMeaning?: boolean;
+  readonly semanticInjectEnabled?: boolean;
   readonly redactEnabled?: boolean;
   readonly rulesInjectMode?: ClaudeMemRulesInjectMode;
   readonly autoUpdateEnabled?: boolean;

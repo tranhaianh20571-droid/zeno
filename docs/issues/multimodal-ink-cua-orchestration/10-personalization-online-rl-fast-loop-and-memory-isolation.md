@@ -1,6 +1,8 @@
 # 10 — 个性化学习总开关：本地 `$Q` + 衰减 Bandit 快环、三档删除信任与记忆单一所有者隔离
 
-Status: ready-for-agent
+Status: wontfix
+
+> **Superseded (2026-12-27)**：经产品场景收口，旁注文字标签 + 语音指挥已消除孤立符号歧义，三层 Online RL 快环裁减为可选纯文本「画笔图例约定」，见 [docs/specs/cua-driver-and-single-screen-ink.md](../../specs/cua-driver-and-single-screen-ink.md) §2.3。
 
 ## Parent
 

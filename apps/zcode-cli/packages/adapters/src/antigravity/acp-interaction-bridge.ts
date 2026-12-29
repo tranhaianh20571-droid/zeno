@@ -28,6 +28,11 @@ export interface AntigravityAcpInteractionBridgeOptions {
   readonly platform?: NodeJS.Platform | string;
   /** 按 toolCallId 读取同一调用此前 tool_call / tool_call_update 的 rawInput（补 rawInput 未带 toolSummary 的窗口）。 */
   readonly resolveToolCallRawInput?: (toolCallId: string) => Record<string, unknown> | undefined;
+  /** 工单 02：把解析到的原生子代理归因回传给执行器，写入 CuaTask.origin。 */
+  readonly onChildAttribution?: (attribution: {
+    readonly childSessionId?: string;
+    readonly subagentRole?: string;
+  }) => void;
 }
 
 /**
@@ -125,6 +130,9 @@ export function createAntigravityAcpInteractionBridge(
       `Antigravity tool ${toolName} requires approval`;
     const riskLevel = riskLevelForKind(kind);
     const attribution = resolveChildAttribution(record, toolCall, options.resolveChildAttribution);
+    if (attribution.childSessionId || attribution.subagentRole) {
+      options.onChildAttribution?.(attribution);
+    }
     const zcodeHostPermission = classifyAntigravityZcodeHostPermission(
       record,
       options.zcodeHostTools,
@@ -292,6 +300,9 @@ async function resolvePermissionChoice(input: {
     toolCallId: input.toolCallId,
     toolName: input.toolName,
     zcodeHostSafe: input.zcodeHostPermission.verified && input.zcodeHostPermission.safe,
+    ...(input.zcodeHostPermission.verified && input.zcodeHostPermission.toolName
+      ? { zcodeHostToolName: input.zcodeHostPermission.toolName }
+      : {}),
   });
   if (decision.decision === "allow" || decision.decision === "modify") {
     // 一律回传 allow_once（绝不回传 allow_always，并拒绝持久规则更新）。

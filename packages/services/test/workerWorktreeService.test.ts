@@ -7,6 +7,14 @@ import {
   createWorkerWorktreeHostService,
 } from "../src/managed-worktree-tasks/index.js";
 import { createWorkerWorktreeGitOps } from "../src/git/managed-worktree/index.js";
+import {
+  appSettingsSchema,
+  workerWorktreeAcquireParamsSchema,
+  workerWorktreeDiscardParamsSchema,
+  workerWorktreeInspectParamsSchema,
+  workerWorktreeMergeParamsSchema,
+} from "@zcode/shared";
+import { managedWorktreeDirectoryName } from "@zcode/shared/managed-worktree";
 import { createGitCommandProvider } from "../src/git/providers/gitCommandProvider.js";
 
 const tempDirs: string[] = [];
@@ -780,6 +788,157 @@ describe("Worker worktree Host service（真实临时 Git 仓库）", () => {
     expect(["staged-overlap", "dirty-overlap"]).toContain(rejected.code);
     expect(git(repo, ["rev-parse", "HEAD"]).trim()).toBe(headBefore);
     expect(git(repo, ["diff", "--cached"]).trim()).toBe(stagedBefore);
+  }, 120_000);
+
+  it("协议 schema 兼容 sessionWorkspaceRoutingEnabled 且旧 settings.json 残留开关静默忽略", () => {
+    const workspace = { workspacePath: "/tmp/project", workspaceKey: "/tmp/project" };
+    expect(
+      workerWorktreeAcquireParamsSchema.safeParse({
+        sessionId: "sess_1",
+        agentId: "agent_1",
+        executionId: "exec_1",
+        cwd: "/tmp/wt",
+        workspace,
+      }).success,
+    ).toBe(true);
+    expect(
+      workerWorktreeInspectParamsSchema.safeParse({
+        sessionId: "sess_1",
+        agentId: "agent_1",
+        executionId: "exec_1",
+        workspace,
+      }).success,
+    ).toBe(true);
+    expect(
+      workerWorktreeMergeParamsSchema.safeParse({
+        sessionId: "sess_1",
+        agentId: "agent_1",
+        executionId: "exec_1",
+        operationId: "op_1",
+        workspace,
+      }).success,
+    ).toBe(true);
+    expect(
+      workerWorktreeDiscardParamsSchema.safeParse({
+        sessionId: "sess_1",
+        agentId: "agent_1",
+        executionId: "exec_1",
+        workspace,
+      }).success,
+    ).toBe(true);
+
+    const parsed = appSettingsSchema.parse({ workerDefaultWorktreeIsolation: true });
+    expect("workerDefaultWorktreeIsolation" in parsed).toBe(false);
+  });
+
+  it("任务级 worktree 嵌套派发：基线与合入绑定 feat/a、主仓库零改动、父目录 pinned、跨 checkoutRoot 不串用 batchBaselines、越权 cwd fail-closed", async () => {
+    const repo = await makeRepo();
+    git(repo, ["branch", "-M", "main"]);
+    const otherRepo = await makeRepo();
+    const dataBaseDir = await makeTempDir("zcode-worker-wt-nested-data-");
+    const taskWtParent = join(dataBaseDir, ".zcode", "worktrees", "ab12");
+    const taskWtA = join(taskWtParent, managedWorktreeDirectoryName(repo));
+    await mkdir(taskWtParent, { recursive: true });
+    git(repo, ["worktree", "add", "-b", "feat/a", taskWtA]);
+    await writeFile(join(taskWtA, "feat-a-base.txt"), "from feat/a commit\n");
+    git(taskWtA, ["add", "feat-a-base.txt"]);
+    git(taskWtA, ["commit", "-q", "-m", "feat a commit"]);
+    // 任务级 worktree A 上有未提交改动；主仓库 main 保持干净且不含 feat-a 文件。
+    await writeFile(join(taskWtA, "a-dirty.txt"), "dirty on task worktree A\n");
+    await writeFile(join(repo, "main-dirty.txt"), "dirty on main repo\n");
+
+    const ops = createWorkerWorktreeGitOps({
+      commandProvider: createGitCommandProvider(),
+      dataBaseDir: () => dataBaseDir,
+    });
+    const service = createWorkerWorktreeHostService({
+      git: ops,
+      dataBaseDir: () => dataBaseDir,
+    });
+
+    // 同一 batchId 先从 main 采集一次，再从 taskWtA 采集，不能串用 batchBaselines。
+    const mainWorker = await service.acquire({
+      workspaceKey: repo,
+      workspacePath: repo,
+      sessionId: "sess_main",
+      agentId: "agent_main",
+      executionId: "exec_main",
+      batchId: "shared_batch",
+    });
+    expect(mainWorker.ok).toBe(true);
+    if (!mainWorker.ok) return;
+    expect(await statOrNull(join(mainWorker.worktreeRoot, "main-dirty.txt"))).not.toBeNull();
+    expect(await statOrNull(join(mainWorker.worktreeRoot, "feat-a-base.txt"))).toBeNull();
+
+    const childA = await service.acquire({
+      workspaceKey: repo,
+      workspacePath: repo,
+      cwd: taskWtA,
+      sessionId: "sess_wt_a",
+      agentId: "agent_child_a",
+      executionId: "exec_child_a",
+      batchId: "shared_batch",
+    });
+    expect(childA.ok).toBe(true);
+    if (!childA.ok) return;
+    expect(childA.baselineHead).toBe(git(taskWtA, ["rev-parse", "HEAD"]).trim());
+    // Windows 下 git autocrlf 会将检出文件转换为 CRLF，对比内容时统一换行符。
+    expect(
+      (await readFile(join(childA.worktreeRoot, "feat-a-base.txt"), "utf8")).replace(/\r\n/gu, "\n"),
+    ).toBe("from feat/a commit\n");
+    expect(
+      (await readFile(join(childA.worktreeRoot, "a-dirty.txt"), "utf8")).replace(/\r\n/gu, "\n"),
+    ).toBe("dirty on task worktree A\n");
+    expect(await statOrNull(join(childA.worktreeRoot, "main-dirty.txt"))).toBeNull();
+    // 子 Worker active 期间，父任务级 worktree A 必须被 pin 住；重启 hydrate 后仍保持 pinned。
+    expect(service.isWorktreePinned(taskWtA)).toBe(true);
+    const restarted = createWorkerWorktreeHostService({
+      git: ops,
+      dataBaseDir: () => dataBaseDir,
+    });
+    await restarted.hydrate();
+    expect(restarted.isWorktreePinned(taskWtA)).toBe(true);
+
+    // 越权 cwd（无关仓库 / 伪造受管目录）必须 fail-closed 拒绝，零目录创建。
+    const warmBefore = service.listWarmSlots().length;
+    const rejectedOther = await service.acquire({
+      workspaceKey: repo,
+      workspacePath: repo,
+      cwd: otherRepo,
+      sessionId: "sess_evil",
+      agentId: "agent_evil_1",
+      executionId: "exec_evil_1",
+    });
+    expect(rejectedOther).toMatchObject({ ok: false, code: "invalid-cwd" });
+
+    const spoofDir = join(dataBaseDir, ".zcode", "worktrees", "cd34", "spoof");
+    await mkdir(spoofDir, { recursive: true });
+    const rejectedSpoof = await service.acquire({
+      workspaceKey: repo,
+      workspacePath: repo,
+      cwd: spoofDir,
+      sessionId: "sess_evil",
+      agentId: "agent_evil_2",
+      executionId: "exec_evil_2",
+    });
+    expect(rejectedSpoof).toMatchObject({ ok: false, code: "invalid-cwd" });
+    expect(service.listWarmSlots().length).toBe(warmBefore);
+
+    // 子 Worker 改动后合入：必须精准落回 taskWtA，main 仓库零改动，合入后父目录取消 pinned。
+    await writeFile(join(childA.worktreeRoot, "nested-output.txt"), "merged into feat/a\n");
+    const mergedA = await service.merge({
+      sessionId: "sess_wt_a",
+      agentId: "agent_child_a",
+      executionId: "exec_child_a",
+      operationId: "op_nested_a",
+    });
+    expect(mergedA).toMatchObject({
+      status: "merged",
+      appliedFiles: ["nested-output.txt"],
+    });
+    expect(await readFile(join(taskWtA, "nested-output.txt"), "utf8")).toBe("merged into feat/a\n");
+    expect(await statOrNull(join(repo, "nested-output.txt"))).toBeNull();
+    expect(service.isWorktreePinned(taskWtA)).toBe(false);
   }, 120_000);
 });
 

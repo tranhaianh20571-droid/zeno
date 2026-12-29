@@ -87,6 +87,7 @@ export function filterClaudeMemModelOptions(
 
 export interface ClaudeMemDrawerToggles {
   readonly searchByMeaning: boolean;
+  readonly semanticInjectEnabled: boolean;
   readonly redactEnabled: boolean;
   readonly rulesInjectMode: ClaudeMemRulesInjectMode;
   readonly autoUpdateEnabled: boolean;
@@ -99,6 +100,7 @@ export function resolveClaudeMemDrawerToggles(
   return {
     // 新版 claude-mem 内置本地多语言语义检索与 Zeno 托管自动更新均默认开启，仅在显式关闭时为 false。
     searchByMeaning: status?.searchByMeaning !== false,
+    semanticInjectEnabled: status?.semanticInjectEnabled === true,
     redactEnabled: status?.redactEnabled === true,
     rulesInjectMode: status?.rulesInjectMode === "smart" ? "smart" : "file",
     autoUpdateEnabled: status?.autoUpdateEnabled !== false,
@@ -108,6 +110,10 @@ export function resolveClaudeMemDrawerToggles(
 
 export function buildClaudeMemSearchByMeaningPatch(enabled: boolean): ClaudeMemSettingsPatch {
   return { searchByMeaning: enabled };
+}
+
+export function buildClaudeMemSemanticInjectPatch(enabled: boolean): ClaudeMemSettingsPatch {
+  return { semanticInjectEnabled: enabled };
 }
 
 export function buildClaudeMemAutoUpdatePatch(enabled: boolean): ClaudeMemSettingsPatch {
@@ -132,6 +138,7 @@ export function resolveClaudeMemDashboardUrl(workerPort?: number | null): string
 
 export type ClaudeMemDrawerToggleKind =
   | "searchByMeaning"
+  | "semanticInjectEnabled"
   | "redactEnabled"
   | "rulesInjectMode"
   | "autoUpdateEnabled"
@@ -142,6 +149,7 @@ export function buildClaudeMemDrawerTogglePatch(
   enabled: boolean,
 ): ClaudeMemSettingsPatch {
   if (kind === "searchByMeaning") return buildClaudeMemSearchByMeaningPatch(enabled);
+  if (kind === "semanticInjectEnabled") return buildClaudeMemSemanticInjectPatch(enabled);
   if (kind === "autoUpdateEnabled") return buildClaudeMemAutoUpdatePatch(enabled);
   if (kind === "toolUsesSearchEnabled") return buildClaudeMemToolUsesSearchPatch(enabled);
   if (kind === "redactEnabled") return buildClaudeMemRedactPatch(enabled);

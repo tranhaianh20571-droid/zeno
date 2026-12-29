@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type ChangeEvent } from "react";
 import { Loader2 } from "lucide-react";
 import type {
+  ClaudeMemMeaningSearchStatus,
   ClaudeMemProjectSummary,
   ClaudeMemRulesInjectMode,
   ClaudeMemSettingsPatch,
@@ -10,8 +11,11 @@ import {
   TID_CLAUDE_MEM_CHECK_PLUGIN_UPDATE,
   TID_CLAUDE_MEM_CLEAR_PROJECT,
   TID_CLAUDE_MEM_MAX_PER_PROJECT_SELECT,
+  TID_CLAUDE_MEM_MEANING_SEARCH_STATUS,
+  TID_CLAUDE_MEM_PREPARE_SEMANTIC_INDEX,
   TID_CLAUDE_MEM_PRUNE_STORAGE,
   TID_CLAUDE_MEM_RETENTION_DAYS_SELECT,
+  TID_CLAUDE_MEM_SEMANTIC_INJECT_SWITCH,
   TID_CLAUDE_MEM_SETTINGS_DRAWER,
   TID_CLAUDE_MEM_TOOL_USES_RETENTION_SELECT,
   TID_CLAUDE_MEM_TOOL_USES_SEARCH_SWITCH,
@@ -45,6 +49,9 @@ export interface ClaudeMemSettingsDrawerProps {
   readonly modelOptions: readonly ClaudeMemModelOption[];
   readonly drawerModelValue: string;
   readonly searchByMeaning: boolean;
+  readonly semanticInjectEnabled?: boolean;
+  readonly meaningSearch?: ClaudeMemMeaningSearchStatus;
+  readonly preparingSemanticIndex?: boolean;
   readonly redactEnabled: boolean;
   readonly rulesInjectMode: ClaudeMemRulesInjectMode;
   readonly autoUpdateEnabled: boolean;
@@ -65,6 +72,9 @@ export interface ClaudeMemSettingsDrawerProps {
   readonly onModelChange: (event: ChangeEvent<HTMLSelectElement>) => void;
   readonly onSaveModel: () => void;
   readonly onToggleSearchByMeaning: (enabled: boolean) => void;
+  readonly onToggleSemanticInject?: (enabled: boolean) => void;
+  readonly onPrepareSemanticIndex?: () => void;
+  readonly onRefreshStatus?: () => Promise<void> | void;
   readonly onToggleRedact: (enabled: boolean) => void;
   readonly onToggleRulesInject: (enabled: boolean) => void;
   readonly onToggleAutoUpdate?: (enabled: boolean) => void;
@@ -91,6 +101,9 @@ export function ClaudeMemSettingsDrawer({
   modelOptions,
   drawerModelValue,
   searchByMeaning,
+  semanticInjectEnabled = false,
+  meaningSearch,
+  preparingSemanticIndex,
   redactEnabled,
   rulesInjectMode,
   autoUpdateEnabled,
@@ -111,6 +124,9 @@ export function ClaudeMemSettingsDrawer({
   onModelChange,
   onSaveModel,
   onToggleSearchByMeaning,
+  onToggleSemanticInject,
+  onPrepareSemanticIndex,
+  onRefreshStatus,
   onToggleRedact,
   onToggleRulesInject,
   onToggleAutoUpdate,
@@ -133,6 +149,16 @@ export function ClaudeMemSettingsDrawer({
     [modelOptions],
   );
   const rulesInjectEnabled = rulesInjectMode === "smart";
+  const meaningSearchBusy =
+    searchByMeaning &&
+    (meaningSearch?.state === "installing" || meaningSearch?.state === "loading");
+  useEffect(() => {
+    if (!meaningSearchBusy || !onRefreshStatus) return;
+    const timer = setInterval(() => {
+      void onRefreshStatus();
+    }, 3_000);
+    return () => clearInterval(timer);
+  }, [meaningSearchBusy, onRefreshStatus]);
   const projectList = useMemo(() => projects ?? [], [projects]);
   const [pendingUninstall, setPendingUninstall] = useState<{
     readonly deleteData: boolean;
@@ -221,26 +247,112 @@ export function ClaudeMemSettingsDrawer({
           </Button>
         </div>
       </div>
-      <div className="flex items-center justify-between gap-3">
-        <div className="min-w-0">
-          <div className="text-ui-base font-medium text-foreground">
-            {intl.formatMessage({ id: "settings.memory.claudeMem.drawer.searchByMeaning" })}
+      <div className="space-y-1.5">
+        <div className="flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <div className="text-ui-base font-medium text-foreground">
+              {intl.formatMessage({ id: "settings.memory.claudeMem.drawer.searchByMeaning" })}
+            </div>
+            <div className="text-ui-sm text-foreground-subtle">
+              {intl.formatMessage({
+                id: "settings.memory.claudeMem.drawer.searchByMeaningDescription",
+              })}
+            </div>
           </div>
-          <div className="text-ui-sm text-foreground-subtle">
-            {intl.formatMessage({
-              id: "settings.memory.claudeMem.drawer.searchByMeaningDescription",
+          <Switch
+            aria-label={intl.formatMessage({
+              id: "settings.memory.claudeMem.drawer.searchByMeaning",
             })}
-          </div>
+            checked={searchByMeaning}
+            disabled={readOnly}
+            onCheckedChange={onToggleSearchByMeaning}
+            data-testid="claude-mem-search-by-meaning-switch"
+          />
         </div>
-        <Switch
-          aria-label={intl.formatMessage({
-            id: "settings.memory.claudeMem.drawer.searchByMeaning",
-          })}
-          checked={searchByMeaning}
-          disabled={readOnly}
-          onCheckedChange={onToggleSearchByMeaning}
-          data-testid="claude-mem-search-by-meaning-switch"
-        />
+        {searchByMeaning && meaningSearch && meaningSearch.state !== "off" ? (
+          <div
+            data-testid={TID_CLAUDE_MEM_MEANING_SEARCH_STATUS}
+            data-state={meaningSearch.state}
+            className="flex min-w-0 flex-wrap items-center justify-between gap-2 text-ui-xs text-foreground-subtle"
+          >
+            <div className="flex min-w-0 items-center gap-1.5">
+              {meaningSearch.state === "installing" || meaningSearch.state === "loading" ? (
+                <Loader2 className="size-3 shrink-0 animate-spin text-foreground-subtle" aria-hidden="true" />
+              ) : (
+                <span
+                  className={
+                    meaningSearch.state === "ready"
+                      ? "size-1.5 shrink-0 rounded-full bg-success"
+                      : meaningSearch.state === "unavailable"
+                        ? "size-1.5 shrink-0 rounded-full bg-destructive"
+                        : "size-1.5 shrink-0 rounded-full bg-warning"
+                  }
+                  aria-hidden="true"
+                />
+              )}
+              <span
+                className={
+                  meaningSearch.state === "unavailable"
+                    ? "min-w-0 break-words text-destructive"
+                    : "min-w-0 break-words"
+                }
+              >
+                {meaningSearch.state === "ready"
+                  ? intl.formatMessage(
+                      { id: "settings.memory.claudeMem.drawer.meaningSearch.ready" },
+                      { indexed: meaningSearch.indexed, total: meaningSearch.total },
+                    )
+                  : meaningSearch.state === "installing" || meaningSearch.state === "loading"
+                    ? intl.formatMessage(
+                        { id: "settings.memory.claudeMem.drawer.meaningSearch.preparing" },
+                        { indexed: meaningSearch.indexed, total: meaningSearch.total },
+                      )
+                    : meaningSearch.state === "standby"
+                      ? intl.formatMessage(
+                          { id: "settings.memory.claudeMem.drawer.meaningSearch.standby" },
+                          { indexed: meaningSearch.indexed, total: meaningSearch.total },
+                        )
+                      : meaningSearch.reason
+                        ? intl.formatMessage(
+                            {
+                              id: "settings.memory.claudeMem.drawer.meaningSearch.unavailableWithReason",
+                            },
+                            { reason: meaningSearch.reason },
+                          )
+                        : intl.formatMessage({
+                            id: "settings.memory.claudeMem.drawer.meaningSearch.unavailable",
+                          })}
+              </span>
+            </div>
+            {(meaningSearch.state === "standby" || meaningSearch.state === "unavailable") &&
+            onPrepareSemanticIndex ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={readOnly || preparingSemanticIndex}
+                data-testid={TID_CLAUDE_MEM_PREPARE_SEMANTIC_INDEX}
+                onClick={onPrepareSemanticIndex}
+              >
+                {preparingSemanticIndex ? (
+                  <>
+                    <Loader2 className="mr-1.5 size-3 animate-spin" aria-hidden="true" />
+                    {intl.formatMessage({
+                      id: "settings.memory.claudeMem.drawer.meaningSearch.preparingAction",
+                    })}
+                  </>
+                ) : (
+                  intl.formatMessage({
+                    id:
+                      meaningSearch.state === "unavailable"
+                        ? "settings.memory.claudeMem.drawer.meaningSearch.retryAction"
+                        : "settings.memory.claudeMem.drawer.meaningSearch.prepareAction",
+                  })
+                )}
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
       </div>
       <div className="flex items-center justify-between gap-3">
         <div className="min-w-0">
@@ -275,6 +387,27 @@ export function ClaudeMemSettingsDrawer({
           onCheckedChange={onToggleRulesInject}
           data-testid="claude-mem-rules-inject-switch"
           data-mode={rulesInjectMode}
+        />
+      </div>
+      <div className="flex items-center justify-between gap-3">
+        <div className="min-w-0">
+          <div className="text-ui-base font-medium text-foreground">
+            {intl.formatMessage({ id: "settings.memory.claudeMem.drawer.semanticInject" })}
+          </div>
+          <div className="text-ui-sm text-foreground-subtle">
+            {intl.formatMessage({
+              id: "settings.memory.claudeMem.drawer.semanticInjectDescription",
+            })}
+          </div>
+        </div>
+        <Switch
+          aria-label={intl.formatMessage({ id: "settings.memory.claudeMem.drawer.semanticInject" })}
+          checked={semanticInjectEnabled}
+          disabled={readOnly || !onToggleSemanticInject}
+          onCheckedChange={(checked) => {
+            onToggleSemanticInject?.(checked);
+          }}
+          data-testid={TID_CLAUDE_MEM_SEMANTIC_INJECT_SWITCH}
         />
       </div>
       <div className="flex items-center justify-between gap-3">

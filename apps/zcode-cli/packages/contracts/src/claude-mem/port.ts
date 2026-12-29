@@ -9,6 +9,7 @@ import type {
   ClaudeMemRulesInput,
   ClaudeMemRuntimeState,
   ClaudeMemSearchInput,
+  ClaudeMemSemanticContextInput,
   ClaudeMemTimelineInput,
   ClaudeMemTranscriptSegmentInput,
 } from "./contract.js";
@@ -26,6 +27,7 @@ export interface ClaudeMemRuntimePort {
   resetSession(sessionId?: string): void;
   getContextInject(input?: ClaudeMemContextInjectInput): Promise<string | null>;
   getSmartRules(input: ClaudeMemRulesInput): Promise<string | null>;
+  getSemanticContext?(input: ClaudeMemSemanticContextInput): Promise<string | null>;
   captureSessionInit(input: ClaudeMemCaptureSessionInitInput): void;
   captureObservation(input: ClaudeMemCaptureObservationInput): void;
   captureSummarize(input: ClaudeMemCaptureSummarizeInput): void;
@@ -41,6 +43,7 @@ export interface ClaudeMemRuntimePort {
 const UNAVAILABLE_STATE: ClaudeMemRuntimeState = {
   enabled: false,
   rulesInjectMode: "file",
+  semanticInjectEnabled: false,
   workerPort: CLAUDE_MEM_DEFAULT_WORKER_PORT,
   dataDir: "",
   settingsPath: "",
@@ -61,6 +64,9 @@ export function createUnavailableClaudeMemRuntimePort(): ClaudeMemRuntimePort {
       return null;
     },
     async getSmartRules() {
+      return null;
+    },
+    async getSemanticContext() {
       return null;
     },
     captureSessionInit() {},

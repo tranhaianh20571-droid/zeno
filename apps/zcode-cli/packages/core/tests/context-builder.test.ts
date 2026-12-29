@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { createContextBuilder } from "../src/context/index.js";
 import { createTestRuntimeModel } from "./test-runtime-model.js";
 
+import { IMAGE_GENERATION_VISUAL_GUIDANCE } from "@zcode/shared";
 import { buildMemorySection } from "../src/context/sections/memory.js";
 import { CLAUDE_MEM_MEMORY_PROMPT } from "@zcode/contracts/claude-mem";
 import {
@@ -276,6 +277,8 @@ describe("ContextBuilder meta user context", () => {
         "### Visual explanations",
         "- Plain prose and Markdown tables fit concepts, conclusions, and ordinary comparisons.",
         "- For architecture, dependencies, call chains, state machines, and sequences, proactively use fenced Mermaid diagrams (static, no extra process).",
+        "",
+        IMAGE_GENERATION_VISUAL_GUIDANCE,
         "",
         "### Files & URLs",
         "- Return local web URLs as Markdown links (e.g., [label](http://127.0.0.1:8080)).",

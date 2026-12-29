@@ -1,14 +1,21 @@
 import {
   CoreErrorType,
   createCoreError,
+  createMessageId,
   type CollaborationMode,
+  type ExternalTurnCompactRequest,
+  type ExternalTurnCompactResult,
   type ExternalTurnExecutionRequest,
   type ExternalTurnExecutionResult,
   type ExternalTurnExecutorPort,
   type ExternalTurnHost,
   type ExternalTurnBindingInvalidationOptions,
   type ExternalTurnSteerResult,
+  type ExternalTurnAutomationHost,
   type ExternalTurnDocEditHost,
+  type ExternalTurnPluginDiscoveryHost,
+  type ExternalTurnSessionControlHost,
+  type ExternalTurnTopicResourceHost,
   type ExternalTurnWorkerHost,
   type ModelSelection,
   type SessionId,
@@ -20,7 +27,7 @@ import { AntigravityAcpProcessManager } from "./acp-process-manager.js";
 import { AntigravityProcessPoolController } from "./acp-process-pool.js";
 import {
   AntigravityClaudeMemRuntime,
-  applyAntigravitySmartRulesToPrompt,
+  applyAntigravityTurnMemoryToPrompt,
   completeAntigravityClaudeMemTurn,
   createAntigravityToolCaptureCollector,
   resolveAntigravityClaudeMemTurnContext,
@@ -31,6 +38,7 @@ import {
   runAntigravityPromptWithCancel,
 } from "./acp-cancel-recovery.js";
 import { createAntigravityAcpEventTranslator } from "./acp-event-translator.js";
+import { parseUsage, parseUsageUpdate } from "./acp-event-translator-utils.js";
 import {
   inspectAntigravityTurnSteps,
   readAntigravitySessionStepWatermark,
@@ -57,6 +65,12 @@ import {
 } from "./handoff-builder.js";
 import type { AntigravityChildWorkProjector } from "./child-work-projector.js";
 import {
+  buildAntigravityLanguageReminder,
+  buildAntigravityModeSwitchReminder,
+  buildAntigravityOutputStyleReminder,
+  parseInitialModesFromSystemPromptAppend,
+} from "./system-prompt-append.js";
+import {
   AntigravityPromptSteeringStateMachine,
   delayWithAbort,
   waitForPromisesOrAbort,
@@ -65,6 +79,7 @@ import {
   appendAntigravityUiModelContextPrompt,
   applyAntigravityConfigOptions,
   asRecord,
+  buildAntigravityAcpPromptBlocks,
   createAntigravityChildWorkController,
   createAntigravityRiskCoreError,
   createAntigravitySteerInputHandler,
@@ -110,6 +125,8 @@ interface ActiveTurnTranslator {
     response: string;
     toolCallCount: number;
     usage?: import("@zcode/contracts").ModelUsage;
+    contextWindowSize?: number;
+    contextUsed?: number;
   }>;
   queue: Promise<void>;
   mode: CollaborationMode;
@@ -130,6 +147,20 @@ interface AntigravitySessionState {
   /** 跨 turn 保留最近一轮注入的 Core Worker 桥接宿主，供空闲回收 pinned 判定与 zcode-host 工具调用。 */
   workerHost?: ExternalTurnWorkerHost;
   docEditHost?: ExternalTurnDocEditHost;
+  pluginDiscoveryHost?: ExternalTurnPluginDiscoveryHost;
+  automationHost?: ExternalTurnAutomationHost;
+  sessionControlHost?: ExternalTurnSessionControlHost;
+  topicResourceHost?: ExternalTurnTopicResourceHost;
+  governanceMode?: "native" | "intent";
+  /** ACP 会话级增量公告基线（保护 Prompt Cache：仅在值变化时向 prompt 尾追加 reminder）。 */
+  announcementsInitialized?: boolean;
+  lastAnnouncedGovernanceMode?: "native" | "intent";
+  lastAnnouncedExecutionMode?: string;
+  lastAnnouncedReplyLanguage?: string | null;
+  lastAnnouncedOutputStyleKey?: string | null;
+  /** 工单 02：Core 传入的 Host CUA 门面与原生子代理归因。 */
+  cuaHost?: import("@zcode/contracts").CuaHost;
+  cuaOrigin?: { childSessionId?: string; subagentRole?: string };
   /** 在途的权限确认 / 问答交互数量（> 0 视为 pinned）。 */
   pendingInteractionCount: number;
   panelEventQueue?: Promise<void>;
@@ -215,8 +246,17 @@ export class AntigravityAcpTurnExecutor implements ExternalTurnExecutorPort {
       state.idleTimer = undefined;
     }
     state.lastUsedAt = this.#processPool.now();
+    const requestGovernanceMode: "native" | "intent" =
+      request.governanceMode ?? (request.planEnabled || request.mode === "plan" ? "intent" : "native");
+    const requestExecutionMode = request.mode === "plan" ? "build" : request.mode;
+    state.governanceMode = requestGovernanceMode;
     state.workerHost = request.host.workers;
     state.docEditHost = request.host.docEdit;
+    state.pluginDiscoveryHost = request.host.pluginDiscovery;
+    state.automationHost = request.host.automation;
+    state.sessionControlHost = request.host.sessionControl;
+    state.topicResourceHost = request.host.topicResource;
+    state.cuaHost = request.host.cua ?? this.options.getCuaHost?.();
     const claudeMem = await resolveAntigravityClaudeMemTurnContext(this.#claudeMem, request);
     if (claudeMem) state.claudeMemGated = true;
     const reusedLiveProcess = state.manager?.alive === true;
@@ -230,8 +270,16 @@ export class AntigravityAcpTurnExecutor implements ExternalTurnExecutorPort {
       options: this.options,
       sessionId: String(request.sessionId),
       state,
+      governanceMode: requestGovernanceMode,
+      getGovernanceMode: () => state.governanceMode ?? requestGovernanceMode,
       getWorkerHost: () => state.workerHost,
       getDocEditHost: () => state.docEditHost,
+      getPluginDiscoveryHost: () => state.pluginDiscoveryHost,
+      getAutomationHost: () => state.automationHost,
+      getSessionControlHost: () => state.sessionControlHost,
+      getTopicResourceHost: () => state.topicResourceHost,
+      getCuaHost: () => state.cuaHost ?? this.options.getCuaHost?.(),
+      getCuaOrigin: () => state.cuaOrigin ?? this.options.getCuaOrigin?.(),
       ...(sessionEntryStorage ? { sessionEntryStorage } : {}),
       ...(claudeMem ? { claudeMem } : {}),
     });
@@ -287,15 +335,24 @@ export class AntigravityAcpTurnExecutor implements ExternalTurnExecutorPort {
     }
     const drainHookContexts = (): readonly string[] =>
       state.syncBridge?.drainAdditionalContexts() ?? [];
+    const deltaReminders = collectAntigravitySessionDeltaReminders({
+      state,
+      sessionMode: sessionOutcome.mode,
+      systemPromptAppend: sessionOutcome.systemPromptAppend ?? existingBinding?.systemPromptAppend,
+      governanceMode: requestGovernanceMode,
+      executionMode: requestExecutionMode,
+      genUiOutputDirectory: this.options.genUiOutputDirectory,
+      replyLanguage: request.replyLanguage,
+      outputStyle: request.outputStyle,
+    });
     const withHookContexts = (baseText: string): string => {
       const contexts = drainHookContexts();
-      if (contexts.length === 0) return baseText;
-      return [
-        baseText,
-        "<hook_additional_context>",
-        ...contexts,
-        "</hook_additional_context>",
-      ].join("\n");
+      const blocks = [baseText];
+      if (deltaReminders.length > 0) blocks.push(...deltaReminders);
+      if (contexts.length > 0) {
+        blocks.push(["<hook_additional_context>", ...contexts, "</hook_additional_context>"].join("\n"));
+      }
+      return blocks.join("\n\n");
     };
     const promptText = withHookContexts(
       handoff ? composeHandoffPrompt(handoff.text, request.input) : request.input,
@@ -322,6 +379,9 @@ export class AntigravityAcpTurnExecutor implements ExternalTurnExecutorPort {
       onToolCallFinalized: toolCapture.onToolCallFinalized,
       resolveChildAttribution: (input) =>
         projector.resolveChildAttribution(input.nativeChildId, input.roleHint),
+      onChildAttribution: (attribution) => {
+        state.cuaOrigin = attribution;
+      },
       subagentProjector: projector,
       ...(state.zcodeHost ? { zcodeHostTools: state.zcodeHost.tools } : {}),
     });
@@ -428,14 +488,27 @@ export class AntigravityAcpTurnExecutor implements ExternalTurnExecutorPort {
         this.#uiPluginRuntime.proxy,
         String(request.sessionId),
       );
-      effectivePromptText = await applyAntigravitySmartRulesToPrompt(
+      effectivePromptText = await applyAntigravityTurnMemoryToPrompt(
         this.#claudeMem,
         claudeMem,
         request.input,
         effectivePromptText,
+        request.abortSignal,
+      );
+      const supportsPromptImage = manager.initialized?.capabilities.supportsPromptImage;
+      if (request.images?.length && supportsPromptImage === false) {
+        this.options.logger?.warn?.(
+          "[antigravity] ACP server does not support promptCapabilities.image; omitting images",
+          { imageCount: request.images.length },
+        );
+      }
+      const promptBlocks = buildAntigravityAcpPromptBlocks(
+        effectivePromptText,
+        request.images,
+        supportsPromptImage,
       );
       const promptPromise = manager.prompt({
-        prompt: [{ text: effectivePromptText, type: "text" }],
+        prompt: promptBlocks,
         sessionId: acpSessionId,
       });
       const outcome = await runAntigravityPromptWithCancel({
@@ -492,6 +565,12 @@ export class AntigravityAcpTurnExecutor implements ExternalTurnExecutorPort {
       await activeTurn.queue;
       await waitForPendingSteers();
       const finalized = await translator.finalize();
+      // 真机实测 agy.exe 的 session/prompt 返回体携带整轮合并 usage（与 usage_update._meta.antigravity.turnUsage 同构）。
+      // 优先消费 promptResult.usage，缺失时回退到最后一次 usage_update 通知解析结果。
+      const promptUsageRecord = asRecord(promptResult?.usage);
+      const promptUsage = promptUsageRecord ? parseUsage(promptUsageRecord) : undefined;
+      const effectiveUsage = promptUsage ?? finalized.usage;
+      const effectiveContextUsed = finalized.contextUsed ?? effectiveUsage?.totalTokens;
       const risk = inspectAntigravityTurnSteps({
         acpSessionId,
         now: new Date(),
@@ -538,7 +617,11 @@ export class AntigravityAcpTurnExecutor implements ExternalTurnExecutorPort {
         response: finalized.response,
         stopReason,
         toolCallCount: finalized.toolCallCount,
-        ...(finalized.usage ? { usage: finalized.usage } : {}),
+        ...(effectiveUsage ? { usage: effectiveUsage } : {}),
+        ...(finalized.contextWindowSize !== undefined
+          ? { contextWindowSize: finalized.contextWindowSize }
+          : {}),
+        ...(effectiveContextUsed !== undefined ? { contextUsed: effectiveContextUsed } : {}),
       };
       const canonicalAfter = (await request.host.readCanonicalMessages?.()) ?? canonicalBefore;
       await persistSyncedAntigravityBinding({
@@ -585,6 +668,147 @@ export class AntigravityAcpTurnExecutor implements ExternalTurnExecutorPort {
       manager.clearHandlersForTurn?.();
       this.#scheduleIdleEviction(request.sessionId, state);
       // turn 收口后立刻按容量 LRU 修剪 warm 池（本 session 为 MRU 不会被立即误踢；其它空闲超龄会话一并检查）。
+      this.#processPool.notifyTurnSettled();
+    }
+  }
+
+  /**
+   * Antigravity 原生 `/compact`：复用既有 ACP 会话绑定（不作废绑定、不注入 Handoff），
+   * 直接向 `agy.exe` 发送 `/compact` 并回传压缩后的真实上下文占用与用量。
+   */
+  async compactSession(request: ExternalTurnCompactRequest): Promise<ExternalTurnCompactResult> {
+    const resolved = resolveAntigravityProvider(this.options, request.selection);
+    const bindings = this.#bindingStore(request.sessionId);
+    const existingBinding = await bindings.get(request.sessionId, resolved.profileId);
+    const existingState = this.#sessions.get(String(request.sessionId));
+    if (!existingBinding?.acpSessionId && !existingState?.acpSessionId) {
+      return { compacted: false, reason: "nothing_to_compact" };
+    }
+    const state = this.#sessionStateFor(request.sessionId, resolved.profileId, resolved.profileDir);
+    await this.#processPool.waitForPendingEviction(String(request.sessionId));
+    if (state.idleTimer) {
+      clearTimeout(state.idleTimer);
+      state.idleTimer = undefined;
+    }
+    state.lastUsedAt = this.#processPool.now();
+    const fakeHost: ExternalTurnHost = {
+      emitEvent: async () => {},
+      ensureAssistantMessage: async () => createMessageId(`${String(request.turnId)}:compact`),
+      upsertPart: async () => {},
+      updateTodos: async () => {},
+      requestPermission: async () => ({ decision: "deny", reason: "compact_no_permission" }),
+      requestUserInput: async () => ({ action: "cancel" }),
+      recordFileCheckpoint: async () => {},
+      completeAssistantMessage: async () => {},
+    };
+    const dummyTurnRequest: ExternalTurnExecutionRequest = {
+      sessionId: request.sessionId,
+      turnId: request.turnId,
+      traceContext: request.traceContext,
+      selection: request.selection,
+      input: "/compact",
+      workspaceRoot: request.workspaceRoot,
+      workingDirectory: request.workingDirectory,
+      mode: request.mode,
+      ...(request.planEnabled !== undefined ? { planEnabled: request.planEnabled } : {}),
+      ...(request.governanceMode ? { governanceMode: request.governanceMode } : {}),
+      abortSignal: request.abortSignal,
+      host: fakeHost,
+    };
+    const manager = await this.#ensureProcess(state, dummyTurnRequest, resolved.authMethod);
+    const initialize = await manager.initialize();
+    const sessionOutcome = await ensureAntigravityAcpSession({
+      canonicalBefore: [],
+      existingBinding,
+      initialize,
+      manager,
+      options: this.options,
+      request: dummyTurnRequest,
+      resolved,
+      state,
+    });
+    const acpSessionId = sessionOutcome.acpSessionId;
+    await applyAntigravityConfigOptions(manager, state, acpSessionId, request.selection);
+
+    let contextWindowSize: number | undefined;
+    let contextUsed: number | undefined;
+    let usage: import("@zcode/contracts").ModelUsage | undefined;
+    manager.setHandlersForTurn({
+      onNotification: (method, params) => {
+        state.lastUsedAt = this.#processPool.now();
+        if (method !== "session/update") return;
+        const update = asRecord(asRecord(params)?.update);
+        if (!update) return;
+        const kind =
+          typeof update.sessionUpdate === "string"
+            ? update.sessionUpdate
+            : typeof update.kind === "string"
+              ? update.kind
+              : undefined;
+        if (kind !== "usage_update") return;
+        const parsed = parseUsageUpdate(update);
+        if (parsed.usage) usage = parsed.usage;
+        if (parsed.contextWindowSize !== undefined) contextWindowSize = parsed.contextWindowSize;
+        if (parsed.contextUsed !== undefined) contextUsed = parsed.contextUsed;
+      },
+      onServerRequest: async () => {
+        throw new Error("Antigravity compact does not support interactive server requests.");
+      },
+    });
+    try {
+      const compactPromptText = request.customInstructions?.trim()
+        ? `/compact ${request.customInstructions.trim()}`
+        : "/compact";
+      const promptPromise = manager.prompt({
+        prompt: [{ type: "text", text: compactPromptText }],
+        sessionId: acpSessionId,
+      });
+      const outcome = await runAntigravityPromptWithCancel({
+        abortSignal: request.abortSignal,
+        manager,
+        promptPromise,
+        sessionId: acpSessionId,
+        settleTimeoutMs: this.options.cancelSettleTimeoutMs ?? ANTIGRAVITY_CANCEL_SETTLE_TIMEOUT_MS,
+        terminateProcessTree: async () => {
+          this.#discardSessionProcess(state);
+          await manager.terminate();
+        },
+      });
+      if (outcome.outcome === "cancelled") {
+        if (outcome.settle === "recycled" || outcome.stopReason !== "cancelled") {
+          this.#discardSessionProcess(state);
+          if (manager.alive) await manager.terminate();
+        }
+        throw createCoreError(CoreErrorType.TurnCancelled, "Antigravity compact was cancelled.", {
+          recoverable: true,
+        });
+      }
+      const promptResult = asRecord(outcome.result);
+      const stopReason =
+        typeof promptResult?.stopReason === "string" ? promptResult.stopReason : "end_turn";
+      const promptUsageRecord = asRecord(promptResult?.usage);
+      const promptUsage = promptUsageRecord ? parseUsage(promptUsageRecord) : undefined;
+      const effectiveUsage = promptUsage ?? usage;
+      const effectiveContextUsed = contextUsed ?? effectiveUsage?.totalTokens;
+      return {
+        compacted: true,
+        stopReason,
+        ...(effectiveUsage ? { usage: effectiveUsage } : {}),
+        ...(contextWindowSize !== undefined ? { contextWindowSize } : {}),
+        ...(effectiveContextUsed !== undefined ? { contextUsed: effectiveContextUsed } : {}),
+      };
+    } catch (error) {
+      if (!manager.alive) this.#discardSessionProcess(state);
+      if (request.abortSignal.aborted) {
+        throw createCoreError(CoreErrorType.TurnCancelled, "Antigravity compact was cancelled.", {
+          cause: error instanceof Error ? error : undefined,
+          recoverable: true,
+        });
+      }
+      throw error;
+    } finally {
+      manager.clearHandlersForTurn?.();
+      this.#scheduleIdleEviction(request.sessionId, state);
       this.#processPool.notifyTurnSettled();
     }
   }
@@ -768,6 +992,9 @@ export class AntigravityAcpTurnExecutor implements ExternalTurnExecutorPort {
       options: this.options,
       profileId: state.profileId,
       providerId: request.selection.providerId,
+      sessionId: request.sessionId,
+      workingDirectory: request.workingDirectory,
+      workspaceRoot: request.workspaceRoot,
     });
     const managerOptions: AntigravityAcpProcessManagerOptions = {
       authMethod,
@@ -879,5 +1106,81 @@ export class AntigravityAcpTurnExecutor implements ExternalTurnExecutorPort {
     state.configOptions = [];
     state.lastModelId = undefined;
     state.lastReasoningLevel = undefined;
+    state.announcementsInitialized = false;
+    state.lastAnnouncedGovernanceMode = undefined;
+    state.lastAnnouncedExecutionMode = undefined;
+    state.lastAnnouncedReplyLanguage = undefined;
+    state.lastAnnouncedOutputStyleKey = undefined;
   }
+}
+
+/**
+ * 仅在 (governanceMode, executionMode) / replyLanguage / outputStyle 实际变化时生成尾部
+ * `<system-reminder>`；session/new 当轮的初始模式已写入 systemPromptAppend，绝不重复追加。
+ */
+function collectAntigravitySessionDeltaReminders(input: {
+  readonly state: AntigravitySessionState;
+  readonly sessionMode: "reused-live" | "resumed" | "created";
+  readonly systemPromptAppend?: string;
+  readonly governanceMode: "native" | "intent";
+  readonly executionMode: string;
+  readonly genUiOutputDirectory?: string;
+  readonly replyLanguage?: string | null;
+  readonly outputStyle?: { readonly name: string; readonly prompt: string } | null;
+}): string[] {
+  const { state } = input;
+  const reminders: string[] = [];
+
+  if (input.sessionMode === "created") {
+    state.announcementsInitialized = true;
+    state.lastAnnouncedGovernanceMode = input.governanceMode;
+    state.lastAnnouncedExecutionMode = input.executionMode;
+    state.lastAnnouncedReplyLanguage = null;
+    state.lastAnnouncedOutputStyleKey = null;
+  } else if (!state.announcementsInitialized) {
+    state.announcementsInitialized = true;
+    const parsed = parseInitialModesFromSystemPromptAppend(input.systemPromptAppend);
+    state.lastAnnouncedGovernanceMode = parsed?.governanceMode ?? input.governanceMode;
+    state.lastAnnouncedExecutionMode = parsed?.executionMode ?? input.executionMode;
+    state.lastAnnouncedReplyLanguage = null;
+    state.lastAnnouncedOutputStyleKey = null;
+  }
+
+  if (
+    state.lastAnnouncedGovernanceMode !== input.governanceMode ||
+    state.lastAnnouncedExecutionMode !== input.executionMode
+  ) {
+    reminders.push(
+      buildAntigravityModeSwitchReminder(
+        input.governanceMode,
+        input.executionMode,
+        input.genUiOutputDirectory,
+      ),
+    );
+    state.lastAnnouncedGovernanceMode = input.governanceMode;
+    state.lastAnnouncedExecutionMode = input.executionMode;
+  }
+
+  if (input.replyLanguage !== undefined) {
+    const normalizedLanguage = input.replyLanguage?.trim() ? input.replyLanguage.trim() : null;
+    const prevLanguage = state.lastAnnouncedReplyLanguage ?? null;
+    if (normalizedLanguage !== prevLanguage) {
+      reminders.push(buildAntigravityLanguageReminder(normalizedLanguage));
+      state.lastAnnouncedReplyLanguage = normalizedLanguage;
+    }
+  }
+
+  if (input.outputStyle !== undefined) {
+    const normalizedStyle = input.outputStyle?.prompt.trim()
+      ? { name: input.outputStyle.name, prompt: input.outputStyle.prompt.trim() }
+      : null;
+    const styleKey = normalizedStyle ? `${normalizedStyle.name}\0${normalizedStyle.prompt}` : null;
+    const prevStyleKey = state.lastAnnouncedOutputStyleKey ?? null;
+    if (styleKey !== prevStyleKey) {
+      reminders.push(buildAntigravityOutputStyleReminder(normalizedStyle));
+      state.lastAnnouncedOutputStyleKey = styleKey;
+    }
+  }
+
+  return reminders;
 }

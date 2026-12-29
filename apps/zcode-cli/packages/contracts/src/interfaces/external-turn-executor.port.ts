@@ -6,6 +6,12 @@
 
 import type { PermissionDecision, SessionEventType } from "../events/session.events.js";
 import type { RequestDocEditInput, RequestDocEditOutput } from "../tools/doc-edit.js";
+import type {
+  SearchPluginsInput,
+  SearchPluginsOutput,
+  SuggestPluginInstallInput,
+  SuggestPluginInstallOutput,
+} from "../tools/plugin-discovery.js";
 import type { ModelSelection, ModelUsage } from "../model/index.js";
 import type { TodoItem } from "../tools/todo.js";
 import type { PermissionUpdate } from "./permission.port.js";
@@ -94,6 +100,12 @@ export interface ExternalTurnPermissionRequest {
   commandShell?: ExternalCommandShell;
   /** 是否经宿主验证的 zcode-host 安全只读 MCP 调用。 */
   zcodeHostSafe?: boolean;
+  /**
+   * 工单 02：已验证 provenance 的 zcode-host 裸工具名（如 zcode_cua_task）。
+   * 仅当 `zcodeHostSafe` 或显式分类验证通过时由 ACP 桥传入；Core 据此映射到原生工具
+   * （zcode_cua_task → CuaTask）并应用 mode.intent.cuaRequiresWorkerDispatch 与执行策略。
+   */
+  zcodeHostToolName?: string;
   /** Antigravity child/subagent attribution when the permission bubbles from a child session. */
   childSessionId?: SessionId | string;
   subagentRole?: string;
@@ -349,6 +361,78 @@ export interface ExternalTurnHost {
   workers?: ExternalTurnWorkerHost;
   /** Intent 外部意图层提交纯文档修改总卡的桥接通道；旧宿主缺省时 zcode_request_doc_edit 返回不可用。 */
   docEdit?: ExternalTurnDocEditHost;
+  /** 官方插件发现与安装推荐桥接通道；工具静态注册，按轮次 pluginDiscoveryUi 实时门控。 */
+  pluginDiscovery?: ExternalTurnPluginDiscoveryHost;
+  /** 定时任务桥接通道；工具静态注册，写操作走 permissionBroker 并在定时执行轮硬拒。 */
+  automation?: ExternalTurnAutomationHost;
+  /** 跨会话协同桥接通道；按 sessionControlKind（cli/app）静态注册，写操作走 permissionBroker。 */
+  sessionControl?: ExternalTurnSessionControlHost;
+  /** 群聊/IM 话题附件下载桥接通道；复用 Core readTopicResourceFromSession 授权与托管落盘。 */
+  topicResource?: ExternalTurnTopicResourceHost;
+  /** 工单 02：Host CUA 能力门面（Antigravity zcode-host 的 zcode_cua_* 3 工具）。 */
+  cua?: import("./cua.port.js").CuaHost;
+}
+
+export interface ExternalTurnTopicResourceHost {
+  read(
+    input: Record<string, unknown>,
+    options?: { readonly signal?: AbortSignal; readonly toolCallId?: string },
+  ): Promise<
+    | { readonly ok: true; readonly data: unknown }
+    | { readonly ok: false; readonly error: string }
+  >;
+}
+
+/** 外部执行器（zcode-host）触达 Zeno 唯一 pluginDiscoveryPort 的契约。 */
+export interface ExternalTurnPluginDiscoveryHost {
+  search(
+    input: SearchPluginsInput,
+    options?: { readonly signal?: AbortSignal; readonly toolCallId?: string },
+  ): Promise<SearchPluginsOutput | { readonly error: string; readonly unavailable?: boolean }>;
+  suggest(
+    input: SuggestPluginInstallInput,
+    options?: { readonly signal?: AbortSignal; readonly toolCallId?: string },
+  ): Promise<SuggestPluginInstallOutput>;
+  isEnabledForTurn(): boolean;
+}
+
+export type ExternalTurnAutomationAction = "list" | "create" | "update" | "delete" | "pauseSelf";
+
+export interface ExternalTurnAutomationHost {
+  invoke(
+    action: ExternalTurnAutomationAction,
+    input: Record<string, unknown>,
+    options?: { readonly signal?: AbortSignal; readonly toolCallId?: string },
+  ): Promise<
+    | { readonly ok: true; readonly data: unknown }
+    | { readonly ok: false; readonly error: string; readonly code?: string }
+  >;
+}
+
+export type ExternalTurnSessionControlMethod =
+  | "listSessions"
+  | "readSession"
+  | "createSession"
+  | "forkSession"
+  | "sendToSession"
+  | "waitSessions"
+  | "interruptSession"
+  | "renameSession"
+  | "listProjects"
+  | "openSession"
+  | "setSessionArchived"
+  | "setSessionPinned";
+
+export interface ExternalTurnSessionControlHost {
+  readonly kind: "cli" | "app";
+  invoke(
+    method: ExternalTurnSessionControlMethod,
+    input: Record<string, unknown>,
+    options?: { readonly signal?: AbortSignal; readonly toolCallId?: string },
+  ): Promise<
+    | { readonly ok: true; readonly data: unknown }
+    | { readonly ok: false; readonly error: string; readonly code?: string }
+  >;
 }
 
 /**
@@ -359,6 +443,12 @@ export interface ExternalTurnDocEditHost {
   requestDocEdit(input: RequestDocEditInput): Promise<RequestDocEditOutput>;
 }
 
+export interface ExternalTurnImageAttachment {
+  readonly mimeType: string;
+  readonly dataBase64: string;
+  readonly fileName?: string;
+}
+
 export interface ExternalTurnExecutionRequest {
   sessionId: SessionId;
   turnId: TurnId;
@@ -366,6 +456,8 @@ export interface ExternalTurnExecutionRequest {
   traceContext: TraceContext;
   selection: ModelSelection;
   input: string;
+  /** 仅首轮透传给支持 promptCapabilities.image 的外部 ACP 引擎（如 Antigravity）。 */
+  images?: readonly ExternalTurnImageAttachment[];
   workspaceRoot: string;
   workingDirectory: string;
   mode: CollaborationMode;
@@ -376,6 +468,18 @@ export interface ExternalTurnExecutionRequest {
   taskType?: SessionTaskType;
   /** 宿主是否切换到 claude-mem 统一记忆提示词模式。 */
   memoryPromptMode?: "claude-mem";
+  /** 宿主附加工作目录（仅 session/new 且非空时写入静态环境块）。 */
+  additionalDirectories?: readonly string[];
+  /** 宿主实时读取的回复语言偏好；null=未设置/清除，undefined=读取跳过/不改变。 */
+  replyLanguage?: string | null;
+  /** 当前轮冻结的 Output Style；null/undefined=默认样式。 */
+  outputStyle?: { readonly name: string; readonly prompt: string } | null;
+  /** 本轮输入是否来自支持 pluginInstall 卡片且开启「插件自动推荐」的端。 */
+  pluginDiscoveryUi?: boolean;
+  /** Host 准入注入的本轮定时任务身份（供 zcode_cron_pause_self 使用）。 */
+  automationId?: string;
+  /** 当前轮是否为定时任务执行轮（硬拒 zcode_cron_create/update/delete）。 */
+  isAutomationTurn?: boolean;
   abortSignal: AbortSignal;
   host: ExternalTurnHost;
 }
@@ -384,7 +488,34 @@ export interface ExternalTurnExecutionResult {
   response: string;
   toolCallCount: number;
   usage?: ModelUsage;
+  /** 外部执行器上报的当前模型上下文容量上限（例如 ACP usage_update.size）；缺省保持 undefined。 */
+  contextWindowSize?: number;
+  /** 外部执行器上报的当前会话上下文已占用 token（例如 ACP usage_update.used）。 */
+  contextUsed?: number;
   stopReason?: string;
+}
+
+export interface ExternalTurnCompactRequest {
+  sessionId: SessionId;
+  turnId: TurnId;
+  traceContext: TraceContext;
+  selection: ModelSelection;
+  workspaceRoot: string;
+  workingDirectory: string;
+  mode: CollaborationMode;
+  planEnabled?: boolean;
+  governanceMode?: "native" | "intent";
+  customInstructions?: string;
+  abortSignal: AbortSignal;
+}
+
+export interface ExternalTurnCompactResult {
+  compacted: boolean;
+  reason?: "nothing_to_compact";
+  stopReason?: string;
+  usage?: ModelUsage;
+  contextWindowSize?: number;
+  contextUsed?: number;
 }
 
 export interface ExternalTurnBindingInvalidationOptions {
@@ -404,6 +535,8 @@ export interface ExternalTurnSteerResult {
 export interface ExternalTurnExecutorPort {
   supportsSelection(selection: ModelSelection): boolean;
   executeTurn(request: ExternalTurnExecutionRequest): Promise<ExternalTurnExecutionResult>;
+  /** 原生手动上下文压缩（例如 Antigravity ACP `/compact`）；复用既有会话绑定。 */
+  compactSession?(request: ExternalTurnCompactRequest): Promise<ExternalTurnCompactResult>;
   /**
    * 编辑/重试、对话撤回、跨引擎压缩或签名损坏时立即作废该会话的外部引擎会话绑定，
    * 下一轮由执行器从 ZCode 规范历史干净重建。

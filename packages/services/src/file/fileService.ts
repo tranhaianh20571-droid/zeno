@@ -1,18 +1,16 @@
 /* eslint-disable max-lines */
 import type { Dirent } from "node:fs";
 import {
-  lstat,
   mkdir,
   open,
   readFile,
   readdir,
   realpath,
-  rm,
   stat,
   writeFile,
 } from "node:fs/promises";
 import { homedir } from "node:os";
-import { extname, isAbsolute, join, relative, sep } from "node:path";
+import { extname, join, relative, sep } from "node:path";
 import type {
   FileBinaryPreview,
   FileEntry,

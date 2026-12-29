@@ -128,6 +128,8 @@ export interface ContextBuilderConfig {
   workingDirectory: string;
   additionalDirectories?: readonly string[];
   envInfo: EnvInfo;
+  /** 工单 02：CUA 总开关（cuaEnabled）；门控 Desktop CUA 契约与子代理 CUA Notes。 */
+  cuaEnabled?: boolean;
   /** 当前步骤的执行对象，不进入 Context Source 或持久化环境快照。 */
   model?: Model;
   /** 执行模型是否走 MCS；false 时 Harness 改述 `<system-reminder>` 通道。缺省按 MCS。 */

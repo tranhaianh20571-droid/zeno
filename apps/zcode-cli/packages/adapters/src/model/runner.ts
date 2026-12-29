@@ -230,9 +230,11 @@ export class AiSdkModelAdapter {
         toolSearchEnabled: request.toolSearchEnabled,
         messages: request.messages,
         tools: request.tools,
+        ...(request.toolChoice !== undefined ? { toolChoice: request.toolChoice } : {}),
         responseJsonSchema: request.responseJsonSchema,
         abortSignal: request.abortSignal,
         maxOutputTokens: request.options.maxOutputTokens,
+        ...(request.temperature !== undefined ? { temperature: request.temperature } : {}),
         ...invocationContext,
         ...(shouldAttachReasoningTelemetry
           ? {

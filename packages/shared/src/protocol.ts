@@ -278,16 +278,20 @@ export interface ResourceUsageSnapshot {
   processes: ResourceUsageProcess[];
 }
 
-/** 入口单次 Decider 分流配置（Ticket 05 Pass 5A-2）；凭据复用 providerId 对应的已配置 Provider。 */
-export interface EntryDeciderSettings {
-  /** 默认关闭；仅显式启用且配置了 providerId/model 时才允许歧义入口调用远端 Decider。 */
-  enabled?: boolean;
-  providerId?: string;
-  model?: string;
-  timeoutMs?: number;
-  confidenceThreshold?: number;
-  endpointPath?: string;
-}
+/** CUA（新版 trycua/cua-driver + TS MiniSkydive）设置字段。 */
+export type {
+  CuaDriverDoctorStatus,
+  CuaMiniWindowGeometry,
+  CuaShortcuts,
+  CuaToolId,
+  CuaToolInstallPhase,
+  CuaToolInstallProgress,
+  CuaToolInstallStatus,
+  CuaVisualModelSelection,
+  VoiceInputProvider,
+} from "./cuaDriver.js";
+
+import type { ImageGenerationSettings } from "./imageGeneration.js";
 
 export interface AppSettings {
   /** 当前 App/Host 不再显示提交前体验套餐推荐；不改变任何入口的模型选择。 */
@@ -387,12 +391,84 @@ export interface AppSettings {
   defaultPermissionMode?: DefaultPermissionMode;
   /** 新会话默认入口模式（native / intent）；缺失按 native 兼容旧配置。 */
   defaultGovernanceMode?: DefaultGovernanceMode;
-  /** 入口单次 Decider 分流配置；默认关闭。 */
-  entryDecider?: EntryDeciderSettings;
+  /** CUA 唯一总开关（默认 false）；首次升级从旧 computer-use 插件开关一次性迁移。 */
+  cuaEnabled?: boolean;
+  /** 旧插件开关迁移标记；只用于一次性迁移，不参与业务判断。 */
+  cuaEnabledMigrationInitialized?: boolean;
+  /** 驱动轻态热保活分钟数（0–10，默认 3）。 */
+  cuaKeepAliveMinutes?: number;
+  /** MiniSkydive 空闲主动盯屏开关（默认 false；仅空闲生效，关闭不影响任务内每步确认）。 */
+  cuaProactiveScreenWatch?: boolean;
+  /** MiniSkydive 原版非 UI 优化项开关与可选模型配置（全部由内部透明下发）。 */
+  cuaEarlyActionOnPartial?: boolean;
+  cuaSlowBashEnabled?: boolean;
+  cuaPersistentDesktopMemory?: boolean;
+  cuaDisplayTarget?: string;
+  cuaFallbackVisualModel?: import("./cuaDriver.js").CuaVisualModelSelection;
+  cuaRealtimeModel?: import("./cuaDriver.js").CuaVisualModelSelection;
+  cuaMicSource?: "renderer" | "python";
+  cuaVadBackend?: "energy" | "silero";
+  cuaVadHangoverMs?: number;
+  cuaAsrMode?: "ws" | "local" | "http";
+  cuaAsrLocalProfile?: "sensevoice-small" | "paraformer-zh" | "whisper-small";
+  cuaTtsEnabled?: boolean;
+  cuaTtsMode?: "native" | "http";
+  /** MiniSkydive 反馈横栏持久化左上角位置（DIP）。 */
+  miniSkydiveBarGeometry?: import("./cuaDriver.js").MiniSkydiveBarGeometry;
+  /** MiniSkydive 独立可选扩展总开关（默认 false，绝不继承 cuaEnabled）。 */
+  miniSkydiveEnabled?: boolean;
+  /** MiniSkydive 从旧 cua* 键一次性迁移标记。 */
+  miniSkydiveSettingsMigrated?: boolean;
+  miniSkydiveKeepAliveMinutes?: number;
+  miniSkydiveProactiveScreenWatch?: boolean;
+  miniSkydiveEarlyActionOnPartial?: boolean;
+  miniSkydiveSlowBashEnabled?: boolean;
+  miniSkydivePersistentDesktopMemory?: boolean;
+  miniSkydiveShowVirtualCursor?: boolean;
+  miniSkydiveDisplayTarget?: string;
+  miniSkydiveVisualModel?: import("./cuaDriver.js").CuaVisualModelSelection;
+  miniSkydiveFallbackVisualModel?: import("./cuaDriver.js").CuaVisualModelSelection;
+  miniSkydiveRealtimeModel?: import("./cuaDriver.js").CuaVisualModelSelection;
+  miniSkydiveMicSource?: "renderer" | "python";
+  miniSkydiveVadBackend?: "energy" | "silero";
+  miniSkydiveVadHangoverMs?: number;
+  miniSkydiveAsrMode?: "ws" | "local" | "http";
+  miniSkydiveAsrLocalProfile?: "sensevoice-small" | "paraformer-zh" | "whisper-small";
+  miniSkydiveTtsEnabled?: boolean;
+  miniSkydiveTtsMode?: "native" | "http";
+  miniSkydiveShortcuts?: { summon: string; toggleBar: string };
+  /** 是否显示虚拟光标（默认 true）。 */
+  cuaShowVirtualCursor?: boolean;
+  /** 流式语音部分转写安全抢跑（默认 true）。 */
+  cuaVoiceEarlyAction?: boolean;
+  /** CUA 视觉执行模型；缺席表示跟随当前会话视觉模型。 */
+  cuaVisualModel?: import("./cuaDriver.js").CuaVisualModelSelection;
+  /** 可选画笔图例约定（≤500 字）。 */
+  cuaInkLegend?: string;
+  /** 单屏画笔默认颜色。 */
+  cuaInkBrushColor?: string;
+  /** 单屏画笔工具栏 4 个快捷色（hex）。 */
+  cuaInkQuickColors?: string[];
+  /** 单屏画笔默认粗细。 */
+  cuaInkBrushWidth?: number;
+  /** 单屏画笔发送成功后是否自动清屏（默认 true）。 */
+  cuaInkAutoClearAfterSend?: boolean;
+  /** 全局快捷键：小浮窗（Alt+Space）/ 单屏画笔（Alt+D）/ 调色小浮窗（B）/ 桌面语音指挥（Alt+Shift+Space）。 */
+  cuaShortcuts?: import("./cuaDriver.js").CuaShortcuts;
+  /** 后台小浮窗启用开关（默认 true）。 */
+  cuaMiniWindowEnabled?: boolean;
+  /** 后台小浮窗持久化几何与置顶图钉。 */
+  cuaMiniWindowGeometry?: import("./cuaDriver.js").CuaMiniWindowGeometry;
+  /** 可插拔语音输入：官方实时 ASR、OpenAI 兼容端点或本地离线 SenseVoice-Small。 */
+  voiceInputProvider?: import("./cuaDriver.js").VoiceInputProvider;
+  voiceInputTransport?: import("./cuaDriver.js").VoiceInputTransportSetting;
+  voiceInputBaseUrl?: string;
+  /** 掩码存盘的 API Key，绝不落日志。 */
+  voiceInputApiKey?: string;
+  voiceInputModel?: string;
+  voiceInputLanguage?: string;
   /** 长耗时工具精准取消开关；默认关闭，仅 true 启用（Ticket 05 Pass 5A-3a，仅偏好下发）。 */
   workerToolCancellationEnabled?: boolean;
-  /** 多路并发写仓默认使用受管 Worktree 隔离（票 06）：默认关闭，仅批量 ≥2 个可写 Worker 时自动附加。 */
-  workerDefaultWorktreeIsolation?: boolean;
   /** 默认关闭，控制对话中的插件发现和推荐；设置页手动安装保持可用。 */
   pluginAutoRecommendationEnabled?: boolean;
   /** 是否完整保留 Model I/O；开启后不轮转、不限额重置、不压缩或裁剪，鉴权信息仍会脱敏。 */
@@ -424,6 +500,8 @@ export interface AppSettings {
   memoryEnabled?: boolean;
   /** 是否启用统一 `claude-mem` 长期记忆后端；开启时自动关闭原生 `memoryEnabled`。 */
   claudeMemEnabled?: boolean;
+  /** 原生图片生成（OpenAI 兼容双协议 + GPT-Image-2.6 GIF）持久化配置；apiKey 只由 Host 读写。 */
+  imageGeneration?: ImageGenerationSettings;
   /** Agent 回复语言（自由文本，未设置时跟随对话语言）；只由 Main 写入，见 docs/i18n/agent-reply-language.md。 */
   replyLanguage?: string;
   onboardingOccupation?:

@@ -1,7 +1,7 @@
 # Worker 按需受管 Worktree 隔离与验收合并最小闭环 Spec（方案 A）
 
-更新日期：2026-12-26
-基线：`da4d551d`（已合入 `Intent` 专属 `worker` 分离、Antigravity 经 `zcode-host` 派发与批量合并确认、单轮派发授权及现有 Host 受管 Worktree 底座）
+更新日期：2026-12-29
+基线：`da4d551d`（已合入 `Intent` 专属 `worker` 分离、Antigravity 经 `zcode-host` 派发与批量合并确认、单轮派发授权及现有 Host 受管 Worktree 底座；2026-12-29 修订：移除全局默认自动隔离开关，收口为模型按静态准则自主决策，并补齐任务级 Worktree 内嵌套派发隔离 Worker 与协议 `workspace`/`cwd` 路由不变量）
 关联文档：
 - [docs/git/worktree.md](../git/worktree.md)（Host 受管 Worktree 唯一所有者、目录布局、fork 带入与删除租约）
 - [docs/specs/intent-worker-separation-and-antigravity-orchestration.md](intent-worker-separation-and-antigravity-orchestration.md)（双模式内置子代理分离、无并发硬上限、Antigravity `zcode-host` 契约与可选只读 Worker §2.5）
@@ -34,21 +34,36 @@
 - **不设人为并发硬上限**：维持 [intent-worker-separation-and-antigravity-orchestration.md §2.1](intent-worker-separation-and-antigravity-orchestration.md#21-双模式内置子代理严格分离native-vs-intent) 约束，不对普通 Worker 施加 1–4 并发硬限制。
 - **Worktree 磁盘与 I/O 保护**：Host 在同一源仓库内对并发 `git worktree add` / `merge` / `remove` 做串行或低并发 I/O 排队（保护 `.git/worktrees` 锁文件与 Windows 磁盘负载），不把 I/O 排队变成普通共享目录 Worker 的并发上限。
 
-### 2.2 按需触发与确认展示
-- **显式按需隔离（主入口）**：
-  - 原生 `Agent` 工具与 Antigravity `zcode_worker_dispatch`（单条参数及 `workers[]` 逐项）均新增可选字段 `isolation?: "worktree"`；
+### 2.2 按需触发、提示词判断准则与确认展示
+- **显式按需隔离（唯一触发入口，不设全局自动隔离开关）**：
+  - 原生 `Agent` 工具与 Antigravity `zcode_worker_dispatch`（单条参数及 `workers[]` 逐项）均提供可选字段 `isolation?: "worktree"`；
   - 省略时走共享工作目录；传 `isolation: "worktree"` 时请求 Host 为该 Worker 分配独立受管 worktree；
   - 同一批次 `workers: [...]` 中支持逐项独立声明 `isolation`（如只对两个可能碰共享文件的写仓 Worker 开隔离，只读或无关 Worker 不开）；
-  - 只读子代理（如 `Explore`）不支持也不创建 worktree（传入 `isolation: "worktree"` 时在确认前以清晰提示拒绝或按约束拦下，不白建目录）；只读 Worker（`read_only: true`，见 [intent-worker-separation-and-antigravity-orchestration.md §2.5](intent-worker-separation-and-antigravity-orchestration.md#25-可选只读-workerread_only2026-12-26)）同样永不创建 worktree，且 `read_only: true` 与 `isolation: "worktree"` 同时传入在预检阶段返回 `invalid_request`；下方自动隔离阈值只统计可写 Worker，只读 Worker 不计入「≥2 个可写 Worker」。
-- **可选设置项（默认关闭）**：
-  - Settings「并行任务 / Worktrees」可提供一个默认关闭的轻量开关「多路并发写仓默认使用 Worktree 隔离」（关闭时完全按显式 `isolation` 生效；开启后，仅当单次批量派发 ≥2 个可写 Worker 且未显式指定 `isolation` 时自动按 `isolation: "worktree"` 分配）。
+  - **不再提供全局自动隔离开关**：移除原设置项「多路并发写仓默认使用 Worktree 隔离」（`workerDefaultWorktreeIsolation`）。原因：① 仅凭「单批 ≥2 个可写 Worker」做全局一刀切过于粗糙（无重叠模块的多路并行会被强加检出/合入成本，而单路高风险重构又无法触发）；② 该开关只在批量数组入口生效，会造成原生 `Agent` 与 Antigravity 批量派发行为割裂；③ 桌面端新建/Fork 本身已有手动任务级 Worktree，主模型才是拆分任务边界、最清楚是否可能文件冲突的决策者，且 Intent 派发确认卡已透明标出隔离态供用户把关。
+- **模式与角色硬边界（仅限 Intent 内置可写 `worker`）**：
+  - `isolation: "worktree"` **仅限 `Intent` 模式内置可写 `worker`**；`Native` 模式（继续使用桌面端手动任务级 Worktree）、自定义/插件 agent、只读子代理（如 `Explore` / `research`）以及只读 Worker（`read_only: true`，见 [intent-worker-separation-and-antigravity-orchestration.md §2.5](intent-worker-separation-and-antigravity-orchestration.md#25-可选只读-workerread_only2026-12-26)）均不支持也不创建 worktree，在确认前以清晰错误拒绝；`read_only: true` 与 `isolation: "worktree"` 同时传入在预检阶段返回 `invalid_request`；
+  - 存量续聊与处置兼容：在 `Intent` 模式下已派发的隔离 Worker，即便会话中途切回 `Native`，仍可通过 `SendMessage` 续接原 `agentId`（固定在原 worktree）并用 `WorkerWorktree` 完成 `diff` / `merge` / `discard`。
+- **双引擎静态提示词判断准则（原生 + Antigravity 同构，保护 Prompt Cache）**：
+  - 在原生 `Agent` 工具描述（Intent 契约投影）与 Antigravity `system-prompt-append` / `zcode_worker_dispatch` 工具描述中以静态文本明确「何时用 / 何时不用」决策准则，让模型能够自主做出稳定判断：
+    - **默认省略（共享工作目录）**：单 Worker 常规改动，或并行多个可写 Worker 各自修改互不重叠的文件/模块；
+    - **主动传 `isolation: "worktree"`**：① 并行多个可写 Worker 可能修改重叠文件或公共类型/入口文件；② 多路任务需要各自独立运行构建/测试、避免互相污染工作区；③ 多方案对比或高风险改动，希望独立审 diff 并可随时干净 `discard` 单路；④ 用户明确要求使用 worktree 隔离；
+    - **绝不传**：只读任务（`Explore` / `research` / `read_only: true`）。
 - **Intent 派发确认卡透明可见**：
-  - `PermissionWorkerDispatchContext` 与 `PermissionWorkerDispatchItem` additive 增加可选 `isolation?: "worktree"`，在确认卡上醒目标注哪些 Worker 将在独立 Worktree 中运行、哪些在共享目录运行；
+  - `PermissionWorkerDispatchContext` 与 `PermissionWorkerDispatchItem` additive 包含可选 `isolation?: "worktree"`，在确认卡上醒目标注哪些 Worker 将在独立 Worktree 中运行、哪些在共享目录运行；
   - `Intent` 模式下用户确认仍统一卡在派发/恢复确认浮层（含批量合并确认卡与单轮 `allowTurn` 授权），获批后 Worktree 分配免再次逐个弹窗；
   - 受管 worktree 根目录为 `<dataBaseDir>/.zcode/worktrees/`（注：原 Intent 外部实验目录 `<dataBaseDir>/.zcode/experiments/` 已由 [intent-doc-edit-gate-and-remove-experiments.md](intent-doc-edit-gate-and-remove-experiments.md) 正式移除；清理受管 worktree 仍严格只操作受管 worktree 根）。
-- **不可用或分配失败时的安全降级 / Fail-Closed**：
-  - **显式传 `isolation: "worktree"` 时**：若当前工作区非 Git 仓库、远端设备未声明 `managedWorktrees` 能力、源仓库存在未支持状态或分配失败，**绝不静默降级为多路共享目录竞写**；返回结构化不可用/失败原因给调用方，由主模型决定改串行、去掉隔离或提示用户。
-  - **设置开关自动附加隔离时**：非 Git 仓库、设备不支持或分配失败时，若单批含多个写仓 Worker，拒绝并发启动第二个写入者并安全降级为串行或返回明示错误，绝不静默竞写；也不允许在已有写入进行到一半时把运行中的 Worker 边写边迁移进 worktree。
+- **任务级 Worktree 会话内嵌套派发隔离 Worker（2026-12-29）**：
+  - Git 原生允许在任一 linked worktree 上再创建同级 linked worktree（统一挂在源仓库 `.git/worktrees/` 下，不是目录套目录嵌套）。无论用户直接打开外部已有的 linked worktree 作为项目，还是通过桌面端勾选「任务级 Worktree」新建/Fork 出来的会话，均支持在其内部继续派发 `isolation: "worktree"` 的子 Worker；
+  - **身份（`workspaceKey`）与会话执行目录（`cwd`）严格分离**：
+    - `workspaceKey` 仍为项目身份（`workspaceIdentity?.trim() || workspacePath`），用于路由进程、权限、Hook Trust、记忆与 Warm 热槽位归属；
+    - 新子 Worker 的脏基线采集、detached worktree 检出起点（HEAD）以及最终 `merge` 落盘目标，必须基于**发起会话真实的检出目录 `checkoutRoot`**（任务级 worktree 会话即该任务的 `root_path`，绝不错用项目主目录）；
+  - **Host 侧 Fail-Closed 归属校验**：处理 `workerWorktree/acquire` 时，Host 优先按 `(workspaceKey, sessionId)` 从唯一事实源 `tasks-index` 读取该任务的 `root_path`；未命中时才回退请求携带的 `cwd`（或 `workspace.workspacePath`），且必须二次校验该目录要么位于项目主目录内、要么经 `@zcode/shared/managed-worktree` resolver 确认为 `<dataBaseDir>/.zcode/worktrees/` 下合法受管目录且映射回的源仓库与项目主目录同源；校验不通过直接 fail-closed 拒绝，绝不越权操作无关仓库；
+  - **同批快照键与父目录防误删**：
+    - `batchBaselines` 共享脏基线缓存须同时校验 `checkoutRoot` 相同（`workspaceKey + sourceRoot + checkoutRoot + batchId`），防止跨不同任务级 worktree 错用基线；
+    - Warm 热槽位仍按 `(workspaceKey, sourceRoot)` 共享（复用前强制 `reset` 到当前目标 `checkoutRoot` 的 HEAD 并重新带入脏改动）；
+    - `isWorktreePinned` 除保护子 Worker 自身的 `record.worktreeRoot` 外，还须保护存在 `active`（未合入/未丢弃）子 Worker 引用的父目录 `record.checkoutRoot`，防止子 Worker 未处置前父任务级 worktree 被设置页误删。
+- **不可用或分配失败时的 Fail-Closed**：
+  - 传入 `isolation: "worktree"` 时：若当前工作区非 Git 仓库、零提交仓库（unborn HEAD）、远端设备未声明 `managedWorktrees` 能力、目录归属校验失败或分配失败，**绝不静默降级为多路共享目录竞写**；返回结构化不可用/失败原因给调用方，由主模型决定改串行、去掉隔离或提示用户；也不允许在已有写入进行到一半时把运行中的 Worker 边写边迁移进 worktree。
 
 ### 2.3 一致脏基线与净变更封存
 - **同批共享同一脏基线**：同一批（或单次）隔离 Worker 在首次写入前从源工作区采集一致快照：
@@ -134,7 +149,7 @@
 | 只读 Worker 判定与只读工具面 | Zeno Core：`isReadOnlySubagentProfile` / `resolveRuntimeSubagentAction` / `runtimeTaskRegistry` / `ReadOnlySubagentPermissionService` | `read_only: true` 为内置只读变体，派发与续接均返回 `read_only_ok`；子 runtime 透传 `readOnly` 并套硬只读权限门（Bash 非只读命令直接 `deny`，不弹确认）；不进入 Worktree 分配与合并链路 |
 | 热槽位登记、基线重置、容量（单仓 2 / 全机 4）与 TTL（7 天）/ LRU 回收、依赖指纹 | 所在设备 Host：`managed-worktree-tasks`（`worker-worktree-service.ts` 持有唯一活跃 `WorkerRecord` 表与幂等缓存，`worker-worktree-warm-pool.ts` 持有空闲 `warmSlots`）+ `managed-worktree-repo`（`workerWorktree*` Git adapter） | 以受管目录与 git worktree admin 标记为跨重启事实来源重建（无第二份全局状态文件）；CLI 不维护第二份槽位状态 |
 | Antigravity 意图层桥接工具 | `apps/zcode-cli/packages/adapters/src/antigravity/zcode-host-worker-tools.ts` | 无状态 MCP 桥接；静态工具集在 `session/new` 一次性注册且运行期字节不变，保护云端 Prompt Cache |
-| 确认卡展示与设置页展示 | `packages/ui`（`WorkerDispatchPermissionBlock`、`WorktreesSettingsSection`、`ModelCollaborationSection`） | 纯视图层，不持有第二份 worktree 事实 |
+| 确认卡展示与设置页展示 | `packages/ui`（`WorkerDispatchPermissionBlock`、`WorktreesSettingsSection`） | 纯视图层，不持有第二份 worktree 事实；不再在 `ModelCollaborationSection` 提供全局默认隔离开关 |
 
 ---
 
@@ -146,10 +161,12 @@
 
 | 协议方法 | 入参核心字段 | 返回核心字段 | 语义 |
 | --- | --- | --- | --- |
-| `workerWorktree/acquire` | `sessionId`, `agentId`, `executionId`, `batchId?`（`workspace` 与 `workspaceKey` 由 Host 从会话/工作区路由注入；`carryChanges` 恒为默认行为） | `{ ok: true, worktreeRoot, cwd, baselineHead, baselineTreeOid, carriedCount, hasDependencies, warmReused?, dependencyStatus?, dependencyNote? }` 或 `{ ok: false, code, detail? }` | 非 Git 返回 `not-repository`；同一 `batchId`（同 `workspaceKey` + 源仓库）共享同一脏基线快照；按源仓库排队创建/复用热槽位（§2.5）；同 `(sessionId, agentId, executionId)` 重复 acquire 幂等返回已绑定槽位 |
-| `workerWorktree/inspect` | `sessionId`, `agentId`, `executionId`, `includePatch?: boolean`, `maxBytes?: number` | `{ status: "clean" \| "has_changes" \| "merged" \| "discarded" \| "missing", files: [...], summary, patch? }` | 只读；基于 `baselineTreeOid → currentTreeOid` 计算净差异，受 `maxBytes` 有界截断；Host 侧另校验注入的 `workspaceKey` 与记录一致 |
-| `workerWorktree/merge` | `sessionId`, `agentId`, `executionId`, `operationId`, `commitMode?: "patch" \| "commit"`, `commitMessage?`, `userAuthorizedRework?: boolean` | `{ status: "merged", operationId, appliedFiles, commitSha?, cleaned }` 或 `{ status: "conflict", operationId, conflicts: [...], autoReworkAvailable?, requiresUserDecision?, reworkRoundsUsed? }` 或 `{ status: "failed", operationId, code, detail?, unrecoveredPaths? }` | 按源仓库串行；`operationId` 幂等（缓存 `merged`/`conflict` 既定结果，瞬时 `worker-busy` 等失败允许同 `operationId` 重试）；删除租约 + `releaseSessionsUnder` 预检（忙返回 `failed` `worker-busy` / `worktree-removing`）；隔离区 blob 空间三方预检；无冲突落盘并保留真实 `index`（`commit` 模式隔离提交）并回收为热槽位；冲突按事件计算自动返工额度 |
-| `workerWorktree/discard` | `sessionId`, `agentId`, `executionId`, `operationId?` | `{ status: "discarded" \| "removal_leftover" \| "already_absent" \| "busy", detail? }` | 校验归属与终端/`releaseSessionsUnder` 空闲（忙返回 `busy` 不清理）；优先重置为热槽位，Windows 文件锁导致重置与移除均失败时返回 `removal_leftover`（退出热池并写 `leftover` 标记防复用/防重启复活）；重复 `discard` 返回 `already_absent` |
+| `workerWorktree/acquire` | `sessionId`, `agentId`, `executionId`, `batchId?`, `cwd?`, `workspace?`（`workspaceKey` 由 Host 路由注入；Host 按 §2.2 优先从 `tasks-index` 解析任务真实 `root_path`，未命中时校验 `cwd` / `workspace.workspacePath` 归属；`carryChanges` 恒为默认行为） | `{ ok: true, worktreeRoot, cwd, baselineHead, baselineTreeOid, carriedCount, hasDependencies, warmReused?, dependencyStatus?, dependencyNote? }` 或 `{ ok: false, code, detail? }` | 非 Git 返回 `not-repository`、越权目录 fail-closed 拒绝；同一 `batchId`（同 `workspaceKey` + `sourceRoot` + `checkoutRoot`）共享同一脏基线快照；按源仓库排队创建/复用热槽位（§2.5）；同 `(sessionId, agentId, executionId)` 重复 acquire 幂等返回已绑定槽位 |
+| `workerWorktree/inspect` | `sessionId`, `agentId`, `executionId`, `includePatch?: boolean`, `maxBytes?: number`, `workspace?` | `{ status: "clean" \| "has_changes" \| "merged" \| "discarded" \| "missing", files: [...], summary, patch? }` | 只读；基于 `baselineTreeOid → currentTreeOid` 计算净差异，受 `maxBytes` 有界截断；Host 侧另校验注入的 `workspaceKey` 与记录一致 |
+| `workerWorktree/merge` | `sessionId`, `agentId`, `executionId`, `operationId`, `commitMode?: "patch" \| "commit"`, `commitMessage?`, `userAuthorizedRework?: boolean`, `workspace?` | `{ status: "merged", operationId, appliedFiles, commitSha?, cleaned }` 或 `{ status: "conflict", operationId, conflicts: [...], autoReworkAvailable?, requiresUserDecision?, reworkRoundsUsed? }` 或 `{ status: "failed", operationId, code, detail?, unrecoveredPaths? }` | 按源仓库串行；`operationId` 幂等（缓存 `merged`/`conflict` 既定结果，瞬时 `worker-busy` 等失败允许同 `operationId` 重试）；删除租约 + `releaseSessionsUnder` 预检（忙返回 `failed` `worker-busy` / `worktree-removing`）；隔离区 blob 空间三方预检；无冲突落盘回该记录绑定的 `checkoutRoot` 并保留真实 `index`（`commit` 模式隔离提交）并回收为热槽位；冲突按事件计算自动返工额度 |
+| `workerWorktree/discard` | `sessionId`, `agentId`, `executionId`, `operationId?`, `workspace?` | `{ status: "discarded" \| "removal_leftover" \| "already_absent" \| "busy", detail? }` | 校验归属与终端/`releaseSessionsUnder` 空闲（忙返回 `busy` 不清理）；优先重置为热槽位，Windows 文件锁导致重置与移除均失败时返回 `removal_leftover`（退出热池并写 `leftover` 标记防复用/防重启复活）；重复 `discard` 返回 `already_absent` |
+
+- **多 Workspace 共享 CLI 路由兼容**：四个 `.strict()` 请求参数 schema（`workerWorktreeAcquire/Inspect/Merge/DiscardParamsSchema`）均声明 `workspace: zcodeWorkspaceRefSchema.optional()`，确保启用 `sessionWorkspaceRoutingEnabled` 时 CLI 附带的路由字段通过严格校验。
 
 - **绑定代次 `worktreeExecutionId`**：Core 在首次 `acquire` 时把当次 `lifecycle.executionId` 记为 `request.worktreeExecutionId`（存入任务快照与 `metadata.json`），后续 `SendMessage` 续接尽管会生成新的轮次 `lifecycle.executionId`，所有 `inspect` / `merge` / `discard` 一律用 `worktreeExecutionId` 作为 Host `executionId` 寻址。Host 端不再另设 `workerWorktree/release` 方法，统一扩展并复用既有 `session/releaseUnderDirectory` 卸载通道（见 §2.7）。
 
@@ -158,10 +175,12 @@
 
 ### 4.2 工具面与 Antigravity `zcode-host` 契约
 
-1. **派发参数扩展（Additive，默认兼容）**：
-   - `AgentInputSchema`（`@zcode/contracts`）新增可选 `isolation?: "worktree"` 与 `read_only?: boolean`（仅 Intent 内置 `worker` 可用；`read_only: true` 与 `isolation: "worktree"` 互斥）；
-   - `zcode_worker_dispatch` 的 `WORKER_DISPATCH_ITEM_PROPERTIES`（单条及 `workers[]` 每项）同步新增可选 `isolation?: "worktree"` 与 `read_only?: boolean`；
-   - `PermissionWorkerDispatchContext` / `PermissionWorkerDispatchItem`（V4 `snapshot.ts`）additive 新增 `isolation?: "worktree"`，旧客户端忽略不报错；混合批量确认卡只列出可写条目，只读条目不进卡、免审批直接启动；
+1. **派发参数扩展、提示词决策准则与清理全局开关（Additive，默认兼容）**：
+   - `AgentInputSchema`（`@zcode/contracts`）包含可选 `isolation?: "worktree"` 与 `read_only?: boolean`（仅 Intent 内置 `worker` 可用；`read_only: true` 与 `isolation: "worktree"` 互斥）；
+   - `zcode_worker_dispatch` 的 `WORKER_DISPATCH_ITEM_PROPERTIES`（单条及 `workers[]` 每项）同步包含可选 `isolation?: "worktree"` 与 `read_only?: boolean`；
+   - 原生 `Agent` 工具描述（Intent 投影）、Antigravity `zcode_worker_dispatch` 工具描述与 `system-prompt-append.ts` 均以静态文本明确 §2.2 的「何时用 / 何时不用 `isolation: "worktree"`」决策准则，不随运行期状态改动，保护 Prompt Cache；
+   - 彻底清理 `workerDefaultWorktreeIsolation` 全局设置项（`validationAppSettings`、`protocol`、`zcode-protocol`、`node.ts`、`server-operations.ts`、`runtime/types.ts`、`external-turn-worker-batch.ts`、`ModelCollaborationSection.tsx`、搜索索引与 10 套语言包）；旧 `settings.json` 中若残留该字段在读取时静默忽略，不导致配置加载失败；
+   - `PermissionWorkerDispatchContext` / `PermissionWorkerDispatchItem`（V4 `snapshot.ts`）additive 包含 `isolation?: "worktree"`，旧客户端忽略不报错；混合批量确认卡只列出可写条目，只读条目不进卡、免审批直接启动；
 2. **原生主模型处置工具**：
    - 新增工具 `WorkerWorktree`（入参 `{ agentId, action: "diff" | "merge" | "discard", commitMode?: "patch" | "commit", commitMessage?: string, operationId?: string, userAuthorizedRework?: boolean }`，仅当运行时装配了 `WorkerWorktreePort` 且非子代理会话时注册）；
    - `action: "diff"` 由 `resolvePermissionCapability` 标为纯只读（Native/Intent 均免审批，Intent 命中 `mode.intent.readOnly`）；`merge` / `discard` 仅允许操作当前会话已批准派发的隔离 Worker（Core `workerWorktreeControlPort` 校验 `parentSessionId` 与 `isolation`，Host 再校验 `executionId`/`workspaceKey` 绑定），Intent 模式 `checkIntentMode` 只对主 runtime、参数合法的 `merge`/`discard` 窄放行 `mode.intent.workerWorktreeDispose`（子代理 runtime 与未知 action 不放行），无冲突合入/合法丢弃不弹第二次确认卡；`merge` 的 `operationId` 优先取显式入参，否则用当前 `toolCallId`。
@@ -242,15 +261,21 @@ sequenceDiagram
 5. **Antigravity `zcode-host` 互通与缓存保护**：
    - `zcode_worker_dispatch`（单条与 `workers[]` 批量）带 `isolation: "worktree"` 时合并确认卡准确展示隔离标识；
    - `zcode_worker_worktree` 静态 schema 注册后运行期不变、ACP 侧免二次弹窗、伪造 provenance 继续 fail-closed、`session/resume` 前缀字节不变。
-6. **只读 Worker 与隔离边界（§2.2 / §4.2）**：
-   - `read_only: true` 的只读 Worker 派发/续接免审批，不创建 worktree、不占用受管目录与删除租约，且不计入「≥2 个可写 Worker」的自动隔离阈值；
-   - `read_only: true` 与 `isolation: "worktree"` 同时传入返回 `invalid_request`、零启动；混合批量确认卡只列可写条目。
+6. **只读 Worker、模式边界与去开关清理（§2.2 / §4.2）**：
+   - `read_only: true` 的只读 Worker 派发/续接免审批，不创建 worktree、不占用受管目录与删除租约；
+   - `read_only: true` 与 `isolation: "worktree"` 同时传入返回 `invalid_request`、零启动；混合批量确认卡只列可写条目；
+   - `Native` 模式与非内置 Intent `worker` 传 `isolation: "worktree"` 在确认前被拒绝；设置页无 `workerDefaultWorktreeIsolation` 开关且历史 `settings.json` 残留该字段可无报错加载；原生 `Agent` 与 Antigravity `zcode_worker_dispatch` / `system-prompt-append` 均包含静态 Worktree 决策准则且不破坏 Prompt Cache。
 7. **Warm 槽位复用池（§2.5）**：
-   - 合入 / 丢弃 / 零净变更后目录重置为热槽位，`node_modules`、`dist`、`.tsbuildinfo` 等被 `.gitignore` 忽略文件保留且不进净变更；下次同 `workspaceKey`（`workspaceIdentity?.trim() || workspacePath`）同源仓库分配直接复用，基线刷新到当前 HEAD 并重新带入脏基线；
+   - 合入 / 丢弃 / 零净变更后目录重置为热槽位，`node_modules`、`dist`、`.tsbuildinfo` 等被 `.gitignore` 忽略文件保留且不进净变更；下次同 `workspaceKey`（`workspaceIdentity?.trim() || workspacePath`）同源仓库分配直接复用，基线刷新到当前目标 `checkoutRoot` 的 HEAD 并重新带入脏基线；
    - lockfile / 依赖清单指纹未变时不重跑安装；变化时仅增量离线安装（同盘优先硬链接，跨盘退回复制并提示）；离线缓存缺失不阻塞分配并在 Worker 环境中标注未就绪；
    - 单源仓库热槽位上限 2、全机 LRU 上限 4、空闲 7 天 TTL 通过注入时钟验证，pinned（运行中 / 有待合并变更 / 占用）永不回收；同路径但不同 `workspaceIdentity`（或不同源仓库）不串用槽位；
    - Settings「Worktrees」可见槽位归属、大小、最后使用时间并可单个删除 / 全部清空，清空不触碰源仓库及非受管目录；`removal-leftover` 目录不被复用；
    - Host 以受管目录与 git worktree 登记为唯一事实来源重建槽位记录（不引入第二份持久化状态）。
-8. **门禁验证**：
+8. **协议路由兼容与任务级 Worktree 嵌套隔离（§2.2 / §4.1）**：
+   - 开启 `sessionWorkspaceRoutingEnabled` 后，携带 `workspace` 的 `workerWorktree/acquire|inspect|merge|discard` 请求全部通过 `.strict()` schema 校验；
+   - 真实临时 Git 仓库中主仓库停在 `main`、任务级 worktree A 停在 `feat/a` 且含未提交改动：在任务级 worktree A 会话中 `acquire` 得到的子 Worker 基线为 `feat/a` + A 的未提交改动（而非主仓库 `main`）；子 Worker 改动后 `merge` 精准落回任务级 worktree A，主仓库 `main` 零改动；
+   - 子 Worker 处于 `active`（未合入/未丢弃）期间，父任务级 worktree A 命中 `isWorktreePinned`；跨不同 `checkoutRoot` 的 `batchBaselines` 不串用；
+   - 传入指向非本项目仓库或非受管目录的越权 `cwd` 时，Host fail-closed 拒绝，零目录创建、零写入。
+9. **门禁验证**：
    - 通过真实临时 Git 仓库集成测试（`managed-worktree-repo` / `managed-worktree-tasks`，`packages/services/test/workerWorktreeService.test.ts` 经 `pnpm test:engineering` 运行）及 CLI Core / Adapters / Bootstrap 聚焦单测；
    - `pnpm typecheck`、`pnpm exec turbo run typecheck --cwd apps/zcode-cli`（先 build 依赖包再 `tsc --noEmit`，避免 `@zcode/core`/`@zcode/contracts` `package.json` 指向旧 `dist/*.d.ts` 的假错；替代直接 `pnpm --filter "./apps/zcode-cli/packages/*" typecheck`）、`pnpm lint`、`node scripts/architecture/architecture-check.mjs check --changed --base HEAD` 全通过；默认 `pnpm architecture:check --changed` 以 `origin/main` 为基线，在本地 `HEAD` 领先 `origin/main` 的工作树上会一并报出前序已提交文件，需用 `--base HEAD` 单独核对本票未提交改动并如实报告两者结果。

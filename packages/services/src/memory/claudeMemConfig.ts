@@ -13,6 +13,7 @@ import {
   removeClaudeMemNativeMcpServersFromConfig,
   resolveClaudeMemStatusViewState,
   type ClaudeMemHealth,
+  type ClaudeMemMeaningSearchStatus,
   type ClaudeMemResolvedModel,
   type ClaudeMemRulesInjectMode,
   type ClaudeMemStatus,
@@ -172,6 +173,7 @@ export interface ClaudeMemBuildSettingsInput {
   readonly enabled?: boolean;
   readonly dataDir?: string;
   readonly searchByMeaning?: boolean;
+  readonly semanticInjectEnabled?: boolean;
   readonly redactEnabled?: boolean;
   readonly rulesInjectMode?: ClaudeMemRulesInjectMode;
   readonly autoUpdateEnabled?: boolean;
@@ -191,6 +193,7 @@ export function isHostManagedOnlyClaudeMemPatch(patch: ClaudeMemBuildSettingsInp
     patch.providerId === undefined &&
     patch.modelId === undefined &&
     patch.searchByMeaning === undefined &&
+    patch.semanticInjectEnabled === undefined &&
     patch.redactEnabled === undefined &&
     patch.rulesInjectMode === undefined &&
     patch.toolUsesSearchEnabled === undefined &&
@@ -259,6 +262,7 @@ export function hasLegacyChromaKeys(rawSettings: Record<string, unknown> | null)
 
 export interface ClaudeMemRawSettingsSummary {
   readonly searchByMeaning: boolean;
+  readonly semanticInjectEnabled: boolean;
   readonly autoUpdateEnabled: boolean;
   readonly redactEnabled: boolean;
   readonly rulesInjectMode: ClaudeMemRulesInjectMode;
@@ -304,6 +308,11 @@ export function extractClaudeMemRawSettingsSummary(
     parseBooleanSetting(rawSettings?.searchByMeaning) ??
     parseBooleanSetting(rawSettingsEnv?.CLAUDE_MEM_SEARCH_BY_MEANING) ??
     CLAUDE_MEM_LEAN_DEFAULTS.searchByMeaning;
+  const semanticInjectEnabled =
+    parseBooleanSetting(rawSettings?.semanticInjectEnabled) ??
+    parseBooleanSetting(rawSettings?.CLAUDE_MEM_SEMANTIC_INJECT) ??
+    parseBooleanSetting(rawSettingsEnv?.CLAUDE_MEM_SEMANTIC_INJECT) ??
+    CLAUDE_MEM_LEAN_DEFAULTS.semanticInjectEnabled;
   const autoUpdateEnabled =
     parseBooleanSetting(rawSettings?.autoUpdateEnabled) ??
     CLAUDE_MEM_LEAN_DEFAULTS.autoUpdateEnabled;
@@ -343,6 +352,7 @@ export function extractClaudeMemRawSettingsSummary(
   const enabled = rawSettings ? rawSettings.enabled !== false : true;
   return {
     searchByMeaning,
+    semanticInjectEnabled,
     autoUpdateEnabled,
     redactEnabled,
     rulesInjectMode,
@@ -396,6 +406,7 @@ export function composeClaudeMemStatus(input: {
   readonly credentialsValid?: boolean;
   readonly observationCount: number;
   readonly databaseSizeBytes?: number;
+  readonly meaningSearch?: ClaudeMemMeaningSearchStatus;
   readonly cachedUpdate?: {
     readonly checkedAt: string;
     readonly latestVersion?: string;
@@ -460,6 +471,8 @@ export function composeClaudeMemStatus(input: {
       : {}),
     ...(input.cachedUpdate?.error ? { pluginUpdateError: input.cachedUpdate.error } : {}),
     searchByMeaning: summary.searchByMeaning,
+    semanticInjectEnabled: summary.semanticInjectEnabled,
+    ...(input.meaningSearch ? { meaningSearch: input.meaningSearch } : {}),
     autoUpdateEnabled: summary.autoUpdateEnabled,
     redactEnabled: summary.redactEnabled,
     rulesInjectMode: summary.rulesInjectMode,
@@ -524,6 +537,14 @@ export function buildClaudeMemSettings(input: {
     parseBooleanSetting(existing?.CLAUDE_MEM_SEARCH_BY_MEANING) ??
     parseBooleanSetting(existingEnvStrings.CLAUDE_MEM_SEARCH_BY_MEANING) ??
     CLAUDE_MEM_LEAN_DEFAULTS.searchByMeaning;
+  const semanticInjectEnabled =
+    settingsInput.semanticInjectEnabled ??
+    (typeof existing?.semanticInjectEnabled === "boolean"
+      ? existing.semanticInjectEnabled
+      : undefined) ??
+    parseBooleanSetting(existing?.CLAUDE_MEM_SEMANTIC_INJECT) ??
+    parseBooleanSetting(existingEnvStrings.CLAUDE_MEM_SEMANTIC_INJECT) ??
+    CLAUDE_MEM_LEAN_DEFAULTS.semanticInjectEnabled;
   const autoUpdateEnabled =
     settingsInput.autoUpdateEnabled ??
     (typeof existing?.autoUpdateEnabled === "boolean" ? existing.autoUpdateEnabled : undefined) ??
@@ -624,7 +645,7 @@ export function buildClaudeMemSettings(input: {
     CLAUDE_MEM_DISABLE_TODO_HIJACK: String(disableTodoHijack),
     CLAUDE_MEM_DISABLE_TODO_TOOLS: String(disableTodoHijack),
     CLAUDE_MEM_WELCOME_HINT_ENABLED: "false",
-    CLAUDE_MEM_SEMANTIC_INJECT: "false",
+    CLAUDE_MEM_SEMANTIC_INJECT: String(semanticInjectEnabled),
     CLAUDE_MEM_TOOL_USES_SEARCH_ENABLED: String(toolUsesSearchEnabled),
     CLAUDE_MEM_COMPACTION_NOTE_ENABLED: "false",
     CLAUDE_MEM_FOLDER_CLAUDEMD_ENABLED: "false",
@@ -673,6 +694,7 @@ export function buildClaudeMemSettings(input: {
     observerModelId: modelId,
     observerModelLabel,
     searchByMeaning,
+    semanticInjectEnabled,
     autoUpdateEnabled,
     toolUsesSearchEnabled,
     toolUsesRetentionDays,

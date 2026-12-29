@@ -1,6 +1,8 @@
 # 05 — 入口单次 Decider 分流与运行中 Worker 直接纠偏（含长耗时精准取消重点验证）
 
-Status: done
+Status: wontfix
+
+> **Superseded (2026-12-27)**：外挂 LLM 猜路由 `entryDecider` 已裁减并从产品移除（设置页表单、HTTP 适配器、Decider 路由分支与协议/设置字段）；确定性显式路由（`selectedWorkerId` / `@mention` → 运行中 Worker 1 跳直达）、`steerWorker` 与 `workerToolCancellationEnabled` 保留。见 [docs/specs/cua-driver-and-single-screen-ink.md](../../specs/cua-driver-and-single-screen-ink.md) §2.11 与 [docs/issues/cua-redesign/01](../cua-redesign/01-cua-driver-host-service-and-lease.md)。
 
 ## Parent
 

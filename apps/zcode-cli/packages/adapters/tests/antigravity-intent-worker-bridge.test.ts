@@ -374,6 +374,10 @@ describe("zcode-host static Worker MCP tools (Ticket 02)", () => {
     expect(ZCODE_HOST_SAFE_TOOL_NAMES).not.toContain("zcode_worker_dispatch");
     expect(ZCODE_HOST_SAFE_TOOL_NAMES).not.toContain("zcode_worker_message");
     expect(ZCODE_HOST_SAFE_TOOL_NAMES).toContain("zcode_handoff_read_history");
+    // 2026-12-29：zcode_cua_* 已从 zcode-host 退役并移出 SAFE 白名单，改由 cua_driver HTTP MCP 提供。
+    expect(ZCODE_HOST_SAFE_TOOL_NAMES).not.toContain("zcode_cua_apps");
+    expect(ZCODE_HOST_SAFE_TOOL_NAMES).not.toContain("zcode_cua_overlay");
+    expect(ZCODE_HOST_SAFE_TOOL_NAMES).not.toContain("zcode_cua_task");
   });
 });
 

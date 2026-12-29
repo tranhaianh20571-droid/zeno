@@ -1,4 +1,5 @@
-import { recordArmsCustomEventForE2E } from "@zcode/ui";
+// 按子路径精准导入，避免独立辅助窗口（如单屏画笔）通过 desktopPlatform 把 @zcode/ui 整棵主应用树拖入。
+import { recordArmsCustomEventForE2E } from "../../../../ui/src/lib/armsCustomEventObservability.js";
 import {
   DesktopCommandIds,
   buildDesktopWallpaperUrl,
@@ -106,6 +107,21 @@ export function createDesktopPlatform(options: {
       : undefined,
     startCuaHelperPermissionDrag: window.zcode.startCuaHelperPermissionDrag
       ? () => window.zcode.startCuaHelperPermissionDrag?.()
+      : undefined,
+    getCuaToolStatus: window.zcode.getCuaToolStatus
+      ? (toolId) => window.zcode.getCuaToolStatus!(toolId)
+      : undefined,
+    installCuaTool: window.zcode.installCuaTool
+      ? (toolId) => window.zcode.installCuaTool!(toolId)
+      : undefined,
+    cancelCuaToolInstall: window.zcode.cancelCuaToolInstall
+      ? (toolId) => window.zcode.cancelCuaToolInstall!(toolId)
+      : undefined,
+    uninstallCuaTool: window.zcode.uninstallCuaTool
+      ? (toolId) => window.zcode.uninstallCuaTool!(toolId)
+      : undefined,
+    onCuaToolInstallProgress: window.zcode.onCuaToolInstallProgress
+      ? (handler) => window.zcode.onCuaToolInstallProgress!(handler)
       : undefined,
     notifyWebRemoteControlAuthStateChanged: (change) =>
       window.zcode.notifyWebRemoteControlAuthStateChanged(change),
@@ -256,5 +272,105 @@ export function createDesktopPlatform(options: {
     setTitleBarTheme: (theme) => window.zcode.setTitleBarTheme(theme),
     getDeviceId: () =>
       (window as Window & { __ZCODE_DEVICE_ID__?: string }).__ZCODE_DEVICE_ID__ ?? "",
+    openScreenInkOverlay: (options) =>
+      window.zcode.openScreenInkOverlay?.(options) ??
+      Promise.resolve({
+        opened: false,
+        entrySource: options?.source ?? "alt-d",
+        reason: "platform_unsupported",
+      }),
+    cancelScreenInkOverlay: (reason) =>
+      window.zcode.cancelScreenInkOverlay?.(reason) ?? Promise.resolve(),
+    setScreenInkMousePassThrough: (ignore) =>
+      window.zcode.setScreenInkMousePassThrough?.(ignore) ?? Promise.resolve(),
+    setScreenInkMouseChromeRegions: (rects) =>
+      window.zcode.setScreenInkMouseChromeRegions?.(rects) ?? Promise.resolve(),
+    onScreenInkResult: (handler) =>
+      window.zcode.onScreenInkResult?.(handler) ?? (() => {}),
+    getScreenInkStagedDraft: () =>
+      window.zcode.getScreenInkStagedDraft?.() ??
+      Promise.resolve({ revision: 0, entries: [], formattedText: "" }),
+    removeScreenInkStagedItem: (stageId) =>
+      window.zcode.removeScreenInkStagedItem?.(stageId) ??
+      Promise.resolve({ revision: 0, entries: [], formattedText: "" }),
+    clearScreenInkStagedDraft: (stageIds) =>
+      window.zcode.clearScreenInkStagedDraft?.(stageIds) ??
+      Promise.resolve({ revision: 0, entries: [], formattedText: "" }),
+    onScreenInkStagedDraftChanged: (handler) =>
+      window.zcode.onScreenInkStagedDraftChanged?.(handler) ?? (() => {}),
+    onScreenInkSendStagedDraft: (handler) =>
+      window.zcode.onScreenInkSendStagedDraft?.(handler) ?? (() => {}),
+    reportDisplayedSession: (input) => {
+      window.zcode.reportDisplayedSession?.(input);
+    },
+    getMiniWindowInitialTarget: () =>
+      window.zcode.getMiniWindowInitialTarget?.() ?? Promise.resolve(null),
+    onScreenInkCuaTaskChanged: (handler) =>
+      window.zcode.onScreenInkCuaTaskChanged?.(handler) ?? (() => {}),
+    revealMiniWindowForBackgroundReply: (options) =>
+      window.zcode.revealMiniWindowForBackgroundReply?.(options) ??
+      Promise.resolve({ revealed: false, reason: "mini_window_unavailable" }),
+    toggleMiniWindow: () =>
+      window.zcode.toggleMiniWindow?.() ?? Promise.resolve(),
+    getMiniSkydiveStatus: () =>
+      window.zcode.getMiniSkydiveStatus?.() ??
+      Promise.resolve({
+        installed: false,
+        installing: false,
+        running: false,
+        installDir: "",
+        activeTasks: 0,
+        proactiveScreenWatch: false,
+      }),
+    installMiniSkydive: () =>
+      window.zcode.installMiniSkydive?.() ??
+      Promise.reject(new Error("MiniSkydive unavailable on this platform")),
+    installMiniSkydiveAudio: () =>
+      window.zcode.installMiniSkydiveAudio?.() ??
+      Promise.reject(new Error("MiniSkydive unavailable on this platform")),
+    uninstallMiniSkydiveAudio: () =>
+      window.zcode.uninstallMiniSkydiveAudio?.() ??
+      Promise.reject(new Error("MiniSkydive unavailable on this platform")),
+    installMiniSkydiveSileroVad: () =>
+      window.zcode.installMiniSkydiveSileroVad?.() ??
+      Promise.reject(new Error("MiniSkydive unavailable on this platform")),
+    uninstallMiniSkydiveSileroVad: () =>
+      window.zcode.uninstallMiniSkydiveSileroVad?.() ??
+      Promise.reject(new Error("MiniSkydive unavailable on this platform")),
+    uninstallMiniSkydive: () =>
+      window.zcode.uninstallMiniSkydive?.() ??
+      Promise.reject(new Error("MiniSkydive unavailable on this platform")),
+    cancelMiniSkydiveInstall: () =>
+      (
+        window.zcode as unknown as {
+          cancelMiniSkydiveInstall?: () => Promise<boolean>;
+        }
+      ).cancelMiniSkydiveInstall?.() ?? Promise.resolve(false),
+    onMiniSkydiveInstallProgress: (handler) =>
+      (
+        window.zcode as unknown as {
+          onMiniSkydiveInstallProgress?: (cb: typeof handler) => () => void;
+        }
+      ).onMiniSkydiveInstallProgress?.(handler) ?? (() => {}),
+    getMiniSkydiveDisplays: () =>
+      window.zcode.getMiniSkydiveDisplays?.() ??
+      Promise.resolve({ displayTarget: "auto", displays: [] }),
+    setMiniSkydiveDisplay: (displayTarget) =>
+      window.zcode.setMiniSkydiveDisplay?.(displayTarget) ?? Promise.resolve(),
+    toggleMiniSkydiveBar: () =>
+      window.zcode.toggleMiniSkydiveBar?.() ?? Promise.resolve(false),
+    showMiniSkydiveBar: () =>
+      window.zcode.showMiniSkydiveBar?.() ?? Promise.resolve(),
+    hideMiniSkydiveBar: () =>
+      window.zcode.hideMiniSkydiveBar?.() ?? Promise.resolve(),
+    stopMiniSkydiveTask: () =>
+      window.zcode.stopMiniSkydiveTask?.() ?? Promise.resolve(),
+    setMiniWindowPinned: (pinned) =>
+      window.zcode.setMiniWindowPinned?.(pinned) ?? Promise.resolve(),
+    expandMiniWindowToMain: (options) =>
+      window.zcode.expandMiniWindowToMain?.(options) ?? Promise.resolve(),
+    onMiniWindowSelectSession: (handler) =>
+      window.zcode.onMiniWindowSelectSession?.(handler) ?? (() => {}),
+    onFocusTask: (handler) => window.zcode.onFocusTask?.(handler) ?? (() => {}),
   };
 }

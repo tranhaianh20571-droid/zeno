@@ -41,6 +41,8 @@ export function buildRemoteWorkspaceSessionServices(
     // 根因：遗漏此覆盖会用本机输出根目录校验远端 HTML，合法文件也被判越界。
     // 文件读取走执行端；useGenUi 的状态与沙箱仍取 desktop base services。
     genUiService: remoteServices.genUiService,
+    // 图片生成与图片库数据归属于目标 Environment 的 Host（index.sqlite 在远端 dataBaseDir）。
+    imageGenerationService: remoteServices.imageGenerationService,
     mediaPreviewService: remoteServices.mediaPreviewService,
     gitService: remoteServices.gitService,
     gitCheckpointService: remoteServices.gitCheckpointService,

@@ -241,6 +241,9 @@ const desktopNodeRuntimeExternals = [
   "node-forge",
   // ZIP 解包器内部依赖 CommonJS require("fs")，不能内联到 ESM main/host 产物。
   "yauzl",
+  // 图片生成验图/接触表使用 jimp；其依赖 gifwrap 等内部通过 CommonJS require("fs") 加载，
+  // 内联进 ESM main/host 产物后 Electron 启动会报 Dynamic require of "fs" is not supported。
+  "jimp",
 ];
 
 function createDevReadyMarkerHook(

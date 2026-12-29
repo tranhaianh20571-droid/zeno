@@ -69,11 +69,13 @@ function isHookInvocationRow(row: ConversationRow): row is HookInvocationRow {
 }
 
 function isVisibleAssistantWorkRow(row: AssistantWorkRow): boolean {
-  // 包装参数未完整时没有权威目标身份，通用卡片会绕过 Todo 等隐藏规则。
+  // 包装参数未完整时没有权威目标身份，通用卡片会绕过 Todo 等隐藏规则或闪烁裸 MCP 包装卡。
   // 仅隐藏参数生成期；目标身份到达后复用原 renderer，失败和停止仍保留反馈。
   if (
     row.kind === "toolCall" &&
-    row.toolName === "DeferredToolCall" &&
+    (row.toolName === "DeferredToolCall" ||
+      row.toolName === "mcp__zcode-host__zcode_call_tool" ||
+      row.toolName === "zcode_call_tool") &&
     row.status === "inputStreaming"
   ) {
     return false;

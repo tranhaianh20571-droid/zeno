@@ -400,7 +400,7 @@ describe("DWS 运行中 Worker 直达纠偏、停止状态与端到端首测", (
     await clickDirectWorkerSteerClear();
     await waitForDirectWorkerSteerBanner((banner) => !banner.exists, 15000, "清除直达纠偏目标失败");
 
-    // ── DWS02：开启精准取消（独立于入口 Decider），长 Bash 确认停止后才转向 ─────────────
+    // ── DWS02：开启精准取消，长 Bash 确认停止后才转向 ─────────────
     await clickTestIdByDom(TID_TASK_SETTINGS_BUTTON, { timeout: 15000 });
     await $(`[data-testid="${TID_SETTINGS_PAGE}"]`).waitForDisplayed({ timeout: 15000 });
     const nav = testId(TID_SETTINGS_SECTION_NAV, "modelCollaboration");
@@ -427,7 +427,6 @@ describe("DWS 运行中 Worker 直达纠偏、停止状态与端到端首测", (
         timeoutMsg: "精准取消开关没有写入 setting.json",
       },
     );
-    expect((await readSettings()).entryDecider?.enabled).not.toBe(true);
     await clickTestIdByDom(TID_SETTINGS_BACK_BUTTON, { timeout: 15000 });
 
     await sendV4PromptAndWaitAccepted(
@@ -491,8 +490,6 @@ describe("DWS 运行中 Worker 直达纠偏、停止状态与端到端首测", (
     );
     await waitForFixtureRequests(["dws-c-steered"]);
     await waitForV4ComposerText("", "精准取消转向 accepted 后 Composer 没有清空", 30000);
-    // 入口 Decider 与精准取消开关保持独立。
-    expect((await readSettings()).entryDecider?.enabled).not.toBe(true);
     await clickDirectWorkerSteerClear();
     await waitForDirectWorkerSteerBanner((banner) => !banner.exists, 15000);
 

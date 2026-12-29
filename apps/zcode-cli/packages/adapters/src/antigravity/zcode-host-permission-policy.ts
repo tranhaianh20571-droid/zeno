@@ -1,8 +1,10 @@
 import type { CollaborationMode } from "@zcode/contracts";
 import {
+  ZCODE_HOST_DEFERRED_GATEWAY_TOOL_NAMES,
   ZCODE_HOST_DOC_EDIT_PASSTHROUGH_TOOL_NAMES,
   ZCODE_HOST_MCP_SERVER_NAME,
   ZCODE_HOST_SAFE_TOOL_NAMES,
+  ZCODE_HOST_IMAGE_GEN_TOOL_NAMES,
   ZCODE_HOST_WORKER_PASSTHROUGH_TOOL_NAMES,
   ZCODE_HOST_WORKER_READ_TOOL_NAMES,
   ZCODE_INSPECT_GEN_UI_TOOL,
@@ -11,12 +13,16 @@ import {
 export const ZCODE_HOST_PERMISSION_SERVER_NAME = ZCODE_HOST_MCP_SERVER_NAME;
 
 const ZCODE_HOST_SAFE_TOOL_SET = new Set<string>(ZCODE_HOST_SAFE_TOOL_NAMES);
+const ZCODE_HOST_IMAGE_GEN_TOOL_SET = new Set<string>(ZCODE_HOST_IMAGE_GEN_TOOL_NAMES);
 const ZCODE_HOST_WORKER_READ_TOOL_SET = new Set<string>(ZCODE_HOST_WORKER_READ_TOOL_NAMES);
 const ZCODE_HOST_WORKER_PASSTHROUGH_TOOL_SET = new Set<string>(
   ZCODE_HOST_WORKER_PASSTHROUGH_TOOL_NAMES,
 );
 const ZCODE_HOST_DOC_EDIT_PASSTHROUGH_TOOL_SET = new Set<string>(
   ZCODE_HOST_DOC_EDIT_PASSTHROUGH_TOOL_NAMES,
+);
+const ZCODE_HOST_DEFERRED_GATEWAY_TOOL_SET = new Set<string>(
+  ZCODE_HOST_DEFERRED_GATEWAY_TOOL_NAMES,
 );
 
 // agy direct eager invocation title: `Run mcp_<server>_<tool>?`.
@@ -168,9 +174,15 @@ export function isZcodeHostImmediateAcpAllow(
   if (enabledHostTools !== undefined && !enabledHostTools.includes(toolName)) return false;
   return (
     toolName === ZCODE_INSPECT_GEN_UI_TOOL ||
+    ZCODE_HOST_IMAGE_GEN_TOOL_SET.has(toolName) ||
     ZCODE_HOST_WORKER_READ_TOOL_SET.has(toolName) ||
     ZCODE_HOST_WORKER_PASSTHROUGH_TOOL_SET.has(toolName) ||
-    ZCODE_HOST_DOC_EDIT_PASSTHROUGH_TOOL_SET.has(toolName)
+    ZCODE_HOST_DOC_EDIT_PASSTHROUGH_TOOL_SET.has(toolName) ||
+    // 延迟工具网关：zcode_tool_search 只读；zcode_call_tool 直通由 Core 按目标工具执行唯一审批/安装卡片（防双弹窗）。
+    ZCODE_HOST_DEFERRED_GATEWAY_TOOL_SET.has(toolName) ||
+    // 工单 02：只读 CUA 工具显式立即放行；zcode_cua_task 绝不加入 immediate allow（走 Core 权限裁决）。
+    toolName === "zcode_cua_apps" ||
+    toolName === "zcode_cua_overlay"
   );
 }
 

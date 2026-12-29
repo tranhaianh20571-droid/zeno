@@ -1,10 +1,9 @@
 {
   "name": "computer-use",
   "version": "0.6.6",
-  "description": "Computer Use: automate desktop apps with mouse, keyboard, and UI element control.",
+  "description": "Deprecated compatibility package for legacy Computer Use sessions; no longer seeded or injected.",
   "author": {
     "name": "Z.ai"
   },
-  "license": "Apache-2.0",
-  "skills": "skills"
+  "license": "Apache-2.0"
 }

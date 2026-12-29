@@ -210,9 +210,6 @@ const BROWSER_CACHE_SUFFIX = join(OFFICIAL_CACHE_ROOT, "browser-use", BROWSER_DE
 const ANDROID_CACHE_SUFFIX = join(OFFICIAL_CACHE_ROOT, "android-emulator", "0.1.3");
 const SKILL_CREATOR_CACHE_SUFFIX = join(OFFICIAL_CACHE_ROOT, "skill-creator", "0.1.0");
 const ANDROID_MANIFEST_SUFFIX = join(ANDROID_CACHE_SUFFIX, ".zcode-plugin", "plugin.json");
-const CUA_DEFINITION = OFFICIAL_PLUGIN_DEFINITIONS.find(({ name }) => name === "computer-use");
-if (!CUA_DEFINITION) throw new Error("computer-use official plugin definition is missing");
-const CUA_CACHE_SUFFIX = join(OFFICIAL_CACHE_ROOT, CUA_DEFINITION.name, CUA_DEFINITION.version);
 
 describe("bundled official plugin cache resilience", () => {
   const cleanups: string[] = [];
@@ -1013,17 +1010,13 @@ describe("bundled official plugin cache resilience", () => {
     ).toEqual([]);
   });
 
-  it("does not mix an old zcode-cua cache with the current consumer contract", async () => {
+  it("does not seed the retired computer-use official plugin", async () => {
+    // 2026-12-27：旧官方 computer-use 插件退役后不再有定义，seed 也不应生成它的缓存目录。
     const storageRoot = await createStorageRoot(cleanups);
     await resolveOfficialPluginRoots({ storageRoot });
-    const currentRoot = join(storageRoot, CUA_CACHE_SUFFIX);
-    const staleRoot = join(dirname(currentRoot), "0.5.9");
-    await rename(currentRoot, staleRoot);
-    faults.promoteTargetSuffix = CUA_CACHE_SUFFIX;
-
-    const roots = await resolveOfficialPluginRoots({ storageRoot });
-
-    expect(roots).not.toContain(staleRoot);
+    expect(
+      existsSync(join(storageRoot, OFFICIAL_CACHE_ROOT, "computer-use")),
+    ).toBe(false);
   });
 
   it("continues when another process moves the target after the existence check", async () => {

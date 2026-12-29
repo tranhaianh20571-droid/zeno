@@ -55,6 +55,7 @@ Goal: reduce any hook problem to a single concrete fix.
 10. **Cross-platform failure** — it works on one operating system but not another. A `command` hook runs through a shell, so POSIX syntax fails on Windows. → Prefer a `process` hook (an argument vector, no shell), or ship a polyglot wrapper script and keep hook scripts extensionless.
 11. **A hook blocks the session unexpectedly** — a tool is denied or the run halts. The hook returned a block, exited with code 2, or returned a `deny` decision. → Inspect the block's reason in the log; fix the script's exit code — return 0 to pass and reserve 2 for a deliberate block.
 12. **Believing third-party hooks are "diagnostic only"** — a third-party plugin hook did not run and you suspect a trust gate. That is not the cause: all plugin hooks are runnable. → Diagnose via pitfalls 2, 3, 4, and 8.
+13. **Antigravity sessions use targeted hook bridging** — native/portable plugin `hooks.json` files are projected directly into the isolated Antigravity profile (`zcode-native-plugin-hooks`), while ZCode/Claude-format tool hooks are bridged (`zcode-hook-bridge`) only for matching Antigravity tool names (unmatched coding tools spawn zero hook processes).
 
 ## 5. Localization workflow (in order)
 

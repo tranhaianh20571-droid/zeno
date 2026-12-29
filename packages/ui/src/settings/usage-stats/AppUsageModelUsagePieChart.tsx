@@ -110,15 +110,23 @@ export function AppUsageModelUsagePieChart({ snapshot }: { snapshot: AppUsageSna
             {chartData.map((slice) => (
               <div
                 key={slice.key}
-                className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 border-b border-border/70 py-2 last:border-b-0"
+                className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-0.5 border-b border-border/70 py-2 last:border-b-0"
                 role="listitem"
+                title={slice.label}
               >
                 <span
                   className="size-2.5 shrink-0 rounded-sm"
                   style={{ backgroundColor: slice.color }}
                 />
-                <span className="min-w-0 truncate font-mono text-ui-sm text-foreground">
-                  {slice.label}
+                <span className="flex min-w-0 items-baseline gap-1.5 truncate">
+                  {slice.providerLabel ? (
+                    <span className="shrink-0 text-ui-xs text-foreground-subtlest">
+                      {slice.providerLabel}
+                    </span>
+                  ) : null}
+                  <span className="min-w-0 truncate font-mono text-ui-sm text-foreground">
+                    {slice.modelLabel}
+                  </span>
                 </span>
                 <span className="font-mono text-ui-sm text-foreground-subtle tabular-nums">
                   {formatPercent(locale, slice.share)}

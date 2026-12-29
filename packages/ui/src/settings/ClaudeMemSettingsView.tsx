@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type ChangeEvent } from "react";
 import { Activity, Loader2, Settings } from "lucide-react";
-import { CLAUDE_MEM_LEAN_DEFAULTS, CLAUDE_MEM_MIN_SAFE_BUN_VERSION_WINDOWS } from "@zcode/shared";
+import { CLAUDE_MEM_LEAN_DEFAULTS } from "@zcode/shared";
 import type {
   ClaudeMemDiagnosticsResult,
   ClaudeMemObservation,
@@ -14,13 +14,10 @@ import type {
 import {
   TID_CLAUDE_MEM_CHECK_CONFIG,
   TID_CLAUDE_MEM_DIAGNOSE,
-  TID_CLAUDE_MEM_PLUGIN_UPDATE_BANNER,
   TID_CLAUDE_MEM_RECOVERY_BANNER,
   TID_CLAUDE_MEM_REMOTE_NOTICE,
   TID_CLAUDE_MEM_RESTART_WORKER,
   TID_CLAUDE_MEM_SETTINGS_GEAR,
-  TID_CLAUDE_MEM_UPGRADE_BUN,
-  TID_CLAUDE_MEM_UPGRADE_PLUGIN,
   TID_SETTINGS_CLAUDE_MEM_SECTION,
   TID_SETTINGS_MEMORY_SWITCH,
 } from "@zcode/shared/test-ids";
@@ -32,8 +29,10 @@ import { logger } from "@/logger.js";
 import { resolveClaudeMemUiState } from "@/settings/claudeMemViewState.js";
 import { ClaudeMemMemoryBrowser } from "@/settings/ClaudeMemMemoryBrowser.js";
 import {
+  ClaudeMemBunLeakBanner,
   ClaudeMemDiagnosticsPanel,
   ClaudeMemOnboardingCard,
+  ClaudeMemPluginUpdateBanner,
 } from "@/settings/ClaudeMemOnboardingCard.js";
 import { ClaudeMemSettingsDrawer } from "@/settings/ClaudeMemSettingsDrawer.js";
 import {
@@ -101,6 +100,8 @@ export interface ClaudeMemSettingsViewProps {
   readonly onUninstall?: (options?: { readonly deleteData?: boolean }) => Promise<void> | void;
   readonly onRerunSetup?: () => void;
   readonly onToggleSearchByMeaning?: (enabled: boolean) => Promise<void> | void;
+  readonly onToggleSemanticInject?: (enabled: boolean) => Promise<void> | void;
+  readonly onPrepareSemanticIndex?: () => Promise<void> | void;
   readonly onToggleRedact?: (enabled: boolean) => Promise<void> | void;
   readonly onToggleRulesInject?: (enabled: boolean) => Promise<void> | void;
   readonly onToggleAutoUpdate?: (enabled: boolean) => Promise<void> | void;
@@ -160,6 +161,8 @@ export function ClaudeMemSettingsView(props: ClaudeMemSettingsViewProps) {
     onSaveObserverModel,
     onUpdateObserverModel,
     onToggleSearchByMeaning,
+    onToggleSemanticInject,
+    onPrepareSemanticIndex,
     onToggleRedact,
     onToggleRulesInject,
     onToggleAutoUpdate,
@@ -245,6 +248,7 @@ export function ClaudeMemSettingsView(props: ClaudeMemSettingsViewProps) {
   const [checkingPluginUpdate, setCheckingPluginUpdate] = useState(false);
   const [upgradingPlugin, setUpgradingPlugin] = useState(false);
   const [pruningStorage, setPruningStorage] = useState(false);
+  const [preparingSemanticIndex, setPreparingSemanticIndex] = useState(false);
   const [clearingProject, setClearingProject] = useState<string | null>(null);
   const [diagnosing, setDiagnosing] = useState(false);
   const [diagnosticsResult, setDiagnosticsResult] = useState<ClaudeMemDiagnosticsResult | null>(
@@ -365,10 +369,17 @@ export function ClaudeMemSettingsView(props: ClaudeMemSettingsViewProps) {
     );
   }, [drawerModelValue, onSaveObserverModel, onUpdateObserverModel, runAction]);
   const handleToggleSearchByMeaning = useCallback(
-    (checked: boolean) =>
-      runAction("切换本地语义检索失败", () => onToggleSearchByMeaning?.(checked)),
+    (checked: boolean) => runAction("切换本地语义检索失败", () => onToggleSearchByMeaning?.(checked)),
     [onToggleSearchByMeaning, runAction],
   );
+  const handleToggleSemanticInject = useCallback(
+    (checked: boolean) => runAction("切换每轮语义自动召回失败", () => onToggleSemanticInject?.(checked)),
+    [onToggleSemanticInject, runAction],
+  );
+  const handlePrepareSemanticIndex = useCallback(() => {
+    if (!onPrepareSemanticIndex || preparingSemanticIndex) return Promise.resolve();
+    return runAction("准备本地语义索引失败", () => onPrepareSemanticIndex(), { setPending: setPreparingSemanticIndex });
+  }, [onPrepareSemanticIndex, preparingSemanticIndex, runAction]);
   const handleToggleRedact = useCallback(
     (checked: boolean) => runAction("切换敏感信息自动脱敏失败", () => onToggleRedact?.(checked)),
     [onToggleRedact, runAction],
@@ -382,8 +393,7 @@ export function ClaudeMemSettingsView(props: ClaudeMemSettingsViewProps) {
     [onToggleAutoUpdate, runAction],
   );
   const handleToggleToolUsesSearch = useCallback(
-    (checked: boolean) =>
-      runAction("切换原始工具日志搜索失败", () => onToggleToolUsesSearch?.(checked)),
+    (checked: boolean) => runAction("切换原始工具日志搜索失败", () => onToggleToolUsesSearch?.(checked)),
     [onToggleToolUsesSearch, runAction],
   );
   const handleUpdateRetentionSettings = useCallback(
@@ -443,109 +453,26 @@ export function ClaudeMemSettingsView(props: ClaudeMemSettingsViewProps) {
     );
   }, [intl, totalForSummary, uiState.observerModelLabel]);
 
-  const bunLeakWarningBanner =
-    !uiState.isRemote && status?.bunLeakWarning === true ? (
-      <div
-        data-testid="claude-mem-bun-leak-warning"
-        role="status"
-        className="space-y-1.5 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-ui-sm text-foreground"
-      >
-        <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-          <span className="min-w-0 flex-1">
-            {intl.formatMessage(
-              { id: "settings.memory.claudeMem.bunLeakWarning" },
-              {
-                version: status.bunVersion?.trim() || "?",
-                minVersion: CLAUDE_MEM_MIN_SAFE_BUN_VERSION_WINDOWS,
-              },
-            )}
-          </span>
-          {onUpgradeBun ? (
-            <div className="flex shrink-0 items-center gap-1.5">
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                disabled={props.loading || upgradingBun || installing || toggling || props.readOnly}
-                data-testid={TID_CLAUDE_MEM_UPGRADE_BUN}
-                onClick={() => {
-                  void handleUpgradeBun();
-                }}
-              >
-                {upgradingBun ? (
-                  <>
-                    <Loader2 className="mr-1.5 size-3.5 animate-spin" aria-hidden="true" />
-                    {intl.formatMessage({ id: "settings.memory.claudeMem.bunUpgrade.upgrading" })}
-                  </>
-                ) : (
-                  intl.formatMessage({ id: "settings.memory.claudeMem.bunUpgrade.action" })
-                )}
-              </Button>
-            </div>
-          ) : null}
-        </div>
-        {bunUpgradeError ? (
-          <div
-            data-testid="claude-mem-bun-upgrade-error"
-            className="break-words text-ui-xs text-destructive"
-          >
-            {bunUpgradeError}
-          </div>
-        ) : null}
-      </div>
-    ) : null;
+  const bunLeakWarningBanner = !uiState.isRemote ? (
+    <ClaudeMemBunLeakBanner
+      status={status}
+      upgradingBun={upgradingBun}
+      disabled={Boolean(props.loading || upgradingBun || installing || toggling || props.readOnly)}
+      bunUpgradeError={bunUpgradeError}
+      onUpgradeBun={onUpgradeBun ? () => void handleUpgradeBun() : undefined}
+    />
+  ) : null;
 
-  const pluginUpdateBanner =
-    !uiState.isRemote && status?.pluginUpdateAvailable === true && status.latestPluginVersion ? (
-      <div
-        data-testid={TID_CLAUDE_MEM_PLUGIN_UPDATE_BANNER}
-        role="status"
-        className={
-          status.pluginUpdateMajor
-            ? "flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-ui-sm text-foreground"
-            : "flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-surface px-3 py-2 text-ui-sm text-foreground"
-        }
-      >
-        <span className="min-w-0 flex-1">
-          {intl.formatMessage(
-            {
-              id: status.pluginUpdateMajor
-                ? "settings.memory.claudeMem.pluginUpdate.majorAvailable"
-                : "settings.memory.claudeMem.pluginUpdate.available",
-            },
-            {
-              latest: status.latestPluginVersion,
-              current: status.pluginVersion?.trim() || "?",
-            },
-          )}
-        </span>
-        {onUpgradePlugin ? (
-          <div className="flex shrink-0 items-center gap-1.5">
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              disabled={
-                props.loading || upgradingPlugin || installing || toggling || props.readOnly
-              }
-              data-testid={TID_CLAUDE_MEM_UPGRADE_PLUGIN}
-              onClick={() => {
-                void handleUpgradePlugin();
-              }}
-            >
-              {upgradingPlugin ? (
-                <>
-                  <Loader2 className="mr-1.5 size-3.5 animate-spin" aria-hidden="true" />
-                  {intl.formatMessage({ id: "settings.memory.claudeMem.pluginUpdate.updating" })}
-                </>
-              ) : (
-                intl.formatMessage({ id: "settings.memory.claudeMem.pluginUpdate.action" })
-              )}
-            </Button>
-          </div>
-        ) : null}
-      </div>
-    ) : null;
+  const pluginUpdateBanner = !uiState.isRemote ? (
+    <ClaudeMemPluginUpdateBanner
+      status={status}
+      upgradingPlugin={upgradingPlugin}
+      disabled={Boolean(
+        props.loading || upgradingPlugin || installing || toggling || props.readOnly,
+      )}
+      onUpgradePlugin={onUpgradePlugin ? () => void handleUpgradePlugin() : undefined}
+    />
+  ) : null;
 
   const errorMessage = actionError ?? props.error ?? null;
   const masterSwitch = (
@@ -722,6 +649,9 @@ export function ClaudeMemSettingsView(props: ClaudeMemSettingsViewProps) {
           modelOptions={modelOptions}
           drawerModelValue={drawerModelValue}
           searchByMeaning={drawerToggles.searchByMeaning}
+          semanticInjectEnabled={drawerToggles.semanticInjectEnabled}
+          meaningSearch={status?.meaningSearch}
+          preparingSemanticIndex={preparingSemanticIndex}
           redactEnabled={drawerToggles.redactEnabled}
           rulesInjectMode={drawerToggles.rulesInjectMode}
           autoUpdateEnabled={drawerToggles.autoUpdateEnabled}
@@ -748,6 +678,13 @@ export function ClaudeMemSettingsView(props: ClaudeMemSettingsViewProps) {
           onModelChange={handleDrawerModelChange}
           onSaveModel={() => void handleSaveObserverModel()}
           onToggleSearchByMeaning={(checked) => void handleToggleSearchByMeaning(checked)}
+          onToggleSemanticInject={
+            onToggleSemanticInject ? (checked) => void handleToggleSemanticInject(checked) : undefined
+          }
+          onPrepareSemanticIndex={
+            onPrepareSemanticIndex ? () => void handlePrepareSemanticIndex() : undefined
+          }
+          onRefreshStatus={props.onRefresh}
           onToggleRedact={(checked) => void handleToggleRedact(checked)}
           onToggleRulesInject={(checked) => void handleToggleRulesInject(checked)}
           onToggleAutoUpdate={(checked) => void handleToggleAutoUpdate(checked)}

@@ -55,3 +55,9 @@ export { useWorkspaceProviderConfigFile } from "./useWorkspaceProviderConfigFile
 export { useTaskNativeSessionLogFile } from "./useTaskNativeSessionLogFile.js";
 export { useTaskSessionFilePath } from "./useTaskSessionFilePath.js";
 export { useUsageStats } from "./useUsageStats.js";
+export {
+  useGeneratedImageReader,
+  useImageGalleryBroadcast,
+  useImageGalleryManager,
+  useImageGenerationConfig,
+} from "./useImageGeneration.js";

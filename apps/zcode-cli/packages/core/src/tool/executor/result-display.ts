@@ -24,6 +24,10 @@ import { countPatchLines } from "../diff.js";
 import { boundDisplayText } from "./display-text.js";
 import { createCreateWorkflowDisplay } from "./create-workflow-display.js";
 import { createWorkflowObservationDisplay } from "./workflow-observation-display.js";
+import {
+  createImageGenerationDisplay,
+  createInspectImageDisplay,
+} from "./image-generation-display.js";
 
 // 拆到 create-workflow-display.ts 后保持既有导出面（handlers/create-workflow.ts 仍从这里 import）。
 export { createCreateWorkflowDisplay } from "./create-workflow-display.js";
@@ -181,6 +185,12 @@ export function createToolResultDisplay(
   },
 ): ToolResultDisplayPayload | undefined {
   if (toolName === "Bash") return createBashResultDisplay(output);
+  if (toolName === "GenerateImage") {
+    return createImageGenerationDisplay(output);
+  }
+  if (toolName === "InspectGeneratedImage") {
+    return createInspectImageDisplay(output);
+  }
 
   const cuaToolName = readCuaToolName(toolName);
   if (cuaToolName) {

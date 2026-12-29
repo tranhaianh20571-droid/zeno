@@ -95,6 +95,7 @@ export interface IClaudeMemService {
   detectEnvironment(): Promise<ClaudeMemStatus>;
   checkHealth(): Promise<ClaudeMemHealth>;
   diagnose(): Promise<ClaudeMemDiagnosticsResult>;
+  prepareSemanticIndex(): Promise<ClaudeMemStatus>;
   ensureWorkerRunning(): Promise<boolean>;
   installAndConfigure(input: ClaudeMemInstallInput): Promise<ClaudeMemStatus>;
   install(input: ClaudeMemInstallInput): Promise<ClaudeMemStatus>;
@@ -150,8 +151,10 @@ export interface IMemoryService {
   stopClaudeMemWorker?(): Promise<ClaudeMemStatus>;
   restartClaudeMemWorker?(): Promise<ClaudeMemStatus>;
   checkClaudeMemHealth?(): Promise<ClaudeMemHealth>;
-  /** 端到端诊断：配置开关、Worker 健康、读写删无痕闭环与摘要模型连通性。 */
+  /** 端到端诊断：配置开关、Worker 健康、读写删无痕闭环、摘要模型连通性与语义索引状态。 */
   diagnoseClaudeMem?(): Promise<ClaudeMemDiagnosticsResult>;
+  /** 主动触发本地语义索引运行时安装与历史记录向量补建，返回最新状态快照。 */
+  prepareClaudeMemSemanticIndex?(): Promise<ClaudeMemStatus>;
 
   /** 切换统一记忆开关、更新配置与卸载。 */
   setClaudeMemEnabled?(enabled: boolean): Promise<ClaudeMemStatus>;

@@ -9,6 +9,7 @@ export type SettingsSectionId =
   | "migration"
   | "browser"
   | "modelProvider"
+  | "imageGeneration"
   | "remoteDevices"
   | "dataSync"
   | "personalization"
@@ -27,6 +28,8 @@ export type SettingsSectionId =
   | "hooks"
   | "workspaceFileSearch"
   | "computerUse"
+  | "screenInk"
+  | "miniSkydive"
   | "automations"
   | "shortcuts";
 
@@ -95,6 +98,7 @@ function isSettingsSectionId(value: string): value is SettingsSectionId {
     value === "migration" ||
     value === "browser" ||
     value === "modelProvider" ||
+    value === "imageGeneration" ||
     value === "remoteDevices" ||
     value === "dataSync" ||
     value === "personalization" ||
@@ -113,6 +117,8 @@ function isSettingsSectionId(value: string): value is SettingsSectionId {
     value === "hooks" ||
     value === "workspaceFileSearch" ||
     value === "computerUse" ||
+    value === "screenInk" ||
+    value === "miniSkydive" ||
     value === "automations" ||
     value === "shortcuts"
   );

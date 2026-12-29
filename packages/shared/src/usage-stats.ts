@@ -195,10 +195,12 @@ export interface UsageStatsSnapshot {
 }
 
 // ── App Usage（agent 数据库真实统计）────────────────────────────────
-export const APP_USAGE_RANGES = ["all", "7d", "30d"] as const;
+export const APP_USAGE_RANGES = ["all", "7d", "30d", "custom"] as const;
 export type AppUsageRange = (typeof APP_USAGE_RANGES)[number];
 
 export const appUsageFavoriteModelSchema = z.object({
+  providerId: z.string().nullable().optional(),
+  providerName: z.string().nullable().optional(),
   modelId: z.string().nullable(),
   totalTokens: z.number(),
   share: z.number(),
@@ -248,8 +250,14 @@ export const appUsageHeatmapSchema = z.object({
 });
 
 export const appUsageDailyModelItemSchema = z.object({
+  providerId: z.string().nullable().optional(),
+  providerName: z.string().nullable().optional(),
   modelId: z.string().nullable(),
   totalTokens: z.number(),
+  inputTokens: z.number().optional(),
+  cacheReadTokens: z.number().optional(),
+  cacheCreationTokens: z.number().optional(),
+  cacheHitRate: z.number().nullable().optional(),
 });
 
 export const appUsageDailyModelUsageSchema = z.object({
@@ -258,10 +266,15 @@ export const appUsageDailyModelUsageSchema = z.object({
 });
 
 export const appUsageModelUsageSchema = z.object({
+  providerId: z.string().nullable().optional(),
+  providerName: z.string().nullable().optional(),
   modelId: z.string().nullable(),
   totalTokens: z.number(),
   inputTokens: z.number(),
   outputTokens: z.number(),
+  cacheReadTokens: z.number().optional(),
+  cacheCreationTokens: z.number().optional(),
+  cacheHitRate: z.number().nullable().optional(),
   requestCount: z.number(),
   share: z.number(),
 });
@@ -276,6 +289,8 @@ export const appUsageToolUsageSchema = z.object({
 
 export const appUsageSnapshotSchema = z.object({
   range: z.enum(APP_USAGE_RANGES),
+  startTime: z.number().optional(),
+  endTime: z.number().optional(),
   generatedAt: z.number(),
   timeZone: z.string(),
   source: z.literal("agent-db"),
@@ -300,6 +315,8 @@ export type AppUsageSnapshot = z.infer<typeof appUsageSnapshotSchema>;
 export interface AppUsageRequest {
   range: AppUsageRange;
   timeZone?: string;
+  since?: number;
+  until?: number;
 }
 
 export interface CodingPlanUsageSnapshot {

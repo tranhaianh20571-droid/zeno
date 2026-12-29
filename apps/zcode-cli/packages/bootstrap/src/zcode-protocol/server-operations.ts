@@ -102,9 +102,7 @@ import {
   getConversationMessageProjectionPolicy,
   isRemoteWorkspaceIdentity,
   parseRemoteWorkspaceIdentity,
-  entryDeciderSettingsSchema,
   type AppToolSearchMode,
-  type EntryDeciderSettings,
   type ZCodeAutomationBotDeliveryTarget,
   type ZCodeSessionCreateParams,
   type ZCodeDeliveryKind,
@@ -155,6 +153,8 @@ import {
   createProtocolBrowserControlBroker,
   createProtocolGenUiInspectBroker,
 } from "./browser-control-broker.js";
+import { createProtocolCuaBroker } from "./cua-broker.js";
+import { createProtocolImageGenerationBroker } from "./image-generation-broker.js";
 import { mapComputerUseOperationEvent } from "./computer-use-operation-event.js";
 import { protocolMcpServersToRuntimeMcpConfig } from "./protocol-mcp-config.js";
 import {
@@ -227,12 +227,10 @@ interface SessionStartupPreferences {
   defaultPermissionMode?: DefaultPermissionMode;
   /** 新会话默认入口模式（native / intent）；物化到 runtime，仅决定新建会话初始入口模式。 */
   defaultGovernanceMode?: DefaultGovernanceMode;
-  /** Ticket 05 Pass 5A-2：entryDecider 配置；缺省关闭，fork/side child 继承父 record。 */
-  entryDecider: EntryDeciderSettings;
+  /** 工单 02：CUA 唯一总开关（cuaEnabled）；创建/冷恢复时从 Host 读一次，fork/side 继承父记录。 */
+  cuaEnabled: boolean;
   /** Ticket 05 Pass 5A-3a：长耗时工具精准取消偏好；默认关闭，仅 true 启用，fork/side child 继承父 record。 */
   workerToolCancellationEnabled: boolean;
-  /** 票 06：多路并发写仓默认使用受管 Worktree 隔离；默认关闭，仅批量 ≥2 可写 Worker 自动附加。 */
-  workerDefaultWorktreeIsolation: boolean;
   toolSearchMode: AppToolSearchMode;
   totalTokensReminderEnabled: boolean;
   agentAlwaysBackgroundEnabled: boolean;
@@ -2100,21 +2098,33 @@ export async function listSessionSubagents(
 }
 
 const APP_USAGE_RANGE_DAYS: Record<string, number> = { "7d": 7, "30d": 30 };
+const APP_USAGE_MAX_CUSTOM_DAYS = 366;
 
 export async function getUsageStats(context: ZCodeProtocolAgentServerContext, rawParams: unknown) {
   const params = parseParams(zcodeUsageStatsParamsSchema, rawParams ?? {});
   const timeZone = params.timeZone ?? "UTC";
-  const until = Date.now();
+  const now = Date.now();
+  let since: number;
+  let until: number;
+  if (params.range === "custom" && params.since !== undefined && params.until !== undefined) {
+    until = params.until;
+    const minSince = until - APP_USAGE_MAX_CUSTOM_DAYS * 86_400_000;
+    since = Math.max(params.since, minSince);
+  } else {
+    until = now;
+    const rangeDays = APP_USAGE_RANGE_DAYS[params.range] ?? 30;
+    since = params.range === "all" ? 0 : until - rangeDays * 86_400_000;
+  }
   const tzOffsetMs = resolveTzOffsetMs(timeZone, until);
-  const rangeDays = APP_USAGE_RANGE_DAYS[params.range] ?? 30;
-  const since = params.range === "all" ? 0 : until - rangeDays * 86_400_000;
   const buildOptions = {
     range: params.range,
     timeZone,
     tzOffsetMs,
-    generatedAt: until,
+    generatedAt: now,
     since,
     until,
+    resolveProviderName: (providerId: string) =>
+      context.deps.providerRegistry?.getProvider(providerId)?.providerName?.trim() || undefined,
   };
 
   // SessionStorePort 与 UsageStorePort 是分离接口，但实际 store 同时实现两者；
@@ -3799,7 +3809,6 @@ async function requestSessionRuntimePreferences(
         defaultGovernanceMode: "native",
         // 旧 Host 不知道精准取消开关，按产品缺省关闭。
         workerToolCancellationEnabled: false,
-        workerDefaultWorktreeIsolation: false,
         toolSearchMode: "off",
         totalTokensReminderEnabled: false,
         // 旧 Host 不知道这个开关，按产品缺省开启。
@@ -3829,9 +3838,8 @@ async function resolveSessionStartupPreferences(
       nativeSearchEnhancementsEnabled: source.parent.nativeSearchEnhancementsEnabled,
       defaultPermissionMode: source.parent.defaultPermissionMode ?? "build",
       defaultGovernanceMode: source.parent.defaultGovernanceMode ?? "native",
-      entryDecider: entryDeciderSettingsSchema.parse(source.parent.entryDecider ?? {}),
+      cuaEnabled: source.parent.cuaEnabled === true,
       workerToolCancellationEnabled: source.parent.workerToolCancellationEnabled === true,
-      workerDefaultWorktreeIsolation: source.parent.workerDefaultWorktreeIsolation === true,
       toolSearchMode: source.parent.toolSearchMode,
       totalTokensReminderEnabled: source.parent.totalTokensReminderEnabled,
       agentAlwaysBackgroundEnabled: source.parent.agentAlwaysBackgroundEnabled,
@@ -3861,9 +3869,8 @@ async function resolveSessionStartupPreferences(
     nativeSearchEnhancementsEnabled: runtimePreferences.nativeSearchEnhancementsEnabled,
     defaultPermissionMode: runtimePreferences.defaultPermissionMode ?? "build",
     defaultGovernanceMode: runtimePreferences.defaultGovernanceMode ?? "native",
-    entryDecider: entryDeciderSettingsSchema.parse(runtimePreferences.entryDecider ?? {}),
+    cuaEnabled: runtimePreferences.cuaEnabled === true,
     workerToolCancellationEnabled: runtimePreferences.workerToolCancellationEnabled === true,
-    workerDefaultWorktreeIsolation: runtimePreferences.workerDefaultWorktreeIsolation === true,
     toolSearchMode: runtimePreferences.toolSearchMode,
     totalTokensReminderEnabled: runtimePreferences.totalTokensReminderEnabled,
     agentAlwaysBackgroundEnabled: runtimePreferences.agentAlwaysBackgroundEnabled,
@@ -4000,8 +4007,8 @@ async function createRecord(
         : {}),
       toolDisallowlist: resolveSessionToolDenylist(params, workspace),
       nativeSearchEnhancementsEnabled: startupPreferences.nativeSearchEnhancementsEnabled,
+      cuaEnabled: startupPreferences.cuaEnabled,
       workerToolCancellationEnabled: startupPreferences.workerToolCancellationEnabled,
-      workerDefaultWorktreeIsolation: startupPreferences.workerDefaultWorktreeIsolation,
       toolSearch: { mode: startupPreferences.toolSearchMode },
       totalTokensReminder: { enabled: startupPreferences.totalTokensReminderEnabled },
       // Agent 是否总在后台运行（07-subagent.md「ZCode 当前实现」）；bootstrap 合并 subagents 时保留其余字段。
@@ -4096,10 +4103,15 @@ async function createRecord(
       : {}),
     // browser-use：agent.browsers.* 经此把命令转成 interaction/browserExecute 反向请求。
     browserControlPort: createProtocolBrowserControlBroker(context),
+    // 工单 02：原生 CUA 3 工具与 zcode-host zcode_cua_* 经此发 interaction/cuaApps|cuaOverlay|cuaTask。
+    // 传入归属会话解析器：多 workspace 共享 CLI 连接时附带 workspace，避免 Host 路由误拒。
+    cuaPort: createProtocolCuaBroker(context, () => ownSessionRecord),
     // Worker 按需受管 worktree：CLI 经此请求所在设备 Host 分配、检查、合并与丢弃（旧 Host 返回 -32601）。
     workerWorktreePort: createProtocolWorkerWorktreePort(context, () => ownSessionRecord),
     // Gen UI 离屏沙箱预检：InspectGenUi / zcode_inspect_gen_ui 经此发 interaction/genUiInspect 到桌面 Main。
     genUiInspectPort: createProtocolGenUiInspectBroker(context),
+    // 原生图片生成与按需验图：经 interaction/imageGenerate、interaction/imageInspect 交给 Host 唯一服务。
+    imageGenerationPort: createProtocolImageGenerationBroker(context),
     // Protocol server 是受信任的 Desktop/Web/Mobile Host；灰度开关由这里显式注入，
     // 不从 workspace/project 配置或环境变量读取，关闭时仍可通过删掉该字段回滚到 hard block。
     workspaceHookTrustEnabled: true,
@@ -4135,9 +4147,8 @@ async function createRecord(
     nativeSearchEnhancementsEnabled: startupPreferences.nativeSearchEnhancementsEnabled,
     defaultPermissionMode: startupPreferences.defaultPermissionMode ?? "build",
     defaultGovernanceMode: startupPreferences.defaultGovernanceMode ?? "native",
+    cuaEnabled: startupPreferences.cuaEnabled,
     workerToolCancellationEnabled: startupPreferences.workerToolCancellationEnabled,
-    workerDefaultWorktreeIsolation: startupPreferences.workerDefaultWorktreeIsolation,
-    entryDecider: startupPreferences.entryDecider,
     ...("readOnlyVerify" in params && params.readOnlyVerify === true
       ? { readOnlyVerify: true }
       : {}),
@@ -4674,13 +4685,20 @@ export function createProtocolWorkerWorktreePort(
   };
   return {
     async acquire(input) {
+      const session = resolveOwnSession?.();
+      const sessionId = session?.app.sessionId;
+      if (!sessionId) throw new Error("Session is unavailable for worker worktree request");
+      // 显式透传发起会话的实际工作目录（任务级 worktree 会话即其 root_path），
+      // 避免 Host 仅按项目主目录 workspace.workspacePath 创建与合入子 Worker。
+      const cwd = session.workspace.workspacePath;
       return await requestClient(
         zcodeProtocolMethods.workerWorktreeAcquire,
         {
-          sessionId: base(),
+          sessionId,
           agentId: input.agentId,
           executionId: input.executionId,
           ...(input.batchId ? { batchId: input.batchId } : {}),
+          ...(cwd ? { cwd } : {}),
         },
         workerWorktreeAcquireResultSchema,
         // 首次冷槽位可能触发离线硬链接安装（大 Monorepo 可达数分钟），RPC 超时要大于安装超时。

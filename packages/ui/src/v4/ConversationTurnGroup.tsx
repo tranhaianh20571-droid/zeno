@@ -404,9 +404,17 @@ function resolveCronAutomationTurnCards(
       continue;
     }
 
-    const normalizedToolName = row.toolName.toLowerCase().replace(/[^a-z0-9]/gu, "");
+    // 统一先经 toolCallRowToLegacyNode 解包，使 Antigravity mcp__zcode-host__zcode_call_tool
+    // 包装的 zcode_cron_create / zcode_cron_update / zcode_cron_delete 与原生 Cron 工具走同一条卡片链。
+    const node = toolCallRowToLegacyNode(row);
+    const effectiveToolName = node.toolCall.toolName ?? row.toolName;
+    const normalizedToolName = effectiveToolName.toLowerCase().replace(/[^a-z0-9]/gu, "");
     if (normalizedToolName === "crondelete") {
-      const deletedAutomationId = readCronDeleteAutomationId(row);
+      const deletedAutomationId = readCronDeleteAutomationId(
+        row,
+        node.toolCall.input,
+        node.toolCall.output,
+      );
       if (deletedAutomationId) {
         // 只累计本轮成功的 Create/Update 会忽略后续 CronDelete，导致已经
         // 撤销的中间结果仍被提升成轮尾成功卡片。
@@ -415,7 +423,6 @@ function resolveCronAutomationTurnCards(
       continue;
     }
 
-    const node = toolCallRowToLegacyNode(row);
     if (!isCronAutomationCardToolCall(node.toolCall)) {
       continue;
     }
@@ -484,8 +491,10 @@ function parseJsonRecord(value: unknown): Record<string, unknown> | null {
 
 function readCronDeleteAutomationId(
   row: Extract<AssistantWorkRow, { kind: "toolCall" }>,
+  unwrappedInput?: unknown,
+  unwrappedOutput?: unknown,
 ): string | undefined {
-  for (const candidate of [row.output?.text, row.input, row.inputText]) {
+  for (const candidate of [unwrappedOutput, row.output?.text, unwrappedInput, row.input, row.inputText]) {
     const record = parseJsonRecord(candidate);
     const id = record?.id;
     if (typeof id === "string" && id.trim()) {

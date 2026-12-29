@@ -18,3 +18,4 @@ export {
   type GenUiAutoFixCoordinator,
 } from "./app/autoFix.js";
 export { createGenUiPage } from "./adapters/page.js";
+export { projectGenUiReferences, type GenUiPart } from "./domain/references.js";

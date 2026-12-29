@@ -12,6 +12,10 @@ export interface DirectWorkerSteerTarget {
   title: string;
   /** 仅当存在可信的 Worker 内部在途工具调用标识时携带；父 Agent toolCallId 不可伪作此字段。 */
   toolCallId?: string;
+  /** 工单 02：纠偏目标类型（worker | cuaTask）；缺省 worker。 */
+  targetKind?: "worker" | "cuaTask";
+  /** 工单 02：CuaTask 目标 id（targetKind=cuaTask 时使用）。 */
+  cuaTaskId?: string;
 }
 
 /**
@@ -65,6 +69,8 @@ export type DirectWorkerSteerLedgerStatus =
   | "noReceiver"
   | "completed"
   | "cancellationUnconfirmed"
+  // 工单 02：cuaTaskId 目标已不在活跃队列（已完成/中止/不存在）。
+  | "staleTask"
   | "unknown"
   | "rejected";
 
@@ -89,6 +95,9 @@ export interface DirectWorkerSteerEntry {
   /** ACK.status=duplicate 时保留首次业务结果；不表示第二次投递。 */
   replayed?: boolean;
   querying?: boolean;
+  /** 工单 02：结果目标类型与 cuaTaskId。 */
+  targetKind?: "worker" | "cuaTask";
+  cuaTaskId?: string;
 }
 
 /** 账本将某条命令首次收敛为 accepted（已送达）时广播，供 Composer 结算已恢复的原文草稿。 */
@@ -133,11 +142,21 @@ class DirectWorkerSteerLedger {
 
   latestForTarget(
     scope: DirectWorkerSteerScope,
-    target: { agentId: string; executionId: string },
+    target: { agentId: string; executionId: string; cuaTaskId?: string },
   ): DirectWorkerSteerEntry | undefined {
+    if (target.cuaTaskId) {
+      return this.list(scope)
+        .filter(
+          (entry) =>
+            entry.target.cuaTaskId === target.cuaTaskId ||
+            (entry.targetKind === "cuaTask" && entry.cuaTaskId === target.cuaTaskId),
+        )
+        .at(-1);
+    }
     return this.list(scope)
       .filter(
         (entry) =>
+          entry.target.targetKind !== "cuaTask" &&
           entry.target.agentId === target.agentId &&
           entry.target.executionId === target.executionId,
       )
@@ -307,6 +326,16 @@ function isMatchingSteerResult(
   const result = ack.result;
   if (!result || result.type !== "steerWorker") return false;
   if (ack.commandId !== entry.commandId) return false;
+  const isCuaTask = result.targetKind === "cuaTask" || result.cuaTaskId !== undefined;
+  if (isCuaTask) {
+    const expectedTaskId = entry.target.cuaTaskId ?? entry.target.taskId;
+    if (entry.target.targetKind !== "cuaTask" && entry.target.cuaTaskId === undefined) return false;
+    if (result.cuaTaskId !== expectedTaskId) return false;
+    if (result.agentId !== undefined && result.agentId !== entry.target.agentId) return false;
+    if (result.executionId !== undefined && result.executionId !== entry.target.executionId) return false;
+    return true;
+  }
+  if (entry.target.targetKind === "cuaTask" || entry.target.cuaTaskId !== undefined) return false;
   if (result.agentId !== entry.target.agentId) return false;
   if (result.executionId !== entry.target.executionId) return false;
   return true;
@@ -330,6 +359,8 @@ function mapAckToEntry(entry: DirectWorkerSteerEntry, ack: CommandAck): DirectWo
     return {
       ...entry,
       status: mapSteerStatus(result.status),
+      ...(result.targetKind === undefined ? {} : { targetKind: result.targetKind }),
+      ...(result.cuaTaskId === undefined ? {} : { cuaTaskId: result.cuaTaskId }),
       ...(result.delivery === undefined ? {} : { delivery: result.delivery }),
       ...(result.messageId === undefined ? {} : { messageId: result.messageId }),
       ...(result.reasonCode === undefined ? {} : { reasonCode: result.reasonCode }),

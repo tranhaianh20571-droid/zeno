@@ -37,10 +37,12 @@ import { registerHostNetworkTelemetry, stopHostNetworkTelemetry } from "./hostNe
 import { registerHostServiceResourceTelemetry } from "./hostServiceResourceTelemetry.js";
 import { resolveResourceTelemetryEnvironmentKey } from "./hostResourceTelemetryEnvironment.js";
 import { reportHostSessionCreate } from "./hostSessionCreateTelemetry.js";
+import type { Duplex } from "node:stream";
 import {
   createBrowserControlMainBridge,
   createGenUiInspectMainBridge,
 } from "./browserControlMainBridge.js";
+import { createSshBrowserPortForwarder } from "./sshBrowserPortForwarder.js";
 import {
   createAppControlNavigationBridge,
   createAppControlDiscoverySourceResolver,
@@ -248,6 +250,7 @@ interface HostRemoteConnectionCapabilities {
     scope: Extract<WindowHostAttachmentScope, { kind: "remote" }>,
   ) => RemotePromptAttachmentTransferService;
   browserRecordingUploader?: Pick<IRemoteBackend, "upload">;
+  readonly openRemoteTcpChannel?: (port: number) => Promise<Duplex>;
   remoteMediaPreviewFactory?: (
     scope: Extract<WindowHostAttachmentScope, { kind: "remote" }>,
   ) => RemoteMediaPreviewProxy;
@@ -404,11 +407,28 @@ const genUiInspectMainBridge = createGenUiInspectMainBridge({
     parentPort.postMessage(message);
   },
 });
+const sshBrowserPortForwarder = createSshBrowserPortForwarder({
+  resolveChannelOpener: (scope) =>
+    windowRemoteConnectionRegistry.resolveScopedCapabilities({
+      kind: "remote",
+      remoteSessionId: scope.remoteSessionId,
+      workspacePath: scope.workspacePath,
+      workspaceIdentity: scope.workspaceIdentity,
+    })?.openRemoteTcpChannel,
+  onError: (error, context) => {
+    logger.warn("SSH browser localhost port forward failed", {
+      remoteSessionId: context.remoteSessionId,
+      remotePort: context.remotePort,
+      error: error instanceof Error ? error.message : String(error),
+    });
+  },
+});
 const browserControlMainBridge = createBrowserControlMainBridge({
   getBackendIdentity: () => browserBackendIdentity,
   getExtensionBackends: () => browserExtensionBackends,
   getDefaultBrowser: async () =>
     (await activeServices?.get(ISettingService).get())?.browserUseDefaultBrowser,
+  prepareCommand: (scope, command) => sshBrowserPortForwarder.rewriteCommand(scope, command),
   postToMain: (message) => {
     if (!parentPort) {
       throw new Error("parentPort unavailable");
@@ -2296,6 +2316,12 @@ async function createWindowRemoteConnectionHandle(params: {
       get virtualProjects() {
         return connection.serverInfo.capabilities.virtualProjects;
       },
+      get openRemoteTcpChannel() {
+        if (!managedProfile || !sourceServerConnectionManager) return undefined;
+        return sourceServerConnectionManager.getDirectTcpChannelOpener(
+          connection.serverInfo.serverId,
+        );
+      },
       ...(remoteMediaPreviewFactory ? { remoteMediaPreviewFactory } : {}),
       persistentSourceConnection: true,
       ...(managedProfile ? { profileId: managedProfile.profileId } : {}),
@@ -2440,6 +2466,7 @@ const windowRemoteConnectionRegistry = createWindowRemoteConnectionRegistry<
     // logical session 已离线时 attachment 仍持有旧 services/订阅；后续 sessionId
     // 换代只释放 transport，无法按旧 ID 找回这些端口。Host 在失效源头统一关闭所有 clientMode。
     windowHostAttachmentRegistry.detachRemoteSessionAttachments(event.remoteSessionId);
+    void sshBrowserPortForwarder.disposeScope(event.remoteSessionId);
     const session = windowRemoteConnectionRegistry.getSession(event.remoteSessionId);
     if (session?.workspacePath && session.workspaceIdentity) {
       windowHostControllerRuntime.disconnectSource({
@@ -2518,6 +2545,7 @@ const windowRemoteConnectionRegistry = createWindowRemoteConnectionRegistry<
     if (!commit()) {
       throw new Error("Source 重连换代在 Controller 提交后失去 Registry owner");
     }
+    void sshBrowserPortForwarder.disposeScope(previous.remoteSessionId);
     try {
       parentPort?.postMessage({
         type: HostResponseTypes.RemoteWorkspaceReconnected,
@@ -3101,6 +3129,7 @@ async function disposeHostResources(reason: string): Promise<HostShutdownResult>
     appControlNavigation.dispose();
     pluginSandboxRegistrationBridge.dispose();
     genUiInspectMainBridge.dispose();
+    void sshBrowserPortForwarder.disposeAll();
     windowHostExtensions?.dispose();
     windowHostExtensions = null;
     stopHostNetworkTelemetry();
@@ -3202,6 +3231,7 @@ function disposeHostResourcesBestEffort(reason: string): void {
   logger.info(`disposing host resources, reason=${reason}`);
   pluginSandboxRegistrationBridge.dispose();
   genUiInspectMainBridge.dispose();
+  void sshBrowserPortForwarder.disposeAll();
   windowHostExtensions?.dispose();
   windowHostExtensions = null;
   stopHostNetworkTelemetry();

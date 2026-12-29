@@ -63,7 +63,6 @@ export async function createAppMcpConfigurationSource(input: {
         pluginServers,
         explicit: options.runtimeConfig?.mcp,
         builtInServers: input.builtInMcpServers,
-        computerUse: input.runtimeFeatures?.computerUse === true,
       });
       const broker =
         effective.mcp.servers.node_repl?.type === "stdio"

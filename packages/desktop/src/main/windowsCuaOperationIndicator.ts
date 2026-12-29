@@ -8,7 +8,6 @@ import {
   indicatorWindowSize,
 } from "./windowsCuaOperationIndicatorContent.js";
 
-const HIDE_ANIMATION_MS = 120;
 /**
  * 兜底隐藏时限。主导隐藏的是 turn 终态 / session 关闭 / runtime 不可用 / workspace 销毁
  * 这几条显式清除路径，这个计时器只在它们全部失约时收场，保证浮层不会无限期停留。
@@ -18,6 +17,40 @@ const HIDE_ANIMATION_MS = 120;
  */
 const AUTO_HIDE_MS = 30_000;
 const CREATE_RETRY_MS = 250;
+
+/**
+ * Windows CUA 透明穿透窗口共用的安全 flags（工单 03：覆盖层与旧操作提示条复用同一份配置）：
+ * 无边框/无阴影/不可聚焦/不占任务栏/不可缩放/透明，渲染进程隔离且禁用 devTools 与 Node。
+ */
+export function createCuaTransparentWindowOptions(size: {
+  width: number;
+  height: number;
+}): BrowserWindowConstructorOptions {
+  return {
+    width: size.width,
+    height: size.height,
+    alwaysOnTop: true,
+    focusable: false,
+    frame: false,
+    hasShadow: false,
+    resizable: false,
+    show: false,
+    skipTaskbar: true,
+    transparent: true,
+    backgroundColor: "#00000000",
+    autoHideMenuBar: true,
+    fullscreenable: false,
+    maximizable: false,
+    minimizable: false,
+    movable: false,
+    webPreferences: {
+      contextIsolation: true,
+      devTools: false,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  };
+}
 
 export interface WindowsCuaOperationIndicatorWindow {
   readonly webContents: Pick<BrowserWindow["webContents"], "executeJavaScript">;
@@ -31,6 +64,7 @@ export interface WindowsCuaOperationIndicatorWindow {
   setBounds(bounds: Rectangle): void;
   setContentProtection(enable: boolean): void;
   setIgnoreMouseEvents(ignore: boolean): void;
+  setOpacity(opacity: number): void;
   showInactive(): void;
 }
 
@@ -79,7 +113,6 @@ export function createWindowsCuaOperationIndicator(
   let window: WindowsCuaOperationIndicatorWindow | null = null;
   let windowReady = false;
   let windowShown = false;
-  let hideTimer: ReturnType<typeof setTimeout> | null = null;
   const autoHideTimersBySource = new Map<object, Map<string, ReturnType<typeof setTimeout>>>();
   let reconcileTimer: ReturnType<typeof setTimeout> | null = null;
   let setupRetryAvailable = false;
@@ -104,12 +137,6 @@ export function createWindowsCuaOperationIndicator(
       .catch((error) =>
         options.logger.debug("[cua-operation-indicator] state update failed", error),
       );
-  }
-
-  function cancelPendingHide(): void {
-    if (!hideTimer) return;
-    cancelSchedule(hideTimer);
-    hideTimer = null;
   }
 
   function cancelAutoHide(source: object, key: string): void {
@@ -188,9 +215,10 @@ export function createWindowsCuaOperationIndicator(
   }
 
   function showWindowOnTop(target: WindowsCuaOperationIndicatorWindow): void {
+    // 0ms 隐藏时 Main 同步 setOpacity(0)+hide()；再次显示前恢复不透明度，
+    // 并每次重钉顶层（Windows 隐藏透明窗会清 WS_EX_TOPMOST，只 showInactive 不恢复 Z-order）。
+    target.setOpacity(1);
     target.showInactive();
-    // Windows 隐藏透明窗口后可能清除 WS_EX_TOPMOST；showInactive 只恢复可见性，
-    // 不会恢复原生 Z-order，因此每次显示后都必须重新声明层级并移到该层级最前方。
     target.setAlwaysOnTop(true, "screen-saver");
     target.moveTop();
   }
@@ -223,7 +251,6 @@ export function createWindowsCuaOperationIndicator(
 
   function ensureWindow(repositionExisting = false): void {
     if (disposed || platform !== "win32" || !hasActiveTurns()) return;
-    cancelPendingHide();
     if (window && !window.isDestroyed()) {
       if (repositionExisting) positionWindow(window);
       setDocumentState("active");
@@ -239,32 +266,7 @@ export function createWindowsCuaOperationIndicator(
     let created: WindowsCuaOperationIndicatorWindow | null = null;
     try {
       const { width, height } = indicatorWindowSize(options.getLocale());
-      created = createWindow({
-        width,
-        height,
-        alwaysOnTop: true,
-        focusable: false,
-        frame: false,
-        // 旧窗口只给 CSS shadow 留 1px 透明边，并叠加默认 DWM 矩形阴影，
-        // 导致圆角阴影被裁成硬边和灰带；扩大透明画布后由 CSS 独占阴影。
-        hasShadow: false,
-        resizable: false,
-        show: false,
-        skipTaskbar: true,
-        transparent: true,
-        backgroundColor: "#00000000",
-        autoHideMenuBar: true,
-        fullscreenable: false,
-        maximizable: false,
-        minimizable: false,
-        movable: false,
-        webPreferences: {
-          contextIsolation: true,
-          devTools: false,
-          nodeIntegration: false,
-          sandbox: true,
-        },
-      });
+      created = createWindow(createCuaTransparentWindowOptions({ width, height }));
       window = created;
       windowReady = false;
       windowShown = false;
@@ -296,6 +298,9 @@ export function createWindowsCuaOperationIndicator(
 
   function hideOrDestroy(target: WindowsCuaOperationIndicatorWindow): void {
     try {
+      // 修复原因：旧实现先通知 renderer 进入 leaving 再等 120ms 计时器隐藏，
+      // 隐藏时机依赖 renderer 往返且期间仍可被看见。现在由 Main 同步 setOpacity(0)+hide() 0ms 隐藏。
+      target.setOpacity(0);
       target.hide();
       windowShown = false;
       return;
@@ -321,15 +326,8 @@ export function createWindowsCuaOperationIndicator(
 
   function beginHide(): void {
     setupRetryAvailable = false;
-    if (!window || window.isDestroyed() || hideTimer) return;
-    setDocumentState("leaving");
-    const target = window;
-    hideTimer = schedule(() => {
-      hideTimer = null;
-      if (!disposed && !hasActiveTurns() && target === window && !target.isDestroyed()) {
-        hideOrDestroy(target);
-      }
-    }, HIDE_ANIMATION_MS);
+    if (!window || window.isDestroyed()) return;
+    hideOrDestroy(window);
   }
 
   function handleState(source: object, event: HostCuaOperationStateResponse): void {
@@ -338,7 +336,6 @@ export function createWindowsCuaOperationIndicator(
     const sourceKeys = activeTurnKeysBySource.get(source);
     if (event.active) {
       if (sourceKeys?.has(key)) {
-        cancelPendingHide();
         scheduleAutoHide(source, key);
         ensureWindow();
         return;
@@ -387,7 +384,6 @@ export function createWindowsCuaOperationIndicator(
       for (const timer of timers.values()) cancelSchedule(timer);
       autoHideTimersBySource.delete(source);
     }
-    cancelPendingHide();
     if (reconcileTimer) {
       cancelSchedule(reconcileTimer);
       reconcileTimer = null;

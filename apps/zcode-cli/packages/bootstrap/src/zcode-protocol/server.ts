@@ -14,6 +14,7 @@ import { createNodeNetworkCapture } from "@zcode/shared/node";
 import { networkCaptureControlSchema, zcodeProtocolNotifications } from "@zcode/shared";
 import {
   zcodePluginsCancelOperationParamsSchema,
+  zcodeImageGenerateProgressNotificationSchema,
   zcodeProtocolMethods,
   zcodeRuntimeCapabilitiesParamsSchema,
   zcodeWorkspaceCancelGenerateTextParamsSchema,
@@ -158,6 +159,7 @@ import {
   SessionResidentPool,
 } from "./session-resident-pool.js";
 import { createProtocolBrowserControlBroker } from "./browser-control-broker.js";
+import { createProtocolCuaBroker, handleProtocolCuaModelRequest } from "./cua-broker.js";
 import {
   createProtocolLogger,
   isErrorResponse,
@@ -295,6 +297,8 @@ export class ZCodeProtocolAgentServer {
   private readonly runtimeResources: ProtocolRuntimeResources;
   private shutdownPromise?: Promise<void>;
   readonly browserControlPort: BrowserControlPort;
+  /** 工单 02：CLI → Host 的 CUA 端口（原生 Core 3 工具与 zcode-host 共用）。 */
+  readonly cuaPort: import("@zcode/contracts").CuaPort;
   /**
    * 官方 MCP 身份头端口所需的最小上下文。
    * MCP 连接池的构造早于 server，需要在 server 就绪后回填闭包持有的引用——
@@ -386,6 +390,7 @@ export class ZCodeProtocolAgentServer {
       logger: this.logger,
     });
     this.browserControlPort = createProtocolBrowserControlBroker(this.context);
+    this.cuaPort = createProtocolCuaBroker(this.context);
     const sessionResidentTargetCount =
       deps.sessionResidentPoolOptions?.targetCount ?? deps.sessionResidentTargetCount;
     const sessionResidentHighWaterCount =
@@ -587,6 +592,19 @@ export class ZCodeProtocolAgentServer {
       if (message.method === zcodeProtocolMethods.processNetworkCapture) {
         const control = networkCaptureControlSchema.safeParse(message.params);
         if (control.success) this.networkCapture.setCaptureId(control.data.captureId);
+        return undefined;
+      }
+      if (message.method === zcodeProtocolMethods.imageGenerateProgress) {
+        // Host → agent 增量生图进度：按 requestId 分发给对应在途批次监听器（并发批次互不覆盖）。
+        const parsed = zcodeImageGenerateProgressNotificationSchema.safeParse(message.params);
+        if (parsed.success) {
+          const listeners = this.context.imageGenerateProgressListeners?.get(parsed.data.requestId);
+          if (listeners) {
+            for (const listener of listeners) {
+              listener(parsed.data.index, parsed.data.result);
+            }
+          }
+        }
         return undefined;
       }
       this.logger?.debug("ZCode Protocol notification ignored", {
@@ -887,6 +905,9 @@ export class ZCodeProtocolAgentServer {
         return await updateOffPeakToolPolicy(this.context, request.params);
       case zcodeProtocolMethods.workspaceUpdateDynamicWorkflowPolicy:
         return await updateDynamicWorkflowPolicy(this.context, request.params);
+      // 工单 02：Host TS 快慢脑经 interaction/cuaModel 调用 CLI 侧模型适配器（复用凭据/缓存/思考/重试）。
+      case zcodeProtocolMethods.interactionCuaModel:
+        return await handleProtocolCuaModelRequest(this.context, request.params);
       case zcodeProtocolMethods.workspaceGenerateText:
         return await this.withWorkspaceGenerateTextSignal(request, (signal) =>
           generateWorkspaceText(this.context, request.params, signal),

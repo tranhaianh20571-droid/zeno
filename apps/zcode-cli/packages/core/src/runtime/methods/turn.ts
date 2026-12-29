@@ -44,7 +44,9 @@ import type {
   SessionGoal,
   TurnState,
 } from "../deps.js";
+import { isBotInputClientId } from "@zcode/shared";
 import { runExternalTurn } from "./external-turn.js";
+import { formatBrowserAmbientUserInput } from "../helpers/conversation.js";
 import { formatExternalBackgroundWakePrompt } from "../helpers/external-wake-prompt.js";
 import {
   parseCompactCommand,
@@ -75,7 +77,7 @@ import {
   maybeStartDeferredSessionTitleGeneration,
   maybeStartSessionTitleGeneration,
 } from "./session-title.js";
-import type { RegularTurnLoopState } from "./turn-loop-state.js";
+import { AUTOMATION_MUTATION_TOOL_NAMES, type RegularTurnLoopState } from "./turn-loop-state.js";
 import { finishOutputTokenRecovery } from "./turn-output-token-continuation.js";
 import { recordTurnUsageFact } from "./usage-observability.js";
 import { persistStableForkCompletionBoundary } from "./stable-fork-boundary.js";
@@ -97,6 +99,7 @@ import {
   claudeMemProjectName,
   claudeMemSessionId,
   fetchClaudeMemRulesEntry,
+  fetchClaudeMemSemanticContextEntry,
 } from "./claude-mem.js";
 import {
   matchExecutionSelectionCreationFallback,
@@ -273,11 +276,18 @@ export async function executeTurnCommand(
       const executionStartedAt = performance.timeOrigin + performance.now();
       beginLocalTurnPreparation(turnTraceContext, "execution")();
       throwIfTurnAborted(turnAbortSignal);
-      const externalExecutor =
-        rewindCommand === null &&
-        compactInstructions === null &&
+      const supportsExternalSelection =
         admittedModelSelection !== undefined &&
-        this.externalTurnExecutor?.supportsSelection(admittedModelSelection) === true
+        this.externalTurnExecutor?.supportsSelection(admittedModelSelection) === true;
+      const externalCompactExecutor =
+        rewindCommand === null &&
+        compactInstructions !== null &&
+        supportsExternalSelection &&
+        this.externalTurnExecutor?.compactSession
+          ? this.externalTurnExecutor
+          : undefined;
+      const externalExecutor =
+        rewindCommand === null && compactInstructions === null && supportsExternalSelection
           ? this.externalTurnExecutor
           : undefined;
       let admittedModel: Model | undefined;
@@ -297,7 +307,7 @@ export async function executeTurnCommand(
       try {
         admittedModel =
           rewindCommand === null
-            ? externalExecutor
+            ? externalExecutor || externalCompactExecutor
               ? undefined
               : createTurnModel(this, {
                   requestDependencies: options?.modelExecution?.requestDependencies,
@@ -427,7 +437,7 @@ export async function executeTurnCommand(
       let phaseStartedAt: number;
       // Bug 根因：创建错误确定后仍执行 Context/SessionStart，会在 TurnStarted 前被二次 I/O 错误覆盖，
       // 并提前消费一次性 SessionStart。失败轮跳过它们，只复用后续输入持久化与终态主链。
-      if (!creationFailure && !externalExecutor) {
+      if (!creationFailure && !externalExecutor && !externalCompactExecutor) {
         phaseStartedAt = startTurnPhase("context_initialization");
         if (this.contextInitialized) {
           // 每个后续 model step 都按该步骤实际持有的 Model 重新投影 Context；
@@ -453,6 +463,19 @@ export async function executeTurnCommand(
       }
 
       if (compactInstructions !== null) {
+        if (externalCompactExecutor && admittedModelSelection) {
+          return this.executeManualCompact(
+            input,
+            compactInstructions,
+            turnId,
+            turnTraceContext,
+            turnAbortSignal,
+            options?.inputId,
+            undefined,
+            externalCompactExecutor,
+            admittedModelSelection,
+          );
+        }
         const compactModel = await applySubmissionExecutionState(
           this,
           options?.intent,
@@ -870,18 +893,36 @@ export async function executeTurnCommand(
             ),
           );
           try {
+            const isAutomationTurn = Boolean(
+              options?.automationId?.trim() ||
+                turnTraceContext.queryId?.trim().startsWith("automation-") ||
+                AUTOMATION_MUTATION_TOOL_NAMES.every((toolName) =>
+                  options?.toolDisallowlist?.includes(toolName),
+                ),
+            );
             externalTurnResult = await runExternalTurn.call(this, {
               attachments,
+              resolvedAttachments,
               executor: externalExecutor,
               userMessageId,
               turnId,
               traceContext: turnTraceContext,
               selection: admittedModelSelection,
-              // 后台任务唤醒外部引擎时只收敛模型可见 prompt（规范 <task-notification> 落库原文不变）。
-              input:
-                options?.inputSource === "background_task"
-                  ? formatExternalBackgroundWakePrompt(input)
-                  : input,
+              // Canonical input remains untouched in persistence; buildExternalTurnPromptInput enriches
+              // quotes, non-image attachments, genUiContext, @plugin, #sess_, shared_context and ambient browser state.
+              input,
+              displayInput,
+              inputSource: options?.inputSource,
+              inputVisibility: options?.inputVisibility,
+              inputOrigin,
+              isBotClient: isBotInputClientId(options?.intent?.clientId),
+              intent: options?.intent,
+              browserAmbientContext: options?.browserAmbientContext,
+              sharedContextRefs,
+              pluginDiscoveryUi: options?.intent?.[PLUGIN_DISCOVERY_INPUT] === true,
+              automationId: options?.automationId,
+              isAutomationTurn,
+              outputStyle: admittedOutputStyle,
               abortSignal: turnAbortSignal,
               events,
             });
@@ -898,7 +939,9 @@ export async function executeTurnCommand(
           if (!loopModel) {
             throw new Error("Turn model was not created before execution");
           }
-          let claudeMemRulesEntry: Awaited<ReturnType<typeof fetchClaudeMemRulesEntry>> | undefined;
+          const claudeMemTurnEntries: Array<
+            NonNullable<Awaited<ReturnType<typeof fetchClaudeMemRulesEntry>>>
+          > = [];
           if (this.claudeMemEnabled) {
             this.claudeMemBridge.beginTurn({
               sessionId: claudeMemSessionId(this),
@@ -908,7 +951,12 @@ export async function executeTurnCommand(
               observedModel: loopModel.modelId,
             });
             claudeMemTurnStarted = true;
-            claudeMemRulesEntry = await fetchClaudeMemRulesEntry(this, input);
+            const [rulesEntry, semanticEntry] = await Promise.all([
+              fetchClaudeMemRulesEntry(this, input),
+              fetchClaudeMemSemanticContextEntry(this, input, turnAbortSignal),
+            ]);
+            if (rulesEntry) claudeMemTurnEntries.push(rulesEntry);
+            if (semanticEntry) claudeMemTurnEntries.push(semanticEntry);
           }
           loopState = {
             activeTurn,
@@ -977,11 +1025,11 @@ export async function executeTurnCommand(
             turnTraceContext,
             userMessageId,
           };
-          if (claudeMemRulesEntry) {
+          if (claudeMemTurnEntries.length > 0) {
             await persistAnnouncements(
               this,
               loopState.turnRequestState,
-              [claudeMemRulesEntry],
+              claudeMemTurnEntries,
               turnTraceContext,
             );
           }

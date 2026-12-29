@@ -591,7 +591,10 @@ async function executeToolCallImpl(
         emitEvent,
         executionPort: deps.executionPort,
         browserControlPort: deps.browserControlPort,
+        cuaPort: deps.cuaPort,
+        cuaEnabled: deps.cuaEnabled,
         genUiInspectPort: deps.genUiInspectPort,
+        imageGenerationPort: deps.imageGenerationPort,
         browserDocumentationRoot: deps.browserDocumentationRoot,
         fileSystemPort: deps.fileSystemPort,
         trackFileMutation: (operation) => {

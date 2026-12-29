@@ -309,6 +309,55 @@ async function steerWorker(
 ): Promise<CommandResult | undefined> {
   const payload = envelope.payload as CommandPayloadMap["steerWorker"];
   const record = requireRecord(host, envelope.sessionId);
+  // 工单 02：steerWorker 双目标。cuaTaskId → Host CuaSteerService（按 commandId 幂等）；
+  // 旧 Worker 目标 { agentId, executionId } 保持既有 1 跳热注入/精准取消。
+  if (payload.cuaTaskId !== undefined) {
+    if (!host.cuaSteerPort) {
+      return {
+        type: "steerWorker",
+        targetKind: "cuaTask",
+        cuaTaskId: payload.cuaTaskId,
+        status: "noReceiver",
+        reasonCode: "cua_steer_unavailable",
+      };
+    }
+    const steerResult = await host.cuaSteerPort.steer({
+      taskId: payload.cuaTaskId,
+      input: {
+        commandId: envelope.commandId,
+        source: "text",
+        text: payload.message,
+      },
+      initiator: "v4",
+      sessionId: record.app.sessionId,
+      ...(record.workspace?.workspaceIdentity || record.workspace?.workspacePath
+        ? { workspaceKey: record.workspace.workspaceIdentity?.trim() || record.workspace.workspacePath }
+        : {}),
+    });
+    const mappedStatus =
+      steerResult.status === "accepted"
+        ? "accepted"
+        : steerResult.status === "duplicate"
+          ? "duplicate"
+          : steerResult.status === "staleTask"
+            ? "staleTask"
+            : "noReceiver";
+    return {
+      type: "steerWorker",
+      targetKind: "cuaTask",
+      cuaTaskId: payload.cuaTaskId,
+      status: mappedStatus,
+      ...(steerResult.message ? { reasonCode: steerResult.message } : {}),
+    };
+  }
+  if (!payload.agentId || !payload.executionId) {
+    return {
+      type: "steerWorker",
+      targetKind: "worker",
+      status: "noReceiver",
+      reasonCode: "steerWorker requires agentId and executionId",
+    };
+  }
   if (!record.app.runtime?.steerWorker) {
     throw new V4CapabilityUnsupportedError("steerWorker", record.app.sessionId);
   }
@@ -344,6 +393,7 @@ async function steerWorker(
   });
   return {
     type: "steerWorker",
+    targetKind: "worker",
     status: result.status,
     agentId: result.agentId,
     executionId: result.executionId,

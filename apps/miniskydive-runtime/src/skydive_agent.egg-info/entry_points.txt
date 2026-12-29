@@ -1,0 +1,3 @@
+[console_scripts]
+skydive-agent = skydive_agent.cli:main
+skydive-agent-mcp = skydive_agent.mcp_server:main

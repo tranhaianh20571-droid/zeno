@@ -235,17 +235,47 @@ export async function applyAntigravitySmartRulesToPrompt(
   userPrompt: string,
   prompt: string,
 ): Promise<string> {
+  return await applyAntigravityTurnMemoryToPrompt(runtime, context, userPrompt, prompt);
+}
+
+/**
+ * 并行拉取当轮智能规则（smart 模式）与每轮语义自动召回（semanticInjectEnabled 开启时），
+ * 以 `<system-reminder>` 前置到当轮用户输入而不改动 `systemPromptAppend`，保持 Prompt Cache 命中。
+ */
+export async function applyAntigravityTurnMemoryToPrompt(
+  runtime: AntigravityClaudeMemRuntime,
+  context: AntigravityClaudeMemTurnContext | undefined,
+  userPrompt: string,
+  prompt: string,
+  signal?: AbortSignal,
+): Promise<string> {
   if (!context) return prompt;
   try {
     const files = runtime.bridge.getPreviousTurnFiles(context.sessionId);
-    const rules = await runtime.getSmartRules({
-      cwd: context.cwd,
-      ...(files.length > 0 ? { files } : {}),
-      project: context.project,
-      prompt: userPrompt,
-      sessionId: context.sessionId,
-    });
-    return rules ? formatAntigravitySmartRulesPrompt(rules, prompt) : prompt;
+    const [rules, semantic] = await Promise.all([
+      runtime
+        .getSmartRules({
+          cwd: context.cwd,
+          ...(files.length > 0 ? { files } : {}),
+          project: context.project,
+          prompt: userPrompt,
+          sessionId: context.sessionId,
+        })
+        .catch(() => null),
+      runtime
+        .getSemanticContext({
+          cwd: context.cwd,
+          project: context.project,
+          prompt: userPrompt,
+          sessionId: context.sessionId,
+          ...(signal ? { signal } : {}),
+        })
+        .catch(() => null),
+    ]);
+    const blocks = [rules?.trim(), semantic?.trim()].filter((item): item is string =>
+      Boolean(item && item.length > 0),
+    );
+    return blocks.length > 0 ? formatAntigravitySmartRulesPrompt(blocks.join("\n\n"), prompt) : prompt;
   } catch {
     return prompt;
   }
@@ -383,6 +413,24 @@ export class AntigravityClaudeMemRuntime {
       project: input.project,
       prompt: input.prompt,
       sessionId: input.sessionId,
+    });
+  }
+
+  getSemanticContext(input: {
+    readonly sessionId: string;
+    readonly prompt: string;
+    readonly project: string;
+    readonly cwd: string;
+    readonly signal?: AbortSignal;
+  }): Promise<string | null> {
+    if (!this.client.getSemanticContext) return Promise.resolve(null);
+    return this.client.getSemanticContext({
+      cwd: input.cwd,
+      platformSource: CLAUDE_MEM_PLATFORM_SOURCE,
+      project: input.project,
+      prompt: input.prompt,
+      sessionId: input.sessionId,
+      ...(input.signal ? { signal: input.signal } : {}),
     });
   }
 

@@ -139,6 +139,7 @@ export function createContextBuilderFromSnapshot(
         : {}),
       currentDate: snapshot.currentDate,
       envInfo,
+      cuaEnabled: this.config.cuaEnabled === true,
       model: options.model,
       userInstructions: this.config.subagentContext.userInstructions,
       totalTokensReminder,
@@ -149,6 +150,7 @@ export function createContextBuilderFromSnapshot(
     workingDirectory: snapshot.workingDirectory,
     additionalDirectories: this.config.additionalDirectories,
     envInfo,
+    cuaEnabled: this.config.cuaEnabled === true,
     model: options.model,
     ...(options.model
       ? { midConversationSystem: shouldUseMidConversationSystem(this.config, options.model) }

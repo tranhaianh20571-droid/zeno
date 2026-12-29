@@ -6,6 +6,8 @@ import {
   CLAUDE_MEM_SETTINGS_FILENAME,
   CLAUDE_MEM_WORKER_PID_FILENAME,
   CLAUDE_MEM_WORKER_PORT_FILENAME,
+  CLAUDE_MEM_WORKER_TOKEN_ENV_KEY,
+  CLAUDE_MEM_WORKER_URL_ENV_KEY,
   CLAUDE_MEM_ZCODE_DATA_SUBDIR,
   type ClaudeMemRulesInjectMode,
 } from "@zcode/shared";
@@ -82,6 +84,16 @@ function normalizeRulesInjectMode(value: unknown): ClaudeMemRulesInjectMode {
   return typeof value === "string" && value.trim().toLowerCase() === "smart" ? "smart" : "file";
 }
 
+function parseBooleanSetting(value: unknown): boolean | undefined {
+  if (typeof value === "boolean") return value;
+  if (typeof value === "string") {
+    const normalized = value.trim().toLowerCase();
+    if (normalized === "true") return true;
+    if (normalized === "false") return false;
+  }
+  return undefined;
+}
+
 function resolveRulesInjectMode(settings: SettingsRecord | undefined): ClaudeMemRulesInjectMode {
   if (!settings) return CLAUDE_MEM_LEAN_DEFAULTS.rulesInjectMode;
   const env = asRecord(settings.env);
@@ -92,6 +104,17 @@ function resolveRulesInjectMode(settings: SettingsRecord | undefined): ClaudeMem
   return raw === undefined
     ? CLAUDE_MEM_LEAN_DEFAULTS.rulesInjectMode
     : normalizeRulesInjectMode(raw);
+}
+
+function resolveSemanticInjectEnabled(settings: SettingsRecord | undefined): boolean {
+  if (!settings) return CLAUDE_MEM_LEAN_DEFAULTS.semanticInjectEnabled;
+  const env = asRecord(settings.env);
+  return (
+    parseBooleanSetting(settings.semanticInjectEnabled) ??
+    parseBooleanSetting(settings.CLAUDE_MEM_SEMANTIC_INJECT) ??
+    parseBooleanSetting(env?.CLAUDE_MEM_SEMANTIC_INJECT) ??
+    CLAUDE_MEM_LEAN_DEFAULTS.semanticInjectEnabled
+  );
 }
 
 async function resolveWorkerPort(
@@ -111,16 +134,61 @@ async function resolveWorkerPort(
   );
 }
 
+function normalizeRemoteWorkerUrl(
+  rawUrl: string | undefined,
+): { readonly url: string; readonly port: number } | undefined {
+  const trimmed = rawUrl?.trim();
+  if (!trimmed) return undefined;
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return undefined;
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return undefined;
+  if (parsed.username || parsed.password) return undefined;
+  const port = parsed.port
+    ? normalizePort(parsed.port)
+    : parsed.protocol === "https:"
+      ? 443
+      : 80;
+  if (port === undefined) return undefined;
+  const normalized = parsed.toString().replace(/\/+$/u, "");
+  return { url: normalized, port };
+}
+
 export async function resolveClaudeMemRuntimeState(
   options: ClaudeMemRuntimeClientOptions,
 ): Promise<ClaudeMemRuntimeState> {
+  const env = options.env ?? process.env;
   const dataDir = resolveClaudeMemRuntimeDataDir(options);
   const settingsPath = join(dataDir, CLAUDE_MEM_SETTINGS_FILENAME);
   const settings = await readSettingsFile(settingsPath);
+  const remoteWorker = normalizeRemoteWorkerUrl(env[CLAUDE_MEM_WORKER_URL_ENV_KEY]);
+  if (remoteWorker) {
+    const rawToken = env[CLAUDE_MEM_WORKER_TOKEN_ENV_KEY]?.trim();
+    const workerToken =
+      rawToken && !rawToken.includes("\r") && !rawToken.includes("\n") && !rawToken.includes("\0")
+        ? rawToken
+        : undefined;
+    return {
+      // 外置/隧道 Worker 由桌面本机统一托管启停，远端无本地 settings.json 也直接启用；
+      // 若远端显式存在 settings.json 且 enabled === false，仍尊重显式禁用。
+      enabled: settings?.enabled !== false,
+      rulesInjectMode: resolveRulesInjectMode(settings),
+      semanticInjectEnabled: resolveSemanticInjectEnabled(settings),
+      workerPort: remoteWorker.port,
+      workerUrl: remoteWorker.url,
+      ...(workerToken ? { workerToken } : {}),
+      dataDir,
+      settingsPath,
+    };
+  }
   const enabled = settings !== undefined && settings.enabled !== false;
   return {
     enabled,
     rulesInjectMode: resolveRulesInjectMode(settings),
+    semanticInjectEnabled: resolveSemanticInjectEnabled(settings),
     workerPort: await resolveWorkerPort(settings, dataDir),
     dataDir,
     settingsPath,

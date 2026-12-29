@@ -49,7 +49,10 @@ export class AntigravityAcpRpcError extends Error {
 export interface AntigravityAcpInitializeInfo {
   readonly raw: unknown;
   readonly agentInfo: { name: string; title?: string; version: string };
-  readonly capabilities: AntigravityVersionCapabilities & { supportsLogout: boolean };
+  readonly capabilities: AntigravityVersionCapabilities & {
+    supportsLogout: boolean;
+    supportsPromptImage?: boolean;
+  };
   readonly authMethods: Array<{ id: string; name?: string; description?: string }>;
   readonly clientInfo: { name: "zeno"; version: string };
   readonly clientCapabilities: {
@@ -266,6 +269,9 @@ export class AntigravityAcpProcessManager {
     const capabilitiesBase = resolveAntigravityVersionCapabilities(version);
     const agentCapabilities = asRecord(record?.agentCapabilities);
     const auth = asRecord(agentCapabilities?.auth);
+    const promptCapabilities = asRecord(agentCapabilities?.promptCapabilities);
+    const supportsPromptImage =
+      typeof promptCapabilities?.image === "boolean" ? promptCapabilities.image : undefined;
     const authMethods = Array.isArray(record?.authMethods)
       ? record.authMethods.flatMap((entry) => {
           const method = asRecord(entry);
@@ -290,7 +296,11 @@ export class AntigravityAcpProcessManager {
         ...(typeof agentInfoRecord?.title === "string" ? { title: agentInfoRecord.title } : {}),
       },
       authMethods,
-      capabilities: { ...capabilitiesBase, supportsLogout: auth?.logout === true },
+      capabilities: {
+        ...capabilitiesBase,
+        supportsLogout: auth?.logout === true,
+        ...(supportsPromptImage !== undefined ? { supportsPromptImage } : {}),
+      },
       clientCapabilities,
       clientInfo,
       raw,

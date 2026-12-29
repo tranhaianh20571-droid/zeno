@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { PersistedToolSearchContentSchema } from "./tool-search.js";
-import { OFFICIAL_MCP_TOOL_ERROR_CODES } from "@zcode/shared";
+import { OFFICIAL_MCP_TOOL_ERROR_CODES, imageGalleryDisplaySchema } from "@zcode/shared";
 import {
   MCP_APPS_RESOURCE_URI_MAX_CHARS,
   MCP_APPS_CONTENT_MAX_BYTES,
@@ -282,6 +282,7 @@ const bashOutputDisplaySchema = z
   .strict();
 
 export const toolResultDisplayPayloadSchema = z.discriminatedUnion("kind", [
+  imageGalleryDisplaySchema,
   bashOutputDisplaySchema,
   fileDiffToolResultDisplayPayloadSchema,
   localAgentMessageToolResultDisplayPayloadSchema,

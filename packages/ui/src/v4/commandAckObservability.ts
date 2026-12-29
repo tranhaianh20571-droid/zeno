@@ -14,6 +14,8 @@ export interface V4CommandAckSummary {
     type?: string;
     status?: string;
     delivery?: string;
+    targetKind?: string;
+    cuaTaskId?: string;
     agentId?: string;
     executionId?: string;
     cancellation?: {

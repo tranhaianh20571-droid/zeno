@@ -130,6 +130,7 @@ describe("steerWorker 原生 handler", () => {
       expect(result).toEqual({
         type: "steerWorker",
         status,
+        targetKind: "worker",
         agentId: "agent-1",
         executionId: "exec-1",
         ...(status === "accepted" || status === "completed"
@@ -169,6 +170,7 @@ describe("steerWorker 原生 handler", () => {
     expect(result).toEqual({
       type: "steerWorker",
       status: "cancellationUnconfirmed",
+      targetKind: "worker",
       agentId: "agent-1",
       executionId: "exec-1",
       cancellation: {
@@ -209,6 +211,7 @@ describe("steerWorker 原生 handler", () => {
     expect(result).toEqual({
       type: "steerWorker",
       status: "accepted",
+      targetKind: "worker",
       agentId: "agent-1",
       executionId: "exec-1",
       messageId: "steer_cmd-1",
@@ -320,6 +323,7 @@ describe("steerWorker CommandInbox 串行接纳、去重与查询", () => {
     expect(first.result).toMatchObject({
       type: "steerWorker",
       status: "accepted",
+      targetKind: "worker",
       agentId: "agent-1",
       executionId: "exec-1",
     });
@@ -388,5 +392,71 @@ describe("steerWorker CommandInbox 串行接纳、去重与查询", () => {
     expect(firstAck.status).toBe("accepted");
     expect(secondAck.status).toBe("accepted");
     expect(order).toEqual(["start:worker-1", "end:worker-1", "start:worker-2", "end:worker-2"]);
+  });
+});
+
+describe("steerWorker 双目标：cuaTaskId 路由到 Host CuaSteerService", () => {
+  it("cuaTaskId 目标调用 cuaSteerPort.steer（commandId 幂等），不触达 Worker steerWorker", async () => {
+    const steerWorker = vi.fn(async () => {
+      throw new Error("worker steer must not be called for cuaTaskId target");
+    });
+    const record = makeRecord(makeRuntime(steerWorker));
+    const steer = vi.fn(async () => ({
+      ok: true,
+      status: "accepted" as const,
+      taskId: "task-1",
+    }));
+    const host: V4CommandCoreHost = {
+      ...makeHost(record),
+      cuaSteerPort: {
+        steer,
+        softPause: vi.fn(),
+        resume: vi.fn(),
+        abortTask: vi.fn(),
+        getQueueStatus: vi.fn(),
+      } as never,
+    };
+    const executor = new V4CommandExecutor(host);
+    const envelope = parsedEnvelope({
+      payload: {
+        sessionId: "s-1",
+        commandId: "cmd-1",
+        cuaTaskId: "task-1",
+        message: "click save",
+      },
+    });
+    const result = await executor.execute(envelope);
+    expect(result).toEqual({
+      type: "steerWorker",
+      status: "accepted",
+      targetKind: "cuaTask",
+      cuaTaskId: "task-1",
+    });
+    expect(steer).toHaveBeenCalledWith(
+      expect.objectContaining({
+        taskId: "task-1",
+        input: expect.objectContaining({ commandId: "cmd-1", text: "click save", source: "text" }),
+      }),
+    );
+    expect(steerWorker).not.toHaveBeenCalled();
+
+    // duplicate / staleTask 映射
+    steer.mockResolvedValueOnce({ ok: true, status: "duplicate", taskId: "task-1" });
+    const duplicate = await executor.execute(
+      parsedEnvelope({
+        commandId: "cmd-2",
+        payload: { sessionId: "s-1", commandId: "cmd-2", cuaTaskId: "task-1", message: "again" },
+      }),
+    );
+    expect(duplicate).toMatchObject({ type: "steerWorker", status: "duplicate", targetKind: "cuaTask" });
+    steer.mockResolvedValueOnce({ ok: false, status: "staleTask", taskId: "task-1", message: "not active" });
+    const stale = await executor.execute(
+      parsedEnvelope({
+        commandId: "cmd-3",
+        payload: { sessionId: "s-1", commandId: "cmd-3", cuaTaskId: "task-1", message: "late" },
+      }),
+    );
+    expect(stale).toMatchObject({ type: "steerWorker", status: "staleTask", targetKind: "cuaTask" });
+    expect(commandResultSchema.safeParse(stale).success).toBe(true);
   });
 });

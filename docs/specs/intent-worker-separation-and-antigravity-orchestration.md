@@ -154,7 +154,7 @@
 - **参数与互斥**：
   - 原生 `Agent`（`subagent_type: "worker"`）与 Antigravity `zcode_worker_dispatch`（单条及 `workers[]` 每项）新增可选 `read_only?: boolean`（默认 `false`）；`AgentInputSchema` 与 `WORKER_DISPATCH_ITEM_PROPERTIES` 同步 additive 加入该字段，`zcode-host` 仍固定 4 工具且 schema 在模块加载时静态构造、运行期冻结不变；
   - `read_only` 仅允许用于 Intent 内置 `worker`；对 `Explore`、`general-purpose`、自定义 profile 或 Native 模式传入时在预检阶段以清晰错误拒绝（不静默忽略）；
-  - `read_only: true` 与 `isolation: "worktree"` 互斥：同时传入在派发预检阶段返回 `invalid_request`；只读 Worker 永不创建 worktree，也不计入「≥2 个可写 Worker」的自动隔离阈值（见 [worker-optional-worktree-isolation.md §2.2](worker-optional-worktree-isolation.md#22-按需触发与确认展示)）。
+  - `read_only: true` 与 `isolation: "worktree"` 互斥：同时传入在派发预检阶段返回 `invalid_request`；只读 Worker 永不创建 worktree（见 [worker-optional-worktree-isolation.md §2.2](worker-optional-worktree-isolation.md#22-按需触发提示词判断准则与确认展示)）。
 - **真实只读工具面（免审批的依据，fail-closed）**：
   - `read_only: true` 的 `worker` 是内置只读变体：工具面复用 Explore 的只读工具集（`Read` / `Glob` / `Grep` / `Bash`（仅只读命令，shell AST 判定，非只读命令拒绝）/ `WebFetch` / `WebSearch` / `TodoWrite`；无 `Write` / `Edit` / `ApplyPatch`，无 `Agent` / `SendMessage` 等派发与会话控制工具，无 MCP 写工具）；
   - `isReadOnlySubagentProfile` 明确识别该内置只读 Worker 变体（与内置 Explore 同分支）；不得仅凭调用方传入的标志跳过审批，也不得放宽自定义 profile 的严格只读白名单（该白名单不含 `Bash`）；

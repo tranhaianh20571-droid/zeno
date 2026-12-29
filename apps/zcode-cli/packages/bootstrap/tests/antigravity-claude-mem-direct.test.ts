@@ -1747,6 +1747,81 @@ describe("Antigravity claude-mem shared prompt and uninstall contract (Ticket 01
     }
   });
 
+  it("injects per-turn semantic auto-recall via <system-reminder> only when semanticInjectEnabled is true", async () => {
+    const worker = await startMockWorker((request, response) => {
+      if (request.pathname === "/api/context/semantic") {
+        response.writeHead(200, { "content-type": "application/json" });
+        response.end(
+          JSON.stringify({
+            context: "Semantic hit: preserve loopback NO_PROXY for worker.",
+            count: 1,
+            hits: [{ id: 88 }],
+          }),
+        );
+        return;
+      }
+      response.writeHead(404);
+      response.end("not found");
+    });
+    const root = await mkdtemp(join(tmpdir(), "antigravity-claude-mem-semantic-"));
+    try {
+      const zcodeHome = join(root, ".zcode");
+      const settingsPath = join(zcodeHome, "claude-mem", "settings.json");
+      await mkdir(join(zcodeHome, "claude-mem"), { recursive: true });
+      await writeFile(
+        settingsPath,
+        JSON.stringify({
+          enabled: true,
+          rulesInjectMode: "file",
+          semanticInjectEnabled: false,
+          workerPort: worker.port,
+        }),
+        "utf8",
+      );
+      const { ClaudeMemRuntimeClient } = await import("@zcode/adapters/claude-mem");
+      const { AntigravityClaudeMemRuntime, applyAntigravityTurnMemoryToPrompt } = await import(
+        "@zcode/adapters/antigravity"
+      );
+      const client = new ClaudeMemRuntimeClient({ zcodeHome, env: {} });
+      const runtime = new AntigravityClaudeMemRuntime({ client, zcodeHome, env: {} });
+      const ctx = {
+        runtime,
+        enabled: true,
+        sessionId: "sess-ag-sem",
+        project: "zcode-antigravity",
+        cwd: root,
+      };
+      const prompt = "Please check how the memory worker proxy configuration behaves on Windows.";
+
+      // 默认关闭：零请求且原样返回 prompt
+      expect(await applyAntigravityTurnMemoryToPrompt(runtime, ctx, prompt, prompt)).toBe(prompt);
+      expect(worker.requests.filter((r) => r.pathname === "/api/context/semantic")).toHaveLength(0);
+
+      // 开启后：按当轮提问注入 <system-reminder>，同会话不重复注入
+      await writeFile(
+        settingsPath,
+        JSON.stringify({
+          enabled: true,
+          rulesInjectMode: "file",
+          semanticInjectEnabled: true,
+          workerPort: worker.port,
+        }),
+        "utf8",
+      );
+      const enriched = await applyAntigravityTurnMemoryToPrompt(runtime, ctx, prompt, prompt);
+      expect(enriched).toContain("<system-reminder>");
+      expect(enriched).toContain("Semantic hit: preserve loopback NO_PROXY for worker.");
+      expect(enriched).toContain(prompt);
+      expect(worker.requests.filter((r) => r.pathname === "/api/context/semantic")).toHaveLength(1);
+
+      // 同会话再次调用命中相同 ID 时去重
+      expect(await applyAntigravityTurnMemoryToPrompt(runtime, ctx, prompt, prompt)).toBe(prompt);
+    } finally {
+      await worker.close();
+      await rm(root, { force: true, recursive: true }).catch(() => undefined);
+    }
+  });
+
   it("supports both retaining and fully deleting claude-mem database files on uninstall", async () => {
     const root = await mkdtemp(join(tmpdir(), "antigravity-claude-mem-uninstall-"));
     try {

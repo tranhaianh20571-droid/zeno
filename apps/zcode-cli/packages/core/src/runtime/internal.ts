@@ -106,8 +106,14 @@ export interface AgentRuntimeInternal
   readReplyLanguage?: AgentRuntimeDeps["readReplyLanguage"];
   readWorkerToolCancellationEnabled?: AgentRuntimeDeps["readWorkerToolCancellationEnabled"];
   browserControlPort?: AgentRuntimeDeps["browserControlPort"];
+  cuaPort?: AgentRuntimeDeps["cuaPort"];
   genUiInspectPort?: AgentRuntimeDeps["genUiInspectPort"];
+  imageGenerationPort?: AgentRuntimeDeps["imageGenerationPort"];
   workerWorktreePort?: AgentRuntimeDeps["workerWorktreePort"];
+  automationPort?: AgentRuntimeDeps["automationPort"];
+  pluginDiscoveryPort?: AgentRuntimeDeps["pluginDiscoveryPort"];
+  topicResourcePort?: AgentRuntimeDeps["topicResourcePort"];
+  sessionControlBinding?: AgentRuntimeDeps["sessionControl"];
   modelRequestAdmission?: AgentRuntimeDeps["modelRequestAdmission"];
   externalTurnExecutor?: ExternalTurnExecutorPort;
   sessionModelSelection: ModelSelection | undefined;

@@ -155,7 +155,7 @@
       const startupLogoShell = document.querySelector(".startup-logo-shell");
       const startupLoading = document.getElementById("loading");
       const isUpdateStatusWindow =
-        new URLSearchParams(window.location.search).get("windowKind") === "update-status";
+        ["update-status", "screen-ink"].includes(new URLSearchParams(window.location.search).get("windowKind") ?? "");
       const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
       let finished = false;
       let animationDone = false;

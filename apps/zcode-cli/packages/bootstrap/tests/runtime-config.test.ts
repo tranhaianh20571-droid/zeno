@@ -27,7 +27,6 @@ function resolveAppRuntimeConfig(
     pluginServers: input.pluginMcpServers,
     builtInServers: input.builtInMcpServers,
     explicit: input.options.runtimeConfig?.mcp,
-    computerUse: input.pluginRuntimeFeatures?.computerUse === true,
   });
   return {
     configuredMcpServers: effective.configuredServers,
@@ -680,7 +679,7 @@ describe("resolveAppRuntimeConfig", () => {
     expect(resolved.configuredMcpServers.node_repl).toEqual(builtInNodeRepl);
   });
 
-  it("injects CUA bridge credentials without granting node_repl official-frame authority", () => {
+  it("does not inject legacy CUA bridge credentials into node_repl after plugin retirement", () => {
     const resolved = resolveAppRuntimeConfig({
       builtInMcpServers: {
         node_repl: { type: "stdio", command: process.execPath, args: ["/runtime/node-repl.js"] },
@@ -693,8 +692,11 @@ describe("resolveAppRuntimeConfig", () => {
       workingDirectory,
     });
 
-    // node_repl 仍可被 bridge 注入，但不能把通用 JS server 标成 official CUA server。
+    // 2026-12-27：computerUse → node_repl bridge 注入已移除；旧开关即使传入也不再写 broker 凭据，
+    // node_repl 仍保持为普通 Browser Use 宿主，不被标成 official CUA server。
     expect(resolved.runtimeConfig.mcp?.trustedOfficialCuaServerNames).toEqual([]);
+    const nodeRepl = resolved.configuredMcpServers.node_repl;
+    expect(nodeRepl?.type === "stdio" ? nodeRepl.env : undefined).toBeUndefined();
   });
 
   it("merges loaded subagent profiles into runtime config", () => {

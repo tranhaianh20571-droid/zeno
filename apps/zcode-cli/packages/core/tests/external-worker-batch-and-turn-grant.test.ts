@@ -57,7 +57,6 @@ interface FakeRuntimeOptions {
   brokerDecision?: (request: PermissionBrokerRequest, index: number) => PermissionBrokerResult;
   sessionPermission?: PermissionRuleset;
   launchImpl?: (request: Record<string, unknown>) => Promise<unknown>;
-  workerDefaultWorktreeIsolation?: boolean;
   workerWorktreePort?: boolean;
 }
 
@@ -97,9 +96,6 @@ function createFakeRuntime(options: FakeRuntimeOptions = {}) {
       planEnabled: governanceMode === "intent",
       permissionTimeoutMs: 5_000,
       subagents: { enabled: true },
-      ...(options.workerDefaultWorktreeIsolation !== undefined
-        ? { workerDefaultWorktreeIsolation: options.workerDefaultWorktreeIsolation }
-        : {}),
     },
     permissionService: new PermissionService(),
     permissionBroker: {
@@ -653,53 +649,59 @@ describe("可选只读 Worker 与隔离标记（read_only / isolation）", () =>
     expect(denied.launch).not.toHaveBeenCalled();
   });
 
-  it("默认隔离开关仅在单次批量 ≥2 个可写 Worker 时自动附加 worktree，只读与单路不受影响", async () => {
-    const enabled = createFakeRuntime({
+  it("批量派发不自动隔离开关：省略 isolation 走共享目录，仅显式 isolation: 'worktree' 的可写项分配隔离并共享 batchId", async () => {
+    const explicit = createFakeRuntime({
       governanceMode: "intent",
-      workerDefaultWorktreeIsolation: true,
       workerWorktreePort: true,
     });
-    const auto = await enabled.host.dispatchBatch!({
+    const mixed = await explicit.host.dispatchBatch!({
       workers: [
         { role: "审阅", description: "只读审阅", prompt: "审阅", readOnly: true },
-        { role: "实现A", description: "写代码A", prompt: "实现 A" },
-        { role: "实现B", description: "写代码B", prompt: "实现 B" },
+        { role: "共享写", description: "写无关模块", prompt: "写无关模块" },
+        { role: "隔离A", description: "写代码A", prompt: "实现 A", isolation: "worktree" },
+        { role: "隔离B", description: "写代码B", prompt: "实现 B", isolation: "worktree" },
       ],
     });
-    expect(auto.status).toBe("launched");
-    expect(enabled.brokerRequests[0]!.workerDispatch?.items).toHaveLength(2);
-    const launches = enabled.launch.mock.calls.map((call) => call[0] as Record<string, unknown>);
+    expect(mixed.status).toBe("launched");
+    expect(explicit.brokerRequests[0]!.workerDispatch?.items).toHaveLength(3);
+    const launches = explicit.launch.mock.calls.map((call) => call[0] as Record<string, unknown>);
     expect(launches.filter((item) => item.isolation === "worktree")).toHaveLength(2);
     expect(launches.some((item) => item.readOnly === true)).toBe(true);
+    expect(
+      launches.find((item) => item.role === "共享写"),
+    ).not.toHaveProperty("isolation");
     const worktreeLaunches = launches.filter((item) => item.isolation === "worktree");
     expect(typeof worktreeLaunches[0]!.isolationBatchId).toBe("string");
     expect(worktreeLaunches[0]!.isolationBatchId).toBe(worktreeLaunches[1]!.isolationBatchId);
 
-    const single = createFakeRuntime({
+    const sharedAll = createFakeRuntime({
       governanceMode: "intent",
-      workerDefaultWorktreeIsolation: true,
       workerWorktreePort: true,
     });
-    const singleResult = await single.host.dispatchBatch!({
-      workers: [{ role: "单路", description: "写代码", prompt: "实现" }],
-    });
-    expect(singleResult.status).toBe("launched");
-    expect(single.launch.mock.calls[0]![0]).not.toHaveProperty("isolation");
-  });
-
-  it("默认隔离开关开启但 Host 不支持隔离时 fail-closed：拒绝并发启动而非静默竞写", async () => {
-    const unsupported = createFakeRuntime({
-      governanceMode: "intent",
-      workerDefaultWorktreeIsolation: true,
-    });
-    const result = await unsupported.host.dispatchBatch!({
+    const sharedResult = await sharedAll.host.dispatchBatch!({
       workers: [
         { role: "实现A", description: "写代码A", prompt: "实现 A" },
         { role: "实现B", description: "写代码B", prompt: "实现 B" },
       ],
     });
+    expect(sharedResult.status).toBe("launched");
+    for (const call of sharedAll.launch.mock.calls) {
+      expect(call[0]).not.toHaveProperty("isolation");
+    }
+  });
+
+  it("显式传 isolation: 'worktree' 但 Host 不支持隔离时 fail-closed：拒绝启动而非静默竞写", async () => {
+    const unsupported = createFakeRuntime({
+      governanceMode: "intent",
+    });
+    const result = await unsupported.host.dispatchBatch!({
+      workers: [
+        { role: "实现A", description: "写代码A", prompt: "实现 A", isolation: "worktree" },
+        { role: "实现B", description: "写代码B", prompt: "实现 B" },
+      ],
+    });
     expect(result.status).toBe("invalid_request");
-    expect(String(result.message)).toContain("does not support managed Worker worktrees");
+    expect(String(result.message)).toContain("unsupported-host");
     expect(unsupported.launch).not.toHaveBeenCalled();
     expect(unsupported.brokerRequests).toHaveLength(0);
   });

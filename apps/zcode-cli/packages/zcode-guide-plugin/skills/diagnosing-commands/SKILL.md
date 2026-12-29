@@ -55,6 +55,7 @@ There is also an **interactive-surface-only** filter: a command whose name match
 10. **Disabled by configuration** — a valid command silently disappears. The configuration disables it by the command file's absolute path (not the command name). → Set that path's `enable` to `true` or remove it.
 11. **`/` versus `:` confusion** — `/review/code` reports not found although `review/code.md` exists. Subdirectories map to `:`, so the real name is `review:code`. → Invoke `/review:code`.
 12. **Reserved-name collision (interactive only)** — the command exists on disk but cannot be triggered in the live `/` menu, because its name matches a built-in slash command or `compress`. → Rename to a non-reserved name.
+13. **`/workflow` does not expand on Antigravity sessions** — dynamic workflows are native-only and intentionally disabled for Antigravity, so `/workflow` is not expanded into `CreateWorkflow` there. → Switch to a native model to run dynamic workflows, or use Antigravity's own subagents / Intent Workers instead.
 
 ## 6. Localization workflow (in order)
 

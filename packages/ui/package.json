@@ -19,7 +19,9 @@
     "./e2e-store-bridge": "./src/lib/e2eStoreBridgeBootstrap.ts",
     "./remote-workspace-session-store": "./src/store/remoteWorkspaceSessionStore.ts",
     "./styles.css": "./src/styles.css",
-    "./replay": "./src/replay.ts"
+    "./replay": "./src/replay.ts",
+    "./screen-ink": "./src/screen-ink/index.ts",
+    "./voice-input": "./src/voice-input/index.ts"
   },
   "scripts": {
     "lint": "oxlint",
@@ -78,6 +80,7 @@
     "motion": "^12.38.0",
     "nanoid": "^5.1.7",
     "pdfjs-dist": "5.4.296",
+    "perfect-freehand": "1.2.3",
     "pinyin-pro": "3.29.4",
     "qrcode": "^1.5.4",
     "radix-ui": "^1.4.3",

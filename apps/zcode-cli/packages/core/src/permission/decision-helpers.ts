@@ -170,6 +170,62 @@ export function withIntentDirectExecutionDenied(
   return { ...base, reasonCode: "intentDirectExecutionDenied" };
 }
 
+/** CuaTask 的工具名集合（兼容历史原生 Core / Antigravity zcode-host / agy 实机裸名与标题）。 */
+const CUA_TASK_TOOL_NAME_PATTERN =
+  /^(?:Run\s+)?(?:mcp__zcode-host__|mcp_zcode-host_)?zcode_cua_task\??$/u;
+/** cua_driver 工具名集合（兼容 Native mcp__cua_driver__* 与 Antigravity 实机 mcp__cua__driver_* / mcp_cua_driver_*）。 */
+const CUA_DRIVER_TOOL_NAME_PATTERN =
+  /^(?:Run\s+)?(?:mcp__cua_+driver__|mcp__cua_+driver_|mcp_cua_+driver_)(?<tool>[a-z0-9_]+)\??$/u;
+
+const CUA_DRIVER_KNOWN_TOOL_NAMES = new Set([
+  "apps",
+  "computer",
+  "list_apps",
+  "list_windows",
+  "get_window_state",
+  "get_desktop_state",
+  "check_permissions",
+  "clipboard_read",
+  "clipboard_write",
+  "launch_app",
+  "bring_to_front",
+  "set_window_frame",
+  "invoke_menu",
+  "click",
+  "hover",
+  "drag",
+  "type_text",
+  "press_key",
+  "set_value",
+  "scroll",
+  "run_steps",
+]);
+
+/**
+ * 统一判定 `cua_driver` 工具（不拆只读与变更）：
+ * 覆盖 2b 紧凑门面（`apps` / `computer`）及历史 19 个核心 Option C 工具名，
+ * 兼容 Native `mcp__cua_driver__*` 与 Antigravity `mcp_cua_driver_*` / `Run mcp_cua_driver_*?`。
+ */
+export function isCuaDriverToolName(toolName: string | undefined): boolean {
+  if (!toolName) return false;
+  const tool = CUA_DRIVER_TOOL_NAME_PATTERN.exec(toolName.trim())?.groups?.tool;
+  return tool !== undefined && CUA_DRIVER_KNOWN_TOOL_NAMES.has(tool);
+}
+
+/** 统一匹配历史 `CuaTask` / `zcode_cua_task` 与全部 `cua_driver` 工具（观察与操作同属执行层闭环）。 */
+export function isCuaTaskToolName(toolName: string | undefined): boolean {
+  if (!toolName) return false;
+  const trimmed = toolName.trim();
+  if (trimmed === "CuaTask" || CUA_TASK_TOOL_NAME_PATTERN.test(trimmed)) return true;
+  return isCuaDriverToolName(trimmed);
+}
+
+export function withIntentCuaRequiresWorkerDispatch(
+  base: PermissionDecisionResult,
+): PermissionDecisionResult {
+  return { ...base, reasonCode: "intentCuaRequiresWorkerDispatch" };
+}
+
 export function withGuardedSingleUseAsk(base: PermissionDecisionResult): PermissionDecisionResult {
   // 危险命令单次确认由 approvalMode=user-once 约束（UI 裁掉始终允许/持久化更新）；
   // 不写 optionsPolicy，保留既有 Guarded 弹窗的「切换到完全访问」入口语义。

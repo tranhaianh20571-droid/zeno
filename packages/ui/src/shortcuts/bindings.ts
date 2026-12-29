@@ -5,6 +5,7 @@
  * - 全部为纯函数，DOM 事件以结构化参数传入，便于单测覆盖组合键边界；
  * - IME 组合中（isComposing / Process / Dead / keyCode 229）与长按 repeat 一律不匹配、不录制。
  */
+import { isValidCuaGlobalShortcut, normalizeCuaShortcutAccelerator, resolveCuaPaletteShortcut } from "@zcode/shared";
 import {
   type ParsedShortcutBinding,
   type ShortcutCommandEntry,
@@ -455,4 +456,65 @@ function isTakenByOtherExplicitOverride(
     }
   }
   return false;
+}
+
+
+export interface CuaShortcutRecordEvent {
+  key: string;
+  code?: string;
+  ctrlKey?: boolean;
+  metaKey?: boolean;
+  altKey?: boolean;
+  shiftKey?: boolean;
+  repeat?: boolean;
+}
+
+export type CuaShortcutRecordResult =
+  | { kind: "pending" }
+  | { kind: "binding"; binding: string }
+  | { kind: "invalid" };
+
+const MODIFIER_KEYS = new Set(["Control", "Shift", "Alt", "Meta", "AltGraph", "OS"]);
+
+const SPECIAL_KEY_MAP: Readonly<Record<string, string>> = {
+  ArrowUp: "Up",
+  ArrowDown: "Down",
+  ArrowLeft: "Left",
+  ArrowRight: "Right",
+  Spacebar: "Space",
+};
+
+export function recordCuaShortcutEvent(
+  event: CuaShortcutRecordEvent,
+  kind: "global" | "palette",
+): CuaShortcutRecordResult {
+  if (event.repeat || MODIFIER_KEYS.has(event.key)) return { kind: "pending" };
+  let keyToken: string | null = null;
+  if (event.code === "Space" || event.key === " ") {
+    keyToken = "Space";
+  } else if (/^Key[A-Z]$/.test(event.code ?? "")) {
+    keyToken = (event.code ?? "").slice(3).toUpperCase();
+  } else if (/^Digit[0-9]$/.test(event.code ?? "")) {
+    keyToken = (event.code ?? "").slice(5);
+  } else if (/^F(?:[1-9]|1[0-2])$/i.test(event.key)) {
+    keyToken = event.key.toUpperCase();
+  } else {
+    keyToken = SPECIAL_KEY_MAP[event.key] ?? event.key;
+  }
+
+  const mods: string[] = [];
+  if (event.ctrlKey || event.metaKey) mods.push("Ctrl");
+  if (event.altKey) mods.push("Alt");
+  if (event.shiftKey) mods.push("Shift");
+  const acc = normalizeCuaShortcutAccelerator([...mods, keyToken ?? ""].join("+"));
+  if (!acc) return { kind: "invalid" };
+
+  if (kind === "palette") {
+    // 调色键允许裸单字母（A–Z）或带修饰键组合；拒绝裸数字/功能键以防误触
+    const ok = acc.includes("+") || /^[A-Z]$/.test(acc);
+    if (!ok) return { kind: "invalid" };
+    return { kind: "binding", binding: resolveCuaPaletteShortcut(acc) };
+  }
+  if (!isValidCuaGlobalShortcut(acc)) return { kind: "invalid" };
+  return { kind: "binding", binding: acc };
 }

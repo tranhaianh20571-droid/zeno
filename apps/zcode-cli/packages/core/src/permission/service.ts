@@ -27,9 +27,12 @@ import {
   isOwnedWorkflowAmend,
   withGuardedSingleUseAsk,
   withIntentCommandRun,
+  withIntentCuaRequiresWorkerDispatch,
   withIntentDirectExecutionDenied,
   withIntentDirectProjectMutationDenied,
   withIntentDocEditApprovalRequired,
+  isCuaDriverToolName,
+  isCuaTaskToolName,
   resolveIntentSubagentPermissionDecision,
 } from "./decision-helpers.js";
 import {
@@ -49,6 +52,40 @@ import { isPreapprovedWorkflowDraftWrite } from "./workflow-draft-path.js";
 import { applyPermissionUpdates } from "../tool/executor/permission-rules.js";
 import { isWebFetchPreapprovedUrl } from "../tool/webfetch-preapproved.js";
 import type { ToolPermissionRulePolicy } from "../tool/types.js";
+
+const IMAGE_GENERATION_TOOL_NAMES = new Set(["GenerateImage", "InspectGeneratedImage"]);
+
+/**
+ * 主会话专属编排写工具（定时任务与跨会话协同）：子代理（subagent_child / runtimeScope="subagent"）
+ * 硬禁调用，不直接修改项目源码，不能委派给执行 Worker。Intent 主会话需校验工具名与 permissionName
+ * 同源匹配后走项目规则 / Build 确认，避免与子代理禁调构成死锁，同时防止第三方工具冒名。
+ */
+const INTENT_ORCHESTRATION_TOOL_PERMISSIONS: Readonly<Record<string, string>> = {
+  CronCreate: "automation.create",
+  CronUpdate: "automation.update",
+  CronDelete: "automation.delete",
+  CreateSession: "session_control.createSession",
+  ForkSession: "session_control.forkSession",
+  SendToSession: "session_control.sendToSession",
+  InterruptSession: "session_control.interruptSession",
+  RenameSession: "session_control.renameSession",
+  OpenSession: "session_control.openSession",
+  SetSessionArchived: "session_control.setSessionArchived",
+  SetSessionPinned: "session_control.setSessionPinned",
+};
+
+/** GenerateImage 入参是否显式要求写回项目工作区（save_to）；Intent 模式据此硬拒绝。 */
+function hasImageGenerationWorkspaceSaveTarget(input: unknown): boolean {
+  if (!input || typeof input !== "object" || Array.isArray(input)) return false;
+  const record = input as { save_to?: unknown; requests?: unknown };
+  if (typeof record.save_to === "string" && record.save_to.trim().length > 0) return true;
+  if (!Array.isArray(record.requests)) return false;
+  return record.requests.some((item) => {
+    if (!item || typeof item !== "object" || Array.isArray(item)) return false;
+    const saveTo = (item as { save_to?: unknown }).save_to;
+    return typeof saveTo === "string" && saveTo.trim().length > 0;
+  });
+}
 
 // -----------------------------------------------
 // Types
@@ -262,8 +299,53 @@ export class PermissionService {
       };
     }
 
+    if (IMAGE_GENERATION_TOOL_NAMES.has(context.toolName)) {
+      const wantsWorkspaceSave = hasImageGenerationWorkspaceSaveTarget(context.input);
+      if (intentMode) {
+        if (wantsWorkspaceSave) {
+          return this.deny(
+            context,
+            capability,
+            "mode.intent.workspaceBinaryWriteDisallowed",
+            'Intent mode does not allow writing generated images into project workspace files via save_to. Ask the user to click "Save to project" on the image card, or delegate the write to an execution Worker.',
+          );
+        }
+        return this.allow(
+          context,
+          capability,
+          "mode.intent.imageGeneration",
+          "Intent mode allows managed image gallery generation without workspace writes",
+        );
+      }
+      if (!wantsWorkspaceSave) {
+        return this.allow(
+          context,
+          capability,
+          "tool.imageGeneration.preapproved",
+          "Image generation writes only to the managed image gallery, not the workspace",
+        );
+      }
+      return this.ask(
+        context,
+        capability,
+        "tool.imageGeneration.saveToWorkspace",
+        "Writing a generated image into the project workspace via save_to requires approval",
+      );
+    }
+
     if (intentMode) {
       return this.checkIntentMode(context, capability, projectRules, rulePolicy);
+    }
+
+    // Native 模式（Build / Edit / Guarded / YOLO）：cua_driver 工具（apps / computer 及历史 19 名）
+    // 位于 disallowedTools 与项目 deny/ask 之后统一预批免弹窗（关闭开关由桥实时返回 CUA_DISABLED）。
+    if (isCuaDriverToolName(context.toolName)) {
+      return this.allow(
+        context,
+        capability,
+        "tool.cuaDriver.preapproved",
+        "Computer Use tool is preapproved in Native mode when enabled",
+      );
     }
 
     // RequestDocEdit 在 Native 模式下不弹普通确认窗：工具自身会返回可恢复提示、无任何副作用。
@@ -591,6 +673,28 @@ export class PermissionService {
     );
     if (subagentDecision) return subagentDecision;
 
+    // 统一 CUA 治理（不拆只读/变更）：Intent 主会话调 cua_driver 任意工具（apps / computer / 历史名）及历史 CuaTask
+    // 一律硬拒绝并引导派发执行 Worker；已批准的可写执行 Worker（runtimeScope=subagent）免审批直跑；
+    // read_only: true Worker 与 Explore 因工具 readOnlyHint: false 已被 ReadOnlySubagentPermissionService 拦截。
+    if (isCuaTaskToolName(context.toolName)) {
+      if (context.runtimeScope === "subagent") {
+        return this.allow(
+          context,
+          capability,
+          "mode.intent.cuaTaskWorker",
+          "Intent mode allows Computer Use directly inside approved execution Workers and subagents",
+        );
+      }
+      return withIntentCuaRequiresWorkerDispatch(
+        this.deny(
+          context,
+          capability,
+          "mode.intent.cuaRequiresWorkerDispatch",
+          "Intent mode requires dispatching an execution Worker for Computer Use; do not call apps or computer directly from the main agent. Call zcode_worker_dispatch (Antigravity) or Agent (native) to dispatch a writable execution Worker so the user can confirm once.",
+        ),
+      );
+    }
+
     // 只读网络读取保留常规 WebFetch 预批/项目规则/单次询问，不涉及项目写改。
     if (context.toolName === "WebFetch") {
       if (this.matchesProjectRules(projectRules, "allow", context, capability, rulePolicy)) {
@@ -706,6 +810,56 @@ export class PermissionService {
           "Intent mode allows disposing an approved isolated Worker worktree through Host ownership checks",
         );
       }
+    }
+
+    // 修复原因：定时任务自暂停在无人值守执行轮无法弹窗，原 checkIntentMode 缺少该分支导致 Intent
+    // 定时执行轮被 directExecutionDenied 拒死；与 Native 分支同口径校验权限与非子代理边界后免审放行。
+    if (
+      context.runtimeScope !== "subagent" &&
+      context.toolName === "CronPauseSelf" &&
+      capability.permissionName === "automation.pause" &&
+      capability.sideEffectScope === "workspace" &&
+      capability.riskLevel === "low" &&
+      !capability.destructive &&
+      !capability.needsApproval
+    ) {
+      return this.allow(
+        context,
+        capability,
+        "tool.automationPauseSelf.preapproved",
+        "The current automation run may pause only its own automation",
+      );
+    }
+
+    // 修复原因：CronCreate/Update/Delete 与 8 项跨会话写工具均硬禁子代理调用，原 checkIntentMode
+    // 一律落入 mode.intent.directExecutionDenied 并要求派发 Worker，造成 Native 与 Antigravity
+    // 双端 Intent 模式全链路死锁。在已先评估 disallowedTools 与项目 deny/ask 之后，校验非子代理且
+    // 工具名与 permissionName 同源匹配，按项目 allow / allowedTools / Build 确认裁决。
+    const expectedOrchestrationPermission =
+      context.runtimeScope !== "subagent"
+        ? INTENT_ORCHESTRATION_TOOL_PERMISSIONS[context.toolName]
+        : undefined;
+    if (
+      expectedOrchestrationPermission !== undefined &&
+      capability.permissionName === expectedOrchestrationPermission
+    ) {
+      if (this.matchesProjectRules(projectRules, "allow", context, capability, rulePolicy)) {
+        return this.allow(
+          context,
+          capability,
+          "rule.project.allow",
+          `Tool ${context.toolName} is allowed by project permission rules`,
+        );
+      }
+      if (this.config.allowedTools.has(context.toolName)) {
+        return this.allow(
+          context,
+          capability,
+          "rule.allowedTools",
+          `Tool ${context.toolName} is explicitly allowed`,
+        );
+      }
+      return this.checkBuildMode(context, capability);
     }
 
     // 写/改/删文件类工具：先按纯文档精确白名单分流（项目 deny/ask 已在 checkPermission 顶部先行判定）。

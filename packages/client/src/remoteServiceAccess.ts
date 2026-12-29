@@ -1,4 +1,4 @@
-import { IGenUiService } from "@zcode/services";
+import { IGenUiService, IImageGenerationService } from "@zcode/services";
 import { ProxyChannel, type IChannelClient } from "@zcode/rpc";
 import {
   IFileService,
@@ -20,6 +20,8 @@ import {
   ITaskGroupService,
   IRemoteProjectService,
   ICuaPermissionService,
+  ICuaDriverService,
+  ICuaDesktopScheduler,
   IConversationShareService,
   IBotsService,
   IFileWatcherService,
@@ -99,6 +101,10 @@ export class RemoteServiceAccess implements IServiceAccessor {
   // cuaPermissionService 在 IServiceAccessor 上是可选（远端/bots host 不提供），但桌面 renderer
   // 经 RPC 一定能拿到（main host 始终注册此 descriptor；非 macOS / 未启用时方法返回 available:false）。
   readonly cuaPermissionService: ICuaPermissionService;
+  /** 新版 cua-driver 诊断/执行服务；仅桌面本机 Host 提供（与 voiceInputService 同一开关）。 */
+  readonly cuaDriverService?: ICuaDriverService;
+  /** 全局单活跃 CuaTask 调度器；仅桌面本机 Host 提供。 */
+  readonly cuaDesktopScheduler?: ICuaDesktopScheduler;
   readonly conversationShareService: IConversationShareService;
   readonly botsService: IBotsService;
   readonly fileWatcherService: IFileWatcherService;
@@ -130,6 +136,7 @@ export class RemoteServiceAccess implements IServiceAccessor {
   readonly skillSyncService: ISkillSyncService;
   readonly mcpSyncService: IMcpSyncService;
   readonly genUiService: IGenUiService;
+  readonly imageGenerationService?: IImageGenerationService;
   readonly pluginUiBridgeService: IPluginUiBridgeService;
   readonly pluginUiSamplingService: IPluginUiSamplingService;
   readonly pluginUiAppToolsService: IPluginUiAppToolsService;
@@ -309,6 +316,17 @@ export class RemoteServiceAccess implements IServiceAccessor {
           channelClient.getChannel(IVoiceInputService.channelName),
         )
       : undefined;
+    // cua-driver 与调度器只在桌面本机 Host 注册；Web / 手机 / 远端连接不创建代理。
+    this.cuaDriverService = options.deviceSyncStateService
+      ? ProxyChannel.toService<ICuaDriverService>(
+          channelClient.getChannel(ICuaDriverService.channelName),
+        )
+      : undefined;
+    this.cuaDesktopScheduler = options.deviceSyncStateService
+      ? ProxyChannel.toService<ICuaDesktopScheduler>(
+          channelClient.getChannel(ICuaDesktopScheduler.channelName),
+        )
+      : undefined;
     this.usageStatsService = ProxyChannel.toService<IUsageStatsService>(
       channelClient.getChannel(IUsageStatsService.channelName),
     );
@@ -344,6 +362,10 @@ export class RemoteServiceAccess implements IServiceAccessor {
     );
     this.genUiService = ProxyChannel.toService<IGenUiService>(
       channelClient.getChannel(IGenUiService.channelName),
+    );
+    // 旧 Host 可能未注册 image-generation 频道；仍建代理，由调用方按可选能力消费。
+    this.imageGenerationService = ProxyChannel.toService<IImageGenerationService>(
+      channelClient.getChannel(IImageGenerationService.channelName),
     );
     this.pluginUiBridgeService = ProxyChannel.toService<IPluginUiBridgeService>(
       channelClient.getChannel(IPluginUiBridgeService.channelName),

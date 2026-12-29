@@ -34,6 +34,7 @@ import {
 import type { Locale } from "@zcode/shared";
 import type { IServiceAccessor } from "@zcode/services";
 import { createDesktopPlatform } from "./desktopPlatform.js";
+import { bootstrapScreenInkOverlay } from "./screen-ink-overlay.js";
 import { startPerformanceTimelineCleanup } from "./performanceTimelineCleanup.js";
 import { initializeDesktopUserActionTrace } from "./userActionTraceBootstrap.js";
 import { buildRemoteWorkspaceSessionServicesForRegistration } from "./remoteWorkspaceSessionServices.js";
@@ -168,7 +169,9 @@ initializeDesktopUserActionTrace({
 let appInitialized = false;
 const databaseStartupAdmission = new DatabaseStartupAdmission();
 const appRoot =
-  windowKind === "update-status" ? null : createRoot(document.getElementById("root")!);
+  windowKind === "update-status" || windowKind === "screen-ink"
+    ? null
+    : createRoot(document.getElementById("root")!);
 const sendStartupControl = (control: DatabaseStartupControl) =>
   window.postMessage({ type: InternalChannels.DatabaseStartupControl, control }, "*");
 function renderDatabaseStartup(): void {
@@ -207,7 +210,7 @@ function enterAppIfPrepared(): void {
   if (port) initializeBusinessRoot(port);
 }
 const firstStartupStateTimer =
-  windowKind === "update-status"
+  windowKind === "update-status" || windowKind === "screen-ink"
     ? undefined
     : setTimeout(() => {
         if (databaseStartupAdmission.state) return;
@@ -395,10 +398,14 @@ function initializeBusinessRoot(port: MessagePort): void {
   );
 }
 
-window.addEventListener("message", handleServicePortMessage);
-if (windowKind !== "update-status") {
-  renderDatabaseStartup();
-  sendStartupControl({ action: "snapshot" });
+if (windowKind === "screen-ink") {
+  void bootstrapScreenInkOverlay();
+} else {
+  window.addEventListener("message", handleServicePortMessage);
+  if (windowKind !== "update-status") {
+    renderDatabaseStartup();
+    sendStartupControl({ action: "snapshot" });
+  }
 }
 
 if (windowKind === "update-status") {

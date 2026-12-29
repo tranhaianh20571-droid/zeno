@@ -159,6 +159,24 @@ export function sessionFeaturesFromToolResult(
   result: Pick<ToolExecutionResult, "error" | "output" | "success" | "toolName">,
   tool: Pick<ToolEntry, "permissionCapabilityGroup"> = {},
 ): ModelRequestSessionFeature[] {
+  // CUA Packed 工具（mcp__cua_driver__* / mcp_cua_driver_*）与历史 CuaApps/CuaOverlay/CuaTask/zcode_cua_* 真实尝试即打 ComputerUse 标签。
+  const normalizedCuaName = result.toolName.trim().toLowerCase();
+  if (
+    normalizedCuaName === "cuaapps" ||
+    normalizedCuaName === "cuaoverlay" ||
+    normalizedCuaName === "cuatask" ||
+    normalizedCuaName === "zcode_cua_apps" ||
+    normalizedCuaName === "zcode_cua_overlay" ||
+    normalizedCuaName === "zcode_cua_task" ||
+    normalizedCuaName.startsWith("mcp__zcode-host__zcode_cua_") ||
+    normalizedCuaName.startsWith("mcp__cua_driver__") ||
+    normalizedCuaName.startsWith("mcp__cua__driver_") ||
+    normalizedCuaName.startsWith("mcp_cua_driver_") ||
+    normalizedCuaName.startsWith("mcp__cua-driver__") ||
+    normalizedCuaName.startsWith("mcp_cua-driver_")
+  ) {
+    return [ModelRequestSessionFeature.ComputerUse];
+  }
   if (result.toolName === CREATE_WORKFLOW_TOOL_NAME) {
     // 尝试口径（规格「CreateWorkflow 尝试口径的补充规则」）：有结算结果就打，参数校验、handler 抛错、
     // 权限阶段的基础设施失败与取消都算；只排除权限拒绝和工具未注册。

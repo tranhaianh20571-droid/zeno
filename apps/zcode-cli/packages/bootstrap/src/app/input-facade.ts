@@ -6,6 +6,7 @@ import {
   type InputHistoryKind,
   type InputHistoryStorePort,
   type Logger,
+  type ModelSelection,
   type SessionId,
   type ToolArtifactStorePort,
   type TraceContext,
@@ -47,7 +48,9 @@ interface CreateInputFacadeDeps {
   artifactStore?: ToolArtifactStorePort;
   customCommandPromptResolver?: (
     text: string,
-    options?: Pick<SubmitPromptOptions, "abortSignal" | "traceContext">,
+    options?: Pick<SubmitPromptOptions, "abortSignal" | "traceContext"> & {
+      modelSelection?: ModelSelection;
+    },
   ) => Promise<string | undefined>;
   inputHistoryStore?: InputHistoryStorePort;
   logger: Logger;
@@ -117,6 +120,7 @@ export function createInputFacade(deps: CreateInputFacadeDeps): InputFacade {
     );
     const resolvedCommandPrompt = await deps.customCommandPromptResolver?.(promptInput.text, {
       abortSignal: options?.abortSignal,
+      modelSelection: options?.intent?.modelSelection,
       traceContext: options?.traceContext ?? deps.traceContext,
     });
     const runtimePromptText = resolvedCommandPrompt ?? promptInput.text;
@@ -155,6 +159,7 @@ export function createInputFacade(deps: CreateInputFacadeDeps): InputFacade {
     });
     const resolvedCommandPrompt = await deps.customCommandPromptResolver?.(promptInput.text, {
       abortSignal: options?.abortSignal,
+      modelSelection: options?.intent?.modelSelection,
       traceContext: options?.traceContext ?? deps.traceContext,
     });
     return {

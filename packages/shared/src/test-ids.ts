@@ -592,6 +592,12 @@ export const TID_CLAUDE_MEM_UPGRADE_PLUGIN = "claude-mem-upgrade-plugin";
 export const TID_CLAUDE_MEM_CHECK_PLUGIN_UPDATE = "claude-mem-check-plugin-update";
 /** claude-mem 设置抽屉自动更新开关 */
 export const TID_CLAUDE_MEM_AUTO_UPDATE_SWITCH = "claude-mem-auto-update-switch";
+/** claude-mem 设置抽屉每轮语义自动召回开关 */
+export const TID_CLAUDE_MEM_SEMANTIC_INJECT_SWITCH = "claude-mem-semantic-inject-switch";
+/** claude-mem 设置抽屉本地语义检索副状态行 */
+export const TID_CLAUDE_MEM_MEANING_SEARCH_STATUS = "claude-mem-meaning-search-status";
+/** claude-mem 设置抽屉本地语义索引立即准备/重试按钮 */
+export const TID_CLAUDE_MEM_PREPARE_SEMANTIC_INDEX = "claude-mem-prepare-semantic-index";
 /** claude-mem 设置抽屉原始工具日志搜索开关 */
 export const TID_CLAUDE_MEM_TOOL_USES_SEARCH_SWITCH = "claude-mem-tool-uses-search-switch";
 /** claude-mem 设置抽屉立即清理并压缩按钮 */
@@ -646,51 +652,6 @@ export const TID_SUBAGENT_PERMISSION_MODE_SELECT = "subagent-permission-mode-sel
 export const TID_SUBAGENT_PERMISSION_MODE_OPTION = "subagent-permission-mode-option";
 /** 设置页使用统计顶层 tab（动态后缀为 usage tab id） */
 export const TID_SETTINGS_USAGE_TAB = "settings-usage-tab";
-/** 模型与协作：入口 Decider 开关 */
-export const TID_SETTINGS_MODEL_COLLABORATION_DECIDER_SWITCH =
-  "settings-model-collaboration-decider-switch";
-/** 模型与协作：入口 Decider 供应商选择触发器 */
-export const TID_SETTINGS_MODEL_COLLABORATION_DECIDER_PROVIDER =
-  "settings-model-collaboration-decider-provider";
-/** 模型与协作：入口 Decider 供应商选项（动态后缀为 providerId） */
-export const TID_SETTINGS_MODEL_COLLABORATION_DECIDER_PROVIDER_ITEM =
-  "settings-model-collaboration-decider-provider-item";
-/** 模型与协作：入口 Decider 模型选择触发器 */
-export const TID_SETTINGS_MODEL_COLLABORATION_DECIDER_MODEL =
-  "settings-model-collaboration-decider-model";
-/** 模型与协作：入口 Decider 模型选项（动态后缀为 modelId） */
-export const TID_SETTINGS_MODEL_COLLABORATION_DECIDER_MODEL_ITEM =
-  "settings-model-collaboration-decider-model-item";
-/** 模型与协作：入口 Decider 决策接口路径输入框 */
-export const TID_SETTINGS_MODEL_COLLABORATION_DECIDER_ENDPOINT =
-  "settings-model-collaboration-decider-endpoint";
-/** 模型与协作：入口 Decider 超时毫秒输入框 */
-export const TID_SETTINGS_MODEL_COLLABORATION_DECIDER_TIMEOUT =
-  "settings-model-collaboration-decider-timeout";
-/** 模型与协作：入口 Decider 置信度阈值输入框 */
-export const TID_SETTINGS_MODEL_COLLABORATION_DECIDER_CONFIDENCE =
-  "settings-model-collaboration-decider-confidence";
-/** 模型与协作：入口 Decider 保存按钮 */
-export const TID_SETTINGS_MODEL_COLLABORATION_DECIDER_SAVE =
-  "settings-model-collaboration-decider-save";
-/** 模型与协作：入口 Decider 保存失败错误 */
-export const TID_SETTINGS_MODEL_COLLABORATION_DECIDER_SAVE_ERROR =
-  "settings-model-collaboration-decider-save-error";
-/** 模型与协作：入口 Decider 供应商校验错误 */
-export const TID_SETTINGS_MODEL_COLLABORATION_DECIDER_PROVIDER_ERROR =
-  "settings-model-collaboration-decider-provider-error";
-/** 模型与协作：入口 Decider 模型校验错误 */
-export const TID_SETTINGS_MODEL_COLLABORATION_DECIDER_MODEL_ERROR =
-  "settings-model-collaboration-decider-model-error";
-/** 模型与协作：入口 Decider 接口路径校验错误 */
-export const TID_SETTINGS_MODEL_COLLABORATION_DECIDER_ENDPOINT_ERROR =
-  "settings-model-collaboration-decider-endpoint-error";
-/** 模型与协作：入口 Decider 超时校验错误 */
-export const TID_SETTINGS_MODEL_COLLABORATION_DECIDER_TIMEOUT_ERROR =
-  "settings-model-collaboration-decider-timeout-error";
-/** 模型与协作：入口 Decider 置信度校验错误 */
-export const TID_SETTINGS_MODEL_COLLABORATION_DECIDER_CONFIDENCE_ERROR =
-  "settings-model-collaboration-decider-confidence-error";
 /** 模型与协作：长耗时工具精准取消开关 */
 export const TID_SETTINGS_MODEL_COLLABORATION_TOOL_CANCELLATION_SWITCH =
   "settings-model-collaboration-tool-cancellation-switch";

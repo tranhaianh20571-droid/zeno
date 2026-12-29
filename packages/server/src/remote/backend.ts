@@ -1,4 +1,5 @@
 import type { IDisposable, Event } from "@zcode/rpc";
+import type { Duplex } from "node:stream";
 
 export interface RemoteEnvironment {
   platform: string; // "linux" | "darwin"
@@ -29,7 +30,16 @@ export interface RemoteUploadOptions {
   signal?: AbortSignal;
 }
 
+export interface RemoteReverseTcpForward {
+  readonly remotePort: number;
+  dispose(): void;
+}
+
 export interface IRemoteBackend extends IDisposable {
+  /** SSH 可选：打开指向远端 loopback 指定端口的直连 TCP 通道（供 Browser Use 等按需转发）。 */
+  openDirectTcpChannel?(port: number): Promise<Duplex>;
+  /** SSH 可选：在远端 loopback 动态监听并反向转发到本机 loopback 端口（供 claude-mem Worker 复用）。 */
+  openReverseTcpForward?(localPort: number): Promise<RemoteReverseTcpForward>;
   /** WSL 可选的运行时网络解析；其它远端类型保持未注入。 */
   resolveRuntimeProxy?(proxyUrl: string): Promise<string>;
   /** 等待当前 backend 自己创建的底层进程/连接完成回收；不允许扩大到共享运行时。 */

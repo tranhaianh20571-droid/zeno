@@ -637,6 +637,24 @@ export class SourceServerConnectionManager {
     };
   }
 
+  public getDirectTcpChannelOpener(
+    sourceServerId: string,
+  ): ((port: number) => Promise<import("node:stream").Duplex>) | undefined {
+    const online = this.onlineBySourceServerId.get(sourceServerId);
+    const input = this.reconnectInputs.get(sourceServerId);
+    if (!online || !input || input.profile.transport !== "ssh") return undefined;
+    const adapter = this.getAdapter(input.profile.transport);
+    if (!adapter.openDirectTcpChannel) return undefined;
+    const open = adapter.openDirectTcpChannel.bind(adapter);
+    const target = input.target;
+    return async (port) => {
+      if (this.onlineBySourceServerId.get(sourceServerId) !== online) {
+        throw new Error("Source Server TCP tunnel generation is unavailable");
+      }
+      return await open(target, port);
+    };
+  }
+
   public async updateServer(options: {
     profile: ConnectionProfile;
     target: Exclude<RemoteTarget, { kind: "server" }>;

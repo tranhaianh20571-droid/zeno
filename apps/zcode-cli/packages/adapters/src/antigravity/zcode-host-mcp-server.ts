@@ -4,9 +4,15 @@ import type { AddressInfo } from "node:net";
 import {
   SESSION_ENTRY_ANTIGRAVITY_HANDOFF_INDEX,
   type BrowserControlPort,
+  type CuaHost,
+  type ExternalTurnAutomationHost,
   type ExternalTurnDocEditHost,
+  type ExternalTurnPluginDiscoveryHost,
+  type ExternalTurnSessionControlHost,
+  type ExternalTurnTopicResourceHost,
   type ExternalTurnWorkerHost,
   type GenUiInspectPort,
+  type ImageGenerationPort,
   type Logger,
   type SessionId,
 } from "@zcode/contracts";
@@ -23,6 +29,7 @@ import {
   buildZcodeHostGenUiInspectTool,
   buildZcodeHostHandoffTool,
 } from "./zcode-host-handoff-tools.js";
+import { buildZcodeHostImageGenTools } from "./zcode-host-image-gen-tools.js";
 import {
   MAX_TOOL_TEXT_BYTES,
   ZCODE_HOST_MCP_SERVER_NAME,
@@ -39,18 +46,30 @@ import {
 import { buildZcodeHostMemoryTools } from "./zcode-host-memory-tools.js";
 import { buildZcodeHostWorkerTools } from "./zcode-host-worker-tools.js";
 import { buildZcodeHostDocEditTools } from "./zcode-host-doc-edit-tools.js";
+import {
+  buildZcodeHostDeferredTools,
+  type ZcodeHostDeferredCapabilities,
+} from "./zcode-host-deferred-tools.js";
 
 export {
+  ZCODE_CALL_TOOL,
   ZCODE_HOST_BROWSER_MUTATION_TOOL_NAMES,
   ZCODE_HOST_BROWSER_READ_TOOL_NAMES,
   ZCODE_HOST_BROWSER_TOOL_NAMES,
+  ZCODE_HOST_CUA_TOOL_NAMES,
+  ZCODE_HOST_DEFERRED_GATEWAY_TOOL_NAMES,
+  ZCODE_HOST_EXTENDED_MAX_RESPONSE_BYTES,
   ZCODE_HOST_HANDOFF_READ_TOOL,
   ZCODE_INSPECT_GEN_UI_TOOL,
   ZCODE_HOST_DOC_EDIT_PASSTHROUGH_TOOL_NAMES,
+  ZCODE_GENERATE_IMAGE_TOOL,
+  ZCODE_INSPECT_GENERATED_IMAGE_TOOL,
+  ZCODE_HOST_IMAGE_GEN_TOOL_NAMES,
   ZCODE_HOST_MCP_MAX_RESPONSE_BYTES,
   ZCODE_HOST_MCP_SERVER_NAME,
   ZCODE_HOST_MEMORY_MAX_RESPONSE_BYTES,
   ZCODE_HOST_MEMORY_TOOL_NAMES,
+  ZCODE_HOST_PLUGIN_DISCOVERY_MAX_RESPONSE_BYTES,
   ZCODE_HOST_SAFE_TOOL_NAMES,
   ZCODE_HOST_WORKER_MODELS_MAX_BYTES,
   ZCODE_HOST_WORKER_PASSTHROUGH_TOOL_NAMES,
@@ -58,6 +77,7 @@ export {
   ZCODE_HOST_WORKER_TOOL_NAMES,
   ZCODE_LIST_WORKER_MODELS_TOOL,
   ZCODE_REQUEST_DOC_EDIT_TOOL,
+  ZCODE_TOOL_SEARCH_TOOL,
   ZCODE_WORKER_DISPATCH_TOOL,
   ZCODE_WORKER_MESSAGE_TOOL,
   ZCODE_WORKER_STATUS_TOOL,
@@ -74,6 +94,13 @@ export interface ZcodeHostMcpServerOptions {
   readonly browserControlPort?: BrowserControlPort;
   readonly genUiOutputDirectory?: string;
   readonly genUiInspectPort?: GenUiInspectPort;
+  readonly imageGenerationPort?: ImageGenerationPort;
+  readonly governanceMode?: "native" | "intent";
+  readonly getGovernanceMode?: () => "native" | "intent";
+  readonly pluginDiscoveryEnabled?: boolean;
+  readonly automationEnabled?: boolean;
+  readonly sessionControlKind?: "cli" | "app";
+  readonly topicResourceEnabled?: boolean;
   readonly handoffStore?: HandoffHistoryStore;
   readonly sessionEntryStorage?: AntigravitySessionEntryStorage;
   readonly logger?: Logger;
@@ -87,6 +114,14 @@ export interface ZcodeHostMcpServerOptions {
   readonly docEditHost?: ExternalTurnDocEditHost;
   /** 惰性获取当前会话 Core 注入的纯文档修改总卡宿主；工具始终静态挂载。 */
   readonly getDocEditHost?: () => ExternalTurnDocEditHost | undefined;
+  readonly getPluginDiscoveryHost?: () => ExternalTurnPluginDiscoveryHost | undefined;
+  readonly getAutomationHost?: () => ExternalTurnAutomationHost | undefined;
+  readonly getSessionControlHost?: () => ExternalTurnSessionControlHost | undefined;
+  readonly getTopicResourceHost?: () => ExternalTurnTopicResourceHost | undefined;
+  /** 工单 02：固定/惰性 Host CUA 门面；3 工具始终静态挂载（cuaEnabled=false 返回 CUA_DISABLED）。 */
+  readonly cuaHost?: CuaHost;
+  readonly getCuaHost?: () => CuaHost | undefined;
+  readonly getCuaOrigin?: () => { childSessionId?: string; subagentRole?: string } | undefined;
 }
 
 export interface ZcodeHostMcpServerHandle {
@@ -121,6 +156,9 @@ export async function startZcodeHostMcpServer(
     ...(options.browserControlPort ? { browserControlPort: options.browserControlPort } : {}),
     ...(options.genUiOutputDirectory ? { genUiOutputDirectory: options.genUiOutputDirectory } : {}),
     ...(options.genUiInspectPort ? { genUiInspectPort: options.genUiInspectPort } : {}),
+    ...(options.imageGenerationPort ? { imageGenerationPort: options.imageGenerationPort } : {}),
+    ...(options.governanceMode ? { governanceMode: options.governanceMode } : {}),
+    ...(options.getGovernanceMode ? { getGovernanceMode: options.getGovernanceMode } : {}),
     ...(options.claudeMem ? { memory: options.claudeMem } : {}),
     ...(options.workerHost || options.getWorkerHost
       ? { getWorkerHost: () => options.getWorkerHost?.() ?? options.workerHost }
@@ -128,6 +166,14 @@ export async function startZcodeHostMcpServer(
     ...(options.docEditHost || options.getDocEditHost
       ? { getDocEditHost: () => options.getDocEditHost?.() ?? options.docEditHost }
       : {}),
+    ...(options.getPluginDiscoveryHost ? { getPluginDiscoveryHost: options.getPluginDiscoveryHost } : {}),
+    ...(options.getAutomationHost ? { getAutomationHost: options.getAutomationHost } : {}),
+    ...(options.getSessionControlHost ? { getSessionControlHost: options.getSessionControlHost } : {}),
+    ...(options.getTopicResourceHost ? { getTopicResourceHost: options.getTopicResourceHost } : {}),
+    ...(options.cuaHost || options.getCuaHost
+      ? { getCuaHost: () => options.getCuaHost?.() ?? options.cuaHost }
+      : {}),
+    ...(options.getCuaOrigin ? { getCuaOrigin: options.getCuaOrigin } : {}),
     async ensureHandoffIndexLoaded() {
       if (handoffIndexLoaded) return;
       handoffIndexLoaded = true;
@@ -158,6 +204,12 @@ export async function startZcodeHostMcpServer(
   const tools = buildZcodeHostTools({
     browserEnabled:
       options.browserPluginEnabled === true && options.browserControlPort !== undefined,
+    deferred: {
+      pluginDiscoveryEnabled: options.pluginDiscoveryEnabled === true,
+      automationEnabled: options.automationEnabled === true,
+      ...(options.sessionControlKind ? { sessionControlKind: options.sessionControlKind } : {}),
+      topicResourceEnabled: options.topicResourceEnabled === true,
+    },
     context,
   });
   const toolMap = new Map(tools.map((tool) => [tool.name, tool]));
@@ -218,15 +270,24 @@ export const createZcodeHostMcpServer = startZcodeHostMcpServer;
 
 function buildZcodeHostTools(input: {
   readonly browserEnabled: boolean;
+  readonly deferred: ZcodeHostDeferredCapabilities;
   readonly context: ZcodeHostRuntimeContext;
 }): ToolDefinition[] {
   const tools: ToolDefinition[] = [buildZcodeHostHandoffTool(input.context)];
   // 固定 5 个 Worker 桥接工具 + 1 个文档修改总卡工具无条件静态注册：切模式/刷新模型绝不增删 tools/list 条目（保 Prompt Cache）。
   tools.push(...buildZcodeHostWorkerTools(input.context));
   tools.push(...buildZcodeHostDocEditTools(input.context));
+  // 延迟工具网关（zcode_tool_search + zcode_call_tool）：建会话时按宿主能力静态冻结，切开关/模式绝不增删 tools/list。
+  tools.push(...buildZcodeHostDeferredTools(input.context, input.deferred));
+  // 2026-12-29：退役 zcode_cua_apps / zcode_cua_overlay / zcode_cua_task 壳工具；
+  // 新桌面控制由独立挂载的 `cua_driver` HTTP MCP（2b 紧凑门面：`apps` / `computer`）提供。
   tools.push(...buildZcodeHostMemoryTools(input.context));
   if (input.context.genUiOutputDirectory && input.context.genUiInspectPort) {
     tools.push(buildZcodeHostGenUiInspectTool(input.context));
+  }
+  // 生图/验图工具随 zcode-host 静态注册（仅会话创建时决定是否挂载，不随轮次/模型增删）。
+  if (input.context.imageGenerationPort) {
+    tools.push(...buildZcodeHostImageGenTools(input.context));
   }
   if (!input.browserEnabled || !input.context.browserControlPort) return tools;
   tools.push(...buildZcodeHostBrowserTools(input.context, input.context.browserControlPort));
@@ -275,30 +336,44 @@ async function handleHttpRequest(input: {
     });
     return;
   }
-  if (Array.isArray(payload)) {
-    const responses: unknown[] = [];
-    for (const item of payload) {
-      const handled = await handleJsonRpcMessage(item, input.toolMap);
-      if (handled) responses.push(handled);
+  const abortController = new AbortController();
+  const abortIfOpen = () => {
+    if (!response.writableEnded && !abortController.signal.aborted) {
+      abortController.abort();
     }
-    if (responses.length === 0) {
+  };
+  request.once("aborted", abortIfOpen);
+  response.once("close", abortIfOpen);
+  try {
+    if (Array.isArray(payload)) {
+      const responses: unknown[] = [];
+      for (const item of payload) {
+        const handled = await handleJsonRpcMessage(item, input.toolMap, abortController.signal);
+        if (handled) responses.push(handled);
+      }
+      if (responses.length === 0) {
+        response.writeHead(202).end();
+        return;
+      }
+      writeJson(response, 200, responses);
+      return;
+    }
+    const handled = await handleJsonRpcMessage(payload, input.toolMap, abortController.signal);
+    if (!handled) {
       response.writeHead(202).end();
       return;
     }
-    writeJson(response, 200, responses);
-    return;
+    writeJson(response, 200, handled);
+  } finally {
+    request.removeListener("aborted", abortIfOpen);
+    response.removeListener("close", abortIfOpen);
   }
-  const handled = await handleJsonRpcMessage(payload, input.toolMap);
-  if (!handled) {
-    response.writeHead(202).end();
-    return;
-  }
-  writeJson(response, 200, handled);
 }
 
 async function handleJsonRpcMessage(
   message: unknown,
   toolMap: ReadonlyMap<string, ToolDefinition>,
+  signal?: AbortSignal,
 ): Promise<Record<string, unknown> | undefined> {
   const record = asRecord(message);
   if (!record) {
@@ -369,7 +444,7 @@ async function handleJsonRpcMessage(
       }
       const args = asRecord(params.arguments) ?? {};
       try {
-        const outcome = await tool.execute(args);
+        const outcome = await tool.execute(args, { signal });
         const text = serializeToolCallResult(outcome, tool);
         const content: Array<Record<string, unknown>> = [{ text, type: "text" }];
         if (outcome.images) {

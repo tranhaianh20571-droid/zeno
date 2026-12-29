@@ -24,10 +24,17 @@ import {
 import { createServiceLogger } from "#src/logger/serviceLogger.js";
 import type { WorktreeRemovalGate } from "./removal-gate.js";
 import {
+  buildWorkerBatchBaselineKey,
+  computeNextWorkerConflictBudget,
   createWorkerWarmPool,
   ensureWorkerSlotDependencies,
+  isSameWorkerTarget,
+  normalizeWorkerKeyPath,
+  releaseWorkerSessionsUnder,
+  resolveValidatedAcquireSource,
   sampleWorkerDirtyBaseline,
   summarizeWorkerFiles,
+  type WorkerConflictBudget,
   type WorkerWorktreeDependencyInstaller,
 } from "./worker-worktree-warm-pool.js";
 
@@ -43,6 +50,8 @@ const MAX_OPERATION_RESULTS_PER_RECORD = 32;
 
 export interface WorkerWorktreeServiceOptions {
   git: WorkerWorktreeGitOps;
+  /** 数据根目录（<dataBaseDir>/.zcode/worktrees）；缺省时仅当 git.managedRoot() 符合标准布局时反推。 */
+  dataBaseDir?: () => string;
   maxPerRepo?: number;
   maxGlobal?: number;
   idleTtlMs?: number;
@@ -83,12 +92,7 @@ interface WorkerRecord {
    * 同一事件默认预算 1 轮；主工作区发生新合入（mainTreeOid 改变）自动重置预算；
    * userAuthorizedRework=true 每次为当前事件追加 1 轮已被用户授权的额度（当次立即消费）。
    */
-  conflictBudget?: {
-    mainTreeOid: string;
-    conflictKey: string;
-    conflictCount: number;
-    extraGrants: number;
-  };
+  conflictBudget?: WorkerConflictBudget;
   warmReused: boolean;
   lastUsedAt: number;
 }
@@ -96,6 +100,7 @@ interface WorkerRecord {
 interface BatchBaseline {
   workspaceKey: string;
   sourceRoot: string;
+  checkoutRoot: string;
   head: string;
   changes: WorkerWorktreeCarriedChanges;
   createdAt: number;
@@ -105,6 +110,8 @@ export interface WorkerWorktreeHostService {
   acquire(input: {
     workspaceKey: string;
     workspacePath: string;
+    /** 发起会话真实 cwd（任务级 worktree 会话即其 root_path）；缺省时使用 workspacePath。 */
+    cwd?: string;
     sessionId: string;
     agentId: string;
     executionId: string;
@@ -152,20 +159,6 @@ export interface WorkerWorktreeHostService {
   forgetWorktree(worktreeRoot: string): void;
 }
 
-function isSameWorkerTarget(record: WorkerRecord, input: {
-  sessionId: string;
-  agentId: string;
-  executionId: string;
-  workspaceKey?: string;
-}): boolean {
-  return (
-    record.sessionId === input.sessionId &&
-    record.agentId === input.agentId &&
-    record.executionId === input.executionId &&
-    (!input.workspaceKey || record.workspaceKey === input.workspaceKey)
-  );
-}
-
 export function createWorkerWorktreeHostService(
   options: WorkerWorktreeServiceOptions,
 ): WorkerWorktreeHostService {
@@ -196,7 +189,7 @@ export function createWorkerWorktreeHostService(
   }
 
   function enqueueBySource<T>(sourceRoot: string, task: () => Promise<T>): Promise<T> {
-    const queueKey = process.platform === "win32" ? sourceRoot.toLowerCase() : sourceRoot;
+    const queueKey = normalizeWorkerKeyPath(sourceRoot);
     const previous = sourceQueues.get(queueKey) ?? Promise.resolve();
     const next = previous.then(task, task);
     sourceQueues.set(queueKey, next);
@@ -292,24 +285,11 @@ export function createWorkerWorktreeHostService(
   }
 
   async function releaseWorkerSessions(record: WorkerRecord): Promise<{ busy: string[]; error?: string }> {
-    if (hasTerminalsUnder && (await hasTerminalsUnder(record.worktreeRoot))) {
-      return { busy: ["terminal"], error: "Close the terminals running in this Worker worktree first." };
-    }
-    if (!releaseSessionsUnder) return { busy: [] };
-    try {
-      const result = await releaseSessionsUnder(record.worktreeRoot);
-      if (result.busy.length > 0) {
-        return {
-          busy: result.busy,
-          error: `Worker sessions are still active: ${result.busy.join(", ")}`,
-        };
-      }
-      return { busy: [] };
-    } catch (error) {
-      const detail = error instanceof Error ? error.message : String(error);
-      // 无法确认驻留会话已退出时 fail-closed，绝不直接删目录或重置热槽位。
-      return { busy: ["release-unverified"], error: detail };
-    }
+    return await releaseWorkerSessionsUnder(
+      record.worktreeRoot,
+      hasTerminalsUnder,
+      releaseSessionsUnder,
+    );
   }
 
   /** 回收为热槽位失败时，把磁盘标记改为 leftover，避免重启把未清理目录复活为活跃 Worker 或热槽位。 */
@@ -338,8 +318,17 @@ export function createWorkerWorktreeHostService(
       await hydrate();
       cleanupBatchBaselines();
       await warmPool.evict();
-      const source = await git.resolveSource(input.workspacePath);
-      if (!source) return { ok: false, code: "not-repository" };
+      const projectSource = await git.resolveSource(input.workspacePath);
+      if (!projectSource) return { ok: false, code: "not-repository" };
+      const validated = await resolveValidatedAcquireSource(
+        git,
+        input.workspacePath,
+        projectSource,
+        input.cwd,
+        options.dataBaseDir,
+      );
+      if (!validated.ok) return validated;
+      const { targetPath, source } = validated;
       return await enqueueBySource(source.sourceRoot, async () => {
         // 同一执行重复 acquire（例如 RPC 超时重试）直接返回已绑定的槽位，不重复分配目录。
         const existing = findActiveRecord(input);
@@ -361,14 +350,24 @@ export function createWorkerWorktreeHostService(
         const head = await git.resolveHead(source.checkoutRoot);
         if (!head) return { ok: false, code: "head-unavailable" };
 
-        // 同批隔离 Worker 共享同一脏基线快照（同一 workspaceKey + 源仓库 + batchId）。
+        // 同批隔离 Worker 共享同一脏基线快照（workspaceKey + sourceRoot + checkoutRoot + batchId），
+        // 避免不同任务级 worktree 之间错用或覆盖脏基线。
+        const batchKey = input.batchId
+          ? buildWorkerBatchBaselineKey(
+              input.workspaceKey,
+              source.sourceRoot,
+              source.checkoutRoot,
+              input.batchId,
+            )
+          : undefined;
         let baseline: BatchBaseline | undefined;
-        if (input.batchId) {
-          const cached = batchBaselines.get(input.batchId);
+        if (batchKey) {
+          const cached = batchBaselines.get(batchKey);
           if (
             cached &&
             cached.workspaceKey === input.workspaceKey &&
-            isSamePath(cached.sourceRoot, source.sourceRoot)
+            isSamePath(cached.sourceRoot, source.sourceRoot) &&
+            isSamePath(cached.checkoutRoot, source.checkoutRoot)
           ) {
             baseline = cached;
           }
@@ -445,10 +444,11 @@ export function createWorkerWorktreeHostService(
             worktreeFingerprint: (await git.computeDependencyState(worktreeRoot)).fingerprint,
           });
           const baselineTreeOid = await git.computeTreeOid(worktreeRoot);
-          if (input.batchId && !baseline) {
-            batchBaselines.set(input.batchId, {
+          if (batchKey && !baseline) {
+            batchBaselines.set(batchKey, {
               workspaceKey: input.workspaceKey,
               sourceRoot: source.sourceRoot,
+              checkoutRoot: source.checkoutRoot,
               head: resolvedHead,
               changes,
               createdAt: now(),
@@ -460,7 +460,9 @@ export function createWorkerWorktreeHostService(
             agentId: input.agentId,
             executionId: input.executionId,
             workspaceKey: input.workspaceKey,
-            workspacePath: input.workspacePath,
+            // 记录实际发起目录 targetPath（任务级 worktree 会话即其 worktree 路径），
+            // 确保重启 hydrate 时能无损重建真实的 checkoutRoot 与 relativeCwd。
+            workspacePath: targetPath,
             sourceRoot: source.sourceRoot,
             checkoutRoot: source.checkoutRoot,
             relativeCwd: source.relativeCwd,
@@ -485,7 +487,7 @@ export function createWorkerWorktreeHostService(
             executionId: input.executionId,
             baselineTreeOid,
             baselineHead: resolvedHead,
-            workspacePath: input.workspacePath,
+            workspacePath: targetPath,
             relativeCwd: source.relativeCwd,
           });
           records.set(recordKey(input.sessionId, input.agentId), record);
@@ -649,21 +651,14 @@ export function createWorkerWorktreeHostService(
           }
           if (outcome.status === "conflict") {
             record.lastUsedAt = now();
-            const mainTreeOid = outcome.mainTreeOid;
-            const conflictKey = outcome.conflicts
-              .map((item) => item.path)
-              .sort()
-              .join("\u0000");
-            const prev = record.conflictBudget;
-            // 主工作区树 OID 变化（如返工期间其它 Worker 合入了新改动）视为新冲突事件，重新给 1 轮自动额度。
-            const nextBudget =
-              !prev || prev.mainTreeOid !== mainTreeOid || prev.conflictKey !== conflictKey
-                ? { mainTreeOid, conflictKey, conflictCount: 1, extraGrants: 0 }
-                : { ...prev, conflictCount: prev.conflictCount + 1 };
-            if (input.userAuthorizedRework) nextBudget.extraGrants += 1;
+            const { nextBudget, reworkRoundsUsed, autoReworkAvailable } =
+              computeNextWorkerConflictBudget(
+                record.conflictBudget,
+                outcome.mainTreeOid,
+                outcome.conflicts.map((item) => item.path),
+                input.userAuthorizedRework,
+              );
             record.conflictBudget = nextBudget;
-            const reworkRoundsUsed = nextBudget.conflictCount - 1;
-            const autoReworkAvailable = reworkRoundsUsed < 1 + nextBudget.extraGrants;
             const conflict: WorkerWorktreeMergeResult = {
               status: "conflict",
               operationId: input.operationId,
@@ -760,7 +755,13 @@ export function createWorkerWorktreeHostService(
 
     isWorktreePinned(worktreeRoot) {
       for (const record of records.values()) {
-        if (record.status === "active" && isSamePath(record.worktreeRoot, worktreeRoot)) {
+        // 除保护子 Worker 自身的 worktreeRoot 外，还必须保护其绑定的父任务级 checkoutRoot，
+        // 防止子 Worker 尚未合入/丢弃前父任务级 worktree 被设置页误删。
+        if (
+          record.status === "active" &&
+          (isSamePath(record.worktreeRoot, worktreeRoot) ||
+            isSamePath(record.checkoutRoot, worktreeRoot))
+        ) {
           return true;
         }
       }

@@ -4,6 +4,7 @@ import type { WebSocket } from "undici";
 import { createServiceLogger } from "#src/logger/serviceLogger.js";
 import type {
   IVoiceInputService,
+  VoiceInputCapabilities,
   VoiceInputErrorCode,
   VoiceInputEvent,
 } from "#src/voice-input/contract.js";
@@ -327,6 +328,14 @@ export function createVoiceInputService(options: {
       session.settled = true;
       if (session.socket?.readyState === 1) session.socket.send(JSON.stringify({ type: "cancel" }));
       release(session);
+    },
+    async getCapabilities(): Promise<VoiceInputCapabilities> {
+      return {
+        provider: "official",
+        streaming: true,
+        earlyActionSupported: true,
+        transport: "official-realtime-ws",
+      };
     },
     dispose() {
       if (current) {

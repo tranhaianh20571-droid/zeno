@@ -219,7 +219,6 @@ export function resolveEffectiveMcpConfiguration(input: {
   pluginServers?: Record<string, McpServerConfig>;
   explicit?: Partial<McpConfigurationSnapshot>;
   builtInServers?: Record<string, McpServerConfig>;
-  computerUse?: boolean;
 }): { configuredServers: Record<string, McpServerConfig>; mcp: McpConfigurationSnapshot } {
   const configured = {
     ...input.pluginServers,
@@ -227,8 +226,9 @@ export function resolveEffectiveMcpConfiguration(input: {
     ...input.builtInServers,
   };
   const trusted = resolveTrustedOfficialCuaServerNames(configured, input.pluginServers ?? {});
+  // 2026-12-27：旧 computer-use 插件退役，移除 computerUse → node_repl bridge 注入。
+  // node_repl 仍由 Browser Use 插件启用；这里只保留历史插件 server 的清理与旧 broker 兼容读取。
   const bridgeNames = new Set(trusted);
-  if (input.computerUse && configured.node_repl) bridgeNames.add("node_repl");
   return {
     configuredServers: configured,
     mcp: {

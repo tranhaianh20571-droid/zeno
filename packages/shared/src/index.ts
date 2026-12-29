@@ -15,7 +15,6 @@ export type {
   WorkspaceFileEntry,
   SystemInfo,
   AppSettings,
-  EntryDeciderSettings,
   ElectronReleaseChannel,
   IntegratedTerminalShellDialect,
   IntegratedTerminalShellOption,
@@ -123,6 +122,7 @@ export * from "./official-mcp-tool-error.js";
 export * from "./hook-compatibility.js";
 export * from "./conversation-message-projection-policy.js";
 export * from "./conversation-share.js";
+export * from "./imageGeneration.js";
 export * from "./conversation-share-content.js";
 export * from "./conversation-preview-artifacts.js";
 export * from "./zcode-session-task-status.js";
@@ -300,13 +300,41 @@ export type {
   WSLDistro,
   WindowControlsOverlayReadyPayload,
   ZCodeStdioTapDevState,
+  OpenScreenInkOverlayOptions,
+  OpenScreenInkOverlayResult,
+  ScreenInkCancelRequest,
+  ScreenInkCompactPanelRequest,
+  ScreenInkCompositePayload,
+  ScreenInkCuaTaskEndedInfo,
+  ScreenInkCuaTaskSnapshot,
+  ScreenInkEntrySourceKind,
+  ScreenInkOperationResult,
+  ScreenInkOverlayEvent,
+  ScreenInkPanelModeEvent,
+  ScreenInkReadyPayload,
+  ScreenInkSendResultRequest,
+  ScreenInkSendStagedDraftEvent,
+  ScreenInkSendStagedRequest,
+  ScreenInkSessionContext,
+  ScreenInkStagedDraftEntry,
+  ScreenInkStagedDraftSnapshot,
+  ScreenInkStepToolEvent,
+  ScreenInkStrokeNotification,
+  ScreenInkTargetSession,
+  ScreenInkSubmitTextRequest,
+  MiniSkydiveRuntimeStatus,
+  MiniSkydiveInstallProgress,
+  MiniSkydiveDisplayInfo,
+  MiniSkydiveBarSnapshot,
+  RevealMiniWindowForBackgroundReplyOptions,
+  RevealMiniWindowForBackgroundReplyResult,
+  ExpandMiniWindowToMainOptions,
+  MiniWindowSelectSessionPayload,
+  FocusTaskRequest,
 } from "./platform.js";
-export type {
-  CuaAccessibilitySettingsResult,
-  CuaPermissionKind,
-  OpenCuaPermissionOnboardingOptions,
-  PrepareCuaHelperPermissionDragResult,
-} from "./cuaAccessibilitySettings.js";
+export * from "./cuaAccessibilitySettings.js";
+export * from "./cuaDriver.js";
+
 export type { ZCodeTaskCreateResult } from "./zcode-task-types.js";
 export * from "./zcode-task-types.js";
 export * from "./automation-types.js";

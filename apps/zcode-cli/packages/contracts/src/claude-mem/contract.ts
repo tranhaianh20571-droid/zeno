@@ -10,6 +10,14 @@ export const CLAUDE_MEM_CONTEXT_INJECT_MAX_CHARS = 25_000;
 export const CLAUDE_MEM_RULES_TIMEOUT_MS = 500;
 /** Character ceiling applied to smart rules content. */
 export const CLAUDE_MEM_RULES_MAX_CHARS = 10_000;
+/** Timeout for per-turn semantic auto-recall (`POST /api/context/semantic`). */
+export const CLAUDE_MEM_SEMANTIC_CONTEXT_TIMEOUT_MS = 800;
+/** Character ceiling applied to per-turn semantic auto-recall content. */
+export const CLAUDE_MEM_SEMANTIC_CONTEXT_MAX_CHARS = 10_000;
+/** Minimum normalized prompt length before triggering per-turn semantic auto-recall. */
+export const CLAUDE_MEM_SEMANTIC_CONTEXT_MIN_PROMPT_CHARS = 20;
+/** Default number of observations requested by per-turn semantic auto-recall. */
+export const CLAUDE_MEM_SEMANTIC_CONTEXT_DEFAULT_LIMIT = 5;
 /** Background capture timeout (`/api/sessions/*`). */
 export const CLAUDE_MEM_CAPTURE_TIMEOUT_MS = 3_000;
 /** Maximum characters kept for each tool input/response string in observations. */
@@ -40,6 +48,7 @@ export interface ClaudeMemRuntimeLogger {
 export interface ClaudeMemRuntimeTimeouts {
   readonly injectMs: number;
   readonly rulesMs: number;
+  readonly semanticMs: number;
   readonly captureMs: number;
   readonly toolMs: number;
 }
@@ -56,7 +65,12 @@ export interface ClaudeMemRuntimeClientOptions {
 export interface ClaudeMemRuntimeState {
   readonly enabled: boolean;
   readonly rulesInjectMode: ClaudeMemRulesInjectMode;
+  readonly semanticInjectEnabled?: boolean;
   readonly workerPort: number;
+  /** 可选远端/外置 Worker 基地址（由 CLAUDE_MEM_WORKER_URL 注入，不含末尾斜杠）。 */
+  readonly workerUrl?: string;
+  /** 可选 Bearer token（由 CLAUDE_MEM_WORKER_TOKEN 注入）。 */
+  readonly workerToken?: string;
   readonly dataDir: string;
   readonly settingsPath: string;
 }
@@ -79,6 +93,18 @@ export interface ClaudeMemRulesInput {
   readonly cwd?: string;
   readonly project?: string;
   readonly platformSource?: string;
+}
+
+export interface ClaudeMemSemanticContextInput {
+  readonly sessionId: string;
+  readonly prompt: string;
+  readonly cwd?: string;
+  readonly project?: string;
+  readonly projects?: readonly string[];
+  readonly limit?: number;
+  readonly format?: "narrative" | "index";
+  readonly platformSource?: string;
+  readonly signal?: AbortSignal;
 }
 
 export interface ClaudeMemCaptureSessionInitInput {

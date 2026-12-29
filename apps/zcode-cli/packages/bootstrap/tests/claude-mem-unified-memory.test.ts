@@ -43,6 +43,7 @@ import {
   cleanupClaudeMemManagedConfig,
   resolveClaudeMemObserverModel,
 } from "../../../../../packages/services/src/memory/claudeMemConfig.ts";
+import { resolveEffectiveProxyConfig } from "../../../../../packages/provider-node/src/antigravity/proxy-config.ts";
 import { resolveClaudeMemUiState } from "../../../../../packages/ui/src/settings/claudeMemViewState.ts";
 import { ClaudeMemSettingsView } from "../../../../../packages/ui/src/settings/ClaudeMemSettingsView.tsx";
 import {
@@ -3088,6 +3089,7 @@ describe("Isolated claude-mem storage, anti-leak defaults, compliance guard & le
 
     expect(resolveClaudeMemDrawerToggles(null)).toEqual({
       searchByMeaning: true,
+      semanticInjectEnabled: false,
       autoUpdateEnabled: true,
       toolUsesSearchEnabled: false,
       redactEnabled: false,
@@ -3478,6 +3480,14 @@ describe("claude-mem Option 2 resident lifecycle, API routing alignment, model s
             JSON.stringify({ items: [...store.values()], hasMore: false, offset: 0, limit: 1 }),
         } as Response;
       }
+      if (url.endsWith("/api/search/status") && method === "GET") {
+        return {
+          ok: true,
+          status: 200,
+          text: async () =>
+            JSON.stringify({ state: "ready", indexed: 12, total: 12, model: "bge-m3" }),
+        } as Response;
+      }
       if (url.includes("/api/search?") && method === "GET") {
         // 真实 17.20.5 无 query/filter 时拒绝 /api/search
         return {
@@ -3555,6 +3565,7 @@ describe("claude-mem Option 2 resident lifecycle, API routing alignment, model s
       "worker:pass",
       "storage_roundtrip:pass",
       "observer_model:pass",
+      "semantic_index:pass",
     ]);
     // 探针写入后必须彻底清理，不留测试脏数据
     expect(store.size).toBe(0);
@@ -3721,5 +3732,220 @@ describe("claude-mem Option 2 resident lifecycle, API routing alignment, model s
     expect((updated.env as Record<string, string>).CLAUDE_MEM_OPENAI_COMPAT_MODEL).toBe(
       "cn:hy4.1-flash",
     );
+  });
+
+  it("supports semanticInjectEnabled toggle, Worker proxy fallback with loopback NO_PROXY, stale vector runtime cleanup, and semantic index status/backfill", async () => {
+    // 1. 代理优先级：Zeno 应用内代理连通时优先；不可达时自动回落环境变量代理
+    const unreachableUrls: string[] = [];
+    const reachableSettingsProxy = await resolveEffectiveProxyConfig({
+      configured: { httpProxy: "http://127.0.0.1:7890" },
+      env: { HTTPS_PROXY: "http://127.0.0.1:7892" },
+      platform: "linux",
+      verifySettingsProxyReachable: true,
+      probeProxyReachable: async () => true,
+    });
+    expect(reachableSettingsProxy).toMatchObject({
+      httpProxy: "http://127.0.0.1:7890",
+      source: "settings",
+    });
+
+    const fallbackToEnvProxy = await resolveEffectiveProxyConfig({
+      configured: { httpProxy: "http://127.0.0.1:9999" },
+      env: { HTTPS_PROXY: "http://127.0.0.1:7892", NO_PROXY: "internal.local" },
+      platform: "linux",
+      verifySettingsProxyReachable: true,
+      probeProxyReachable: async () => false,
+      onSettingsProxyUnreachable: (url) => unreachableUrls.push(url),
+    });
+    expect(unreachableUrls).toEqual(["http://127.0.0.1:9999"]);
+    expect(fallbackToEnvProxy).toMatchObject({
+      httpProxy: "http://127.0.0.1:7892",
+      noProxy: "internal.local",
+      source: "env",
+    });
+
+    // 2. startWorker 透传代理 + 强制 NO_PROXY 豁免本地回环 + 启动前清扫残缺 vector-v1.install-* + 语义索引状态/补建/诊断第 5 项
+    const root = await createTempRoot("zcode-claude-mem-semantic-proxy-");
+    const home = join(root, "home");
+    const dataDir = join(root, "data");
+    const settingsPath = join(dataDir, "settings.json");
+    const pluginDir = join(home, ".zcode", "v2", "claude-mem");
+    const bunPath = join(home, ".zcode", "v2", "bun", "bin", "bun");
+    const staleVectorDir = join(dataDir, "runtime", "vector-v1.install-stale123");
+    const healthyVectorDir = join(dataDir, "runtime", "vector-v1");
+    await mkdir(join(pluginDir, "node_modules", "claude-mem", "plugin", "scripts"), {
+      recursive: true,
+    });
+    await writeJson(join(pluginDir, "node_modules", "claude-mem", "package.json"), {
+      name: "claude-mem",
+      version: "17.21.0",
+    });
+    await writeFile(
+      join(pluginDir, "node_modules", "claude-mem", "plugin", "scripts", "worker-service.cjs"),
+      "// mock",
+      "utf8",
+    );
+    await mkdir(join(bunPath, ".."), { recursive: true });
+    await writeFile(bunPath, "bun", "utf8");
+    await mkdir(staleVectorDir, { recursive: true });
+    await mkdir(healthyVectorDir, { recursive: true });
+
+    let healthy = false;
+    let semanticStatus: Record<string, unknown> = {
+      state: "standby",
+      indexed: 0,
+      total: 15,
+      model: "bge-m3",
+    };
+    let backfillCalls = 0;
+    const spawnedEnvs: Array<Record<string, string | undefined>> = [];
+
+    const service = createClaudeMemService({
+      env: {
+        HOME: home,
+        USERPROFILE: home,
+        http_proxy: "http://127.0.0.1:7892",
+        NO_PROXY: "corp.local",
+      },
+      homeDir: home,
+      dataDir,
+      settingsPath,
+      managedPluginRoot: pluginDir,
+      bunBinary: bunPath,
+      bunVersion: "1.5.0",
+      resolveProxyEnv: async () => ({
+        HTTP_PROXY: "http://127.0.0.1:7890",
+        HTTPS_PROXY: "http://127.0.0.1:7890",
+        http_proxy: "http://127.0.0.1:7890",
+        https_proxy: "http://127.0.0.1:7890",
+      }),
+      fetch: (async (input: unknown, init?: RequestInit) => {
+        const url = requestUrl(input);
+        const method = (init?.method ?? "GET").toUpperCase();
+        if (url.startsWith("http://127.0.0.1:8789/")) {
+          return { ok: true, status: 200, text: async () => JSON.stringify({ choices: [] }) } as Response;
+        }
+        if (!healthy) throw new Error("ECONNREFUSED");
+        if (url.endsWith("/api/health")) {
+          return {
+            ok: true,
+            status: 200,
+            text: async () => JSON.stringify({ status: "ok", version: "17.21.0" }),
+          } as Response;
+        }
+        if (url.endsWith("/api/search/status") && method === "GET") {
+          return { ok: true, status: 200, text: async () => JSON.stringify(semanticStatus) } as Response;
+        }
+        if (url.endsWith("/api/search/backfill") && method === "POST") {
+          backfillCalls += 1;
+          semanticStatus = { state: "installing", indexed: 0, total: 15, model: "bge-m3" };
+          return { ok: true, status: 200, text: async () => JSON.stringify(semanticStatus) } as Response;
+        }
+        if (url.includes("/api/observations?") && method === "GET") {
+          return { ok: true, status: 200, text: async () => JSON.stringify({ items: [] }) } as Response;
+        }
+        if (url.endsWith("/api/memory/save") && method === "POST") {
+          return { ok: true, status: 200, text: async () => JSON.stringify({ id: 55 }) } as Response;
+        }
+        if (url.endsWith("/api/observation/55") && method === "GET") {
+          return {
+            ok: true,
+            status: 200,
+            text: async () => JSON.stringify({ id: 55, text: "zeno-memory-diagnostic-probe" }),
+          } as Response;
+        }
+        if (url.endsWith("/api/observation/55") && method === "DELETE") {
+          return { ok: true, status: 200, text: async () => JSON.stringify({ deleted: true }) } as Response;
+        }
+        return { ok: false, status: 404, text: async () => "not found" } as Response;
+      }) as typeof fetch,
+      spawnWorker: (spawnInput) => {
+        spawnedEnvs.push({ ...spawnInput.env });
+        healthy = true;
+        return {
+          pid: 9501,
+          kill: () => {
+            healthy = false;
+          },
+        };
+      },
+      killProcess: () => {
+        healthy = false;
+      },
+      isProcessAlive: () => false,
+      resolveObserverModel: ({ providerId, modelId }) => ({
+        providerId,
+        modelId,
+        apiBaseUrl: "http://127.0.0.1:8789/v1",
+        apiKey: "test-key",
+        apiFormat: "openai-chat-completions",
+        label: `${providerId}/${modelId}`,
+      }),
+      settingService: {
+        get: async () => ({ claudeMemEnabled: true, memoryEnabled: false }),
+        update: async () => undefined,
+      },
+      requestTimeoutMs: 300,
+      startTimeoutMs: 1_000,
+      sleep: async () => undefined,
+    });
+
+    const initial = await service.installAndConfigure({
+      providerId: "new-provider",
+      modelId: "cn:hy4.1-flash",
+    });
+    expect(initial.semanticInjectEnabled).toBe(false);
+    expect(initial.meaningSearch).toEqual({
+      state: "standby",
+      indexed: 0,
+      total: 15,
+      model: "bge-m3",
+    });
+    // Worker 收到了 Zeno 代理且大小写覆盖旧环境代理，并强制保留本地回环 NO_PROXY 豁免
+    expect(spawnedEnvs[0]?.HTTP_PROXY).toBe("http://127.0.0.1:7890");
+    expect(spawnedEnvs[0]?.HTTPS_PROXY).toBe("http://127.0.0.1:7890");
+    expect(spawnedEnvs[0]?.NO_PROXY).toContain("corp.local");
+    expect(spawnedEnvs[0]?.NO_PROXY).toContain("127.0.0.1");
+    expect(spawnedEnvs[0]?.NO_PROXY).toContain("localhost");
+    expect(spawnedEnvs[0]?.NO_PROXY).toContain("::1");
+    expect(spawnedEnvs[0]?.no_proxy).toBe(spawnedEnvs[0]?.NO_PROXY);
+
+    // 启动前已清扫残缺 vector-v1.install-*，保留正常 vector-v1 目录
+    const runtimeEntries = await readdir(join(dataDir, "runtime"));
+    expect(runtimeEntries).toEqual(["vector-v1"]);
+
+    // 切换每轮语义自动召回开关落盘并写入顶层与 env
+    const toggled = await service.updateSettings({ semanticInjectEnabled: true });
+    expect(toggled.semanticInjectEnabled).toBe(true);
+    const saved = await readJson<Record<string, unknown>>(settingsPath);
+    expect(saved.semanticInjectEnabled).toBe(true);
+    expect(saved.CLAUDE_MEM_SEMANTIC_INJECT).toBe("true");
+    expect((saved.env as Record<string, string>).CLAUDE_MEM_SEMANTIC_INJECT).toBe("true");
+
+    // 触发语义索引补建
+    const memoryService = createMemoryService({ claudeMem: service });
+    const afterPrepare = await memoryService.prepareClaudeMemSemanticIndex!();
+    expect(backfillCalls).toBe(1);
+    expect(afterPrepare.meaningSearch?.state).toBe("installing");
+
+    // 诊断第 5 项在 installing 时给 warn，在 unavailable 时给 fail
+    const warnDiag = await service.diagnose();
+    expect(warnDiag.checks.find((c) => c.id === "semantic_index")).toMatchObject({
+      status: "warn",
+      detail: "installing (0/15)",
+    });
+
+    semanticStatus = {
+      state: "unavailable",
+      indexed: 0,
+      total: 15,
+      reason: "onnx download failed",
+    };
+    const failDiag = await service.diagnose();
+    expect(failDiag.ok).toBe(false);
+    expect(failDiag.checks.find((c) => c.id === "semantic_index")).toMatchObject({
+      status: "fail",
+      error: "onnx download failed",
+    });
   });
 });

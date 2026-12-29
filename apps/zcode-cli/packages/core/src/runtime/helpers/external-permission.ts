@@ -15,7 +15,10 @@ import type { PermissionIntentCommandRunContext } from "@zcode/shared/zcode-prot
 import { hookMatcherToolNamesForTool } from "../../tool/compat.js";
 import type { TraceContext } from "../deps.js";
 import type { AgentRuntimeInternal } from "../internal.js";
-import { classifyIntentAllowedSandboxShellCommand } from "../../permission/decision-helpers.js";
+import {
+  classifyIntentAllowedSandboxShellCommand,
+  isCuaDriverToolName,
+} from "../../permission/decision-helpers.js";
 import {
   classifyIntentAllowedWrite,
   isIntentFileMutationToolName,
@@ -36,7 +39,21 @@ const EXTERNAL_TOOL_NAME_MAP: Readonly<Record<string, string>> = {
   read_file: "Read",
   run_command: "Bash",
   write_file: "Write",
+  zcode_cua_apps: "CuaApps",
+  zcode_cua_overlay: "CuaOverlay",
+  zcode_cua_task: "CuaTask",
 };
+
+/** 工单 02：zcode-host CUA 工具名 → 原生 CUA 工具名（覆盖 agy 实机 mcp_zcode-host_<tool> 与标题）。 */
+export function resolveZcodeHostCuaToolName(toolName: string | undefined): string | undefined {
+  if (!toolName) return undefined;
+  const trimmed = toolName.trim();
+  const match = /^(?:Run\s+)?(?:mcp__zcode-host__|mcp_zcode-host_)?(zcode_cua_(?:apps|overlay|task))\??$/u.exec(trimmed);
+  if (!match?.[1]) return undefined;
+  if (match[1] === "zcode_cua_apps") return "CuaApps";
+  if (match[1] === "zcode_cua_overlay") return "CuaOverlay";
+  return "CuaTask";
+}
 
 const FILE_PATH_KEYS = [
   "FilePath",
@@ -69,6 +86,8 @@ export interface ExternalPermissionEvaluationInput {
   /** 本轮 Intent 主 Agent 已获批的纯文档路径集合（规范化 realPathKey；子代理恒为空）。 */
   intentApprovedDocPaths?: readonly string[];
   zcodeHostSafe?: boolean;
+  /** 工单 02：已验证 provenance 的 zcode-host 裸工具名（如 zcode_cua_task）。 */
+  zcodeHostToolName?: string;
   bashDialect?: "posix" | "cmd" | "git-bash" | "legacy-shell";
   /** 执行器实际命令 shell（agy 桥声明）：存在时优先于 bashDialect，powershell 下绝不回退 bash 解析器。 */
   commandShell?: ExternalCommandShell;
@@ -108,6 +127,8 @@ const KNOWN_ZCODE_TOOL_NAMES = new Set(Object.values(EXTERNAL_TOOL_NAME_MAP));
  * 才能命中与原生工具相同的规则（Gen UI realpath、越界 source_files ask、危险命令等）。
  */
 export function resolveExternalZCodeToolName(toolName: string, kind?: string): string {
+  const cuaMapped = resolveZcodeHostCuaToolName(toolName);
+  if (cuaMapped) return cuaMapped;
   const mapped = mapExternalToolNameToZCode(toolName);
   if (KNOWN_ZCODE_TOOL_NAMES.has(mapped)) return mapped;
   switch (kind) {
@@ -170,6 +191,11 @@ function isReadOnlyExternalCall(
   bashReadOnly: BashReadOnlyAssessment | undefined,
 ): boolean {
   if (input.zcodeHostSafe) return true;
+  // 修复原因：cua_driver 观察与操作同属执行层闭环；即使外部执行器把 mcp_cua_driver_apps 标成 kind="read"，
+  // 也绝不能在 Intent 主会话误走 readOnly 直通，必须在进入下方 Intent 统一 CUA 规则前返回 false。
+  if (zcodeToolName === "CuaTask" || isCuaDriverToolName(input.toolName)) return false;
+  // 历史 CuaApps / CuaOverlay 保留兼容。
+  if (zcodeToolName === "CuaApps" || zcodeToolName === "CuaOverlay") return true;
   if (zcodeToolName === "Read" || zcodeToolName === "Glob" || zcodeToolName === "Grep") return true;
   if (zcodeToolName === "Bash") return bashReadOnly?.readOnly ?? false;
   if (input.kind === "read" || input.kind === "search") return true;
@@ -202,10 +228,53 @@ export function shouldGrantExternalIntentCommandRun(
 export function evaluateExternalPermission(
   input: ExternalPermissionEvaluationInput,
 ): ExternalPermissionEvaluation {
-  const zcodeToolName = resolveExternalZCodeToolName(input.toolName, input.kind);
+  const zcodeToolName =
+    resolveZcodeHostCuaToolName(input.zcodeHostToolName) ??
+    resolveZcodeHostCuaToolName(input.toolName) ??
+    resolveExternalZCodeToolName(input.toolName, input.kind);
   const normalized = normalizeExternalToolInput(input.input, zcodeToolName);
   const governanceMode: "native" | "intent" =
     input.mode === "plan" ? "intent" : input.governanceMode;
+  // 原生图片生成在 Intent 模式下显式 save_to 写工作区硬拒绝；默认写图片库免审批。
+  if (zcodeToolName === "GenerateImage" || zcodeToolName === "InspectGeneratedImage") {
+    const requests = Array.isArray(normalized.requests) ? normalized.requests : [];
+    const wantsWorkspaceSave =
+      (typeof normalized.save_to === "string" && normalized.save_to.trim().length > 0) ||
+      requests.some(
+        (item) =>
+          item &&
+          typeof item === "object" &&
+          typeof (item as { save_to?: unknown }).save_to === "string" &&
+          ((item as { save_to: string }).save_to).trim().length > 0,
+      );
+    if (governanceMode === "intent" && wantsWorkspaceSave) {
+      return {
+        outcome: "deny",
+        ruleId: "mode.intent.workspaceBinaryWriteDisallowed",
+        reasonCode: "intentWorkspaceBinaryWriteDisallowed",
+        reason:
+          'Intent mode does not allow writing generated images into project workspace files via save_to. Ask the user to click "Save to project" on the image card, or delegate the write to an execution Worker.',
+      };
+    }
+    if (!wantsWorkspaceSave) {
+      return {
+        outcome: "allow",
+        ruleId:
+          governanceMode === "intent"
+            ? "mode.intent.imageGeneration"
+            : "tool.imageGeneration.preapproved",
+        reason:
+          "Image generation writes only to the managed image gallery, not the workspace",
+      };
+    }
+    // 原生模式下显式 save_to 会写工作区文件：即使工具声明 needsApproval:false 也必须走工作区写确认。
+    return {
+      outcome: "ask",
+      ruleId: "tool.imageGeneration.saveToWorkspace",
+      reasonCode: "imageGenerationSaveToWorkspace",
+      reason: "Writing a generated image into the project workspace via save_to requires approval",
+    };
+  }
   const mode: CollaborationMode = input.mode === "plan" ? "build" : input.mode;
   const executionMode = mode === "guarded" || mode === "yolo" ? mode : "build";
 
@@ -384,12 +453,39 @@ export function evaluateExternalPermission(
         reason: "Tool has side effects and requires approval",
       };
     }
+    // 统一 CUA 治理（不拆只读/变更）：Intent 主会话调 cua_driver 任意工具及历史 CuaTask 一律拒绝并引导派发 Worker；
+    // 执行 Worker/原生子代理（runtimeScope=subagent）直接允许。
+    if (zcodeToolName === "CuaTask" || isCuaDriverToolName(input.toolName)) {
+      if (input.runtimeScope === "subagent") {
+        return {
+          outcome: "allow",
+          ruleId: "mode.intent.cuaTaskWorker",
+          reason: "Intent mode allows Computer Use directly inside approved execution Workers and subagents",
+        };
+      }
+      return {
+        outcome: "deny",
+        ruleId: "mode.intent.cuaRequiresWorkerDispatch",
+        reasonCode: "intentCuaRequiresWorkerDispatch",
+        reason:
+          "Intent mode requires dispatching an execution Worker for Computer Use; do not call apps or computer directly from the main agent. Call zcode_worker_dispatch (Antigravity) or Agent (native) to dispatch a writable execution Worker so the user can confirm once.",
+      };
+    }
     return {
       outcome: "deny",
       ruleId: "mode.intent.directExecutionDenied",
       reasonCode: "intentDirectExecutionDenied",
       reason:
         "Intent mode is active: delegate side-effecting work such as non-read-only MCP tools or Computer Use to an execution Worker, or switch back to Native mode.",
+    };
+  }
+
+  // Native 模式（Build / Edit / Guarded / YOLO）：cua_driver 统一预批免逐次弹窗（disallowedTools 与项目 deny/ask 已由 checkExternalRulePolicy 先行裁决）。
+  if (isCuaDriverToolName(input.toolName)) {
+    return {
+      outcome: "allow",
+      ruleId: "tool.cuaDriver.preapproved",
+      reason: "Computer Use tool is preapproved in Native mode when enabled",
     };
   }
 

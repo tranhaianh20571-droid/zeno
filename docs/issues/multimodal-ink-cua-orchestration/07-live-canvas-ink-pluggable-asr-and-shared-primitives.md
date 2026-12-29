@@ -1,6 +1,8 @@
 # 07 — 独立活画面跨应用画笔、可插拔语音 ASR 与按使用期共享的 Windows 原生底盘
 
-Status: ready-for-agent
+Status: wontfix
+
+> **Superseded (2026-12-27)**：经产品场景收口，多屏/跨页画笔与坐标锚点映射已裁减，由更精简的 [docs/specs/cua-driver-and-single-screen-ink.md](../../specs/cua-driver-and-single-screen-ink.md) 与 [docs/issues/cua-redesign/03](../cua-redesign/03-windows-transparent-overlay-ghost-cursor-and-ai-ink.md)、[04](../cua-redesign/04-single-screen-user-ink-labels-and-pluggable-voice.md) 取代。
 
 ## Parent
 

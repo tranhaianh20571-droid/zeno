@@ -81,7 +81,9 @@ import type {
   ModelCatalogPort,
   ExecutionPort,
   BrowserControlPort,
+  CuaPort,
   GenUiInspectPort,
+  ImageGenerationPort,
   ExecutionShellSelection,
   AutomationPort,
   OffPeakPort,
@@ -207,8 +209,8 @@ export interface AgentRuntimeConfig {
    * `readWorkerToolCancellationEnabled` 实时读取，不写回本字段（Ticket 05 Pass 5A-3c）。
    */
   workerToolCancellationEnabled?: boolean;
-  /** 多路并发写仓默认使用受管 Worktree 隔离（票 06）；默认 false；仅批量 ≥2 个可写 Worker 时自动附加 isolation。 */
-  workerDefaultWorktreeIsolation?: boolean;
+  /** CUA 唯一总开关（cuaEnabled）；由 Host 运行时偏好物化，关闭时 3 工具返回 CUA_DISABLED。 */
+  cuaEnabled?: boolean;
   /**
    * Defaults to main. Explore child runtimes use the explore toolset to opt into
    * 只读探索工具白名单；是否包含 direct Glob/Grep 由 embedded search branch 决定。
@@ -460,8 +462,12 @@ export interface AgentRuntimeDeps {
   executionPort?: ExecutionPort;
   /** browser-use 控制端口；透传到 ToolExecutionContext.browserControlPort 供 node_repl 使用。 */
   browserControlPort?: BrowserControlPort;
+  /** Host CUA 端口（CuaApps/CuaOverlay/CuaTask）；透传到 ToolExecutionContext.cuaPort。 */
+  cuaPort?: CuaPort;
   /** Gen UI 离屏沙箱预检端口；Desktop 宿主注入，供 InspectGenUi 工具使用。 */
   genUiInspectPort?: GenUiInspectPort;
+  /** 原生图片生成/按需验图端口；协议宿主注入，供 GenerateImage / InspectGeneratedImage 使用。 */
+  imageGenerationPort?: ImageGenerationPort;
   fileSystemPort?: FileSystemPort;
   httpClientPort?: HttpClientPort;
   imageProcessorPort?: ImageProcessorPort;

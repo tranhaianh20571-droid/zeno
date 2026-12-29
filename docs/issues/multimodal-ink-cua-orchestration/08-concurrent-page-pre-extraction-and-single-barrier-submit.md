@@ -1,6 +1,8 @@
 # 08 — 跨页画笔结合习惯的局部看图并发预提取与 300 ms 全局单屏障提交
 
-Status: ready-for-agent
+Status: wontfix
+
+> **Superseded (2026-12-27)**：经产品场景收口，跨页并发局部预提取与 300ms 单屏障已裁减，改为单屏整屏合图直发（见 [docs/specs/cua-driver-and-single-screen-ink.md](../../specs/cua-driver-and-single-screen-ink.md) 与 [docs/issues/cua-redesign/04](../cua-redesign/04-single-screen-user-ink-labels-and-pluggable-voice.md)）。
 
 ## Parent
 

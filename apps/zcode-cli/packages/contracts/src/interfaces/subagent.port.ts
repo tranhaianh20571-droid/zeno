@@ -140,6 +140,18 @@ export interface SubagentSendMessageResult {
   outputFile?: string;
 }
 
+/**
+ * 运行中 Worker 的最小只读摘要；`executionId` 复用 Core RuntimeTaskSnapshot。
+ * 供 `listRunningWorkerSnapshots` 与确定性显式路由（`selectedWorkerId` / `@mention` → 运行中 Worker）共用。
+ */
+export interface RunningWorkerSnapshot {
+  readonly agentId: string;
+  readonly executionId: string;
+  /** 启动时的任务描述（只读展示，不携带完整 prompt）。 */
+  readonly description?: string;
+  readonly parked?: boolean;
+}
+
 /** 用户 1 跳直达运行中 Worker 的结果；duplicate 由 V4 CommandInbox 在 ACK 层回放。 */
 export type SubagentSteerWorkerStatus =
   | "accepted"

@@ -24,6 +24,7 @@
 14. [EnterPlanMode / ExitPlanMode](16-plan-mode.md)
 15. [ToolSearch](19-tool-search.md)
 16. [node_repl 调用账本：结果里的可信事实](20-node-repl-call-ledger.md)
+17. [原生图片生成与按需验图工具](21-native-image-generation.md)
 
 ## 公共 tool 形态
 
@@ -195,6 +196,7 @@ L3 已经补齐两个运行时闭环：
 | ExitPlanMode    | `ExitPlanMode`                  | 主智能体                             | 提交计划、请求用户同意并退出 plan mode                                                           | 否                                 | 否                                           | 100000 chars                   |
 | TodoRead        | `TodoRead`                      | 主智能体                             | session todo 状态读取                                                                            | 是                                 | 是                                           | 100000 chars                   |
 | TodoWrite       | `TodoWrite`                     | 主智能体                             | session todo 状态替换                                                                            | 是，session-only                   | 否                                           | 100000 chars                   |
+| zcode-host 浏览器（Antigravity ACP 专属 Eager MCP） | `zcode_browser_list` / `zcode_browser_open` / `zcode_browser_tabs` / `zcode_browser_ax` / `zcode_browser_screenshot` / `zcode_browser_escape`（仅此 6 个） | Antigravity ACP 会话（浏览器插件启用时） | 经 `BrowserControlPort` 执行浏览器导航/标签页管理/AX 读写与截图；同域 tab 原地复用，遵循默认浏览器设置不静默切换 | `list`/`screenshot` 只读；其余按变更类审批 | 否                                           | 文本受 `MAX_TOOL_TEXT_BYTES`（7680 B）限制；截图走 MCP image 块 |
 
 ## ZCode 的实现取向
 

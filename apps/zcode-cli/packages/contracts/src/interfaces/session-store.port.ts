@@ -1135,10 +1135,13 @@ export interface AppUsageToolTotalsRow {
 }
 
 export interface AppUsageModelRow {
+  providerId: string | null;
   modelId: string | null;
   totalTokens: number;
   inputTokens: number;
   outputTokens: number;
+  cacheCreationTokens: number;
+  cacheReadTokens: number;
   requestCount: number;
 }
 
@@ -1158,8 +1161,13 @@ export interface AppUsageDayRow {
 
 export interface AppUsageDayModelRow {
   dayIndex: number;
+  providerId: string | null;
   modelId: string | null;
   totalTokens: number;
+  inputTokens: number;
+  cacheCreationTokens: number;
+  cacheReadTokens: number;
+  requestCount: number;
 }
 
 export interface AppUsageQueryResult {

@@ -121,3 +121,27 @@ export async function fetchClaudeMemRulesEntry(
   if (!trimmed) return undefined;
   return systemReminderAttachmentEntry("claude_mem_rules", trimmed);
 }
+
+/**
+ * Per-turn semantic auto-recall: fetches relevant project memories via `/api/context/semantic`
+ * only when `semanticInjectEnabled` is enabled in isolated claude-mem settings (zero requests when off).
+ */
+export async function fetchClaudeMemSemanticContextEntry(
+  runtime: AgentRuntimeInternal,
+  prompt: string,
+  signal?: AbortSignal,
+): Promise<RuntimeAttachmentEntry | undefined> {
+  if (!runtime.claudeMemEnabled || !runtime.claudeMemClient.getSemanticContext) return undefined;
+  const sessionId = claudeMemSessionId(runtime);
+  const semantic = await runtime.claudeMemClient.getSemanticContext({
+    sessionId,
+    prompt,
+    cwd: runtime.workingDirectory,
+    project: claudeMemProjectName(runtime),
+    platformSource: CLAUDE_MEM_PLATFORM_SOURCE,
+    signal,
+  });
+  const trimmed = semantic?.trim();
+  if (!trimmed) return undefined;
+  return systemReminderAttachmentEntry("claude_mem_semantic", trimmed);
+}

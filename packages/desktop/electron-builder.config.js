@@ -170,6 +170,9 @@ const REQUIRED_ASAR_RUNTIME_MODULES = [
   // 要到 bundle 校验阶段才报「缺少运行时依赖 pend」。这里以 yauzl 作为闭包根注入，
   // 与 bundle.mjs 的校验名单保持一致，让递归依赖收集把 pend 一起补进产物。
   "yauzl",
+  // Bugfix: 图片生成验图使用 jimp，它内部经 gifwrap 动态 require("fs")，被主进程/Host 作为外部依赖加载；
+  // 生产包必须以 jimp 为闭包根注入 app.asar，避免已安装应用打开验图时才报 Cannot find module "jimp"。
+  "jimp",
   // Bugfix: 飞书 SDK 被 desktop main/host 外置后，安装包运行时必须能从 app.asar 解析到它。
   // 这里显式注入 scoped 包，避免开发态正常、生产包启动时才报 Cannot find module。
   "@larksuiteoapi/node-sdk",
@@ -1136,6 +1139,19 @@ export default {
       from: `bundled-agents/${targetPlatform.key}/glm`,
       to: "glm",
       filter: ["**/*", "!**/*.map"],
+    },
+    {
+      // MiniSkydive 可选桌面伴侣 Python 源码（~1.7 MB，不含 .venv，仅在用户开启并点击安装时按需建虚拟环境）。
+      from: resolve(workspaceRoot, "apps/miniskydive-runtime"),
+      to: "miniskydive-runtime",
+      filter: [
+        "**/*",
+        "!.venv{,/**/*}",
+        "!.pytest_cache{,/**/*}",
+        "!tests{,/**/*}",
+        "!**/__pycache__{,/**/*}",
+        "!**/*.pyc",
+      ],
     },
     {
       // agent shell 之前完全依赖宿主系统 PATH，GUI 启动时经常拿不到用户自己装的 rg。

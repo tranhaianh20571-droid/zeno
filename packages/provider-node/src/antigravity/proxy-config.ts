@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { createConnection } from "node:net";
 import { createAntigravityAbortError, throwIfAntigravityAborted } from "./auth-protocol.js";
 
 export type AntigravityProxySource = "settings" | "env" | "system" | "direct";
@@ -24,6 +25,12 @@ export type RunAntigravitySystemCommand = (
   options?: { readonly timeoutMs?: number; readonly signal?: AbortSignal },
 ) => Promise<string>;
 
+export type ProbeProxyReachable = (
+  proxyUrl: string,
+  timeoutMs: number,
+  signal?: AbortSignal,
+) => Promise<boolean>;
+
 export interface ResolveEffectiveProxyOptions {
   readonly configured?: AntigravityProxySettings;
   readonly env?: Readonly<Record<string, string | undefined>>;
@@ -31,11 +38,17 @@ export interface ResolveEffectiveProxyOptions {
   readonly signal?: AbortSignal;
   readonly runCommand?: RunAntigravitySystemCommand;
   readonly timeoutMs?: number;
+  /** 开启后先对 Zeno 应用内代理执行短超时 TCP 探活，不可达时自动回落环境变量/系统代理/直连。 */
+  readonly verifySettingsProxyReachable?: boolean;
+  readonly proxyProbeTimeoutMs?: number;
+  readonly probeProxyReachable?: ProbeProxyReachable;
+  readonly onSettingsProxyUnreachable?: (proxyUrl: string) => void;
 }
 
 export const WINDOWS_INTERNET_SETTINGS_KEY =
   "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings";
 export const DEFAULT_PROXY_COMMAND_TIMEOUT_MS = 1_500;
+export const DEFAULT_PROXY_PROBE_TIMEOUT_MS = 400;
 
 const PROXY_ENV_URL_NAMES = [
   "HTTP_PROXY",
@@ -257,10 +270,57 @@ export function parseMacScutilProxy(
   return { httpProxy: selected, ...(noProxy ? { noProxy } : {}) };
 }
 
+function defaultPortForProxyProtocol(protocol: string): number {
+  const lower = protocol.toLowerCase();
+  if (lower === "https:") return 443;
+  if (lower === "socks5:" || lower === "socks5h:" || lower === "socks4:" || lower === "socks:") {
+    return 1080;
+  }
+  return 80;
+}
+
+/** 轻量 TCP 连通性探活：仅校验代理端口可建立连接，立即销毁连接，避免失效应用内代理卡死回落链。 */
+export const probeProxyTcpReachable: ProbeProxyReachable = (proxyUrl, timeoutMs, signal) =>
+  new Promise<boolean>((resolve) => {
+    if (signal?.aborted) {
+      resolve(false);
+      return;
+    }
+    let parsed: URL;
+    try {
+      parsed = new URL(proxyUrl);
+    } catch {
+      resolve(false);
+      return;
+    }
+    const host = parsed.hostname.replace(/^\[|\]$/gu, "").trim();
+    const port = parsed.port ? Number(parsed.port) : defaultPortForProxyProtocol(parsed.protocol);
+    if (!host || !Number.isInteger(port) || port <= 0 || port > 65_535) {
+      resolve(false);
+      return;
+    }
+    let settled = false;
+    const socket = createConnection({ host, port });
+    const finish = (reachable: boolean) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (signal) signal.removeEventListener("abort", onAbort);
+      socket.destroy();
+      resolve(reachable);
+    };
+    const onAbort = () => finish(false);
+    const timer = setTimeout(() => finish(false), Math.max(50, timeoutMs));
+    timer.unref?.();
+    if (signal) signal.addEventListener("abort", onAbort, { once: true });
+    socket.once("connect", () => finish(true));
+    socket.once("error", () => finish(false));
+  });
+
 /**
  * 每次调用实时解析有效代理，不缓存旧配置：
  * Zeno AppSettings > 进程环境变量 > OS 系统代理（Windows 注册表 / macOS scutil） > 直连。
- * 只有当前高优先级未配置代理 URL 时才查询下一层，避免多余注册表/子进程开销。
+ * 只有当前高优先级未配置（或显式开启探活且应用内代理不可达）时才查询下一层，避免多余注册表/子进程开销。
  */
 export async function resolveEffectiveProxyConfig(
   options: ResolveEffectiveProxyOptions = {},
@@ -272,18 +332,30 @@ export async function resolveEffectiveProxyConfig(
 
   const settingsProxy = normalizeAntigravityProxyUrl(options.configured?.httpProxy);
   if (settingsProxy) {
-    const noProxy = normalizeAntigravityNoProxy(
-      options.configured?.httpProxyNoProxy ?? options.configured?.noProxy,
-    );
-    const caCertPath =
-      (options.configured?.httpProxyCaCertPath ?? options.configured?.caCertPath)?.trim() ||
-      undefined;
-    return {
-      httpProxy: settingsProxy,
-      ...(noProxy ? { noProxy } : {}),
-      ...(caCertPath ? { caCertPath } : {}),
-      source: "settings",
-    };
+    let settingsReachable = true;
+    if (options.verifySettingsProxyReachable === true) {
+      const probe = options.probeProxyReachable ?? probeProxyTcpReachable;
+      const probeTimeoutMs = options.proxyProbeTimeoutMs ?? DEFAULT_PROXY_PROBE_TIMEOUT_MS;
+      settingsReachable = await probe(settingsProxy, probeTimeoutMs, signal).catch(() => false);
+      throwIfAntigravityAborted(signal);
+      if (!settingsReachable) {
+        options.onSettingsProxyUnreachable?.(settingsProxy);
+      }
+    }
+    if (settingsReachable) {
+      const noProxy = normalizeAntigravityNoProxy(
+        options.configured?.httpProxyNoProxy ?? options.configured?.noProxy,
+      );
+      const caCertPath =
+        (options.configured?.httpProxyCaCertPath ?? options.configured?.caCertPath)?.trim() ||
+        undefined;
+      return {
+        httpProxy: settingsProxy,
+        ...(noProxy ? { noProxy } : {}),
+        ...(caCertPath ? { caCertPath } : {}),
+        source: "settings",
+      };
+    }
   }
 
   const envProxyRaw =

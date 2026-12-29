@@ -12,7 +12,11 @@ import { buildEnvironmentSections } from "../context/sections/env-info.js";
 import { buildRequestUserContextSection } from "../context/sections/request-user-context.js";
 import { TOTAL_TOKENS_SYSTEM_LINE } from "../context/total-tokens.js";
 import { estimateTokens } from "../context/utils.js";
-import { buildSubagentLauncherMessagesNote, buildSubagentCommonNotes } from "./system-prompt.js";
+import {
+  buildSubagentLauncherMessagesNote,
+  buildSubagentCommonNotes,
+  buildSubagentCuaNotes,
+} from "./system-prompt.js";
 
 export interface SubagentContextBuilderConfig {
   agentPrompt: string;
@@ -20,6 +24,8 @@ export interface SubagentContextBuilderConfig {
   roleIdentity?: boolean;
   currentDate?: string;
   envInfo: EnvInfo;
+  /** 工单 02：cuaEnabled 门控子代理 CUA 契约 Notes（关闭时 Notes 其余字节不变）。 */
+  cuaEnabled?: boolean;
   model?: Model;
   userInstructions?: ContextBuilderConfig["userInstructions"];
   totalTokensReminder?: boolean;
@@ -105,7 +111,7 @@ function buildSubagentContextSections(config: SubagentContextBuilderConfig): Con
       cacheHint: "stable",
       // ZCode by design：后续 Subagent system block 统一自带双换行左边界。
       // 启动方消息段排在 Notes 之前。
-      content: `\n\n${buildSubagentLauncherMessagesNote({ roleIdentity: config.roleIdentity === true })}\n\n${buildSubagentCommonNotes()}`,
+      content: `\n\n${buildSubagentLauncherMessagesNote({ roleIdentity: config.roleIdentity === true })}\n\n${buildSubagentCommonNotes()}${config.cuaEnabled === true ? `\n\n${buildSubagentCuaNotes(true)}` : ""}`,
     }),
     // 固定的 token 预算行紧跟 Notes，是子 agent system 的最后一段；开关关闭时不产出。
     ...(config.totalTokensReminder === true

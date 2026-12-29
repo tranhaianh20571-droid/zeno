@@ -20,7 +20,8 @@ Anthropic path, so the denominator must not add cache fields again.
 - `hitRateRequestCount`, `totalInputTokens`, `totalCacheReadTokens`, and `totalCacheWriteTokens` describe the aggregate window used to compute `hitRate`.
 - ZCode Protocol snapshot returns the value at `runtime.contextUsage.cache`.
 - Task stream emits the same value on `usage_update.cache`, so desktop `continuous` and mobile `/remote` `replayable` clients consume one shared payload.
-- UI displays `cache.hitRate` in the chat input context panel when the field is present. Production builds keep the aggregate `0.78` (78%) threshold so lower rates do not distract from context capacity; development builds always display every valid rate to make provider cache diagnostics observable. It does not invent a fallback when the provider omits cache usage, and it does not infer cache hit rate from task cumulative token usage.
+- UI displays `cache.hitRate` in the chat input context panel whenever the field is present and finite (including rates below 78%, in both development and production builds). It does not invent a fallback when the provider omits cache usage, and it does not infer cache hit rate from task cumulative token usage.
+- For Antigravity ACP turns (`agy.exe`), raw `inputTokens` excludes cached tokens (`totalTokens === inputTokens + cachedReadTokens + cachedWriteTokens + outputTokens`). The Antigravity adapter normalizes `inputTokens` to total input (`uncachedInput + cachedReadTokens + cachedWriteTokens`) before returning `ModelUsage`, so the shared formula `sum(cacheReadTokens) / sum(inputTokens)` remains exact across native and Antigravity requests.
 
 ## Context Source Breakdown
 

@@ -15,7 +15,6 @@ import type {
 } from "@zcode/contracts";
 import type {
   DynamicWorkflowMode,
-  EntryDeciderSettings,
   ModelSelection,
   ZCodeAutomationBotDeliveryTarget,
 } from "@zcode/shared";
@@ -104,17 +103,16 @@ export interface V4SessionRecordView {
   taskType?: SessionTaskType;
   /** Ticket 05 Pass 5A-2：只读核对旁路标记（side child 强制只读）；非只读会话为 undefined。 */
   readOnlyVerify?: boolean;
-  /** Ticket 05 Pass 5A-2：经会话运行时偏好下发的入口 Decider 配置。 */
-  entryDecider?: EntryDeciderSettings;
 }
 
-/** 入口单次 Decider 分流（sendText 接纳路径唯一入口）的入参与结果。 */
+/** 入口确定性显式路由（sendText 接纳路径唯一入口）的入参与结果。 */
 export interface V4EntrySubmitRoutingInput {
   record: V4SessionRecordView;
   commandId: string;
   text: string;
   entry: "user_submit" | "tool_loop" | "automation" | "system";
   selectedWorkerId?: string;
+  /** 画笔锚点用途：保留给显式目标路由/目标胶囊载荷，确定性路由不据此猜测。 */
   inkAnchorPurpose?: "reference" | "target";
   hasAttachmentsOrContext: boolean;
   intent: TurnInputIntentMetadata;
@@ -140,9 +138,11 @@ export type V4EntrySubmitRoutingOutcome =
 export interface V4CommandCoreHost {
   /** 会话查找（同一注册表对象引用；不存在返回 undefined → handler 拒绝）。 */
   getRecord(sessionId: string): V4SessionRecordView | undefined;
+  /** 工单 02：统一 CUA 纠偏端口（steerWorker 携带 cuaTaskId 时路由到 Host CuaSteerService）。 */
+  cuaSteerPort?: import("@zcode/contracts").CuaSteerPort;
   logger?: V4CommandLogger;
   /**
-   * Ticket 05 Pass 5A-2：入口单次 Decider 分流（本地门控 + 可选一次 Decider + 5A-1 steerWorker）。
+   * 入口确定性显式路由（selectedWorkerId / @mention → 运行中 Worker 1 跳直达 steerWorker）。
    * 仅在用户 sendText 接纳路径调用；Core turn loop / 工具循环内部不得调用。缺省（测试/旧宿主）直接走主模型。
    */
   routeEntrySubmit?(input: V4EntrySubmitRoutingInput): Promise<V4EntrySubmitRoutingOutcome>;

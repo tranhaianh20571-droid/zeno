@@ -1,5 +1,11 @@
 # Subagent Computer Use 不可用边界
 
+> **SUPERSEDED（2026-12-27）**：旧官方 `computer-use` 插件、skill 与“子代理禁用 CUA”策略已退役。
+> 新 CUA 由原生 `CuaApps` / `CuaOverlay` / `CuaTask`（Antigravity 为 `zcode-host` 的
+> `zcode_cua_apps` / `zcode_cua_overlay` / `zcode_cua_task`）提供，子代理 / Worker 可直接调用；
+> 当前设计以 [docs/specs/cua-driver-and-single-screen-ink.md](../../specs/cua-driver-and-single-screen-ink.md)
+> §2.1 为准。本文仅保留历史回放兼容说明（旧 `mcp__computer-use__*` 记录渲染）。
+
 ## 目标
 
 子 Agent 不得使用官方 `zcode-cua` Computer Use。限制只绑定已经由 Host authority

@@ -208,8 +208,8 @@ async function sendText(
     // 原子准入，避免跨层 busy 快照在 await 期间失效后用普通模型直接启动。
     return await queueHighspeedTurn();
   }
-  // Ticket 05 Pass 5A-2：入口单次 Decider 分流必须在抢占/held 裁决/主模型 admission 之前完成；
-  // 只有用户提交且歧义时最多调用一次，路由到 Worker 后跳过主模型 turn，沿用 5A-1 steerWorker。
+  // 入口确定性显式路由必须在抢占/held 裁决/主模型 admission 之前完成；
+  // 只有 selectedWorkerId / @mention 明确指向运行中 Worker 时 1 跳直达（沿用 steerWorker），不访问任何 LLM/HTTP。
   const submissionTurnIntent = submissionIntent({
     text: payload.text,
     inputOrigin: payload.inputOrigin,
@@ -225,7 +225,7 @@ async function sendText(
     sharedContextRefs: payload.context_refs,
     ...(payload.source ? { source: payload.source } : {}),
   });
-  // 抢占挂起弹窗的新消息必须交主会话：跳过 routeEntrySubmit，避免 Decider 改道/纠偏运行中 Worker。
+  // 抢占挂起弹窗的新消息必须交主会话：跳过 routeEntrySubmit，避免显式路由改道/纠偏运行中 Worker。
   if (host.routeEntrySubmit && !shouldPreemptPendingInteractions) {
     const entry =
       payload.automationId || payload.offPeakTaskId
@@ -262,7 +262,7 @@ async function sendText(
       host.logger?.debug?.("v4 entry route failed; falling back to main model", {
         commandId: envelope.commandId,
         errorType: error instanceof Error ? error.name : "unknown",
-        event: "v4.entry_decider.route_host_error",
+        event: "v4.explicit_worker.route_host_error",
         fallbackReason: "route_error",
         module: "bootstrap.zcode_protocol_v4.commands",
         sessionId: record.app.sessionId,

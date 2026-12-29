@@ -305,6 +305,24 @@ declare global {
       prepareCuaHelperPermissionDrag?(): Promise<PrepareCuaHelperPermissionDragResult>;
       /** 从权限浮窗拖拽 Helper.app 到 macOS 权限列表 */
       startCuaHelperPermissionDrag?(): void;
+      /** 查询按需下载 CUA 工具（cua-driver / sensevoice）的安装状态 */
+      getCuaToolStatus?(
+        toolId: import("@zcode/shared").CuaToolId,
+      ): Promise<import("@zcode/shared").CuaToolInstallStatus>;
+      /** 触发按需下载并校验安装指定 CUA 工具 */
+      installCuaTool?(
+        toolId: import("@zcode/shared").CuaToolId,
+      ): Promise<import("@zcode/shared").CuaToolInstallStatus>;
+      /** 取消正在进行的 CUA 工具下载、校验或解压 */
+      cancelCuaToolInstall?(toolId: import("@zcode/shared").CuaToolId): Promise<boolean>;
+      /** 卸载指定 CUA 工具并清理托管目录 */
+      uninstallCuaTool?(
+        toolId: import("@zcode/shared").CuaToolId,
+      ): Promise<import("@zcode/shared").CuaToolInstallStatus>;
+      /** 订阅 CUA 工具安装进度事件，返回 disposer */
+      onCuaToolInstallProgress?(
+        handler: (progress: import("@zcode/shared").CuaToolInstallProgress) => void,
+      ): () => void;
       /** 上报 OAuth state 用于 deep link 路由 */
       registerOAuthState(payload: OAuthStateRegistration): void;
       notifyWebRemoteControlAuthStateChanged(change: WebRemoteControlAuthStateChange): void;
@@ -444,6 +462,124 @@ declare global {
       getSystemLanguageTag?(): Promise<string | null>;
       /** 同步标题栏亮暗色 */
       setTitleBarTheme(theme: DesktopTitleBarTheme): Promise<void>;
+      openScreenInkOverlay?(options?: {
+        source?: "correction-bar" | "alt-d";
+        cuaTaskId?: string;
+        originWebContentsId?: number;
+      }): Promise<{ opened: boolean; entrySource: "correction-bar" | "alt-d"; sessionId?: string; reason?: string }>;
+      cancelScreenInkOverlay?(reason?: string): Promise<void>;
+      setScreenInkMousePassThrough?(ignore: boolean): Promise<void>;
+      onScreenInkResult?(
+        handler: (result: import("@zcode/shared").ScreenInkOverlayEvent) => void,
+      ): () => void;
+      onScreenInkCuaTaskChanged?(
+        handler: (task: { taskId: string; appName: string } | null) => void,
+      ): () => void;
+      revealMiniWindowForBackgroundReply?(options?: {
+        sessionId?: string;
+        workspacePath?: string;
+        reason?: string;
+      }): Promise<{ revealed: boolean; reason?: string }>;
+      /** 唤出/收回后台小浮窗（默认全局快捷键 Alt+Space） */
+      toggleMiniWindow?(): Promise<void>;
+      getMiniSkydiveStatus?(): Promise<import("@zcode/shared").MiniSkydiveRuntimeStatus>;
+      installMiniSkydive?(): Promise<import("@zcode/shared").MiniSkydiveRuntimeStatus>;
+      installMiniSkydiveAudio?(): Promise<import("@zcode/shared").MiniSkydiveRuntimeStatus>;
+      uninstallMiniSkydiveAudio?(): Promise<import("@zcode/shared").MiniSkydiveRuntimeStatus>;
+      installMiniSkydiveSileroVad?(): Promise<import("@zcode/shared").MiniSkydiveRuntimeStatus>;
+      uninstallMiniSkydiveSileroVad?(): Promise<import("@zcode/shared").MiniSkydiveRuntimeStatus>;
+      uninstallMiniSkydive?(): Promise<import("@zcode/shared").MiniSkydiveRuntimeStatus>;
+      getMiniSkydiveDisplays?(): Promise<{
+        displayTarget: string;
+        displays: import("@zcode/shared").MiniSkydiveDisplayInfo[];
+      }>;
+      setMiniSkydiveDisplay?(displayTarget: string): Promise<void>;
+      toggleMiniSkydiveBar?(): Promise<boolean>;
+      showMiniSkydiveBar?(): Promise<void>;
+      hideMiniSkydiveBar?(): Promise<void>;
+      stopMiniSkydiveTask?(): Promise<void>;
+      /** 切换后台小浮窗置顶图钉 */
+      setMiniWindowPinned?(pinned: boolean): Promise<void>;
+      /** 小浮窗「在主窗口展开」：定位主窗到同一会话并隐藏小浮窗 */
+      expandMiniWindowToMain?(options?: {
+        sessionId?: string;
+        workspacePath?: string;
+        workspaceIdentity?: string;
+      }): Promise<void>;
+      /** 订阅 Main 要求小浮窗切换到指定会话 */
+      onMiniWindowSelectSession?(
+        handler: (payload: {
+          sessionId: string;
+          workspacePath?: string;
+          workspaceIdentity?: string;
+        }) => void,
+      ): () => void;
+      /** 订阅 Main 要求主窗口定位到指定会话 */
+      onFocusTask?(
+        handler: (request: {
+          taskId: string;
+          workspacePath?: string;
+          workspaceIdentity?: string;
+        }) => void,
+      ): () => void;
+    };
+    /** 单屏画笔独立窗口专用内部桥（仅画笔窗口可使用；Main 校验 sender） */
+    zcodeScreenInkOverlay?: {
+      getContext(): Promise<import("@zcode/shared").ScreenInkSessionContext | null>;
+      onContext(
+        callback: (session: import("@zcode/shared").ScreenInkSessionContext) => void,
+      ): () => void;
+      onDesktopVoiceCommand?(callback: (payload: { active: boolean }) => void): () => void;
+      onMouseModeChanged?(callback: (payload: { active: boolean }) => void): () => void;
+      onPanelModeChanged?(callback: (payload: { mode: "pen" | "status" }) => void): () => void;
+      submitText?(payload: {
+        sessionId: string;
+        text: string;
+      }): Promise<import("@zcode/shared").ScreenInkOperationResult>;
+      abortTask?(payload: {
+        sessionId: string;
+        taskId?: string;
+      }): Promise<import("@zcode/shared").ScreenInkOperationResult>;
+      setCompactPanel?(payload: {
+        sessionId: string;
+        compact: boolean;
+        rect?: { x: number; y: number; width: number; height: number };
+      }): Promise<{ ok: boolean }>;
+      capturePrimaryScreen(sessionId: string): Promise<{
+        ok: boolean;
+        dataBase64?: string;
+        width?: number;
+        height?: number;
+        error?: string;
+      }>;
+      submitComposite(
+        payload: import("@zcode/shared").ScreenInkSendResultRequest,
+      ): Promise<import("@zcode/shared").ScreenInkOperationResult>;
+      submitLiveFrame?(payload: {
+        sessionId: string;
+        inkRevision: number;
+        dataBase64: string;
+        mime: "image/jpeg" | "image/png";
+        width: number;
+        height: number;
+        screenDip: { width: number; height: number };
+        annotationBlock: string;
+        cuaTaskId?: string | null;
+        structuredAnnotation?: Omit<
+          import("@zcode/shared").CuaScreenAnnotationPayload,
+          "imagePath" | "imageArtifactId"
+        >;
+      }): Promise<{
+        ok: boolean;
+        status: "accepted" | "ignored" | "failed";
+        inkRevision?: number;
+        imagePath?: string;
+        error?: string;
+      }>;
+      requestClose(payload: { sessionId?: string; reason?: string }): Promise<void>;
+      notifyStroke(sessionId: string): void;
+      notifyVoiceSpeaking(sessionId: string, speaking: boolean): void;
+      notifyCorrectionRequest?(sessionId: string, cuaTaskId?: string): void;
     };
   }
 }

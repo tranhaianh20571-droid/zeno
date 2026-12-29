@@ -2,6 +2,8 @@ import { SocketProtocol, ChannelClient, ChannelServer, type IServerChannel } fro
 import type { IServiceAccessor } from "@zcode/services";
 import { RemoteServiceAccess } from "@zcode/client";
 import {
+  CLAUDE_MEM_WORKER_TOKEN_ENV_KEY,
+  CLAUDE_MEM_WORKER_URL_ENV_KEY,
   SERVICE_AUTHORITY_MODE_ENV,
   TOPIC_RESOURCE_RELAY_CHANNEL,
   ZCODE_APP_VERSION_ENV,
@@ -38,8 +40,17 @@ export interface ConnectOptions extends DeployOptions {
   remoteRuntimeEnv?: Record<string, string | undefined>;
   /** Desktop Host 为 desktop-attached WSL server 提供的显式 Agent 网络配置。 */
   remoteRuntimeNetwork?: RemoteRuntimeNetworkOptions;
+  /** Desktop Host 本机 claude-mem Worker 转发配置（SSH 走反向转发，WSL 走宿主机网关）。 */
+  remoteClaudeMem?: RemoteClaudeMemOptions;
   /** 远端 stdio 关闭后的回调（用于上层感知断连并触发回收） */
   onDidRemoteClose?: (event: { code: number }) => void;
+}
+
+export interface RemoteClaudeMemOptions {
+  /** 本机 claude-mem Worker 监听端口。 */
+  localWorkerPort: number;
+  /** 可选 Bearer token（仅注入远端进程 env，不写日志）。 */
+  token?: string;
 }
 
 export interface RemoteRuntimeNetworkOptions {
@@ -190,19 +201,40 @@ async function connectRemoteUnchecked(
     options?.remoteRuntimeNetwork,
     log,
   );
+  const remoteClaudeMem = await resolveRemoteClaudeMemEndpoint(
+    backend,
+    options?.remoteClaudeMem,
+    log,
+  );
 
   // 2. Deploy server if needed
   if (!options?.skipDeploy) {
     log("deploying server...");
-    await deployServer(backend, env, options);
-    throwIfRemoteConnectAborted(options?.signal);
+    try {
+      await deployServer(backend, env, options);
+      throwIfRemoteConnectAborted(options?.signal);
+    } catch (error) {
+      remoteClaudeMem?.dispose();
+      throw error;
+    }
     log("deploy complete");
   }
 
   // 3. Launch server
   log("launching remote server...");
-  const stream = await backend.exec(buildRemoteServerCommand(options, remoteRuntimeNetwork));
-  throwIfRemoteConnectAborted(options?.signal);
+  let stream;
+  try {
+    stream = await backend.exec(
+      buildRemoteServerCommand(options, remoteRuntimeNetwork, remoteClaudeMem),
+    );
+    throwIfRemoteConnectAborted(options?.signal);
+  } catch (error) {
+    remoteClaudeMem?.dispose();
+    throw error;
+  }
+  if (remoteClaudeMem) {
+    stream.onClose(() => remoteClaudeMem.dispose());
+  }
   log("remote server exec started");
 
   // Forward stderr for debugging
@@ -373,9 +405,62 @@ async function resolveRemoteRuntimeNetwork(
   }
 }
 
+interface ResolvedRemoteClaudeMem {
+  workerUrl: string;
+  token?: string;
+  dispose(): void;
+}
+
+async function resolveRemoteClaudeMemEndpoint(
+  backend: IRemoteBackend,
+  config: RemoteClaudeMemOptions | undefined,
+  log: (...args: unknown[]) => void,
+): Promise<ResolvedRemoteClaudeMem | undefined> {
+  if (!config) return undefined;
+  const port = config.localWorkerPort;
+  if (!Number.isInteger(port) || port <= 0 || port > 65_535) return undefined;
+  if (backend.openReverseTcpForward) {
+    try {
+      const forward = await backend.openReverseTcpForward(port);
+      log("opened reverse claude-mem tunnel", `127.0.0.1:${forward.remotePort} -> local:${port}`);
+      return {
+        workerUrl: `http://127.0.0.1:${forward.remotePort}`,
+        ...(config.token ? { token: config.token } : {}),
+        dispose: () => forward.dispose(),
+      };
+    } catch (error) {
+      log(
+        "reverse claude-mem tunnel unavailable; skipping remote memory URL",
+        error instanceof Error ? error.message : String(error),
+      );
+      return undefined;
+    }
+  }
+  if (backend.resolveRuntimeProxy) {
+    const localUrl = `http://127.0.0.1:${port}`;
+    try {
+      const resolvedUrl = (await backend.resolveRuntimeProxy(localUrl)).replace(/\/+$/u, "");
+      log("resolved remote claude-mem endpoint via WSL host gateway", resolvedUrl);
+      return {
+        workerUrl: resolvedUrl,
+        ...(config.token ? { token: config.token } : {}),
+        dispose: () => undefined,
+      };
+    } catch (error) {
+      log(
+        "WSL claude-mem gateway resolution failed; skipping remote memory URL",
+        error instanceof Error ? error.message : String(error),
+      );
+      return undefined;
+    }
+  }
+  return undefined;
+}
+
 function buildRemoteServerCommand(
   options: ConnectOptions | undefined,
   remoteRuntimeNetwork: RemoteRuntimeNetworkOptions | undefined,
+  remoteClaudeMem?: ResolvedRemoteClaudeMem,
 ): string {
   const envParts = [
     `${SERVICE_AUTHORITY_MODE_ENV}="desktop-attached-remote"`,
@@ -402,6 +487,14 @@ function buildRemoteServerCommand(
     if (remoteRuntimeNetwork.noProxy !== undefined) {
       envParts.push(
         `${ZCODE_REMOTE_NO_PROXY_ENV_KEY}=${quotePosixShellArg(remoteRuntimeNetwork.noProxy)}`,
+      );
+    }
+  }
+  if (remoteClaudeMem) {
+    envParts.push(`${CLAUDE_MEM_WORKER_URL_ENV_KEY}=${quotePosixShellArg(remoteClaudeMem.workerUrl)}`);
+    if (remoteClaudeMem.token) {
+      envParts.push(
+        `${CLAUDE_MEM_WORKER_TOKEN_ENV_KEY}=${quotePosixShellArg(remoteClaudeMem.token)}`,
       );
     }
   }

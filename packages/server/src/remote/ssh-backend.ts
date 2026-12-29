@@ -2,6 +2,7 @@
 import { Client as SSHClient } from "ssh2";
 import type { ConnectConfig } from "ssh2";
 import { createReadStream } from "node:fs";
+import { connect as netConnect } from "node:net";
 import type { Duplex } from "node:stream";
 import { posix } from "node:path";
 import { Emitter } from "@zcode/rpc";
@@ -121,6 +122,8 @@ export class SSHBackend implements IRemoteBackend {
   private readonly disconnectEmitter = new Emitter<RemoteDisconnectEvent>();
   readonly onDidDisconnect = this.disconnectEmitter.event;
 
+  private readonly reverseForwards = new Map<number, number>();
+  private reverseListenerAttached = false;
   private readonly onClientError = (error: unknown): void => {
     if (this.disposed) {
       // ssh2 在 ready timeout 后销毁 socket 时，close/end 阶段可能再次发出 error。
@@ -378,6 +381,65 @@ export class SSHBackend implements IRemoteBackend {
         else resolve(channel);
       });
     });
+  }
+
+  /**
+   * 在远端 127.0.0.1 上随机绑定一个端口，反向转发到本机 127.0.0.1:<localPort>；
+   * 仅绑定远端 loopback，用于让 SSH 远端会话复用桌面本机 claude-mem Worker。
+   */
+  async openReverseTcpForward(
+    localPort: number,
+  ): Promise<{ readonly remotePort: number; dispose(): void }> {
+    if (!Number.isInteger(localPort) || localPort <= 0 || localPort > 65_535) {
+      throw new Error(`Invalid local TCP port: ${localPort}`);
+    }
+    await this.ensureConnected();
+    if (!this.reverseListenerAttached) {
+      this.reverseListenerAttached = true;
+      this.client.on("tcp connection", (info, accept, reject) => {
+        const targetLocalPort = this.reverseForwards.get(info.destPort);
+        if (this.disposed || info.destIP !== "127.0.0.1" || targetLocalPort === undefined) {
+          reject();
+          return;
+        }
+        const channel = accept();
+        const localSocket = netConnect({ host: "127.0.0.1", port: targetLocalPort });
+        const closeBoth = () => {
+          localSocket.destroy();
+          channel.destroy();
+        };
+        localSocket.on("error", closeBoth);
+        channel.on("error", closeBoth);
+        localSocket.pipe(channel);
+        channel.pipe(localSocket);
+      });
+    }
+    const remotePort = await new Promise<number>((resolve, reject) => {
+      this.client.forwardIn("127.0.0.1", 0, (error, boundPort) => {
+        if (error) {
+          reject(error);
+          return;
+        }
+        if (!Number.isInteger(boundPort) || boundPort <= 0 || boundPort > 65_535) {
+          reject(new Error(`SSH reverse forward returned invalid port: ${String(boundPort)}`));
+          return;
+        }
+        resolve(boundPort);
+      });
+    });
+    this.reverseForwards.set(remotePort, localPort);
+    let forwardDisposed = false;
+    return {
+      remotePort,
+      dispose: () => {
+        if (forwardDisposed) return;
+        forwardDisposed = true;
+        this.reverseForwards.delete(remotePort);
+        if (!this.disposed && this.connected) {
+          this.client.unforwardIn("127.0.0.1", remotePort, () => undefined);
+        }
+      },
+    };
   }
 
   async exists(remotePath: string): Promise<boolean> {
@@ -688,6 +750,12 @@ export class SSHBackend implements IRemoteBackend {
       return;
     }
     this.disposed = true;
+    for (const remotePort of this.reverseForwards.keys()) {
+      if (this.connected) {
+        this.client.unforwardIn("127.0.0.1", remotePort, () => undefined);
+      }
+    }
+    this.reverseForwards.clear();
     // 在途连接先失败并摘掉 ready 监听：迟到的 ready 不会再用已取消连接的旧凭据标记 connected，
     // 也不必等 socket 关闭（TCP 未建立时可能要等系统连接超时）。
     this.failPendingConnect?.(new Error("SSH backend 已释放，无法重新建立连接"));

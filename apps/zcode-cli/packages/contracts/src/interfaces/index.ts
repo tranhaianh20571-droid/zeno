@@ -13,7 +13,6 @@ export * from "./session-mailbox.port.js";
 export * from "./session-store.port.js";
 export * from "./tool-artifact-store.port.js";
 export * from "./subagent.port.js";
-export * from "./entry-decider.port.js";
 export * from "./workflow.port.js";
 export * from "./workflow-submit.port.js";
 export * from "./workflow-escalate.port.js";
@@ -26,6 +25,7 @@ export * from "./model-catalog.port.js";
 export * from "./automation.port.js";
 export * from "./mcp.port.js";
 export * from "./browser-control.port.js";
+export * from "./cua.port.js";
 export * from "./shared.js";
 
 export * from "./permission-full-access.js";

@@ -6,6 +6,7 @@ export type DirectWorkerSteerViewKind =
   | "sending"
   | "accepted"
   | "staleGeneration"
+  | "staleTask"
   | "noReceiver"
   | "completed"
   | "cancellationUnconfirmed"

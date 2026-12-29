@@ -5,7 +5,7 @@
 </div>
 
 <p align="center">
-  <strong>基于 ZCode v4.2.0 开源扩展：安全接入 Google Antigravity ACP 多账号引擎、Intent/Worker 并行编排与 Worktree 隔离、按项目沙箱 Gen UI，以及全托管 <code>claude-mem</code> 长期记忆</strong>
+  <strong>把 AI 编程从「文本回合制、扁平单环 ReAct」推进到<br/>「多模态意图输入 × Intent / Worker 双平面层级 ReAct × 契约式委托」</strong>
 </p>
 
 <p align="center">
@@ -14,147 +14,127 @@
 
 ---
 
-## 项目简介
+## 为什么做 Zeno？
 
-**Zeno** 是基于 [zai-org/ZCode](https://github.com/zai-org/ZCode)（`v4.2.0`，Apache-2.0）构建的开源增强版 AI 编程工作台，完整保留桌面端（Electron）、Web 与 CLI/TUI 架构，并原生深度融合 **Google Antigravity ACP（`agy acp`）** 与 **`claude-mem`** 长期记忆后端。
+基于 [zai-org/ZCode](https://github.com/zai-org/ZCode)（`v4.2.0`，Apache-2.0）开源扩展，**Zeno** 不只是“又一个多接了几个模型的 AI IDE”，而是围绕两个核心范式问题重新设计的桌面 / Web / CLI 工作台：
 
-Zeno 拥有独立的产品身份（`dev.zeno.app`，可执行文件 `Zeno.exe` / `Zeno.app` / `zeno`，安装包 `Zeno-<version>-win-<arch>.exe`），不与官方 ZCode 共用安装目录或数据目录；同时保留官方 BigModel / Z.ai OAuth 登录兼容（`zcode://oauth/callback` 回调与官方接口配置不变）。
+1. **架构范式：单环 ReAct 把“讨论意图”和“动手改世界”混在一起**
+   聊着想法就偷跑改代码、人类被迫审批几十个原子工具调用、思考与施工绑死在同一个模型上。
+2. **输入带宽：纯文字强迫人类把空间、视觉、时间和交互偏好压成小作文**
+   在纯文本输入框里描述“右上角第三个按钮往左一点”或“照着这个报错窗口排查”，表达和理解两端都在丢信息。
 
-### 核心能力
+Zeno 用一套统一结构同时抬高人机协作的抽象层：**输入端用空间标注、语音、GUI 感知和直接操纵拓宽意图带宽；核心层用 Intent / Worker 双平面守住讨论与执行的权力边界。**
 
-1. **安全接入 Antigravity ACP、零前置表单多账号登录与配额/运行时管理**
-   - 独立运行时发现、SHA-512 校验与一键升级，要求 `agy >= 1.5.1`（兼容真实 `agy.exe v1.6.3` 载荷），诚实申报 `clientInfo: "zeno"`，不做任何客户端伪装。
-   - 多账号按 SHA-256 哈希目录完全隔离（支持 Personal OAuth、Business/Workspace OAuth、Gemini API Key、Agent Platform 四种认证），支持全阶段可取消登录、独立 OAuth 回调链接识别与全链路代理优先级；API Key 统一经 Zeno 加密凭据服务存储，绝不明文落盘。
-   - 节流配额探测（`>= 5` 分钟冷却 + 临时 `HOME` 隔离）、套餐徽章（Plan Tier Badge）、5h/7d 配额矩阵展示与单账号独立登出；403 `VALIDATION_REQUIRED` 与 429 `QUOTA_EXHAUSTED` 明确显性透出、严禁静默重试。
-   - 桌面端 **设置 → 模型供应商** 内置 **Antigravity 多账号管理** 面板，登录后自动拉取模型与思考档位并同步到模型选择器。
+---
 
-2. **同会话无感切模型 & 全协议防思维链污染**
-   - 同账号切模型/思考档位原地调用 `session/set_config_option`，不重启进程、不丢会话。
-   - 原生模型 ↔ Antigravity 或多 Antigravity 账号互切时，以 Zeno SQLite 为唯一规范真源，按 16K Token / 64KB 预算确定性拼装 Handoff，回到同账号时通过 `session/resume` + 增量 Delta Handoff 续接（绝不使用会重放旧工具调用的 `session/load`）。
-   - 编辑、重试、撤回（支持 `keptMessageIds` 精确分支判定）、`/compact` 与签名损坏时精准作废失效绑定。
-   - 全 4 类原生协议（Anthropic、OpenAI、Google、OpenAI-Compatible）统一剥离跨模型历史思维块，中转站/异构模型互切同样干净安全。
+## 核心方向一：双平面权力分离的 Intent / Worker 架构
 
-3. **Intent / Native 双治理模式、跨模型并行 Worker 与按需受管 Worktree 隔离**
-   - 严格分离 Native `general-purpose` 与 Intent 专属 `worker`：Intent 模式下主模型（含 Antigravity 意图层）经精简直出的本地 `zcode-host` MCP（`eagerMcpServers`）派发并协调 Zeno 原生执行层 Worker，支持单次最多 16 个 Worker 批量合并确认并行启动、单轮派发/命令授权、PowerShell 精细安全判定，以及免审批的跨模型只读评审 Worker（`read_only: true`）。
-   - **按需受管 Worktree 隔离与 Warm 热槽位复用池**：默认共享目录并行、无并发硬上限；支持显式 `isolation: "worktree"` 及可选设置「多路并发写仓默认使用 Worktree 隔离」。同一批次共享一致脏基线（不动 `git stash`），验收后经 `WorkerWorktree` / `zcode_worker_worktree` 串行三方合入净变更（保留用户真实 `index`，冲突主工作区零污染、单事件自动返工 1 轮上限），合入/丢弃后自动回收为 Warm 热槽位（保留被忽略的依赖与构建产物，默认单仓 2 / 全机 4 / 7 天 TTL），并在 **设置 → Worktrees** 可视化管理。
-   - 严格隔离宿主 `~/.gemini/config/`，通过官方 `_meta.antigravity.systemPrompt.append` 注入 Zeno 宿主上下文，并封禁 Antigravity 自带 Browser/CUA 工具与子代理，避免误调外部环境；动态暴露 Zeno 内置浏览器（IAB）、CUA 透传与 Handoff 分页回读工具。
+Zeno 没有消灭单步执行里的 ReAct（`Thought → Action → Observation`），而是改变了**切分系统的轴**：
 
-4. **原生交互视图（Gen UI）与 Antigravity 子代理可视化**
-   - 升级原生交互视图方案 X：按项目共进程 iframe 沙箱（含无项目共享沙箱组、停放上限与归档释放内存）、原生绘制加载态、沙箱视觉自检与静态体检、静默自动修复与三层路径规范化。
-   - 只读监听并投影 Antigravity 原生子代理与 Swarm 轨迹（256 KB/子代理预算，符号链接安全检查），支持后台子代理运行期间保活延迟结算，以及 `agy >= 1.5.0` 的运行中 Prompt Steering 无打断插话转向。
+| 维度 | 经典扁平 ReAct | 经典 Plan-and-Execute | **Zeno Intent / Worker 双平面** |
+| --- | --- | --- | --- |
+| **切分方式** | 不切分（意图与执行同环） | 按**时间**切分（先想完再盲执行） | 按**权力与抽象层级**切分（控制面与执行面始终在线） |
+| **讨论期安全性** | 容易偷跑改源码 | 依赖一次性计划准确性 | **讨论期 0 静默落盘**；代码与工程配置只能委托 Worker |
+| **人类介入位置** | 逐条原子工具审批（`Edit` / `Bash`） | 计划前一次性点头 | **语义契约层**：文档总卡（`why + 清单 + 改法`）与委托卡（`role + 目标 + 验收标准 + 模型`） |
+| **智能拓扑** | 单一模型贯穿全程 | 通常是同一模型 | **异构职责分离**：意图决策、可写施工、只读探索（`Explore`）、独立评审（`read_only` Worker） |
+| **纠偏与验收** | 只能打断重来 | 偏航后难以中途 steering | 1 跳直连纠偏 Worker、后台完成唤醒、按需 Worktree 验收合入 / 打回返工 / 丢弃 |
 
-5. **Zeno 插件、Skills、Commands、MCP、UI 插件与 Hooks 全自动同步**
-   - **Skills / Commands / Agents**：声明式 `skills.json` 直指目录（无 frontmatter 技能与插件命令自动生成轻量包装 Shim），CLI `/command` 优先展开，插件 `agents/*.md` 自动映射工具名。
-   - **普通 MCP & 旧版 SSE**：普通 `stdio`/`http` MCP 经变量替换与工作区信任校验后直连透传；旧版 HTTP+SSE MCP 自动由带每实例 Bearer Token 鉴权的本地回环桥转为 Streamable HTTP。
-   - **UI 插件自动代理（零硬编码）**：纯协议识别声明 `ui.surfaces` 或返回 `_meta.ui` 的插件，自动经单进程回环 MCP Proxy 代理到 Zeno 共享面板通道，支持 `updateModelContext`、`callServerTool` 与 `sampling`。
-   - **Hooks 全自动安装桥**：`SessionStart`/`UserPromptSubmit`/`PermissionRequest`/`Stop` 直接运行在 Zeno 原生 Hook Runner；工具级 Hook 遵循原生优先 + 精确工具 matcher 低延迟回环 Shim，完整执行 Workspace Hook Trust 与 `onError: "deny"`，并在设置页提供 Hook 兼容性体检徽标。
+- **文档修改总卡（`RequestDocEdit` / `zcode_request_doc_edit`）**：Intent 模式下维护仓库纯文档（`.md` / `.mdx` / `.txt` / `.mmd` / `.mermaid`）必须先报总卡，说明整体理由与逐项改法；支持勾选部分批准，获批删除由 Core 直接安全执行，未批先写直接阻断引导走总卡。
+- **跨模型并行 Worker 与异构评审**：主会话（含 **Google Antigravity ACP**）作为意图层，可单卡批量委托多个原生 API 模型作为执行层 `worker`（支持为每个任务独立指定角色提示词、验收标准与模型），也可免审批派发 `read_only: true` 只读 Worker 做跨模型独立评审。
+- **按需受管 Worktree 隔离**：默认共享目录并行；当多路写仓可能碰重叠文件、需要独立验证或做方案对比时，由模型按静态准则显式传入 `isolation: "worktree"`（无全局一刀切自动开关）。隔离 Worker 共享一致脏基线，验收后按 `diff / merge / rework / discard` 闭环处理。
 
-6. **全托管 `claude-mem` 长期记忆（已移除原生文件记忆与 Chroma）**
-   - 以进程内原生直连本地 Worker HTTP API（`127.0.0.1`，严格与外网代理隔离）的方式接入统一托管新版 `claude-mem`（`>= 17.5.0`），通过 Host → CLI `claudeMemEnabled` 协议透传自动完成会话上下文注入、事件捕获与 5 个记忆工具调用（`memory_search` / `memory_get_observations` / `memory_timeline` / `memory_transcript_segment` / `memory_save`）；原生文件型记忆与 Chroma 已彻底移除。
-   - 配置、SQLite 数据库与托管运行时完全隔离在 `<dataDir>/claude-mem/` 与 `<dataDir>/v2/{bun,claude-mem}/`（默认 Worker 端口 `37877`），不读写外部 Claude Code 的 `~/.claude-mem/`，也不会被外部插件缓存劫持旧版。
-   - **随 Zeno 常驻启停**：Zeno 启动且已开启记忆时自动后台拉起常驻 Worker（`idleExitSec=0`），退出 Zeno 自动停止不留孤儿进程；内置 `embedding-host` 在空闲时自动退回 `standby` 释放向量模型内存；Windows 检测到旧版 Bun `< 1.4.5` 时支持设置页 **一键升级托管独立 Bun**（经代理直下官方包原子切换，不触碰外部 WinGet 文件锁）。
-   - **智能检索、自动更新与空间回收**：默认中文提炼模式 `code--zh`、默认开启基于 SQLite 的本地多语言向量检索（`searchByMeaning`，无需 Chroma）与同主版本受控后台自动更新；支持记忆保留天数（默认 90 天）、单项目上限（默认 1500 条）、原始工具明细保留（默认 7 天）、`tool_uses` 原始日志搜索开关（默认关闭）、按项目清空与自动 `VACUUM` 磁盘缩容。
-   - **常驻「检测」按钮与端到端无痕自检**：记忆设置页主卡片右上角常驻 **「检测」** 按钮，一键分项检查「开关与配置 → 本地 Worker 状态与版本 → 写入 / 读取 / 清理无痕闭环（零残留） → 总结模型真实连通性」；卸载提供保留数据与彻底删除数据两档操作并配备二次确认面板；Observer 模型选择器严格排除 `antigravity-acp` 账号。
+---
+
+## 核心方向二：多模态输入与对称交互闭环
+
+在 Zeno 里，多模态不只是“多支持几种附件”，而是把人类表达意图的通道拓展为 **4 种互补语言**，并与对称的输出形态接成闭环：
+
+### 多模态输入
+
+| 输入模态 | 在架构上解决的问题 |
+| --- | --- |
+| **空间标注（独立屏幕画笔 `Alt+X`）** | 解决**指代消解**：直接在屏幕上圈选、写 `#1` 旁注并抓取干净底图发给当前对话，无需费力用文字描述位置；完全解耦桌面控制，支持快捷色盘与后台小浮屏（`Alt+Space`）联动 |
+| **实时语音（Composer ASR + 可选 MiniSkydive）** | 重构**时间维度**：主输入框支持流式语音输入（官方 / OpenAI 兼容 / 本地离线 `SenseVoice-Small int8`）；可选 **MiniSkydive** 桌面伴侣（`Alt+Shift+Space` / `Alt+Shift+H`）支持持续聆听、VAD 自动断句与开口打断（barge-in） |
+| **GUI 混合感知（可选 `trycua/cua-driver` v0.88.0）** | **外部现实直连**：将无障碍语义树（增量 diff 与关键词投影）与原生分辨率 / 局部裁剪截图绑定到同一 `capture_id`，让 Agent 直接看见并理解桌面应用；网页始终交由浏览器控制（IAB） |
+| **交互状态回流（Gen UI `widget state`）** | 把**直接操纵**接回对话：用户在交互视图里调滑块、切方案、改参数，结构化状态作为独立上下文回流下一轮，不用再把操作意图敲成文字 |
+| **图片与文档原生透传** | 支持图片附件与 PDF 能力投影；**Antigravity ACP** 已原生打通 `image` 内容块透传，画笔合图与截图直达模型视野 |
+
+### 多模态输出（与输入对称）
+
+- **原生交互视图（Gen UI / `::visualize`）**：输出可执行、可调参、可单步模拟的按项目隔离交互界面，适合演进过程、参数调优与 UI 方案预览。
+- **原生图片生成与循环 GIF（`GenerateImage` / `InspectGeneratedImage`）**：支持标准 Images API 与 Chat 兼容双协议（含 **GPT-Image-2.6** 原生 GIF 动图），默认内联画廊展示并托管在独立图片库，不污染工作区 Git；需要检查细节时再按需调用验图工具。
+- **音视频产物预览**：支持本地与远端音视频卡片的原生流式预览，以及 MiniSkydive 可选语音播报（默认关闭）。
+
+> 当「多模态输入」遇上「Intent / Worker 双平面」：你圈一块界面说“这里不对”，系统不会立刻冲去乱改源码，而是先在意图层对齐语义、给出文档提案或交互方案，确认契约后再委托执行层落地。
+
+---
+
+## 其他核心能力
+
+- **Google Antigravity ACP（`agy acp`）多账号引擎**：独立运行时发现与一键升级，零前置表单多账号隔离登录（Personal / Business OAuth、Gemini API Key、Agent Platform），套餐徽章与 5h/7d 配额矩阵，以及同会话无感切换模型/档位（Zeno SQLite 为唯一真源 + 跨协议思维块剥离）。
+- **生态全自动同步**：Zeno 的 Skills、Commands、普通 MCP / 旧版 SSE、声明式 UI 插件（自动代理）与 Hooks 全自动同步至 Antigravity，尊重工作区 Hook Trust 与安全边界。
+- **全托管 `claude-mem` 长期记忆**：直连独立隔离的本地 Worker（默认中文提炼、SQLite 多语言向量检索、随 Zeno 常驻启停、端到端自检按钮与 Windows 托管 Bun 一键升级）；原生与 Antigravity 对话共享同一记忆库。
+- **独立产品身份与便携数据**：身份标识 `dev.zeno.app`（`Zeno.exe` / `Zeno.app` / `zeno`），与官方 ZCode 安装及数据目录彻底隔离；保留官方 BigModel / Z.ai OAuth 登录兼容。
 
 ---
 
 ## 快速开始
 
-### 方式一：直接安装 Windows 安装包（推荐）
+### 方式一：安装 Windows 安装包（推荐）
 
-前往本仓库的 **[GitHub Releases](https://github.com/tranhaianh20571-droid/zcode-antigravity/releases)** 下载最新的 Windows x64 安装包（`Zeno-<version>-win-<arch>.exe`，例如 `Zeno-4.2.0-win-x64.exe`），双击安装即可使用。
+前往 **[GitHub Releases](https://github.com/tranhaianh20571-droid/zcode-antigravity/releases)** 下载最新的 `Zeno-<version>-win-<arch>.exe` 安装运行。
 
-> 首次安装提示：开源社区自构建安装包未包含商业代码签名证书，Windows SmartScreen 弹窗时点击「更多信息 → 仍要运行」即可。
+> 首次安装提示：社区自构建安装包不含商业代码签名证书，若出现 Windows SmartScreen 提示，选择「更多信息 → 仍要运行」即可。
 
-#### 安装目录与便携数据目录
+#### 安装目录与便携数据
 
-- 在安装向导选择任意目录（如 `D:\` 或 `D:\Apps`）时，安装路径会自动补全 `\Zeno` 子目录（`D:\Zeno`、`D:\Apps\Zeno`）；若已选择以 `\Zeno` 结尾的目录则不会重复追加。
-- 默认使用安装目录内的便携数据根 `<installDir>\data`：
-  - 应用业务数据（设置、凭据、会话数据库、日志、Antigravity 运行时与账号、`claude-mem`）位于 `<installDir>\data\.zcode\`；
-  - Electron 浏览器与窗口数据位于 `<installDir>\data\electron\`，Session 数据位于 `<installDir>\data\electron\session\`。
-- 若安装目录只读（例如 `C:\Program Files\Zeno`），自动回退到 `<用户目录>\.zeno`（业务数据位于 `.zeno\.zcode`）与 `%APPDATA%\Zeno`；macOS 打包应用同样使用用户目录回退。
-- 开发态使用独立目录 `~/.zeno-dev` 与 `%APPDATA%\Zeno Dev`。
-- 绝不读取或迁移旧版 ZCode 的 `~/.zcode` 与 `%APPDATA%\ZCode` 数据；也可用环境变量 `ZCODE_DATA_BASE_DIR` / `ZCODE_DESKTOP_HOME_DIR` / `ZCODE_DESKTOP_USER_DATA_DIR` 显式覆盖。
-- 覆盖升级通过 `.zeno-install-manifest` 精确清理旧程序文件，并完整保留安装目录下的 `data\` 用户数据目录。
+- 在安装向导选择任意目录（如 `D:\` 或 `D:\Apps`）会自动补全 `\Zeno` 子目录；
+- 默认将业务数据（设置、凭据、会话数据库、Antigravity 运行时、`claude-mem`）保存在 `<installDir>\data\.zcode\`，Electron 数据保存在 `<installDir>\data\electron\`；只读安装目录自动回退到用户目录（`~/.zeno` 与 `%APPDATA%\Zeno`）；
+- 开发态独立使用 `~/.zeno-dev` 与 `%APPDATA%\Zeno Dev`，不读写官方 ZCode 数据；
+- 重型外部组件（`agy.exe`、`claude-mem` / Bun、`cua-driver`、`MiniSkydive` Python 环境、`SenseVoice-Small int8`）均**按需下载**，不塞进安装包体积。
 
-#### 使用 Antigravity 多账号
+#### 常用快捷键
 
-1. 打开桌面端 **设置 → 模型供应商**，滚动到底部 **Antigravity 账号** 区域。
-2. 无需填写任何表单，直接点击 **「使用 Google 账号登录」** 即可发起授权并自动打开系统浏览器：
-   - 系统自动生成唯一账号标识（`ag-<short-id>`），登录完成后默认使用账号邮箱作为显示名；如需自定义备注名，可在折叠的「高级/可选备注」中填写。
-   - 授权面板提供 **「打开浏览器」** 与 **「复制授权链接」** 按钮；个人 Google OAuth 只需粘贴回调页返回的 `code` 或完整回调 URL 提交即可（如本机尚未安装 `agy`，Zeno 会按官方渠道校验 SHA-512 自动引导准备运行时）。
-   - 企业 SSO（`Gemini Enterprise SSO`）会自动等待本地 loopback 回调完成登录，无需手动点击「完成登录」。
-   - `Gemini Enterprise SSO`、`Gemini API Key`、`Agent Platform` 收纳在 **「其他认证方式」** 折叠区，默认折叠不干扰个人 Google 登录。
-3. 登录成功后模型列表会自动刷新，在对话输入框的模型选择器中即可直接选用该账号下的模型，并随时在同会话中与其他模型自由切换。
-4. 点击账号卡片的登出按钮会停止该账号子进程、删除加密凭据并清理该账号的隔离 profile 目录（不影响其他账号）。
-
-#### 启用统一 `claude-mem` 长期记忆
-
-1. 打开 **设置 → 记忆**。
-2. 在引导卡片中直接选择一个你在 Zeno 中已配置好的模型（Antigravity 账号不会出现在可选列表中），点击 **一键安装并启用**。
-3. 就绪后引导卡片自动消失，Zeno 原生对话与 Antigravity 对话将自动共享同一套长期记忆库；Worker 随 Zeno 常驻启停，可随时点击主卡片右上角的 **「检测」** 按钮验证配置、Worker、读写删闭环及总结模型连通性。
-4. 如 Windows 检测到旧版 Bun `< 1.4.5`，直接在记忆设置页点击 **「一键升级」** 即可下载并切换托管独立 Bun，无需手动操作外部环境。
+| 快捷键 | 功能 |
+| --- | --- |
+| `Alt+X` | 打开独立单屏画笔（圈选 / 旁注 / 截底图发给当前对话） |
+| `Alt+Space` | 呼出 / 隐藏后台小浮屏 |
+| `Alt+Shift+Space` | 唤出 MiniSkydive 桌面伴侣（需在设置页启用） |
+| `Alt+Shift+H` | 显隐 MiniSkydive 反馈横栏（需在设置页启用） |
+| `Ctrl+Shift+D` | 主输入框语音输入（可在设置页修改） |
 
 ---
 
-### 方式二：从源码开发与构建
+### 方式二：从源码开发与打包
 
-#### 环境要求
-- Git
-- Node.js **24.14.0+**（建议 24 LTS，参考 [mise.toml](mise.toml)）
-- pnpm **10.33.2**
-- 打包 Windows `.exe` 时需安装 **CMake** 与 **Visual Studio 2022 Build Tools（C++ 桌面开发）**
-
-#### 安装依赖与启动开发版
+环境要求：Git、Node.js **24.14.0+**（参考 [mise.toml](mise.toml)）、pnpm **10.33.2**；打包 Windows `.exe` 需 CMake 与 Visual Studio 2022 C++ Build Tools。
 
 ```bash
 git clone https://github.com/tranhaianh20571-droid/zcode-antigravity.git
 cd zcode-antigravity
 
-# 初始化依赖、桌面运行资源与基础构建
+# 初始化依赖、运行时资产与基础构建
 pnpm bootstrap
 
 # 启动桌面开发版
 pnpm dev:desktop
 ```
 
-#### 构建 Windows x64 `.exe` 安装包
+构建 Windows x64 生产安装包（输出在 `packages/desktop/dist/`）：
 
-```bash
-# PowerShell
+```powershell
 $env:ZCODE_ENV = "production"
 pnpm bundle:desktop -- --os win --arch x64
 ```
 
-构建完成后，生产安装包（`Zeno-4.2.0-win-x64.exe`）输出在 `packages/desktop/dist/` 目录。
-
-#### 运行检查与测试
+常用验证命令：
 
 ```bash
-# 全仓类型检查（Windows 建议提高 Node 堆上限）
 NODE_OPTIONS="--max-old-space-size=4096" pnpm typecheck
-
-# 双端 Lint 与架构门禁
 pnpm lint
 pnpm --dir apps/zcode-cli lint
 pnpm architecture:check --changed
 pnpm run test:architecture
-
-# Antigravity & claude-mem 单元测试与 V4 集成测试
-pnpm --dir apps/zcode-cli/packages/adapters exec vitest run \
-  tests/antigravity-runtime-auth.test.ts \
-  tests/cross-model-reasoning-strip.test.ts
-
-pnpm --dir apps/zcode-cli/packages/bootstrap exec vitest run --fileParallelism=false \
-  tests/antigravity-acp-v4-turn.test.ts \
-  tests/antigravity-model-switch-handoff.test.ts \
-  tests/antigravity-host-env-guardrails.test.ts \
-  tests/antigravity-zcode-host-mcp.test.ts \
-  tests/antigravity-subagents-steering.test.ts \
-  tests/antigravity-skills-mcp-sync.test.ts \
-  tests/antigravity-ui-plugin-auto-proxy.test.ts \
-  tests/antigravity-hooks-bridge.test.ts \
-  tests/claude-mem-unified-memory.test.ts
 ```
 
 ---
@@ -162,37 +142,35 @@ pnpm --dir apps/zcode-cli/packages/bootstrap exec vitest run --fileParallelism=f
 ## 架构概览
 
 ```text
-Zeno Desktop / Web / Mobile (V4 ProductProjection)
-        │  Zeno host protocol v4 + Reverse RPC (Permission / UserInput / IAB / CUA / PluginUI)
-        ▼
-apps/zcode-cli (唯一规范真源: db.sqlite / NodePluginAdapter / InMemoryHookRunner)
- ├── Native LLM Turn ──── AiSdkModelExecution (GLM / Claude / OpenAI / Gemini API + 跨模型思维块剥离)
- └── Antigravity Turn ─── AntigravityAcpTurnExecutor (clientInfo: "zeno")
-                            ├── ZCodeToAntigravitySyncBridge (skills.json / MCP / Native-first Hooks)
-                            ├── Local Hook Bridge HTTP Server (精确 matcher 回调 Zeno Hook Runner)
-                            ├── Slim zcode-host Eager MCP + Protocol-driven UI Plugin MCP Proxy
-                            ├── AntigravityChildWorkWatcher (只读子代理轨迹投影 + Prompt Steering)
-                            ├── AntigravityClaudeMemClient (统一 claude-mem 上下文与事件注入)
-                            └── stdio JSON-RPC ──▶ `agy acp --gemini-dir <isolated-profile>`
+多模态输入: 文本 │ 图片/PDF │ 屏幕画笔(Alt+X) │ 实时语音(ASR/MiniSkydive) │ GUI(cua-driver) │ Gen UI 状态
+                                                  │
+                                                  ▼
+               Zeno Desktop / Web / Mobile (V4 ProductProjection + 多模态内联输出)
+                                                  │
+                     Intent 控制面（讨论 / 总卡文档审批 / 委托契约 / 独立评审）
+                          │                               │
+                          ▼                               ▼
+           Native LLM / Antigravity ACP          Execution 施工面（原生 Worker）
+          (同会话无感互切 · SQLite 真源)         (自治 ReAct · 按需 Worktree 隔离)
 ```
 
 ### 主要目录
 
 | 目录 | 职责 |
 | --- | --- |
-| `packages/provider` / `packages/provider-node` | Provider 配置模型与 Antigravity 运行时发现、多账号认证、模型/配额探测 |
-| `packages/services` | 宿主核心服务（含 `AntigravityAccountService`、`ClaudeMemService` 等） |
-| `packages/ui` | 共享 React UI（含 `AntigravityAccountsSection`、`ClaudeMemSettingsView`、`HookCompatibilityBadge`、`SubagentSessionSidePane`） |
-| `packages/desktop` | Electron Main、Host、Renderer 与 Windows/macOS/Linux 安装包构建（便携数据目录 bootstrap） |
-| `apps/zcode-cli/packages/adapters/src/antigravity` | Antigravity ACP 进程管理、事件翻译、Handoff、护栏、同步桥、UI 插件代理、Hook 桥与 `zcode-host` MCP |
-| `apps/zcode-cli/packages/core` | 会话控制、外部执行器并行分派、生命周期 Hooks、Rewind/Compact 绑定失效 |
+| `packages/provider` / `packages/provider-node` | 模型供应商抽象、Antigravity 运行时发现、多账号认证与配额探测 |
+| `packages/services` | 核心宿主服务（Antigravity、`claude-mem`、图片生成、语音、CUA 驱动、MiniSkydive、受管 Worktree） |
+| `packages/ui` | 共享 React UI（Intent 文档总卡/派发确认卡、画笔、小浮屏、内联生图画廊、设置页） |
+| `packages/desktop` | Electron Main、Host、Renderer、CUA 紧凑 MCP 桥、画笔透明窗口与安装包构建 |
+| `apps/zcode-cli` | 会话内核、Intent/Native 双模式治理、工具与权限、Antigravity ACP 适配器与 `zcode-host` MCP |
+| `apps/miniskydive-runtime` | 可选 MiniSkydive 桌面伴侣 Python 运行时源码（Apache-2.0，按需建虚拟环境） |
 
-> 说明：`@zcode/*` 内部包名、`ZCODE_*` 环境变量、`zcode-host` MCP 名称、`apps/zcode-cli` 目录名与官方 OAuth 回调配置（`zcode://oauth/callback`、`appId: "zcode"`、`https://zcode.z.ai/...`）作为内部标识或外部契约保留不变，仅面向用户的产品名称、提示词与文档统一为 **Zeno**。
+> 说明：`@zcode/*` 内部包名、`ZCODE_*` 环境变量、`zcode-host` MCP 名称、`apps/zcode-cli` 目录及官方 OAuth 回调配置（`zcode://oauth/callback`、`appId: "zcode"`）作为内部标识或外部契约保留不变，面向用户的产品名称统一为 **Zeno**。
 
 ---
 
 ## 致谢、许可与声明
 
-- 本项目基于 [zai-org/ZCode](https://github.com/zai-org/ZCode)（`v4.2.0`）二次开发，延续 **Apache License 2.0** 开源协议，详见 [LICENSE](LICENSE)。
-- 原始项目声明、第三方组件许可与安全边界说明完整保留于 [NOTICE.md](NOTICE.md) 及 [third-party/README.md](third-party/README.md)。
-- 本项目为社区开源项目，与 Google / Antigravity 或 Zhipu / Z.ai 官方无隶属关系；使用 Antigravity 与第三方模型服务时请遵守各自的服务条款。
+- 基于 [zai-org/ZCode](https://github.com/zai-org/ZCode)（`v4.2.0`）二次开发，延续 **Apache License 2.0** 协议，详见 [LICENSE](LICENSE)、[NOTICE.md](NOTICE.md) 与 [third-party/README.md](third-party/README.md)。
+- 桌面控制能力分别遵循 `trycua/cua`（纯 MIT 核心驱动，不加载 AGPL perception 组件）与 `MiG-NJU/MiniSkydive`（Apache-2.0）许可协议。
+- 本项目为社区开源项目，与 Google / Antigravity 或 Zhipu / Z.ai 官方无隶属关系；使用各模型服务时请遵守相应服务条款。
