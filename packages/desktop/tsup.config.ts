@@ -244,6 +244,8 @@ const desktopNodeRuntimeExternals = [
   // 图片生成验图/接触表使用 jimp；其依赖 gifwrap 等内部通过 CommonJS require("fs") 加载，
   // 内联进 ESM main/host 产物后 Electron 启动会报 Dynamic require of "fs" is not supported。
   "jimp",
+  // Windows 全遮挡检测按需加载 koffi 调用 user32/dwmapi；原生 .node addon 必须保持外部依赖。
+  "koffi",
 ];
 
 function createDevReadyMarkerHook(

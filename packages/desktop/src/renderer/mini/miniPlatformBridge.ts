@@ -65,6 +65,7 @@ export interface MiniWindowBridgeSource {
   readonly reportDisplayedSession?: (input: {
     surface: "main" | "mini";
     target: ScreenInkTargetSession | null;
+    mainChatOccludedByFullView?: boolean;
   }) => void;
   readonly getMiniWindowInitialTarget?: () => Promise<ScreenInkTargetSession | null>;
   readonly revealMiniWindowForBackgroundReply?: (

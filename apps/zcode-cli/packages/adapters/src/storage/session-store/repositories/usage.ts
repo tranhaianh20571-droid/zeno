@@ -1,5 +1,6 @@
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import type {
+  AppUsageCacheBucketModelRow,
   AppUsageDayModelRow,
   AppUsageDayRow,
   AppUsageModelRow,
@@ -527,6 +528,49 @@ export async function queryAppUsage(
     )
     .all(tzOffsetMs, DAY_MS, since, until) as unknown as AppUsageDayModelRow[];
 
+  let cacheBucketModels: AppUsageCacheBucketModelRow[] | undefined;
+  const cacheBucketMs = input.cacheBucketMs;
+  if (cacheBucketMs && Number.isFinite(cacheBucketMs) && cacheBucketMs >= 60_000) {
+    const bucketSize = Math.floor(cacheBucketMs);
+    const maxBuckets = 1000;
+    // 稀疏分桶只聚合有请求的时段，并限制最多返回最新 1000 个桶，避免超长跨度膨胀响应体。
+    const bucketRows = db
+      .prepare(
+        `select
+           cast((started_at + ?) / ? as integer) as bucketIndex,
+           provider_id as providerId,
+           model_id as modelId,
+           coalesce(sum(input_tokens), 0) as inputTokens,
+           coalesce(sum(cache_creation_input_tokens), 0) as cacheCreationTokens,
+           coalesce(sum(cache_read_input_tokens), 0) as cacheReadTokens,
+           count(*) as requestCount
+         from model_usage
+         where started_at >= ? and started_at <= ?
+         group by bucketIndex, provider_id, model_id
+         order by bucketIndex desc`,
+      )
+      .all(tzOffsetMs, bucketSize, since, until) as unknown as AppUsageCacheBucketModelRow[];
+    const keptBucketIndexes = new Set<number>();
+    const keptRows: AppUsageCacheBucketModelRow[] = [];
+    for (const row of bucketRows) {
+      const idx = Number(row.bucketIndex);
+      if (!keptBucketIndexes.has(idx) && keptBucketIndexes.size >= maxBuckets) {
+        break;
+      }
+      keptBucketIndexes.add(idx);
+      keptRows.push({
+        bucketIndex: idx,
+        providerId: row.providerId ?? null,
+        modelId: row.modelId ?? null,
+        inputTokens: Number(row.inputTokens ?? 0),
+        cacheCreationTokens: Number(row.cacheCreationTokens ?? 0),
+        cacheReadTokens: Number(row.cacheReadTokens ?? 0),
+        requestCount: Number(row.requestCount ?? 0),
+      });
+    }
+    cacheBucketModels = keptRows.sort((a, b) => a.bucketIndex - b.bucketIndex);
+  }
+
   return {
     totals: {
       totalTokens: Number(totals.totalTokens ?? 0),
@@ -578,6 +622,7 @@ export async function queryAppUsage(
       cacheReadTokens: Number(d.cacheReadTokens ?? 0),
       requestCount: Number(d.requestCount ?? 0),
     })),
+    ...(cacheBucketModels !== undefined ? { cacheBucketModels } : {}),
   };
 }
 

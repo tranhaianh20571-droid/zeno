@@ -7,7 +7,14 @@ import type {
 // Bugfix：必须直接引用纯函数模块，不能走 `@/plugin-ui/index.js` 桶文件。本文件在分享只读
 // 时间线闭包里，桶文件会把 plugin-ui 全量组件 → V4ConversationContext → @zcode/services →
 // @zcode/provider 拖进 web-share 构建，导致 `@zcode/shared/mcp-apps` 等子路径无法解析、构建失败。
-import { isImageGenerationToolName } from "@/ToolCallBlocks/renderers/generate-image.js";
+import {
+  extractExplicitImageDirectiveIds,
+  isAllAssetPurposeInput,
+  isGenerateImageToolName,
+  isImageGenerationToolName,
+  readInputReferenceIds,
+  readOutputSucceededImageIds,
+} from "@/ToolCallBlocks/renderers/generate-image-helpers.js";
 import {
   isPluginUiPinnedToolRow,
   type PluginUiRowPinResolver,
@@ -154,6 +161,67 @@ function resolveSegmentDurationMs(options: {
   return undefined;
 }
 
+/**
+ * 三层呈现漏斗（纯 UI 投影，不改写历史 tool_result，不击穿 Prompt Cache）：
+ * 1) 若最终可见正文含 `::image{"id":"img_xxx"}` 指令，仅外置包含这些 ID 的 GenerateImage 行；
+ * 2) 否则跳过全部请求均为 `purpose === "asset"` 的行，以及全部成功图 ID 均被同段后续 GenerateImage
+ *    作为参考图取代的中间草稿行；
+ * 3) 否则其余终态 `"preview"` GenerateImage 行继续常驻正文下方。
+ */
+function selectPinnedGenerateImageRowIds(
+  segmentFlowRows: readonly AssistantWorkRow[],
+  visibleAssistantTextRow: AssistantTextRow | undefined,
+): Set<number> {
+  const genRows: Array<{
+    rowId: number;
+    allAsset: boolean;
+    succeededIds: string[];
+    inputRefIds: string[];
+  }> = [];
+  for (const row of segmentFlowRows) {
+    if (row.kind !== "toolCall" || !isGenerateImageToolName(row.toolName)) continue;
+    const payload = {
+      input: row.input ?? row.inputText,
+      output: row.output,
+      raw: { display: row.display },
+    };
+    genRows.push({
+      rowId: row.rowId,
+      allAsset: isAllAssetPurposeInput(payload.input),
+      succeededIds: readOutputSucceededImageIds(payload),
+      inputRefIds: readInputReferenceIds(payload.input),
+    });
+  }
+  const pinned = new Set<number>();
+  if (genRows.length === 0) return pinned;
+
+  const directiveIds = new Set(extractExplicitImageDirectiveIds(visibleAssistantTextRow?.text));
+  if (directiveIds.size > 0) {
+    for (const entry of genRows) {
+      if (entry.succeededIds.some((id) => directiveIds.has(id))) {
+        pinned.add(entry.rowId);
+      }
+    }
+    return pinned;
+  }
+
+  for (let index = 0; index < genRows.length; index += 1) {
+    const entry = genRows[index]!;
+    if (entry.allAsset) continue;
+    if (entry.succeededIds.length > 0) {
+      const laterRefIds = new Set<string>();
+      for (let later = index + 1; later < genRows.length; later += 1) {
+        for (const refId of genRows[later]!.inputRefIds) laterRefIds.add(refId);
+      }
+      if (entry.succeededIds.every((id) => laterRefIds.has(id))) {
+        continue;
+      }
+    }
+    pinned.add(entry.rowId);
+  }
+  return pinned;
+}
+
 export function buildConversationTurnWorkSegments(options: {
   key: string;
   header?: TurnHeaderRow;
@@ -190,10 +258,16 @@ export function buildConversationTurnWorkSegments(options: {
       ? segmentFlowRows.findIndex((row) => row.rowId === visibleAssistantTextRow.rowId)
       : -1;
     // 插件 UI 工具行留在折叠区外（与 assistantText 同级），过程行照常折叠；见 isPluginUiPinnedToolRow。
-    // 生图工具行同样外置到正文下方（2.9）：图片是最终交付物，不应随「已工作」折叠消失。
+    // 生图工具行按三层呈现漏斗裁决是否外置到正文下方（2.9 / 2.10）。
+    const pinnedGenerateRowIds = selectPinnedGenerateImageRowIds(
+      segmentFlowRows,
+      visibleAssistantTextRow,
+    );
     const isPinnedOutsideHistory = (row: AssistantWorkRow) =>
       isPluginUiPinnedToolRow(row, options.pluginUiPinResolver) ||
-      (row.kind === "toolCall" && isImageGenerationToolName(row.toolName));
+      (row.kind === "toolCall" &&
+        (pinnedGenerateRowIds.has(row.rowId) ||
+          (isImageGenerationToolName(row.toolName) && !isGenerateImageToolName(row.toolName))));
     const segmentHistoryRows = (
       options.timelineOnly
         ? []

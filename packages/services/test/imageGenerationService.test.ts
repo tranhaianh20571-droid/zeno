@@ -1024,4 +1024,59 @@ describe("image generation service", () => {
     expect(conn.modelFound).toBe(true);
     expect(conn.foundModels).toEqual(["second-backup"]);
   });
+
+  it("v4.2.1: protects configured quality unless overrideQuality=true, passes transparent background (non-jpeg), and sends multi-ref image[]", async () => {
+    const png = await makePng(32, 32);
+    const refA = await makePng(16, 16);
+    const refB = await makePng(20, 20);
+    const calls: Array<{ url: string; init: RequestInit }> = [];
+    let idSeq = 0;
+    const fetchMock = vi.fn(async (input: unknown, init?: RequestInit) => {
+      calls.push({ url: String(input), init: init ?? {} });
+      return jsonResponse({ data: [{ b64_json: png.toString("base64") }] });
+    });
+    const service = createImageGenerationService({
+      settingService: makeSettingService({
+        enabled: true,
+        apiKey: "sk-v421-test",
+        defaultQuality: "max",
+      }),
+      networkFetch: fetchMock as unknown as typeof fetch,
+      resolveDataBaseDir: () => dataDir,
+      idGenerator: () => `v421a00${++idSeq}-0000-4000-8000-000000000000`,
+    });
+    disposers.push(() => service.dispose());
+
+    // 默认画质 max，模型惯性传 high 且未设 overrideQuality → 强制保留 max；同时传 transparentBackground=true → background="transparent"
+    const res1 = await service.generate(
+      generateParams([
+        { prompt: "badge", quality: "high", transparentBackground: true, outputFormat: "png" },
+        { prompt: "explicit", quality: "low", overrideQuality: true, transparentBackground: true, outputFormat: "jpeg" },
+      ]),
+    );
+    expect(res1.ok).toBe(true);
+    const bodies = calls.map((call) => JSON.parse(String(call.init.body)) as Record<string, unknown>);
+    const badgeBody = bodies.find((b) => b.prompt === "badge")!;
+    const explicitBody = bodies.find((b) => b.prompt === "explicit")!;
+    expect(badgeBody.quality).toBe("max");
+    expect(badgeBody.background).toBe("transparent");
+    expect(explicitBody.quality).toBe("low");
+    expect("background" in explicitBody).toBe(false);
+
+    // 2 张参考图走 /images/edits multipart 的 image[] 字段
+    const idA = res1.images[0]!.id!;
+    const idB = res1.images[1]!.id!;
+    void refA;
+    void refB;
+    const prevLen = calls.length;
+    const resMulti = await service.generate(
+      generateParams([{ prompt: "merge two refs", referenceImages: [idA, idB] }]),
+    );
+    expect(resMulti.ok).toBe(true);
+    const multiCall = calls[prevLen]!;
+    expect(multiCall.url).toBe("https://api.openai.com/v1/images/edits");
+    const form = multiCall.init.body as FormData;
+    expect(form.getAll("image[]")).toHaveLength(2);
+    expect(form.get("image")).toBeNull();
+  });
 });

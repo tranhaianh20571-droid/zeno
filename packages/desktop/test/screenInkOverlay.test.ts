@@ -21,6 +21,7 @@ import {
   createScreenInkOverlayController,
   setRevealMiniWindowForBackgroundReplyHandler,
 } from "../src/main/screenInkOverlay.js";
+import { isRectFullyCoveredByRects } from "../src/main/windows-occlusion/index.js";
 import type {
   ScreenInkOverlayControllerOptions,
   ScreenInkOverlayWindowLike,
@@ -1022,6 +1023,81 @@ describe("mouse pass-through native cursor-poll manager", () => {
         .filter((s) => s.channel === InternalChannels.ScreenInkContextUpdated)
         .at(-1)!.args[0] as { settings: { cuaInkAutoClearAfterSend?: boolean } };
       expect(refreshedCtx.settings.cuaInkAutoClearAfterSend).toBe(false);
+    } finally {
+      controller.dispose();
+      rmSync(tempDir, { recursive: true, force: true });
+    }
+  });
+
+  it("isRectFullyCoveredByRects accurately distinguishes partial vs full occlusion, and full-view non-chat triggers mini-window", async () => {
+    const target = { left: 100, top: 100, right: 500, bottom: 400 };
+    expect(isRectFullyCoveredByRects(target, [])).toBe(false);
+    expect(isRectFullyCoveredByRects(target, [{ left: 100, top: 100, right: 499, bottom: 400 }])).toBe(false);
+    expect(
+      isRectFullyCoveredByRects(target, [
+        { left: 0, top: 0, right: 300, bottom: 500 },
+        { left: 300, top: 0, right: 600, bottom: 500 },
+      ]),
+    ).toBe(true);
+    expect(
+      isRectFullyCoveredByRects(target, [
+        { left: 100, top: 100, right: 300, bottom: 400 },
+        { left: 300, top: 100, right: 500, bottom: 399 },
+      ]),
+    ).toBe(false);
+
+    const tempDir = mkdtempSync(join(tmpdir(), "zcode-screen-ink-fullview-"));
+    const mainWin = createFakeWindow(1, true);
+    mainWin.show();
+    const miniWin = createFakeWindow(2, false);
+    const created: FakeWindow[] = [];
+    const handlers = new Map<string, (...args: unknown[]) => unknown>();
+    const listeners = new Map<string, (...args: unknown[]) => void>();
+    const onOpenInBackground = vi.fn();
+    const controller = createScreenInkOverlayController({
+      platform: "win32",
+      logger: {},
+      screen: {
+        getPrimaryDisplay: () => ({ bounds: { x: 0, y: 0, width: 1920, height: 1080 }, scaleFactor: 1, id: 1 }),
+      },
+      globalShortcut: { register: () => true, unregister: () => {}, isRegistered: () => false },
+      desktopCapturer: { getSources: vi.fn(async () => []) },
+      createWindow: () => {
+        const w = createFakeWindow(160 + created.length, false);
+        created.push(w);
+        return w;
+      },
+      createMessageChannel: () => ({ port1: {}, port2: {} }),
+      getSettings: async () => ({}),
+      getLocale: () => "zh-CN",
+      getPreloadPath: () => "/fake/preload.cjs",
+      getRendererDevUrl: () => undefined,
+      getRendererHtmlPath: () => "/fake/index.html",
+      getMainApplicationWindows: () => [mainWin],
+      getMainWindowBackgroundState: () => ({ visible: true, minimized: false, focused: true, fullyOccluded: false }),
+      onOpenInBackground,
+      getMiniWindow: () => miniWin,
+      getWindowHost: () => null,
+      getTempDir: () => tempDir,
+      delay: async () => undefined,
+    });
+    try {
+      controller.registerIpc({
+        handle: (channel, fn) => { handlers.set(channel, fn as (...args: unknown[]) => unknown); },
+        on: (channel, fn) => { listeners.set(channel, fn as (...args: unknown[]) => void); },
+      } as unknown as import("electron").IpcMain);
+      const report = listeners.get(PlatformChannels.ReportDisplayedSession)!;
+      report(
+        { sender: { id: mainWin.webContents.id } },
+        {
+          surface: "main",
+          target: { sessionId: "m-1", workspacePath: "/repo", title: "主会话" },
+          mainChatOccludedByFullView: true,
+        },
+      );
+      await controller.open({ source: "alt-d" });
+      handlers.get(InternalChannels.ScreenInkRendererReady)!({ sender: { id: created[0]!.webContents.id } });
+      expect(onOpenInBackground).toHaveBeenCalledTimes(1);
     } finally {
       controller.dispose();
       rmSync(tempDir, { recursive: true, force: true });

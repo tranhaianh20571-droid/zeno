@@ -634,6 +634,23 @@ modules:
       - app
       - adapters
       - ui
+  # desktop-windows-occlusion：Win32 Z-order 全遮挡检测（按需懒加载 koffi）。
+  - id: desktop-windows-occlusion
+    roots:
+      - packages/desktop/src/main/windows-occlusion
+    managed: true
+    requires: []
+    publicEntrypoints:
+      - packages/desktop/src/main/windows-occlusion/index.ts
+    layers:
+      adapters: .
+    owner: desktop
+    layerOrder:
+      - contract
+      - domain
+      - app
+      - adapters
+      - ui
   # mobile-ui：由 architecture:adopt 登记
   - id: mobile-ui
     roots:

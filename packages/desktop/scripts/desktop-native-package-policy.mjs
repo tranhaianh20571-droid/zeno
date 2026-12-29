@@ -8,6 +8,36 @@ const SUPPORTED_DESKTOP_PLATFORM_KEYS = [
   "win32-x64",
 ];
 
+const KOFFI_PLATFORM_KEYS_BY_TARGET = {
+  "darwin-arm64": "darwin_arm64",
+  "darwin-x64": "darwin_x64",
+  "linux-arm64": "linux_arm64",
+  "linux-x64": "linux_x64",
+  "win32-arm64": "win32_arm64",
+  "win32-x64": "win32_x64",
+};
+
+const ALL_KOFFI_PLATFORM_KEYS = [
+  "darwin_arm64",
+  "darwin_x64",
+  "freebsd_arm64",
+  "freebsd_ia32",
+  "freebsd_x64",
+  "linux_arm64",
+  "linux_armhf",
+  "linux_ia32",
+  "linux_loong64",
+  "linux_riscv64d",
+  "linux_x64",
+  "musl_arm64",
+  "musl_x64",
+  "openbsd_ia32",
+  "openbsd_x64",
+  "win32_arm64",
+  "win32_ia32",
+  "win32_x64",
+];
+
 // sharp 通过 optionalDependencies 分发全平台二进制变体。electron-builder 26.17 的
 // pnpm 收集器按 lockfile 全平台图收包，会把 darwin/linux/异架构 win32 变体（Mach-O/ELF，
 // 约 110MB 未压缩）全部带进 app.asar：既撑大安装包，又会被 signApp 送进 Windows 签名
@@ -84,6 +114,10 @@ export function createDesktopNativePackagePrunePatterns(targetPlatformKey) {
     ...SHARP_VARIANT_PACKAGES.filter(
       (name) => !SHARP_VARIANTS_BY_PLATFORM[targetPlatformKey].includes(name),
     ).map((name) => `!node_modules/@img/${name}/**`),
+    // 裁剪非目标平台的 koffi 原生 addon，仅保留当前目标平台。
+    ...ALL_KOFFI_PLATFORM_KEYS.filter(
+      (key) => key !== KOFFI_PLATFORM_KEYS_BY_TARGET[targetPlatformKey],
+    ).map((key) => `!node_modules/koffi/build/koffi/${key}/**`),
   ];
 }
 
@@ -159,6 +193,15 @@ export function findDesktopNativePackageViolations(entries, targetPlatformKey) {
     const nodePtyPrebuildMatch = /^\/node_modules\/node-pty\/prebuilds\/([^/]+)/.exec(path);
     if (nodePtyPrebuildMatch && nodePtyPrebuildMatch[1] !== targetPlatformKey) {
       violations.push(`node-pty 包含非目标平台 prebuild: ${path}`);
+      continue;
+    }
+
+    const koffiPlatformMatch = /^\/node_modules\/koffi\/build\/koffi\/([^/]+)(?:\/|$)/.exec(path);
+    if (
+      koffiPlatformMatch &&
+      koffiPlatformMatch[1] !== KOFFI_PLATFORM_KEYS_BY_TARGET[targetPlatformKey]
+    ) {
+      violations.push(`koffi 包含非目标平台变体: ${koffiPlatformMatch[1]} ${path}`);
       continue;
     }
 

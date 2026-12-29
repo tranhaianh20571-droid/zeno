@@ -100,8 +100,12 @@ describe("GenerateImage", () => {
       "frame_count",
       "frame_duration_ms",
       "quality",
+      "override_quality",
+      "transparent_background",
+      "purpose",
       "complexity",
       "reference_image",
+      "reference_images",
       "save_to",
     ]);
     expect(props.size?.description).toContain("Requested output size hint");

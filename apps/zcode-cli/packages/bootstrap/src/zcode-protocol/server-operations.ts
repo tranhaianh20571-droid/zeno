@@ -2123,6 +2123,7 @@ export async function getUsageStats(context: ZCodeProtocolAgentServerContext, ra
     generatedAt: now,
     since,
     until,
+    ...(params.cacheBucketMs !== undefined ? { cacheBucketMs: params.cacheBucketMs } : {}),
     resolveProviderName: (providerId: string) =>
       context.deps.providerRegistry?.getProvider(providerId)?.providerName?.trim() || undefined,
   };
@@ -2161,7 +2162,12 @@ export async function getUsageStats(context: ZCodeProtocolAgentServerContext, ra
     );
   }
 
-  const result = await usageStore.queryAppUsage({ since, until, tzOffsetMs });
+  const result = await usageStore.queryAppUsage({
+    since,
+    until,
+    tzOffsetMs,
+    ...(params.cacheBucketMs !== undefined ? { cacheBucketMs: params.cacheBucketMs } : {}),
+  });
   return buildAppUsageSnapshot(result, buildOptions);
 }
 

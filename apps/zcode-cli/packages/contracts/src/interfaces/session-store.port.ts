@@ -1108,6 +1108,8 @@ export interface AppUsageQueryInput {
   until: number;
   /** 调用端时区相对 UTC 的固定偏移（ms），用于按本地日归桶。 */
   tzOffsetMs: number;
+  /** 可选：缓存命中趋势图的稀疏分桶宽度（ms），缺省时不执行分桶查询。 */
+  cacheBucketMs?: number;
 }
 
 export interface AppUsageTotalsRow {
@@ -1170,6 +1172,16 @@ export interface AppUsageDayModelRow {
   requestCount: number;
 }
 
+export interface AppUsageCacheBucketModelRow {
+  bucketIndex: number;
+  providerId: string | null;
+  modelId: string | null;
+  inputTokens: number;
+  cacheCreationTokens: number;
+  cacheReadTokens: number;
+  requestCount: number;
+}
+
 export interface AppUsageQueryResult {
   totals: AppUsageTotalsRow;
   turnTotals: AppUsageTurnTotalsRow;
@@ -1178,6 +1190,7 @@ export interface AppUsageQueryResult {
   tools: AppUsageToolRow[];
   days: AppUsageDayRow[];
   dayModels: AppUsageDayModelRow[];
+  cacheBucketModels?: AppUsageCacheBucketModelRow[];
 }
 
 export interface TaskUsageQueryInput {

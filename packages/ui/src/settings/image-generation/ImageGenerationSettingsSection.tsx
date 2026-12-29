@@ -16,14 +16,9 @@ export function ImageGenerationSettingsSection() {
       className={`grid gap-6 rounded-xl transition-colors ${highlighted ? "bg-accent/40" : ""}`}
       data-testid="image-generation-settings-section"
     >
-      <div>
-        <h2 className="text-ui-xl font-semibold text-foreground lg:text-ui-settings-title-lg">
-          {intl.formatMessage({ id: "settings.imageGeneration.title" })}
-        </h2>
-        <p className="mt-1 text-ui-sm text-foreground-subtle">
-          {intl.formatMessage({ id: "settings.imageGeneration.description" })}
-        </p>
-      </div>
+      <p className="text-ui-sm text-foreground-subtle">
+        {intl.formatMessage({ id: "settings.imageGeneration.description" })}
+      </p>
       <Tabs value={tab} onValueChange={(value) => setTab(value as "service" | "gallery")}>
         <TabsList>
           <TabsTrigger value="service">

@@ -51,6 +51,7 @@ export interface MiniWindowBasePlatformBridge {
   reportDisplayedSession?(input: {
     surface: "main" | "mini";
     target: import("@zcode/shared").ScreenInkTargetSession | null;
+    mainChatOccludedByFullView?: boolean;
   }): void;
   getMiniWindowInitialTarget?(): Promise<import("@zcode/shared").ScreenInkTargetSession | null>;
   revealMiniWindowForBackgroundReply?(

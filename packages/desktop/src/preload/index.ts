@@ -1181,6 +1181,7 @@ contextBridge.exposeInMainWorld("zcode", {
   reportDisplayedSession: (input: {
     surface: "main" | "mini";
     target: import("@zcode/shared").ScreenInkTargetSession | null;
+    mainChatOccludedByFullView?: boolean;
   }) => {
     ipcRenderer.send(PlatformChannels.ReportDisplayedSession, input);
   },

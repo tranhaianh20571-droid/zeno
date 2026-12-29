@@ -5,6 +5,7 @@ export const IMAGE_GENERATION_DEFAULT_MODEL = "gpt-image-2.6-sunburst";
 export const IMAGE_GENERATION_MAX_DEFAULT_MODELS = 16;
 export const IMAGE_GENERATION_MAX_MODEL_ID_LENGTH = 256;
 export const IMAGE_GENERATION_MAX_REQUESTS = 4;
+export const IMAGE_GENERATION_MAX_REFERENCE_IMAGES = 5;
 export const IMAGE_GENERATION_DEFAULT_FRAME_COUNT = 9;
 export const IMAGE_GENERATION_DEFAULT_FRAME_DURATION_MS = 200;
 export const IMAGE_GENERATION_MIN_FRAME_COUNT = 2;
@@ -222,6 +223,9 @@ export type ImageGenerationDraftConfig = z.infer<typeof imageGenerationDraftConf
 export const imageGenerationFormatSchema = z.enum(["png", "jpeg", "webp", "gif"]);
 export type ImageGenerationFormat = z.infer<typeof imageGenerationFormatSchema>;
 
+export const imageGenerationPurposeSchema = z.enum(["preview", "asset"]);
+export type ImageGenerationPurpose = z.infer<typeof imageGenerationPurposeSchema>;
+
 export const imageGenerationRequestItemSchema = z
   .object({
     prompt: z.string().trim().min(1).max(8000),
@@ -242,13 +246,40 @@ export const imageGenerationRequestItemSchema = z
       .max(IMAGE_GENERATION_MAX_FRAME_DURATION_MS)
       .optional(),
     quality: imageGenerationQualitySchema.optional(),
+    /** 仅当用户在当前消息明确要求覆写设置页默认画质时设为 true。 */
+    overrideQuality: z.boolean().optional(),
+    /** 请求透明背景（透传 background: "transparent"，jpeg 忽略）。 */
+    transparentBackground: z.boolean().optional(),
+    /** preview=直接展示给用户；asset=页面/PPT/文档素材，默认收进「已工作」折叠区。 */
+    purpose: imageGenerationPurposeSchema.optional(),
     complexity: imageGenerationComplexitySchema.optional(),
-    /** 参考图：图片库 id（如 img_xxx）或本机可读图片路径。 */
+    /** 参考图（兼容单图）：图片库 id（如 img_xxx）或本机可读图片路径。 */
     referenceImage: z.string().trim().min(1).max(4096).optional(),
+    /** 多参考图（最多 5 张）：图片库 id 或本机可读图片路径。 */
+    referenceImages: z
+      .array(z.string().trim().min(1).max(4096))
+      .min(1)
+      .max(IMAGE_GENERATION_MAX_REFERENCE_IMAGES)
+      .optional(),
     /** 可选：另存到工作区目标路径（Intent 模式会被 CLI 硬拒绝）。 */
     saveTo: z.string().trim().min(1).max(4096).optional(),
   })
   .strict();
+
+export function resolveImageRequestReferences(
+  item: Pick<ImageGenerationRequestItem, "referenceImage" | "referenceImages">,
+): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of [...(item.referenceImages ?? []), ...(item.referenceImage ? [item.referenceImage] : [])]) {
+    const trimmed = raw.trim();
+    if (!trimmed || seen.has(trimmed)) continue;
+    seen.add(trimmed);
+    out.push(trimmed);
+    if (out.length >= IMAGE_GENERATION_MAX_REFERENCE_IMAGES) break;
+  }
+  return out;
+}
 
 export type ImageGenerationRequestItem = z.infer<typeof imageGenerationRequestItemSchema>;
 
@@ -617,10 +648,14 @@ export function formatImageGenerationModelText(result: ImageGenerateResult): str
  */
 export const IMAGE_GENERATION_VISUAL_GUIDANCE = [
   "### Image generation",
-  "- Visual hierarchy: plain text/tables → Mermaid static diagrams → Gen UI interactive views → GenerateImage (photos, illustrations, posters, covers, logo concepts, GIF animations). Never fake generated images with hand-drawn SVG or ASCII art.",
-  "- Use GenerateImage (native) or zcode_generate_image (Antigravity) for image requests. Pass 1-4 items in `requests[]` to generate concurrently. Generated images are displayed inline automatically — do not repeat Markdown image links in your reply.",
-  '- GIF animations: set output_format:"gif" with frame_count (2-16) and frame_duration_ms (20-2000); do not combine GIF with reference_image on the Images API. Omitting output_format uses the user default (which may be gif).',
-  "- `size` is a requested hint: upstream models/proxies may return different actual pixels or aspect ratio (e.g. 4096x4096 may come back smaller). Never promise the user an exact pixel size; read the actual dimensions from the tool result.",
+  "- Visual hierarchy: plain text/tables → Mermaid static diagrams → Gen UI interactive views → GenerateImage (photos, illustrations, posters, covers, logo concepts, GIF animations). Never fake generated images with hand-drawn SVG or ASCII art, and never use Python scripts to edit images unless explicitly instructed.",
+  "- Use GenerateImage (native) or zcode_generate_image (Antigravity) directly without unnecessary reconfirmation. Pass 1-4 items in `requests[]` to generate concurrently. When copying a generated image elsewhere, copy instead of deleting the original.",
+  "- Minimal prompt rewrite: start from the user's own words and add only the context needed to make the prompt self-contained. Do NOT invent unrequested color grading, mood, or camera terms (e.g., 低饱和, 色彩偏淡, 雾蓝, 朦胧, 柔和胶片, 35mm胶片颗粒, muted/faded/hazy film look). For photorealism, say `photorealistic` with concrete textures; for edits, state `change only X; keep Y unchanged` and repeat invariants; avoid inventing real-world facts/data.",
+  "- Quality control: do NOT pass `quality` or set `override_quality: true` unless the user explicitly requests a quality tier in this message; omitting it preserves the user's Settings → Image Generation default (including xhigh/max).",
+  '- Display vs assets: use `purpose: "preview"` (default) for images the user directly asked to view (they are displayed inline automatically; do not repeat Markdown image links), and `purpose: "asset"` for decorative/intermediate assets embedded into pages, slides, or docs (assets stay collapsed under "Worked for ..."). When many images were generated and only a subset should be featured, include `::image{"id":"img_xxx"}` lines in the final reply to showcase only those.',
+  "- References & transparency: use `reference_image` or `reference_images` (up to 5 gallery IDs like `img_xxx` or local paths; label roles like `Image 1: edit target, Image 2: style reference`). Inspect unseen local images first before editing. Set `transparent_background: true` for cutouts/transparent assets (non-JPEG).",
+  '- GIF animations: set output_format:"gif" with frame_count (2-16) and frame_duration_ms (20-2000); do not pass a GIF directly to `/images/edits` — to edit an existing GIF, first inspect frames and build a regular-grid spritesheet as reference, then regenerate with `output_format:"gif"`. Omitting output_format uses the user default (which may be gif).',
+  "- `size` is a requested hint: upstream models/proxies may return different actual pixels or aspect ratio (e.g. 4096x4096 may come back smaller). Never promise exact pixel dimensions; read actual dimensions from the tool result.",
   "- Do not call InspectGeneratedImage / zcode_inspect_generated_image by default; only use it to verify in-image text/layout, compare images at the user's request, or confirm details before precise edits.",
   "- If image generation is not configured or disabled, tell the user to open Settings → Image Generation; never pretend an image was generated.",
 ].join("\n");

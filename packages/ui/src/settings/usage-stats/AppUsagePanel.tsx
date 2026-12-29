@@ -42,6 +42,7 @@ export function AppUsagePanel() {
   const [dateRange, setDateRange] = useState<AppUsageDateRangeValue>(() =>
     resolveAppUsagePresetRange("7d"),
   );
+  const [cacheRefreshToken, setCacheRefreshToken] = useState(0);
   const { snapshot: lifetimeSnapshot, refresh: refreshLifetime } = useAppUsageStats("all");
   const { snapshot, loading, error, refresh } = useAppUsageStats({
     range: "custom",
@@ -110,18 +111,12 @@ export function AppUsagePanel() {
       </UsageChartLoadBoundary>
       <UsageChartLoadBoundary
         scope="settings.usage.app-daily-cache-chart"
-        resetKeys={[
-          snapshot.range,
-          snapshot.startTime,
-          snapshot.endTime,
-          snapshot.generatedAt,
-          "daily-cache",
-        ]}
+        resetKeys={["daily-cache"]}
         loadingDescription={intl.formatMessage({
           id: "settings.usage.appUsageLoadingDescription",
         })}
       >
-        <AppUsageDailyCacheTrendChart snapshot={snapshot} />
+        <AppUsageDailyCacheTrendChart refreshToken={cacheRefreshToken} />
       </UsageChartLoadBoundary>
       <UsageChartLoadBoundary
         scope="settings.usage.app-model-pie-chart"
@@ -146,6 +141,7 @@ export function AppUsagePanel() {
           size="sm"
           className="h-8 rounded-md bg-background"
           onClick={() => {
+            setCacheRefreshToken((count) => count + 1);
             void Promise.all([refresh(), refreshLifetime()]);
           }}
         >

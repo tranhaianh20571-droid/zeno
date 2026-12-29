@@ -139,6 +139,7 @@ export function createMiniWindowPlatform(options: {
   const reportDisplayedSession = (input: {
     surface: "main" | "mini";
     target: ScreenInkTargetSession | null;
+    mainChatOccludedByFullView?: boolean;
   }): void => {
     bridge.reportDisplayedSession?.(input);
   };

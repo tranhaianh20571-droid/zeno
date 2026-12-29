@@ -3,12 +3,14 @@ import { randomUUID } from "node:crypto";
 import { toToolJsonSchema, type ModelMessageContent } from "@zcode/contracts";
 import {
   IMAGE_GENERATION_MAX_REQUESTS,
+  IMAGE_GENERATION_MAX_REFERENCE_IMAGES,
   IMAGE_GENERATION_MAX_FRAME_COUNT,
   IMAGE_GENERATION_MAX_FRAME_DURATION_MS,
   IMAGE_GENERATION_MIN_FRAME_COUNT,
   IMAGE_GENERATION_MIN_FRAME_DURATION_MS,
   imageGenerationComplexitySchema,
   imageGenerationOutputFormatSchema,
+  imageGenerationPurposeSchema,
   imageGenerationQualitySchema,
   imageGenerationSizeSchema,
   formatImageGenerationModelText,
@@ -74,7 +76,24 @@ const GenerateImageItemSchema = z
     quality: imageGenerationQualitySchema
       .optional()
       .describe(
-        "Quality: auto, low, medium, high (broadly supported), plus xhigh and max (higher compute tiers supported only by select models such as gpt-image-2.6-sunburst).",
+        "Quality: auto, low, medium, high (broadly supported), plus xhigh and max (higher compute tiers supported only by select models such as gpt-image-2.6-sunburst). Ignored when the user configured a non-auto default quality unless override_quality is true.",
+      ),
+    override_quality: z
+      .boolean()
+      .optional()
+      .describe(
+        "Set true ONLY when the user explicitly requests a specific quality tier in the current message; otherwise omit so the user's configured default (e.g. xhigh/max) is preserved.",
+      ),
+    transparent_background: z
+      .boolean()
+      .optional()
+      .describe(
+        "Request a transparent background (sends background=\"transparent\" for png/webp/gif; ignored for jpeg). Default false.",
+      ),
+    purpose: imageGenerationPurposeSchema
+      .optional()
+      .describe(
+        "preview (default): user-facing image shown inline below the reply. asset: decorative or intermediate asset for pages/slides/docs, kept collapsed under Worked for ...",
       ),
     complexity: imageGenerationComplexitySchema
       .optional()
@@ -86,7 +105,15 @@ const GenerateImageItemSchema = z
       .max(4096)
       .optional()
       .describe(
-        "Reference image for edits: a gallery image id (e.g. img_xxx) or readable local image path. Not allowed together with output_format=gif on the Images API.",
+        "Single reference image for edits: a gallery image id (e.g. img_xxx) or readable local image path. Not allowed together with output_format=gif on the Images API.",
+      ),
+    reference_images: z
+      .array(z.string().trim().min(1).max(4096))
+      .min(1)
+      .max(IMAGE_GENERATION_MAX_REFERENCE_IMAGES)
+      .optional()
+      .describe(
+        "Up to 5 reference images (gallery image ids like img_xxx or readable local paths). Label each role in the prompt (e.g. Image 1: edit target, Image 2: style reference).",
       ),
     save_to: z
       .string()
@@ -129,8 +156,14 @@ function toRequestItem(item: z.infer<typeof GenerateImageItemSchema>): ImageGene
     ...(item.frame_count !== undefined ? { frameCount: item.frame_count } : {}),
     ...(item.frame_duration_ms !== undefined ? { frameDurationMs: item.frame_duration_ms } : {}),
     ...(item.quality ? { quality: item.quality } : {}),
+    ...(item.override_quality !== undefined ? { overrideQuality: item.override_quality } : {}),
+    ...(item.transparent_background !== undefined
+      ? { transparentBackground: item.transparent_background }
+      : {}),
+    ...(item.purpose ? { purpose: item.purpose } : {}),
     ...(item.complexity ? { complexity: item.complexity } : {}),
     ...(item.reference_image ? { referenceImage: item.reference_image } : {}),
+    ...(item.reference_images ? { referenceImages: item.reference_images } : {}),
     ...(item.save_to ? { saveTo: item.save_to } : {}),
   };
 }
@@ -251,13 +284,16 @@ export const generateImageToolEntry: ToolEntry = {
   metadata: {
     name: GENERATE_IMAGE_TOOL_NAME,
     description: [
-      "Generate images (photos, illustrations, posters, covers, logo concepts, or animated GIFs) and display them inline in the conversation.",
+      "Generate images (photos, illustrations, posters, covers, logo concepts, or animated GIFs) directly without unnecessary reconfirmation and display them inline in the conversation.",
       "",
-      "- Pass 1-4 items in `requests[]` to generate concurrently; each item may use its own prompt, size, quality, format, and reference_image.",
-      '- Omitting `output_format` uses the user\'s configured default format (which may be "gif"); pass png/webp/jpeg explicitly when using `reference_image` edits.',
-      "- Use `output_format: \"gif\"` with `frame_count` (2-16) and `frame_duration_ms` (20-2000) for animated GIFs; GIF cannot be combined with `reference_image` on the Images API.",
+      "- Pass 1-4 items in `requests[]` to generate concurrently; each item may use its own prompt, size, format, purpose, transparent_background, and reference_image/reference_images.",
+      "- Minimal prompt rewrite: preserve the user's words and add only self-contained context. Do NOT inject unrequested style/color grading (e.g. 低饱和, 色彩偏淡, 雾蓝, 朦胧, 柔和胶片, 35mm胶片颗粒, muted/hazy film look). Use `photorealistic` with concrete textures for realism, and `change only X; keep Y unchanged` for edits. Never use Python to edit images unless asked.",
+      "- Omit `quality` and `override_quality` unless the user explicitly asks for a quality tier in this message, so the user's Settings default (including xhigh/max) is never downgraded.",
+      '- Set `purpose: "asset"` for decorative/intermediate assets embedded in pages, slides, or docs (stays collapsed under "Worked for ..."); leave default `"preview"` for user-requested images. To showcase only selected IDs from many images, write `::image{"id":"img_xxx"}` in the final reply.',
+      '- Omitting `output_format` uses the user\'s configured default format (which may be "gif"); pass png/webp/jpeg explicitly when using reference edits.',
+      "- Use `output_format: \"gif\"` with `frame_count` (2-16) and `frame_duration_ms` (20-2000) for animated GIFs; do not send a GIF to `/images/edits` — extract frames into a grid spritesheet first when editing an existing GIF.",
+      "- Use `reference_image` or `reference_images` (up to 5 gallery IDs like `img_xxx` or local paths); inspect unseen local images before editing. Copy rather than delete originals when placing elsewhere.",
       "- `size` is a requested hint only: upstream models/proxies may adjust actual pixel dimensions or aspect ratio, so report dimensions from tool results rather than promising exact pixels.",
-      "- Use `reference_image` (a gallery id like `img_xxx` or local image path) for image-to-image edits.",
       "- Images are saved to the managed image gallery (not the workspace) and displayed inline automatically; do not repeat Markdown image links in your reply.",
       "- If generation is not configured, tell the user to open Settings → Image Generation.",
     ].join("\n"),

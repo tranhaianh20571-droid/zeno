@@ -215,6 +215,24 @@ async function readSettingsWithMetaAt(settingsFile: string): Promise<ReadSetting
   }
 }
 
+function redactSettingsForLog(settings: AppSettings): Record<string, unknown> {
+  const clone = { ...settings } as Record<string, unknown>;
+  if (typeof clone.voiceInputApiKey === "string" && clone.voiceInputApiKey.length > 0) {
+    clone.voiceInputApiKey = "[REDACTED]";
+  }
+  if (clone.imageGeneration && typeof clone.imageGeneration === "object") {
+    const img = clone.imageGeneration as Record<string, unknown>;
+    clone.imageGeneration = {
+      ...img,
+      ...(typeof img.apiKey === "string" && img.apiKey.length > 0 ? { apiKey: "[REDACTED]" } : {}),
+    };
+  }
+  if (typeof clone.httpProxy === "string" && /:\/\/[^/@\s]+@/u.test(clone.httpProxy)) {
+    clone.httpProxy = clone.httpProxy.replace(/:\/\/[^/@\s]+@/u, "://[REDACTED]@");
+  }
+  return clone;
+}
+
 async function writeSettingsAt(
   settingsFile: string,
   settings: AppSettings,
@@ -224,7 +242,7 @@ async function writeSettingsAt(
   migration?: { selectionId?: string; runRename?: AtomicWriteTextOptions["runRename"] },
 ): Promise<void> {
   const settingsDir = dirname(settingsFile);
-  log("writing settings to:", settingsFile, JSON.stringify(settings));
+  log("writing settings to:", settingsFile, JSON.stringify(redactSettingsForLog(settings)));
   maybeThrowInjectedFsFault({ operation: "mkdir", path: settingsDir });
   await mkdir(settingsDir, { recursive: true });
   if (!shouldCommit()) return;

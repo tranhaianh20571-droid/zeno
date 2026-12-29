@@ -204,11 +204,12 @@ export interface ScreenInkOverlayControllerOptions {
   getRendererDevUrl(): string | undefined;
   getRendererHtmlPath(): string;
   getMainApplicationWindows(): ScreenInkOverlayWindowLike[];
-  /** 可选：读取主窗口可见/最小化/聚焦状态（用于判定前后台画笔初始模式与联动小浮屏）。 */
+  /** 可选：读取主窗口可见/最小化/聚焦/全遮挡状态（用于判定前后台画笔初始模式与联动小浮屏）。 */
   getMainWindowBackgroundState?: () => {
     visible: boolean;
     minimized?: boolean;
     focused?: boolean;
+    fullyOccluded?: boolean;
   } | null;
   /** 可选：主窗处于后台时打开画笔的联动回调（唤出小浮屏并临时提升层级）。 */
   onOpenInBackground?: (info: { entrySource: "correction-bar" | "alt-d" }) => void;

@@ -1521,8 +1521,13 @@ export function mergeComposerTextWithScreenInkSegment(input: {
 }
 
 export function isMainWindowInBackgroundState(
-  state: { visible: boolean; minimized?: boolean; focused?: boolean } | null | undefined,
+  state:
+    | { visible: boolean; minimized?: boolean; focused?: boolean; fullyOccluded?: boolean }
+    | null
+    | undefined,
 ): boolean {
   if (!state) return true;
-  return !state.visible || state.minimized === true || state.focused === false;
+  if (!state.visible || state.minimized === true) return true;
+  if (typeof state.fullyOccluded === "boolean") return state.fullyOccluded;
+  return state.focused === false;
 }

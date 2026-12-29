@@ -45,7 +45,11 @@ export const SelectionSideChatPane = memo(function SelectionSideChatPane({
       parentSessionId: tab.parentSessionId,
     };
     setDisplayedMainScreenInkTarget(target);
-    platform?.reportDisplayedSession?.({ surface: "main", target });
+    platform?.reportDisplayedSession?.({
+      surface: "main",
+      target,
+      mainChatOccludedByFullView: false,
+    });
   }, [platform, tab.childSessionId, tab.ordinal, tab.parentSessionId, tab.workspaceIdentity, tab.workspacePath]);
   return (
     <div

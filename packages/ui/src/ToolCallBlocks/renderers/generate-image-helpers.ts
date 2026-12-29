@@ -21,6 +21,7 @@ const INSPECT_NAMES = new Set([
 ]);
 
 export const OVERSIZED_GIF_BYTES = 8 * 1024 * 1024;
+const IMAGE_DIRECTIVE_PATTERN = /::image\{\s*"id"\s*:\s*"(img_[A-Za-z0-9_-]+)"\s*\}/gu;
 
 export interface ImageGenerationInputSlot {
   prompt: string;
@@ -36,8 +37,77 @@ export interface ImageGenerationToolPayload {
   raw?: unknown;
 }
 
+export function isGenerateImageToolName(toolName: string): boolean {
+  return GENERATE_NAMES.has(toolName);
+}
+
 export function isImageGenerationToolName(toolName: string): boolean {
   return GENERATE_NAMES.has(toolName) || INSPECT_NAMES.has(toolName);
+}
+
+/** 提取正文里显式声明展示的 `::image{"id":"img_xxx"}` 指令 ID。 */
+export function extractExplicitImageDirectiveIds(text: string | undefined): string[] {
+  if (!text || !text.includes("::image{")) return [];
+  const ids: string[] = [];
+  const seen = new Set<string>();
+  for (const match of text.matchAll(IMAGE_DIRECTIVE_PATTERN)) {
+    const id = match[1];
+    if (id && !seen.has(id)) {
+      seen.add(id);
+      ids.push(id);
+    }
+  }
+  return ids;
+}
+
+/** 判断某次 GenerateImage 调用的 requests 是否全部标记为 purpose="asset"。 */
+export function isAllAssetPurposeInput(input: unknown): boolean {
+  const parsedInput = isRecord(input) ? input : parseJsonIfPossible(input);
+  const record = isRecord(parsedInput) ? parsedInput : null;
+  if (!record || !Array.isArray(record.requests) || record.requests.length === 0) return false;
+  return record.requests.every((entry) => isRecord(entry) && entry.purpose === "asset");
+}
+
+/** 读取某次 GenerateImage 调用引用的全部图片库参考图 ID（兼容单图与多图）。 */
+export function readInputReferenceIds(input: unknown): string[] {
+  const parsedInput = isRecord(input) ? input : parseJsonIfPossible(input);
+  const record = isRecord(parsedInput) ? parsedInput : null;
+  if (!record || !Array.isArray(record.requests)) return [];
+  const ids = new Set<string>();
+  for (const entry of record.requests) {
+    if (!isRecord(entry)) continue;
+    const single =
+      typeof entry.reference_image === "string"
+        ? entry.reference_image
+        : typeof entry.referenceImage === "string"
+          ? entry.referenceImage
+          : "";
+    if (single.trim().startsWith("img_")) ids.add(single.trim());
+    const multi = Array.isArray(entry.reference_images)
+      ? entry.reference_images
+      : Array.isArray(entry.referenceImages)
+        ? entry.referenceImages
+        : [];
+    for (const ref of multi) {
+      if (typeof ref === "string" && ref.trim().startsWith("img_")) {
+        ids.add(ref.trim());
+      }
+    }
+  }
+  return [...ids];
+}
+
+/** 读取工具输出中所有成功生成的图片 ID。 */
+export function readOutputSucceededImageIds(tool: ImageGenerationToolPayload): string[] {
+  const display = readGalleryDisplay(tool, false);
+  if (!display) return [];
+  const ids: string[] = [];
+  for (const image of display.images) {
+    if (image.status === "succeeded" && typeof image.id === "string" && image.id.length > 0) {
+      ids.push(image.id);
+    }
+  }
+  return ids;
 }
 
 export function isInspectImageGenerationToolName(toolName: string): boolean {

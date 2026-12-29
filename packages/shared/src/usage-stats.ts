@@ -287,6 +287,38 @@ export const appUsageToolUsageSchema = z.object({
   avgDurationMs: z.number().nullable(),
 });
 
+export const appUsageCacheTrendModelItemSchema = z.object({
+  providerId: z.string().nullable().optional(),
+  providerName: z.string().nullable().optional(),
+  modelId: z.string().nullable(),
+  inputTokens: z.number(),
+  cacheReadTokens: z.number(),
+  cacheCreationTokens: z.number(),
+  requestCount: z.number(),
+  cacheHitRate: z.number().nullable(),
+});
+
+export const appUsageCacheTrendBucketSchema = z.object({
+  bucketStart: z.number(),
+  bucketMs: z.number(),
+  models: z.array(appUsageCacheTrendModelItemSchema),
+});
+
+export const APP_USAGE_CACHE_BUCKET_MIN_MS = 60_000;
+export const APP_USAGE_CACHE_BUCKET_MAX_MS = 7 * 86_400_000;
+
+/** 根据时间跨度自动选择稀疏分桶粒度（不向 UI 暴露手动粒度下拉）。 */
+export function resolveAutoCacheBucketMs(spanMs: number): number {
+  const span = Number.isFinite(spanMs) ? Math.max(0, spanMs) : 0;
+  if (span <= 30 * 60_000) return 60_000;
+  if (span <= 2 * 3_600_000) return 5 * 60_000;
+  if (span <= 12 * 3_600_000) return 15 * 60_000;
+  if (span <= 48 * 3_600_000) return 30 * 60_000;
+  if (span <= 7 * 86_400_000) return 4 * 3_600_000;
+  if (span <= 90 * 86_400_000) return 86_400_000;
+  return 7 * 86_400_000;
+}
+
 export const appUsageSnapshotSchema = z.object({
   range: z.enum(APP_USAGE_RANGES),
   startTime: z.number().optional(),
@@ -297,6 +329,7 @@ export const appUsageSnapshotSchema = z.object({
   summary: appUsageSummarySchema,
   heatmap: appUsageHeatmapSchema,
   dailyModelUsage: z.array(appUsageDailyModelUsageSchema),
+  cacheTrendBuckets: z.array(appUsageCacheTrendBucketSchema).optional(),
   models: z.array(appUsageModelUsageSchema),
   tools: z.array(appUsageToolUsageSchema),
 });
@@ -307,6 +340,8 @@ export type AppUsageHeatmapWeek = z.infer<typeof appUsageHeatmapWeekSchema>;
 export type AppUsageHeatmap = z.infer<typeof appUsageHeatmapSchema>;
 export type AppUsageDailyModelItem = z.infer<typeof appUsageDailyModelItemSchema>;
 export type AppUsageDailyModelUsage = z.infer<typeof appUsageDailyModelUsageSchema>;
+export type AppUsageCacheTrendModelItem = z.infer<typeof appUsageCacheTrendModelItemSchema>;
+export type AppUsageCacheTrendBucket = z.infer<typeof appUsageCacheTrendBucketSchema>;
 export type AppUsageModelUsage = z.infer<typeof appUsageModelUsageSchema>;
 export type AppUsageToolUsage = z.infer<typeof appUsageToolUsageSchema>;
 export type AppUsageFavoriteModel = z.infer<typeof appUsageFavoriteModelSchema>;
@@ -317,6 +352,7 @@ export interface AppUsageRequest {
   timeZone?: string;
   since?: number;
   until?: number;
+  cacheBucketMs?: number;
 }
 
 export interface CodingPlanUsageSnapshot {

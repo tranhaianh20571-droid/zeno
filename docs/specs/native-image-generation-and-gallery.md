@@ -105,8 +105,8 @@ Status: done
   - 隐藏原始参数 JSON，展示安静的原生状态头（「正在生成 N 张图片…」/「正在生成动图…」）及对应数量与宽高比的呼吸骨架卡片；
   - 支持工具进度增量事件：并发多图中**先完成哪张立刻替换对应骨架展示哪张**。
 - **完成后（completed）**：
-  - **1 张成功**：圆角内联图保持原图比例（不裁切），统一按高度上限约束（`max-h-112` = 448px、`max-w-full`），宽度随宽高比自然伸缩——同比例的图无论 PNG/WebP/JPEG 还是 GIF、无论 `low` 还是 `max`，显示高度完全一致（不再由 512px 缩略图像素偶然决定宽度）；GIF 自动循环播放并带轻量 `GIF` 角标（>8 MiB 时按需点击播放，外框同规则）；
-  - **2–4 张成功**：响应式对齐画廊（桌面 2 列、移动端单列），每格半栏自适应宽度且**统一限高 `max-h-72`（288px）**、内部 `object-contain` 居中，竖图不会撑出 500–600px 大块；骨架屏与成品共用同一套外框限高规则（骨架 `aspectRatio` 同时受 `max-h` 约束），上游实际尺寸变化不会导致完成瞬间大幅跳动；点击任意一张进入同一 `ImagePreviewDialog` 支持左右翻页对比；
+  - **1 张成功**：圆角内联图保持原图比例（不裁切），统一按高度上限约束（`15rem` = 240px、`max-w-full`），宽度随宽高比自然伸缩——同比例的图无论 PNG/WebP/JPEG 还是 GIF、无论 `low` 还是 `max`，显示高度完全一致（不再由 512px 缩略图像素偶然决定宽度）；GIF 自动循环播放并带轻量 `GIF` 角标（>8 MiB 时按需点击播放，外框同规则）；
+  - **2–4 张成功**：改为 `flex flex-wrap items-start gap-2` 紧凑换行画廊，每格按真实宽高比贴合收紧（`width = min(containerWidth, ratio * 18rem)`，**统一限高 `18rem` = 288px**，保持原多图高度不缩水且消除左右两侧暗色留黑）；骨架屏与成品共用同一套外框限高规则（骨架 `aspectRatio` 同时受 `max-h` 约束），上游实际尺寸变化不会导致完成瞬间大幅跳动；点击任意一张进入同一 `ImagePreviewDialog` 支持左右翻页对比；
   - **部分失败**：成功格正常出图，失败格原地展示简洁错误提示（不含原始栈或凭据）；
   - **原生交互闭环**（复用 `ImagePreviewDialog` / `ImagePreviewActions`）：
     - 悬停操作条 & 灯箱操作：放大预览、复制图片、另存为 / 保存到项目、**「基于此图编辑 / 引用」**（复用 `captureImageComposerTarget` 将图片直接附入当前输入框，或引用该图进行下一轮 `/images/edits` 改图）；
@@ -286,3 +286,18 @@ Status: done
 - **裁决**：在 `ConversationTurnWorkSegment` 投影阶段把生图工具行从 `assistantHistoryRows` 移到 `assistantFollowingRows`（外置在最终回复正文下方、折叠区之外），使图片不随「已工作」折叠而消失；`thread` 顺序与历史消息正文完全不变，仅改变 UI 分组归属。
 - **手动收起**：内联画廊自己提供「收起图片 / 展开图片」按钮（状态按 `toolId` 局部记忆），默认展开，用户可手动把大图收成一行状态头；折叠区内展开「已工作」时仍可通过工具行原始 UI 查看，不重复渲染第二份画廊。
 - **只读分享对齐**：`ConversationShareReadonlyTimeline` 同样把生图行移到折叠区外；无服务上下文时以只读图片资源 URL 或精简状态卡展示，绝不为分享页引入 `IImageGenerationService`。
+
+### 2.10 Codex 对齐增强、多参考图、三层呈现与日志脱敏（2026-12-30 v4.2.1 修订）
+
+- **画质防覆写**：工具入参新增可选 `override_quality?: boolean`（默认 `false`）。当用户在设置页配置 `defaultQuality !== "auto"` 且 `override_quality !== true` 时，服务层强制沿用 `config.defaultQuality`，防止模型惯性传入 `"high"` 覆盖用户的 `"max"` / `"xhigh"` 设置。
+- **提示词与行为契约（对齐 `openai/codex`）**：静态前缀与工具描述强调最小改写（不擅自注入「低饱和 / 色彩偏淡 / 雾蓝 / 朦胧 / 柔和胶片 / 35mm胶片颗粒」等未要求风格词）、写实用 `photorealistic` + 具体材质词、改图写明 `change only X; keep Y unchanged`、直接生图不重复确认、禁止用 Python 编辑图片、编辑前先检视未看过的本地图、复制不删原图、GIF 改图先抽帧拼精灵图再重生成。
+- **透明背景与多参考图**：
+  - `transparent_background?: boolean`：仅在 `true` 且输出格式不为 `jpeg` 时向 `images-api` 透传 `background: "transparent"`（默认不传零影响）。
+  - `reference_images?: string[]`（最多 5 张，兼容旧 `reference_image`）：`/images/edits` 1 张用表单字段 `image`，2–5 张用 `image[]`；`chat-completions` 依次附加多张 `image_url` block；`images-api` + `gif` 叠加任意参考图仍在发请求前 fail-fast。
+- **三层呈现投影（纯 UI 投影，不改历史 `tool_result`、不击穿缓存）**：在 `conversationTurnWorkSegments.ts` 中对同一工作段的终态 `GenerateImage` 行按以下漏斗裁决是否外置到正文下方：
+  1. 若最终可见助手正文包含 `::image{"id":"img_xxx"}` 指令，仅外置包含被引用 ID 的 `GenerateImage` 行；
+  2. 否则跳过全部请求均为 `purpose === "asset"` 的行，以及全部成功图片 ID 均被同段后续 `GenerateImage` 作为参考图（`reference_image` / `reference_images`）取代的中间草稿行；
+  3. 否则保留其余终态 `"preview"` 生图行常驻正文下方。
+- **安全与 UI 细节**：
+  - 设置页去除内层重复 `<h2>图片生成</h2>`；
+  - `settingService.ts` 写配置日志前对 `voiceInputApiKey`、`imageGeneration.apiKey` 及 `httpProxy` URL 凭据脱敏（不改动 `claude-mem` 记忆脱敏配置）。

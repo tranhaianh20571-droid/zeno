@@ -190,6 +190,8 @@ const REQUIRED_ASAR_RUNTIME_MODULES = [
   // 已在线上触发安装包启动即报 Cannot find module 'ms'（Require stack: debug/src/common.js），
   // 自动更新链路直接崩。ms 是叶子包，显式注入即可让 debug 在 app.asar 内稳定解析。
   "ms",
+  // Windows 全遮挡检测按需加载 koffi（原生 .node addon，非目标平台二进制由 desktop-native-package-policy 裁剪）。
+  "koffi",
 ];
 // pacman 依赖必须使用 Arch 官方仓库中的包名。electron-builder 的历史默认集合包含
 // 已移除的 libappindicator-gtk3/http-parser，且缺少 Electron 实际需要的运行库；显式
@@ -770,6 +772,8 @@ export default {
   ],
   asarUnpack: [
     "node_modules/@napi-rs/keyring-*/**/*.node",
+    // koffi 原生 addon 必须 unpack 才能被 Win32 主进程 dlopen；非目标平台目录已在 files 规则裁剪。
+    `node_modules/koffi/build/koffi/${targetPlatform.os}_${targetPlatform.arch}/**`,
     // node-pty 的 target prebuild 还包含 spawn-helper / winpty-agent.exe 等辅助可执行文件，
     // 整个目标目录必须 unpack；其他平台目录已由 files 规则裁剪。
     `node_modules/node-pty/prebuilds/${targetPlatform.key}/**`,

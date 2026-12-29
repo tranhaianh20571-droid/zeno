@@ -96,11 +96,14 @@ describe("brush geometry (perfect-freehand)", () => {
     expect(Math.max(...ys)).toBeCloseTo(66, 5);
   });
 
-  it("uses constant-width pressure-free options for the highlighter", () => {
-    const pen = strokeOptionsFor({ size: 8 });
-    const highlighter = strokeOptionsFor({ size: 28, highlighter: true });
-    expect(pen.thinning).toBe(0.55);
-    expect(pen.simulatePressure).toBe(true);
+  it("uses constant-width pressure-free options without real pen pressure and for highlighters", () => {
+    const mousePen = strokeOptionsFor({ size: 8 });
+    const stylusPen = strokeOptionsFor({ size: 8 }, true);
+    const highlighter = strokeOptionsFor({ size: 28, highlighter: true }, true);
+    expect(mousePen.thinning).toBe(0);
+    expect(mousePen.simulatePressure).toBe(false);
+    expect(stylusPen.thinning).toBe(0.55);
+    expect(stylusPen.simulatePressure).toBe(false);
     expect(highlighter.thinning).toBe(0);
     expect(highlighter.simulatePressure).toBe(false);
     expect(highlighter.size).toBe(28);

@@ -2141,6 +2141,7 @@ export const zcodeUsageStatsParamsSchema = z
     timeZone: z.string().optional(),
     since: z.number().int().nonnegative().optional(),
     until: z.number().int().nonnegative().optional(),
+    cacheBucketMs: z.number().int().min(60_000).max(7 * 86_400_000).optional(),
   })
   .strict()
   .refine(

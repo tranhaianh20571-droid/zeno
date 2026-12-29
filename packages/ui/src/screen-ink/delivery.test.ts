@@ -154,6 +154,8 @@ describe("deliverScreenInkToCurrentChat 纯发送控制器", () => {
   it("buildStagedScreenInkText、mergeComposerTextWithScreenInkSegment 与多图暂存发送", async () => {
     expect(isMainWindowInBackgroundState({ visible: true, minimized: false, focused: true })).toBe(false);
     expect(isMainWindowInBackgroundState({ visible: true, minimized: false, focused: false })).toBe(true);
+    expect(isMainWindowInBackgroundState({ visible: true, minimized: false, focused: false, fullyOccluded: false })).toBe(false);
+    expect(isMainWindowInBackgroundState({ visible: true, minimized: false, focused: false, fullyOccluded: true })).toBe(true);
     expect(isMainWindowInBackgroundState({ visible: true, minimized: true, focused: true })).toBe(true);
     expect(isMainWindowInBackgroundState({ visible: false, minimized: false, focused: false })).toBe(true);
 

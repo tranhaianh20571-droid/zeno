@@ -1130,6 +1130,9 @@ importers:
       electron-updater:
         specifier: 6.8.10
         version: 6.8.10
+      koffi:
+        specifier: 2.15.6
+        version: 2.15.6
       module-details-from-path:
         specifier: ^1.0.4
         version: 1.0.4
@@ -19744,7 +19747,7 @@ snapshots:
       dot-prop: 10.2.0
       env-paths: 3.0.0
       json-schema-typed: 8.0.2
-      semver: 7.7.4
+      semver: 7.8.6
       uint8array-extras: 1.5.0
 
   confbox@0.1.8: {}
@@ -24985,8 +24988,7 @@ snapshots:
 
   semver@7.7.4: {}
 
-  semver@7.8.6:
-    optional: true
+  semver@7.8.6: {}
 
   send@1.2.1:
     dependencies:

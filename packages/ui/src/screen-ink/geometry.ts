@@ -17,9 +17,12 @@ export interface StrokeStyle {
 
 export const DEFAULT_ERASER_RADIUS = 12;
 
-/** 画笔/荧光笔的 perfect-freehand 参数。 */
-export function strokeOptionsFor(style: StrokeStyle): StrokeOptions {
-  if (style.highlighter) {
+/** 画笔/荧光笔的 perfect-freehand 参数：仅在真实压感笔输入时启用 thinning，鼠标与橡皮擦重采样段保持等宽，防止越画/越擦越粗。 */
+export function strokeOptionsFor(
+  style: StrokeStyle,
+  hasRealPressure = false,
+): StrokeOptions {
+  if (style.highlighter || !hasRealPressure) {
     return {
       size: style.size,
       thinning: 0,
@@ -36,7 +39,7 @@ export function strokeOptionsFor(style: StrokeStyle): StrokeOptions {
     thinning: 0.55,
     smoothing: 0.5,
     streamline: 0.5,
-    simulatePressure: true,
+    simulatePressure: false,
     last: true,
     start: { cap: true, taper: 0 },
     end: { cap: true, taper: 0 },
@@ -85,7 +88,8 @@ export function strokeOutline(
 export function strokeOutlineForStroke(
   stroke: Pick<InkStroke, "points" | "size" | "highlighter">,
 ): Point[] {
-  return strokeOutline(stroke.points, strokeOptionsFor(stroke));
+  const hasRealPressure = stroke.points.some((point) => point.pressure !== undefined);
+  return strokeOutline(stroke.points, strokeOptionsFor(stroke, hasRealPressure));
 }
 
 /** 轮廓多边形 → SVG path（二次贝塞尔平滑闭合，可用于 SVG 与 Canvas Path2D）。 */

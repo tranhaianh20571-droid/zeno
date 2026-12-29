@@ -312,6 +312,7 @@ export interface ZCodeAgentAppUsageParams {
   timeZone?: string;
   since?: number;
   until?: number;
+  cacheBucketMs?: number;
 }
 
 export interface ZCodeAgentTaskTokenUsageParams extends ZCodeAgentSessionTarget {}

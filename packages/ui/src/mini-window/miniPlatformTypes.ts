@@ -52,6 +52,7 @@ export interface MiniWindowIpcBridge {
   reportDisplayedSession?(input: {
     surface: "main" | "mini";
     target: ScreenInkTargetSession | null;
+    mainChatOccludedByFullView?: boolean;
   }): void;
   getMiniWindowInitialTarget?(): Promise<ScreenInkTargetSession | null>;
   /** 打开外链（系统浏览器）。 */
@@ -89,6 +90,7 @@ export interface MiniWindowPlatformExtension {
   reportDisplayedSession?(input: {
     surface: "main" | "mini";
     target: ScreenInkTargetSession | null;
+    mainChatOccludedByFullView?: boolean;
   }): void;
   getMiniWindowInitialTarget?(): Promise<ScreenInkTargetSession | null>;
 }

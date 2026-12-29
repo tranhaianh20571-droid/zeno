@@ -1,5 +1,6 @@
 import type { AppUsageQueryResult } from "@zcode/contracts";
 import type {
+  AppUsageCacheTrendBucket,
   AppUsageHeatmap,
   AppUsageHeatmapCell,
   AppUsageHeatmapWeek,
@@ -16,6 +17,7 @@ export interface BuildAppUsageOptions {
   generatedAt: number;
   since: number;
   until: number;
+  cacheBucketMs?: number;
   resolveProviderName?: (providerId: string) => string | undefined;
 }
 
@@ -286,6 +288,62 @@ export function buildAppUsageSnapshot(
     avgDurationMs: t.avgDurationMs,
   }));
 
+  let cacheTrendBuckets: AppUsageCacheTrendBucket[] | undefined;
+  if (opts.cacheBucketMs && opts.cacheBucketMs >= 60_000) {
+    const bucketMs = opts.cacheBucketMs;
+    interface CacheModelAgg {
+      providerId: string | null;
+      providerName: string | null;
+      modelId: string | null;
+      inputTokens: number;
+      cacheReadTokens: number;
+      cacheCreationTokens: number;
+      requestCount: number;
+    }
+    const bucketMap = new Map<number, Map<string, CacheModelAgg>>();
+    for (const row of result.cacheBucketModels ?? []) {
+      const providerId = row.providerId ?? null;
+      const modelId = row.modelId ?? null;
+      const key = providerModelKey(providerId, modelId);
+      const inner = bucketMap.get(row.bucketIndex) ?? new Map<string, CacheModelAgg>();
+      const existing = inner.get(key) ?? {
+        providerId,
+        providerName: resolveProviderName(providerId, opts.resolveProviderName),
+        modelId,
+        inputTokens: 0,
+        cacheReadTokens: 0,
+        cacheCreationTokens: 0,
+        requestCount: 0,
+      };
+      existing.inputTokens += row.inputTokens ?? 0;
+      existing.cacheReadTokens += row.cacheReadTokens ?? 0;
+      existing.cacheCreationTokens += row.cacheCreationTokens ?? 0;
+      existing.requestCount += row.requestCount ?? 0;
+      inner.set(key, existing);
+      bucketMap.set(row.bucketIndex, inner);
+    }
+    cacheTrendBuckets = [...bucketMap.entries()]
+      .sort(([a], [b]) => a - b)
+      .map(([bucketIndex, inner]) => ({
+        bucketStart: bucketIndex * bucketMs - opts.tzOffsetMs,
+        bucketMs,
+        models: [...inner.values()].map((entry) => ({
+          providerId: entry.providerId,
+          providerName: entry.providerName,
+          modelId: entry.modelId,
+          inputTokens: entry.inputTokens,
+          cacheReadTokens: entry.cacheReadTokens,
+          cacheCreationTokens: entry.cacheCreationTokens,
+          requestCount: entry.requestCount,
+          cacheHitRate: computeCacheHitRate(
+            entry.inputTokens,
+            entry.cacheCreationTokens,
+            entry.cacheReadTokens,
+          ),
+        })),
+      }));
+  }
+
   return {
     range: opts.range,
     ...(opts.range !== "all" ? { startTime: opts.since, endTime: opts.until } : {}),
@@ -316,6 +374,7 @@ export function buildAppUsageSnapshot(
     },
     heatmap,
     dailyModelUsage,
+    ...(cacheTrendBuckets !== undefined ? { cacheTrendBuckets } : {}),
     models,
     tools,
   };

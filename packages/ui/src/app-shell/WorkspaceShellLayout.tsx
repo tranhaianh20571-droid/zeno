@@ -1988,18 +1988,28 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
     : null;
   const activeSelectionSideChatSessionId = activeSelectionSideChatTab?.childSessionId ?? null;
   const lastDisplayedInkIdentityRef = useRef<string | null>(null);
-  // 所见即所得：仅在可见工作区/会话/辅助会话页签切换时上报主窗目标（独立于小浮屏），
-  // 避免同页内标题变化或无关重渲染覆盖用户刚点击的主窗或辅助会话面板。
+  const lastReportedSideChatIdRef = useRef<string | null>(null);
+  const activeFullViewSurface = activeFullView?.surface ?? null;
+  // 所见即所得：
+  // 1) 侧边栏全视图且非对话页遮住主聊天时，上报 mainChatOccludedByFullView=true 触发小浮屏；
+  // 2) 侧边栏全视图或刚切换到辅助会话页签时默认指向辅助会话；
+  // 3) 半开态下主会话与辅助会话同时可见，通过 pointerDown/focus 维持用户最近交互的活跃面。
   useEffect(() => {
     if (!isWorkspaceVisible) {
       lastDisplayedInkIdentityRef.current = null;
+      lastReportedSideChatIdRef.current = null;
       return;
     }
     const isSideTabVisible =
       isSidePaneVisible && Boolean(activeSelectionSideChatTab?.childSessionId);
-    const identity = `${workspaceAbsPath}|${workspaceIdentity ?? ""}|${activeTaskId ?? ""}|${isSideTabVisible ? (activeSelectionSideChatTab?.childSessionId ?? "") : ""}`;
+    const sideChatId = isSideTabVisible ? (activeSelectionSideChatTab?.childSessionId ?? null) : null;
+    const mainChatOccludedByFullView =
+      isFullView && activeFullViewSurface !== "conversation" && !isSideTabVisible;
+    const identity = `${workspaceAbsPath}|${workspaceIdentity ?? ""}|${activeTaskId ?? ""}|${sideChatId ?? ""}|${mainChatOccludedByFullView ? "occ" : "vis"}`;
     if (lastDisplayedInkIdentityRef.current === identity) return;
+    const sideTabChanged = sideChatId !== lastReportedSideChatIdRef.current;
     lastDisplayedInkIdentityRef.current = identity;
+    lastReportedSideChatIdRef.current = sideChatId;
     const sideTarget =
       isSideTabVisible && activeSelectionSideChatTab
         ? {
@@ -2021,13 +2031,22 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
       ...(workspaceIdentity ? { workspaceIdentity } : {}),
       ...(activeTaskTitle?.trim() ? { title: activeTaskTitle.trim() } : {}),
     };
-    const next = sideTarget ?? mainTarget;
+    const next =
+      sideTarget && (isFullView || sideTabChanged)
+        ? sideTarget
+        : mainTarget;
     setDisplayedMainScreenInkTarget(next);
-    platform?.reportDisplayedSession?.({ surface: "main", target: next });
+    platform?.reportDisplayedSession?.({
+      surface: "main",
+      target: next,
+      mainChatOccludedByFullView,
+    });
   }, [
+    activeFullViewSurface,
     activeSelectionSideChatTab,
     activeTaskId,
     activeTaskTitle,
+    isFullView,
     isSidePaneVisible,
     isWorkspaceVisible,
     platform,
@@ -2929,6 +2948,24 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
                                     platform?.reportDisplayedSession?.({
                                       surface: "main",
                                       target: mainTarget,
+                                      mainChatOccludedByFullView: false,
+                                    });
+                                  }}
+                                  onFocusCapture={() => {
+                                    if (!isWorkspaceVisible) return;
+                                    const mainTarget = {
+                                      sessionId: activeTaskId ?? null,
+                                      workspacePath: workspaceAbsPath,
+                                      ...(workspaceIdentity ? { workspaceIdentity } : {}),
+                                      ...(activeTaskTitle?.trim()
+                                        ? { title: activeTaskTitle.trim() }
+                                        : {}),
+                                    };
+                                    setDisplayedMainScreenInkTarget(mainTarget);
+                                    platform?.reportDisplayedSession?.({
+                                      surface: "main",
+                                      target: mainTarget,
+                                      mainChatOccludedByFullView: false,
                                     });
                                   }}
                                 >

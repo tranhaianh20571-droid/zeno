@@ -34,6 +34,7 @@ import {
   IMAGE_GENERATION_DEFAULT_MODEL,
   normalizeImageGenerationModels,
   resolveImageGenerationDefaultModels,
+  resolveImageRequestReferences,
   type ImageGenerationRequestItem,
   type ImageGenerationSettings,
   type ImageInspectParams,
@@ -410,17 +411,18 @@ export function createImageGenerationService(
       for (let index = 0; index < params.requests.length; index += 1) {
         const item = params.requests[index]!;
         const effective = resolveEffectiveImageRequestOptions(config, item);
+        const refSources = resolveImageRequestReferences(item);
         if (
           config.protocolMode === "images-api" &&
           effective.outputFormat === "gif" &&
-          item.referenceImage
+          refSources.length > 0
         ) {
           // 路由前置保护：GPT-Image-2.6 /images/edits 不支持 GIF，发请求前 fail-fast。
           results[index] = buildFailedItem(
             item,
             item.outputFormat
               ? "GIF animation generation with a reference image is not supported on the Images API (/images/edits does not support output_format=gif). Generate a text-only GIF or use a static format for image editing."
-              : "Your default output format is GIF, which does not support reference images on the Images API. Pass output_format explicitly as png/webp/jpeg for image edits, or omit reference_image for text-only GIF.",
+              : "Your default output format is GIF, which does not support reference images on the Images API. Pass output_format explicitly as png/webp/jpeg for image edits, or omit reference_image/reference_images for text-only GIF.",
             IMAGE_GENERATION_ERROR_CODES.gifWithReferenceUnsupported,
             index,
           );
@@ -436,9 +438,13 @@ export function createImageGenerationService(
           try {
             const effective = resolveEffectiveImageRequestOptions(config, item);
             // 参考图在发请求前只解析一次；换模型重试不重复读盘/解码。
-            const referenceImage = item.referenceImage
-              ? await resolveReferenceImage(item.referenceImage, params.workspacePath)
-              : undefined;
+            const refSources = resolveImageRequestReferences(item);
+            const referenceImages =
+              refSources.length > 0
+                ? await Promise.all(
+                    refSources.map((ref) => resolveReferenceImage(ref, params.workspacePath)),
+                  )
+                : [];
             const attempt = await runWithImageModelFallback({
               models: config.defaultModels,
               ...(callOptions?.signal ? { signal: callOptions.signal } : {}),
@@ -447,7 +453,7 @@ export function createImageGenerationService(
                   config,
                   item,
                   model,
-                  ...(referenceImage ? { referenceImage } : {}),
+                  ...(referenceImages.length > 0 ? { referenceImages } : {}),
                   fetchImpl,
                   ...(callOptions?.signal ? { signal: callOptions.signal } : {}),
                   ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),

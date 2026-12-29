@@ -41,8 +41,8 @@ import {
 
 export { isImageGenerationToolName };
 
-/** 单图最大显示高度（28rem = 448px）：宽度按真实宽高比自然伸缩并受对话栏宽度约束。 */
-const SINGLE_IMAGE_MAX_HEIGHT_REM = 28;
+/** 单图最大显示高度（15rem = 240px）：宽度按真实宽高比自然伸缩并受对话栏宽度约束。 */
+const SINGLE_IMAGE_MAX_HEIGHT_REM = 15;
 /** 多图网格单格最大高度（18rem = 288px），避免竖图在半栏里撑出大块高度。 */
 const MULTI_IMAGE_MAX_HEIGHT_REM = 18;
 
@@ -55,22 +55,34 @@ export function InspectGeneratedImageToolCallBlock(context: ToolCallBlockRenderC
 }
 
 /**
- * 单图外框样式：宽度 = min(容器宽, 宽高比 × 最大高度)，高度 = 宽度 / 宽高比。
- * 这样方图、横图、竖图宽度随比例自然不同（保留自然观感），但同一比例的图无论静态图（512px 缩略图）
- * 还是 GIF 原图、无论质量档位如何，显示高度都一致，不再受缩略图原始像素偶然影响。
+ * 单图/多图外框样式：宽度 = min(容器宽, 宽高比 × 最大高度)，高度 = 宽度 / 宽高比。
+ * - 单图最大高度 15rem（240px）；
+ * - 多图最大高度保持 18rem（288px）不缩水，配合 flex-wrap 按真实比例贴合收紧，消除两侧暗边留黑。
  */
+function imageFrameStyle(
+  source: {
+    aspectRatio?: string | null;
+    size?: string | null;
+    width?: number | null;
+    height?: number | null;
+  },
+  maxHeightRem: number,
+): React.CSSProperties {
+  const ratio = computeAspectRatioNumber(source);
+  return {
+    aspectRatio: computeAspectRatioCss(source),
+    width: `min(100%, ${(ratio * maxHeightRem).toFixed(2)}rem)`,
+    maxHeight: `${maxHeightRem}rem`,
+  };
+}
+
 function singleFrameStyle(source: {
   aspectRatio?: string | null;
   size?: string | null;
   width?: number | null;
   height?: number | null;
 }): React.CSSProperties {
-  const ratio = computeAspectRatioNumber(source);
-  return {
-    aspectRatio: computeAspectRatioCss(source),
-    maxWidth: `${(ratio * SINGLE_IMAGE_MAX_HEIGHT_REM).toFixed(2)}rem`,
-    maxHeight: `${SINGLE_IMAGE_MAX_HEIGHT_REM}rem`,
-  };
+  return imageFrameStyle(source, SINGLE_IMAGE_MAX_HEIGHT_REM);
 }
 
 function isNotConfigured(display: ImageGalleryDisplay | null, context: ToolCallBlockRenderContext): boolean {
@@ -105,7 +117,6 @@ function GalleryImageCard({
   const [showPrompt, setShowPrompt] = useState(false);
   const imgRef = useRef<HTMLImageElement | null>(null);
   const buttonRef = useRef<HTMLButtonElement | null>(null);
-  const aspect = computeAspectRatioCss(item);
 
   useEffect(() => {
     if (!imageId) {
@@ -261,11 +272,11 @@ function GalleryImageCard({
 
   return (
     <div
-      className={`group relative w-full overflow-hidden rounded-xl border border-border bg-surface ${single ? "" : "flex items-center justify-center"}`}
+      className="group relative overflow-hidden rounded-xl border border-border bg-surface"
       style={
         single
           ? singleFrameStyle(item)
-          : { aspectRatio: aspect, maxHeight: `${MULTI_IMAGE_MAX_HEIGHT_REM}rem` }
+          : imageFrameStyle(item, MULTI_IMAGE_MAX_HEIGHT_REM)
       }
     >
       {src && loadGif ? (
@@ -273,11 +284,7 @@ function GalleryImageCard({
           ref={imgRef}
           src={src}
           alt={item.label || item.prompt || imageId || ""}
-          className={
-            single
-              ? "block h-full w-full object-contain"
-              : "max-h-full max-w-full object-contain"
-          }
+          className="block h-full w-full object-contain"
         />
       ) : (
         <div className="flex h-full w-full flex-col items-center justify-center gap-2 bg-surface text-ui-sm text-foreground-subtle">
@@ -551,8 +558,8 @@ function InlineImageGallery({
         <div
           className={
             !running && slotCount === 1
-              ? "grid grid-cols-1 gap-2"
-              : "grid grid-cols-1 gap-2 sm:grid-cols-2"
+              ? "flex flex-col items-start gap-2"
+              : "flex flex-wrap items-start gap-2"
           }
         >
           {Array.from({ length: slotCount }, (_, index) => {
@@ -569,14 +576,11 @@ function InlineImageGallery({
               return (
                 <div
                   key={`skeleton-${index}`}
-                  className="relative flex w-full flex-col items-center justify-center gap-2 overflow-hidden rounded-xl border border-border bg-surface"
+                  className="relative flex flex-col items-center justify-center gap-2 overflow-hidden rounded-xl border border-border bg-surface"
                   style={
                     slotCount === 1
                       ? singleFrameStyle(skeletonSource)
-                      : {
-                          aspectRatio: computeAspectRatioCss(skeletonSource),
-                          maxHeight: `${MULTI_IMAGE_MAX_HEIGHT_REM}rem`,
-                        }
+                      : imageFrameStyle(skeletonSource, MULTI_IMAGE_MAX_HEIGHT_REM)
                   }
                 >
                   <div className="absolute inset-0 animate-pulse bg-surface-hover" />

@@ -505,12 +505,24 @@ export function normalizeScreenInkTargetSession(raw: unknown): ScreenInkTargetSe
 export function createScreenInkDisplayedTargetTracker() {
   let lastDisplayedMainTarget: ScreenInkTargetSession | null = null;
   let lastDisplayedMiniTarget: ScreenInkTargetSession | null = null;
+  let mainChatOccludedByFullView = false;
   return {
-    report: (surface: "main" | "mini", rawTarget: unknown) => {
+    report: (
+      surface: "main" | "mini",
+      rawTarget: unknown,
+      options?: { mainChatOccludedByFullView?: boolean },
+    ) => {
       const next = normalizeScreenInkTargetSession(rawTarget);
-      if (surface === "main") lastDisplayedMainTarget = next;
-      else lastDisplayedMiniTarget = next;
+      if (surface === "main") {
+        lastDisplayedMainTarget = next;
+        if (typeof options?.mainChatOccludedByFullView === "boolean") {
+          mainChatOccludedByFullView = options.mainChatOccludedByFullView;
+        }
+      } else {
+        lastDisplayedMiniTarget = next;
+      }
     },
+    isMainChatOccludedByFullView: () => mainChatOccludedByFullView,
     getMainTarget: () => lastDisplayedMainTarget,
     resolveDefault: (isBackground: boolean): ScreenInkTargetSession | null =>
       isBackground ? (lastDisplayedMiniTarget ?? lastDisplayedMainTarget) : lastDisplayedMainTarget,
@@ -582,9 +594,19 @@ export function registerScreenInkDraftAndTargetIpc(
 
   ipcMain.on(PlatformChannels.ReportDisplayedSession, (event, raw: unknown) => {
     if (!input.isAuthorizedDraftSender(event) || !raw || typeof raw !== "object") return;
-    const payload = raw as { surface?: unknown; target?: unknown };
+    const payload = raw as {
+      surface?: unknown;
+      target?: unknown;
+      mainChatOccludedByFullView?: unknown;
+    };
     if (payload.surface !== "main" && payload.surface !== "mini") return;
-    input.displayedTargets.report(payload.surface, payload.target);
+    input.displayedTargets.report(
+      payload.surface,
+      payload.target,
+      typeof payload.mainChatOccludedByFullView === "boolean"
+        ? { mainChatOccludedByFullView: payload.mainChatOccludedByFullView }
+        : undefined,
+    );
   });
 
   ipcMain.handle(PlatformChannels.GetMiniWindowInitialTarget, (event) => {

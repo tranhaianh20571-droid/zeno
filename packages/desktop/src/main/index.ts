@@ -256,6 +256,7 @@ import {
   setRevealMiniWindowForBackgroundReplyHandler,
   type ScreenInkOverlayController,
 } from "./screenInkOverlay.js";
+import { isWindowsWindowFullyOccluded } from "./windows-occlusion/index.js";
 import {
   createMiniWindowAttachToHost,
   createSettingServiceMiniWindowPersistence,
@@ -3129,20 +3130,35 @@ const screenInkOverlayController = createScreenInkOverlayController({
   getMainWindowBackgroundState: () => {
     const win = resolveMiniWindowTargetMainWindow();
     if (!win || win.isDestroyed()) return null;
+    const visible = win.isVisible();
+    const minimized = win.isMinimized();
+    const anyMainFocused = getMainApplicationWindows().some(
+      (candidate) => !candidate.isDestroyed() && candidate.isFocused(),
+    );
+    const focused = win.isFocused() || anyMainFocused;
+    // 部分遮挡仍算前台不弹小浮窗：仅在可见未最小化且失焦时执行 Win32 Z-order 全遮挡检测。
+    let fullyOccluded: boolean | undefined;
+    if (visible && !minimized && !focused) {
+      const ignoreHandles: Array<Buffer | undefined> = [];
+      if (miniWindowBrowserWindow && !miniWindowBrowserWindow.isDestroyed()) {
+        ignoreHandles.push(miniWindowBrowserWindow.getNativeWindowHandle?.());
+      }
+      fullyOccluded = isWindowsWindowFullyOccluded(win, { ignoreHandles });
+    }
     return {
-      visible: win.isVisible(),
-      minimized: win.isMinimized(),
-      focused: win.isFocused(),
+      visible,
+      minimized,
+      focused,
+      ...(typeof fullyOccluded === "boolean" ? { fullyOccluded } : {}),
     };
   },
   onOpenInBackground: () => {
     miniWindowControllerRef?.revealForBackgroundScreenInk();
   },
   onVisibilityChanged: (visible) => {
-    // 小浮窗与单屏画笔联动：一起进入，一起退出。
-    if (visible) {
-      miniWindowControllerRef?.revealForBackgroundScreenInk();
-    } else {
+    // 小浮窗仅在后台触发画笔（onOpenInBackground）时唤出；前台 Zeno 内打开画笔不再强弹小浮窗。
+    // 关闭画笔时统一收起小浮窗并复位临时置顶层级。
+    if (!visible) {
       miniWindowControllerRef?.setElevatedForScreenInk(false);
       miniWindowControllerRef?.hide();
     }

@@ -1,5 +1,6 @@
 import {
   formatImageGenerationModelText,
+  IMAGE_GENERATION_MAX_REFERENCE_IMAGES,
   IMAGE_GENERATION_MAX_REQUESTS,
   type ImageGenerateResult,
   type ImageGenerationRequestItem,
@@ -23,8 +24,12 @@ const IMAGE_GEN_ITEM_KEYS = [
   "frame_count",
   "frame_duration_ms",
   "quality",
+  "override_quality",
+  "transparent_background",
+  "purpose",
   "complexity",
   "reference_image",
+  "reference_images",
   "save_to",
 ] as const;
 
@@ -75,6 +80,22 @@ function mapGenerateRequestItem(raw: unknown): ImageGenerationRequestItem | stri
   } else if (quality) {
     return `Invalid quality: ${quality}`;
   }
+  if (typeof record.override_quality === "boolean") {
+    item.overrideQuality = record.override_quality;
+  } else if (record.override_quality !== undefined) {
+    return "override_quality must be a boolean.";
+  }
+  if (typeof record.transparent_background === "boolean") {
+    item.transparentBackground = record.transparent_background;
+  } else if (record.transparent_background !== undefined) {
+    return "transparent_background must be a boolean.";
+  }
+  const purpose = readTrimmedString(record.purpose);
+  if (purpose === "preview" || purpose === "asset") {
+    item.purpose = purpose;
+  } else if (purpose) {
+    return `Invalid purpose: ${purpose}`;
+  }
   const complexity = readTrimmedString(record.complexity);
   if (complexity === "low" || complexity === "medium" || complexity === "high") {
     item.complexity = complexity;
@@ -83,6 +104,18 @@ function mapGenerateRequestItem(raw: unknown): ImageGenerationRequestItem | stri
   }
   const referenceImage = readTrimmedString(record.reference_image);
   if (referenceImage) item.referenceImage = referenceImage;
+  if (record.reference_images !== undefined) {
+    if (!Array.isArray(record.reference_images)) {
+      return "reference_images must be an array of strings.";
+    }
+    const refs = record.reference_images
+      .map((entry) => readTrimmedString(entry))
+      .filter((entry): entry is string => Boolean(entry));
+    if (refs.length < 1 || refs.length > IMAGE_GENERATION_MAX_REFERENCE_IMAGES) {
+      return `reference_images must contain 1-${IMAGE_GENERATION_MAX_REFERENCE_IMAGES} items.`;
+    }
+    item.referenceImages = refs;
+  }
   const saveTo = readTrimmedString(record.save_to);
   if (saveTo) item.saveTo = saveTo;
   return item;
@@ -95,13 +128,16 @@ function mapGenerateRequestItem(raw: unknown): ImageGenerationRequestItem | stri
 export function buildZcodeHostGenerateImageTool(context: ZcodeHostRuntimeContext): ToolDefinition {
   return {
     description: [
-      "Generate images (photos, illustrations, posters, covers, logo concepts, or animated GIFs) with the configured OpenAI-compatible image model; results are shown inline to the user.",
+      "Generate images (photos, illustrations, posters, covers, logo concepts, or animated GIFs) directly without unnecessary reconfirmation; results are shown inline to the user.",
       "",
-      "- Pass 1-4 items in `requests[]` to generate concurrently; each item may use its own prompt, size, quality, format, and reference_image.",
-      "- Omitting output_format uses the user's configured default format (which may be gif); pass png/webp/jpeg explicitly when using reference_image edits.",
-      "- GIF: set output_format=\"gif\" with frame_count (2-16) and frame_duration_ms (20-2000); do not combine GIF with reference_image on the Images API.",
+      "- Pass 1-4 items in `requests[]` to generate concurrently; each item may use its own prompt, size, format, purpose, transparent_background, and reference_image/reference_images.",
+      "- Minimal prompt rewrite: preserve the user's words and add only self-contained context. Do NOT inject unrequested style/color grading (e.g. 低饱和, 色彩偏淡, 雾蓝, 朦胧, 柔和胶片, 35mm胶片颗粒, muted/hazy film look). Use `photorealistic` with concrete textures for realism, and `change only X; keep Y unchanged` for edits. Never use Python to edit images unless asked.",
+      "- Omit `quality` and `override_quality` unless the user explicitly asks for a quality tier in this message, so the user's Settings default (including xhigh/max) is never downgraded.",
+      '- Set `purpose: "asset"` for decorative/intermediate assets embedded in pages, slides, or docs (stays collapsed under "Worked for ..."); leave default `"preview"` for user-requested images. To showcase only selected IDs from many images, write `::image{"id":"img_xxx"}` in the final reply.',
+      "- Omitting output_format uses the user's configured default format (which may be gif); pass png/webp/jpeg explicitly when using reference edits.",
+      "- GIF: set output_format=\"gif\" with frame_count (2-16) and frame_duration_ms (20-2000); do not pass a GIF to `/images/edits` — extract frames into a grid spritesheet first when editing an existing GIF.",
+      "- Use reference_image or reference_images (up to 5 gallery ids like img_xxx or readable local paths); inspect unseen local images before editing. Copy rather than delete originals when placing elsewhere.",
       "- `size` is a requested hint only: upstream models/proxies may adjust actual pixel dimensions or aspect ratio, so report dimensions from tool results rather than promising exact pixels.",
-      "- Use reference_image (a gallery id like img_xxx or readable local image path) for image-to-image edits.",
       "- Images are saved to the managed gallery (not the workspace) and displayed inline; do not repeat Markdown image links in your reply.",
       "- If generation is not configured, tell the user to open Settings → Image Generation.",
     ].join("\n"),
@@ -124,18 +160,41 @@ export function buildZcodeHostGenerateImageTool(context: ZcodeHostRuntimeContext
                 description:
                   "png, webp, jpeg, or gif. Omit to use the user's default (may be gif); for reference_image pass a static format.",
               },
+              override_quality: {
+                type: "boolean",
+                description:
+                  "Set true ONLY when the user explicitly requests a quality tier in this message; otherwise omit to preserve Settings default.",
+              },
               prompt: { type: "string" },
+              purpose: {
+                enum: ["preview", "asset"],
+                type: "string",
+                description:
+                  "preview (default): shown inline below reply. asset: decorative/intermediate asset kept collapsed under Worked for ...",
+              },
               quality: {
                 enum: ["auto", "low", "medium", "high", "xhigh", "max"],
                 type: "string",
-                description: "xhigh/max supported only by select models (e.g. gpt-image-2.6-sunburst).",
+                description:
+                  "xhigh/max supported only by select models (e.g. gpt-image-2.6-sunburst). Ignored unless override_quality=true when default quality is non-auto.",
               },
               reference_image: { type: "string" },
+              reference_images: {
+                description: "Up to 5 reference image IDs (img_xxx) or readable local paths.",
+                items: { type: "string" },
+                maxItems: IMAGE_GENERATION_MAX_REFERENCE_IMAGES,
+                minItems: 1,
+                type: "array",
+              },
               save_to: { type: "string" },
               size: {
                 type: "string",
                 description:
                   "Requested size hint (auto or WIDTHxHEIGHT). Upstream may return different pixels; do not promise exact dimensions.",
+              },
+              transparent_background: {
+                type: "boolean",
+                description: "Request transparent background (png/webp/gif; ignored for jpeg).",
               },
             },
             required: ["prompt"],

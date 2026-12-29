@@ -90,6 +90,7 @@ export function createUsageStatsService(
         timeZone: request.timeZone,
         ...(request.since !== undefined ? { since: request.since } : {}),
         ...(request.until !== undefined ? { until: request.until } : {}),
+        ...(request.cacheBucketMs !== undefined ? { cacheBucketMs: request.cacheBucketMs } : {}),
       });
     },
     async getCodingPlanUsageSnapshot(

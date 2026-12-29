@@ -135,6 +135,15 @@ Supersedes: [miniskydive-desktop-agent-and-standalone-ink.md](./miniskydive-desk
   - 画笔在前台打开期间，临时对主窗关闭 `backgroundThrottling` 并在 `ScreenInkStagedDraftChanged` 广播后调用 `invalidate()`。
 - **独立快捷键设置页目录（2026-12-29 更新）**：
   - `设置 → 快捷键` 的「全局与画笔快捷键」区移除已废弃的「调色小浮窗快捷键（`B`/`Ctrl+B`）」，保留全局可改快捷键（小浮窗、单屏画笔、唤出桌面控制、显隐反馈横栏）并补齐画笔内置快捷键只读条目（其中 `Enter` 更新为「直接发送截图标注并切回鼠标态」）。
+- **Win32 全遮挡检测、侧边栏全视图路由与笔宽稳定性（2026-12-30 v4.2.1 更新）**：
+  - `onVisibilityChanged(true)` 不再无条件唤出小浮窗；仅在判定为后台打开画笔（`onOpenInBackground`）时才联动唤出。
+  - Windows 主进程通过 `koffi` 懒加载调用 `user32` / `dwmapi`（`EnumWindows`、`IsWindowVisible`、`IsIconic`、`GetWindowRect`、`GetWindowLongW`、`DwmGetWindowAttribute(DWMWA_CLOAKED=14)`），结合精确坐标压缩矩形覆盖检查判定主窗是否被其它可见窗口**完全遮挡**（跳过自身、画笔、小浮窗、cloaked 与透明穿透窗）：部分遮挡算前台不弹小浮窗；隐藏、最小化或完全遮挡算后台弹小浮窗。非 Windows 或 `koffi` 加载失败时优雅回退 `focused === false`。
+  - **侧边栏全视图与活跃面路由**：
+    - `reportDisplayedSession` 扩展可选 `mainChatOccludedByFullView?: boolean`；
+    - 侧边栏处于全视图且当前激活非辅助会话 tab（新标签页 / 文件 / 浏览器 / 终端 / 审查等）遮住主聊天时，视作后台状态（弹小浮窗，默认目标取 `lastDisplayedMiniTarget ?? lastDisplayedMainTarget`）；
+    - 侧边栏全视图展示辅助会话时，默认目标为该辅助会话（不弹小浮窗）；
+    - 侧边栏半开（主会话与辅助会话同时可见）时，以 `lastActiveSurface: "main" | "side"`（由用户 `pointerDown` / `focus` / 发送 / 页签切换更新）决定目标，关闭侧边栏或切离辅助会话时复位为 `"main"`。
+  - **笔迹宽度稳定性**：`strokeOptionsFor` 仅在点序列携带真实压感值时启用 `thinning`，鼠标与橡皮擦重采样段强制 `thinning: 0, simulatePressure: false`，消除慢画与擦除时笔画变粗膨胀。
 
 ```text
 Main: ScreenInkOverlayController

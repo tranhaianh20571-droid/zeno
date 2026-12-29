@@ -49,11 +49,15 @@ describe("Antigravity image generation bridge", () => {
       "frame_duration_ms",
       "label",
       "output_format",
+      "override_quality",
       "prompt",
+      "purpose",
       "quality",
       "reference_image",
+      "reference_images",
       "save_to",
       "size",
+      "transparent_background",
     ]);
   });
 

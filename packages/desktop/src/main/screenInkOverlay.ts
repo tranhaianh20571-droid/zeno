@@ -381,12 +381,16 @@ export function createScreenInkOverlayController(
     }
     const entrySource = opts.source ?? "alt-d";
     // 必须在 penWindow.show()/focus() 之前采样主窗状态，否则主窗会因画笔聚焦被误判为后台。
+    // 侧边栏全视图展示非会话标签遮住主聊天时，同样视为后台（联动小浮窗并取小浮窗/主窗默认目标）。
     const mainBgState = options.getMainWindowBackgroundState
       ? options.getMainWindowBackgroundState()
       : null;
-    const isBackground = options.getMainWindowBackgroundState
-      ? isMainWindowInBackgroundState(mainBgState)
-      : false;
+    const mainChatOccludedByFullView = displayedTargets.isMainChatOccludedByFullView();
+    const isBackground =
+      mainChatOccludedByFullView ||
+      (options.getMainWindowBackgroundState
+        ? isMainWindowInBackgroundState(mainBgState)
+        : false);
     lastOpenedInBackground = isBackground;
     let resolvedOriginWebContentsId = opts.originWebContentsId;
     if (!isBackground && resolvedOriginWebContentsId === undefined) {

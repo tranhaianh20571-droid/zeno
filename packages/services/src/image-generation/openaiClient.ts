@@ -139,24 +139,40 @@ export interface EffectiveImageRequestOptions {
   outputFormat: ImageGenerationOutputFormat;
   size: string | undefined;
   quality: ImageGenerationQuality | undefined;
+  transparentBackground: boolean;
   complexity: ImageGenerationComplexity | undefined;
   frameCount: number | undefined;
   frameDurationMs: number | undefined;
 }
 
-/** 计算实际透传参数：可选字段仅在明确提供/配置时附带；GIF 专属字段仅 gif 时附带。 */
+/** 计算实际透传参数：可选字段仅在明确提供/配置时附带；GIF 专属字段仅 gif 时附带。
+ *  画质防覆写：用户已配置非 auto 默认画质且模型未显式声明 overrideQuality=true 时，强制沿用默认画质。 */
 export function resolveEffectiveImageRequestOptions(
   config: ResolvedImageGenerationConfig,
   item: Pick<
     ImageGenerationRequestItem,
-    "outputFormat" | "size" | "quality" | "complexity" | "frameCount" | "frameDurationMs"
+    | "outputFormat"
+    | "size"
+    | "quality"
+    | "overrideQuality"
+    | "transparentBackground"
+    | "complexity"
+    | "frameCount"
+    | "frameDurationMs"
   >,
 ): EffectiveImageRequestOptions {
   const outputFormat = item.outputFormat ?? config.defaultOutputFormat;
   // 设置页不设默认尺寸：仅当单次工具请求显式指定非 auto 的 size 时才透传。
   const rawSize = item.size;
   const size = rawSize && rawSize !== "auto" ? rawSize : undefined;
-  const rawQuality = item.quality ?? config.defaultQuality;
+  // 修复原因：模型常惯性传入 quality="high"，会覆盖用户在设置页选择的 xhigh/max；
+  // 只有 overrideQuality=true 才允许覆盖非 auto 的用户默认画质。
+  const rawQuality =
+    item.overrideQuality === true && item.quality
+      ? item.quality
+      : config.defaultQuality !== "auto"
+        ? config.defaultQuality
+        : item.quality;
   const quality = rawQuality && rawQuality !== "auto" ? rawQuality : undefined;
   const isGif = outputFormat === "gif";
   return {
@@ -164,6 +180,7 @@ export function resolveEffectiveImageRequestOptions(
     outputFormat,
     size,
     quality,
+    transparentBackground: item.transparentBackground === true && outputFormat !== "jpeg",
     complexity: item.complexity,
     frameCount: isGif ? clampFrameCount(item.frameCount) : undefined,
     frameDurationMs: isGif ? clampFrameDurationMs(item.frameDurationMs) : undefined,
@@ -177,6 +194,7 @@ function buildCommonImageFields(options: EffectiveImageRequestOptions): Record<s
   };
   if (options.size) fields.size = options.size;
   if (options.quality) fields.quality = options.quality;
+  if (options.transparentBackground) fields.background = "transparent";
   // 绝不发送 response_format：GPT-Image-2.6 / GPT-Image-1 原生返回 b64_json，盲传会被拒收。
   fields.output_format = options.outputFormat;
   if (options.outputFormat === "gif") {
@@ -494,22 +512,38 @@ export interface RequestGeneratedImageOptions {
   item: ImageGenerationRequestItem;
   /** 本次实际尝试的模型（多模型回退由 service 层逐候选传入），缺省用列表首个。 */
   model?: string;
+  /** 兼容单张参考图参数。 */
   referenceImage?: ReferenceImagePayload;
+  /** 多参考图参数（最多 5 张；优先于 referenceImage）。 */
+  referenceImages?: readonly ReferenceImagePayload[];
   fetchImpl: typeof fetch;
   signal?: AbortSignal;
   timeoutMs?: number;
 }
 
+function referenceExtensionForMime(mimeType: string): string {
+  if (mimeType === "image/jpeg") return "jpg";
+  if (mimeType === "image/webp") return "webp";
+  if (mimeType === "image/gif") return "gif";
+  return "png";
+}
+
 /**
  * 对单个请求项发起一次 n=1 的 OpenAI 兼容请求。
- * - images-api：有 referenceImage 走 /images/edits（multipart），否则 /images/generations（JSON）。
- * - chat-completions：/chat/completions，参考图以多模态 image_url block 传入。
+ * - images-api：有参考图走 /images/edits（multipart：1 张用 image，2-5 张用 image[]），否则 /images/generations（JSON）。
+ * - chat-completions：/chat/completions，参考图以多模态 image_url block 逐张传入。
  * 超时/中止不重试，避免上游已扣费导致双倍计费。
  */
 export async function requestGeneratedImage(
   options: RequestGeneratedImageOptions,
 ): Promise<DecodedGeneratedImage[]> {
-  const { config, item, referenceImage, fetchImpl, signal } = options;
+  const { config, item, fetchImpl, signal } = options;
+  const refs: readonly ReferenceImagePayload[] =
+    options.referenceImages && options.referenceImages.length > 0
+      ? options.referenceImages
+      : options.referenceImage
+        ? [options.referenceImage]
+        : [];
   const baseUrl = normalizeImageGenerationBaseUrl(config.baseUrl);
   if (!isValidImageGenerationBaseUrl(baseUrl)) {
     throw new ImageGenerationRequestError(
@@ -523,11 +557,11 @@ export async function requestGeneratedImage(
 
   if (config.protocolMode === "chat-completions") {
     const content: unknown[] = [{ type: "text", text: item.prompt }];
-    if (referenceImage) {
+    for (const ref of refs) {
       content.push({
         type: "image_url",
         image_url: {
-          url: `data:${referenceImage.mimeType};base64,${Buffer.from(referenceImage.data).toString("base64")}`,
+          url: `data:${ref.mimeType};base64,${Buffer.from(ref.data).toString("base64")}`,
         },
       });
     }
@@ -564,26 +598,24 @@ export async function requestGeneratedImage(
   const fields = buildCommonImageFields({ ...effective, model: targetModel });
 
   let response: Response;
-  if (referenceImage) {
+  if (refs.length > 0) {
     // GPT-Image-2.6 官方 /images/edits 不支持 GIF 动图，调用前已在 service 层 fail-fast。
     const form = new FormData();
     form.append("prompt", item.prompt);
     for (const [key, value] of Object.entries(fields)) {
       if (value !== undefined && value !== null) form.append(key, String(value));
     }
-    const extension =
-      referenceImage.mimeType === "image/jpeg"
-        ? "jpg"
-        : referenceImage.mimeType === "image/webp"
-          ? "webp"
-          : referenceImage.mimeType === "image/gif"
-            ? "gif"
-            : "png";
-    form.append(
-      "image",
-      new Blob([new Uint8Array(referenceImage.data)], { type: referenceImage.mimeType }),
-      `reference.${extension}`,
-    );
+    const fieldName = refs.length === 1 ? "image" : "image[]";
+    refs.forEach((ref, index) => {
+      const extension = referenceExtensionForMime(ref.mimeType);
+      const filename =
+        refs.length === 1 ? `reference.${extension}` : `reference-${index + 1}.${extension}`;
+      form.append(
+        fieldName,
+        new Blob([new Uint8Array(ref.data)], { type: ref.mimeType }),
+        filename,
+      );
+    });
     try {
       response = await fetchImpl(`${baseUrl}/images/edits`, {
         method: "POST",

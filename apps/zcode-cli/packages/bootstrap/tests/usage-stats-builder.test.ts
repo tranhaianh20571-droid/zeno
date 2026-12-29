@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AppUsageQueryResult } from "@zcode/contracts";
+import { resolveAutoCacheBucketMs } from "@zcode/shared";
 import {
   buildAppUsageSnapshot,
   resolveTzOffsetMs,
@@ -274,5 +275,61 @@ describe("buildAppUsageSnapshot", () => {
     const off = resolveTzOffsetMs("UTC", 0);
     expect(off).toBe(0);
     expect(Number.isFinite(resolveTzOffsetMs("America/New_York", 0))).toBe(true);
+  });
+
+  it("resolveAutoCacheBucketMs picks sparse bucket sizes automatically across span thresholds", () => {
+    expect(resolveAutoCacheBucketMs(20 * 60_000)).toBe(60_000);
+    expect(resolveAutoCacheBucketMs(90 * 60_000)).toBe(5 * 60_000);
+    expect(resolveAutoCacheBucketMs(6 * 3_600_000)).toBe(15 * 60_000);
+    expect(resolveAutoCacheBucketMs(24 * 3_600_000)).toBe(30 * 60_000);
+    expect(resolveAutoCacheBucketMs(5 * DAY)).toBe(4 * 3_600_000);
+    expect(resolveAutoCacheBucketMs(30 * DAY)).toBe(DAY);
+    expect(resolveAutoCacheBucketMs(120 * DAY)).toBe(7 * DAY);
+  });
+
+  it("aggregates cacheTrendBuckets with weighted hit rate and requestCount when cacheBucketMs is supplied", () => {
+    const result = emptyResult();
+    const bucketMs = 5 * 60_000;
+    result.cacheBucketModels = [
+      {
+        bucketIndex: 100,
+        providerId: "relay-1",
+        modelId: "gpt-test",
+        inputTokens: 1000,
+        cacheCreationTokens: 0,
+        cacheReadTokens: 750,
+        requestCount: 4,
+      },
+      {
+        bucketIndex: 102,
+        providerId: "relay-1",
+        modelId: "gpt-test",
+        inputTokens: 500,
+        cacheCreationTokens: 0,
+        cacheReadTokens: 250,
+        requestCount: 2,
+      },
+    ];
+    const snapshot = buildAppUsageSnapshot(result, {
+      range: "custom",
+      timeZone: "UTC",
+      tzOffsetMs: 0,
+      generatedAt: 105 * bucketMs,
+      since: 99 * bucketMs,
+      until: 105 * bucketMs,
+      cacheBucketMs: bucketMs,
+      resolveProviderName: () => "Relay",
+    });
+    expect(snapshot.cacheTrendBuckets).toHaveLength(2);
+    expect(snapshot.cacheTrendBuckets![0]).toMatchObject({
+      bucketStart: 100 * bucketMs,
+      bucketMs,
+      models: [{ providerName: "Relay", modelId: "gpt-test", requestCount: 4, cacheHitRate: 0.75 }],
+    });
+    expect(snapshot.cacheTrendBuckets![1]).toMatchObject({
+      bucketStart: 102 * bucketMs,
+      bucketMs,
+      models: [{ requestCount: 2, cacheHitRate: 0.5 }],
+    });
   });
 });

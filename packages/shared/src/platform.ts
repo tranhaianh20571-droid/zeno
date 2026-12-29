@@ -1833,10 +1833,11 @@ export interface IPlatformService {
   onScreenInkSendStagedDraft?(
     handler: (event: ScreenInkSendStagedDraftEvent) => void,
   ): () => void;
-  /** 上报主窗或小浮屏当前显示的会话目标（双端独立追踪，含辅助会话）。Desktop only。 */
+  /** 上报主窗或小浮屏当前显示的会话目标（双端独立追踪，含辅助会话与全视图非会话遮挡态）。Desktop only。 */
   reportDisplayedSession?(input: {
     surface: "main" | "mini";
     target: ScreenInkTargetSession | null;
+    mainChatOccludedByFullView?: boolean;
   }): void;
   /** 获取小浮屏首次打开的默认目标会话（主窗最小化/后台前最后显示的会话）。Desktop only。 */
   getMiniWindowInitialTarget?(): Promise<ScreenInkTargetSession | null>;

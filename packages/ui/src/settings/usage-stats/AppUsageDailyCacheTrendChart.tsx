@@ -1,6 +1,10 @@
-import { type ComponentProps, useCallback, useMemo, useState } from "react";
+import { type ComponentProps, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CartesianGrid, Line, LineChart, XAxis, YAxis } from "recharts";
-import type { AppUsageSnapshot } from "@zcode/shared";
+import {
+  resolveAutoCacheBucketMs,
+  type AppUsageCacheTrendBucket,
+  type AppUsageSnapshot,
+} from "@zcode/shared";
 import {
   ChartContainer,
   ChartTooltip,
@@ -9,6 +13,12 @@ import {
 } from "@/components/ui/chart.js";
 import { cn } from "@/components/lib/utils.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
+import { useAppUsageStats } from "@/hooks/useUsageStats.js";
+import {
+  AppUsageDateRangePicker,
+  resolveAppUsagePresetRange,
+  type AppUsageDateRangeValue,
+} from "@/settings/usage-stats/AppUsageDateRangePicker.js";
 import {
   UsageEmptyState,
   formatCompactTokenUsage,
@@ -25,15 +35,20 @@ const CACHE_TREND_CHART_MARGIN = {
   left: 8,
 } as const;
 
+const DAY_MS = 86_400_000;
+
+interface CachePointDetail {
+  cacheReadTokens: number;
+  inputTokens: number;
+  requestCount?: number;
+}
+
 type DailyCacheRow = {
   label: string;
   tooltipLabel: string;
   dailyAvgRate: number | null;
-  detailByKey: Record<string, { cacheReadTokens: number; inputTokens: number }>;
-} & Record<
-  string,
-  number | null | string | Record<string, { cacheReadTokens: number; inputTokens: number }>
->;
+  detailByKey: Record<string, CachePointDetail>;
+} & Record<string, number | null | string | Record<string, CachePointDetail>>;
 
 type CacheSeriesKey = {
   identityKey: string;
@@ -54,6 +69,57 @@ function formatHitRatePercent(locale: string, value: number): string {
   }).format(Math.min(1, Math.max(0, value)));
 }
 
+function formatBucketLabel(
+  locale: string,
+  timestamp: number,
+  bucketMs: number,
+  sameLocalDay: boolean,
+): string {
+  const date = new Date(timestamp);
+  if (bucketMs >= DAY_MS) {
+    return new Intl.DateTimeFormat(locale, {
+      month: "numeric",
+      day: "numeric",
+    }).format(date);
+  }
+  if (sameLocalDay) {
+    return new Intl.DateTimeFormat(locale, {
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    }).format(date);
+  }
+  return new Intl.DateTimeFormat(locale, {
+    month: "numeric",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).format(date);
+}
+
+function formatBucketTooltipLabel(
+  locale: string,
+  timestamp: number,
+  bucketMs: number,
+): string {
+  const date = new Date(timestamp);
+  if (bucketMs >= DAY_MS) {
+    return new Intl.DateTimeFormat(locale, {
+      year: "numeric",
+      month: "numeric",
+      day: "numeric",
+    }).format(date);
+  }
+  return new Intl.DateTimeFormat(locale, {
+    month: "numeric",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).format(date);
+}
+
 function resolveItemHitRate(model: {
   inputTokens?: number;
   cacheReadTokens?: number;
@@ -69,6 +135,69 @@ function resolveItemHitRate(model: {
   const denom = inputTokens > 0 ? inputTokens : cacheCreationTokens + cacheReadTokens;
   if (denom <= 0) return null;
   return Math.min(1, Math.max(0, cacheReadTokens / denom));
+}
+
+function isSameCalendarDay(startMs: number, endMs: number): boolean {
+  const s = new Date(startMs);
+  const e = new Date(endMs);
+  return (
+    s.getFullYear() === e.getFullYear() &&
+    s.getMonth() === e.getMonth() &&
+    s.getDate() === e.getDate()
+  );
+}
+
+function buildRowsFromBuckets(
+  buckets: readonly AppUsageCacheTrendBucket[],
+  locale: string,
+  seriesKeys: readonly CacheSeriesKey[],
+  seriesKeyByIdentity: ReadonlyMap<string, string>,
+  sameLocalDay: boolean,
+): { chartData: DailyCacheRow[]; hasAnyData: boolean } {
+  let hasAnyData = false;
+  const chartData: DailyCacheRow[] = [...buckets]
+    .sort((left, right) => left.bucketStart - right.bucketStart)
+    .map((bucket) => {
+      const detailByKey: Record<string, CachePointDetail> = {};
+      const row: DailyCacheRow = {
+        label: formatBucketLabel(locale, bucket.bucketStart, bucket.bucketMs, sameLocalDay),
+        tooltipLabel: formatBucketTooltipLabel(locale, bucket.bucketStart, bucket.bucketMs),
+        dailyAvgRate: null,
+        detailByKey,
+      };
+      for (const series of seriesKeys) {
+        row[series.key] = null;
+      }
+      let totalInput = 0;
+      let totalCacheRead = 0;
+      for (const model of bucket.models) {
+        const inputTokens = model.inputTokens ?? 0;
+        const cacheReadTokens = model.cacheReadTokens ?? 0;
+        const cacheCreationTokens = model.cacheCreationTokens ?? 0;
+        const denom = inputTokens > 0 ? inputTokens : cacheCreationTokens + cacheReadTokens;
+        if (denom > 0) {
+          totalInput += denom;
+          totalCacheRead += cacheReadTokens;
+        }
+        const seriesKey = seriesKeyByIdentity.get(resolveProviderModelKey(model));
+        if (!seriesKey) continue;
+        const rate = resolveItemHitRate(model);
+        if (rate !== null) {
+          row[seriesKey] = rate;
+          detailByKey[seriesKey] = {
+            cacheReadTokens,
+            inputTokens: denom,
+            requestCount: model.requestCount,
+          };
+          hasAnyData = true;
+        }
+      }
+      if (totalInput > 0) {
+        row.dailyAvgRate = Math.min(1, Math.max(0, totalCacheRead / totalInput));
+      }
+      return row;
+    });
+  return { chartData, hasAnyData };
 }
 
 export function buildAppUsageDailyCacheChartViewModel({
@@ -98,12 +227,30 @@ export function buildAppUsageDailyCacheChartViewModel({
     return config;
   }, {});
 
+  if (snapshot.cacheTrendBuckets) {
+    if (snapshot.cacheTrendBuckets.length === 0) {
+      return { seriesKeys, chartConfig, chartData: [], hasAnyData: false };
+    }
+    const startMs = snapshot.startTime ?? snapshot.cacheTrendBuckets[0]!.bucketStart;
+    const endMs =
+      snapshot.endTime ??
+      snapshot.cacheTrendBuckets[snapshot.cacheTrendBuckets.length - 1]!.bucketStart;
+    const { chartData, hasAnyData } = buildRowsFromBuckets(
+      snapshot.cacheTrendBuckets,
+      locale,
+      seriesKeys,
+      seriesKeyByIdentity,
+      isSameCalendarDay(startMs, endMs),
+    );
+    return { seriesKeys, chartConfig, chartData, hasAnyData };
+  }
+
   let hasAnyData = false;
   const chartData: DailyCacheRow[] = [...snapshot.dailyModelUsage]
     .sort((left, right) => left.date.localeCompare(right.date))
     .map((day) => {
       const label = formatDay(locale, day.date);
-      const detailByKey: Record<string, { cacheReadTokens: number; inputTokens: number }> = {};
+      const detailByKey: Record<string, CachePointDetail> = {};
       const row: DailyCacheRow = {
         label,
         tooltipLabel: label,
@@ -164,12 +311,52 @@ function DailyCacheChartTooltipContent(props: ChartTooltipContentProps) {
   return <ChartTooltipContent {...props} payload={filteredPayload} />;
 }
 
-export function AppUsageDailyCacheTrendChart({ snapshot }: { snapshot: AppUsageSnapshot }) {
+export function AppUsageDailyCacheTrendChart({
+  snapshot: fallbackSnapshot,
+  refreshToken,
+}: {
+  snapshot?: AppUsageSnapshot;
+  refreshToken?: number;
+}) {
   const { intl, locale } = useZCodeIntl();
+  const [cacheDateRange, setCacheDateRange] = useState<AppUsageDateRangeValue>(() =>
+    resolveAppUsagePresetRange("7d"),
+  );
+  const autoBucketMs = useMemo(
+    () => resolveAutoCacheBucketMs(cacheDateRange.until - cacheDateRange.since),
+    [cacheDateRange.since, cacheDateRange.until],
+  );
+  const { snapshot: scopedSnapshot, refresh } = useAppUsageStats({
+    range: "custom",
+    since: cacheDateRange.since,
+    until: cacheDateRange.until,
+    cacheBucketMs: autoBucketMs,
+  });
+  const lastRefreshTokenRef = useRef(refreshToken);
+  useEffect(() => {
+    if (refreshToken !== undefined && refreshToken !== lastRefreshTokenRef.current) {
+      lastRefreshTokenRef.current = refreshToken;
+      void refresh();
+    }
+  }, [refresh, refreshToken]);
+
+  const activeSnapshot = scopedSnapshot ?? fallbackSnapshot ?? null;
   const [hiddenKeys, setHiddenKeys] = useState<ReadonlySet<string>>(() => new Set());
+  const emptyViewModel = useMemo(
+    () => ({
+      seriesKeys: [] as CacheSeriesKey[],
+      chartConfig: {} as ChartConfig,
+      chartData: [] as DailyCacheRow[],
+      hasAnyData: false,
+    }),
+    [],
+  );
   const { seriesKeys, chartConfig, chartData, hasAnyData } = useMemo(
-    () => buildAppUsageDailyCacheChartViewModel({ intl, locale, snapshot }),
-    [intl, locale, snapshot],
+    () =>
+      activeSnapshot
+        ? buildAppUsageDailyCacheChartViewModel({ intl, locale, snapshot: activeSnapshot })
+        : emptyViewModel,
+    [activeSnapshot, emptyViewModel, intl, locale],
   );
   const toggleSeries = useCallback((identityKey: string) => {
     setHiddenKeys((prev) => {
@@ -180,6 +367,7 @@ export function AppUsageDailyCacheTrendChart({ snapshot }: { snapshot: AppUsageS
     });
   }, []);
   const avgLabel = intl.formatMessage({ id: "settings.usage.dailyCacheChart.avg" });
+  const reqSuffix = locale.toLowerCase().startsWith("zh") ? "次" : "req";
   const formatTooltipLabel = useCallback(
     (_: unknown, payload: readonly { payload?: unknown }[]) => {
       const row = payload[0]?.payload as DailyCacheRow | undefined;
@@ -209,6 +397,11 @@ export function AppUsageDailyCacheTrendChart({ snapshot }: { snapshot: AppUsageS
               <span className="font-mono font-medium tabular-nums">
                 {Number.isFinite(rate) ? formatHitRatePercent(locale, rate) : "--"}
               </span>
+              {detail?.requestCount !== undefined ? (
+                <span className="font-mono text-ui-xs text-foreground-subtle tabular-nums">
+                  {detail.requestCount} {reqSuffix}
+                </span>
+              ) : null}
               {detail && detail.inputTokens > 0 ? (
                 <span className="font-mono text-ui-xs text-foreground-subtlest tabular-nums">
                   {formatCompactTokenUsage(locale, detail.cacheReadTokens)}/
@@ -220,7 +413,7 @@ export function AppUsageDailyCacheTrendChart({ snapshot }: { snapshot: AppUsageS
         </>
       );
     },
-    [chartConfig, locale],
+    [chartConfig, locale, reqSuffix],
   );
   const tooltipContent = useMemo(
     () => (
@@ -236,13 +429,16 @@ export function AppUsageDailyCacheTrendChart({ snapshot }: { snapshot: AppUsageS
 
   return (
     <section className="space-y-3 rounded-xl bg-surface p-4">
-      <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-        <h3 className="text-ui-base font-medium text-foreground">
-          {intl.formatMessage({ id: "settings.usage.dailyCacheChartTitle" })}
-        </h3>
-        <span className="text-ui-xs text-foreground-subtlest">
-          {intl.formatMessage({ id: "settings.usage.dailyCacheChartSubtitle" })}
-        </span>
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-2">
+        <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
+          <h3 className="text-ui-base font-medium text-foreground">
+            {intl.formatMessage({ id: "settings.usage.dailyCacheChartTitle" })}
+          </h3>
+          <span className="text-ui-xs text-foreground-subtlest">
+            {intl.formatMessage({ id: "settings.usage.dailyCacheChartSubtitle" })}
+          </span>
+        </div>
+        <AppUsageDateRangePicker value={cacheDateRange} onChange={setCacheDateRange} />
       </div>
       {!hasAnyData ? (
         <UsageEmptyState
@@ -296,7 +492,7 @@ export function AppUsageDailyCacheTrendChart({ snapshot }: { snapshot: AppUsageS
                 tickLine={false}
                 axisLine={false}
                 interval="preserveStartEnd"
-                minTickGap={8}
+                minTickGap={16}
                 tickMargin={8}
               />
               <YAxis
