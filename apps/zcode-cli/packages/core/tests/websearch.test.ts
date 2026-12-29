@@ -103,7 +103,7 @@ describe("provider-visible WebSearch wrapper", () => {
     expect(prompt).toContain("allowed_domains");
     expect(prompt).toContain("blocked_domains");
     expect(prompt).toContain("current month");
-    expect(prompt).toContain("US-only");
+    expect(prompt).toContain("relevant snippets");
   });
 
   it("keeps the WebSearch description stable across months", async () => {

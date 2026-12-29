@@ -40,7 +40,7 @@ const WEBSEARCH_DOMAIN_FILTER_CONFLICT_ERROR_CODE = 2;
 
 // 当前月份不写进描述：模型从会话里的当前日期得知月份，描述保持逐字节稳定，跨月不让 tools 缓存失效。
 const WEBSEARCH_PROVIDER_DESCRIPTION = [
-  "Search the web. Returns result blocks with titles and URLs. US-only.",
+  "Search the web. Returns result blocks with titles, URLs, and relevant snippets.",
   "",
   "- The current month is (provided in the conversation below) — use this when searching for recent information.",
   "- `allowed_domains` / `blocked_domains` filter results.",

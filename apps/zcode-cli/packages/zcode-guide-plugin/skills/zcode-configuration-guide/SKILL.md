@@ -1,15 +1,15 @@
 ---
 name: zcode-configuration-guide
-description: Use when configuring ZCode's extension resources (MCP servers, slash commands, skills, hooks, and plugins) or instruction files such as AGENTS.md in the ZCode client. Explains where each resource is configured at the user and workspace scope, the discovery order, precedence, and merge rules, plus guidance on which location to choose. Use when someone asks how to add an MCP server, command, skill, hook, plugin, or AGENTS.md instructions, where a configuration file lives, why a configuration is not taking effect, or needs routing to a specific diagnostic skill.
+description: Use when configuring Zeno's extension resources (MCP servers, slash commands, skills, hooks, and plugins) or instruction files such as AGENTS.md in the Zeno client. Explains where each resource is configured at the user and workspace scope, the discovery order, precedence, and merge rules, plus guidance on which location to choose. Use when someone asks how to add an MCP server, command, skill, hook, plugin, or AGENTS.md instructions, where a configuration file lives, why a configuration is not taking effect, or needs routing to a specific diagnostic skill.
 ---
 
-# ZCode Configuration Guide
+# Zeno Configuration Guide
 
-ZCode supports five types of extension resources, plus AGENTS.md instruction files. This skill is the **map**: it tells you where each resource is configured and how conflicts are resolved. For "something is not working, how do I fix it," follow the routing to the `diagnosing-*` skills at the end.
+Zeno supports five types of extension resources, plus AGENTS.md instruction files. This skill is the **map**: it tells you where each resource is configured and how conflicts are resolved. For "something is not working, how do I fix it," follow the routing to the `diagnosing-*` skills at the end.
 
 ## How things are configured
 
-There are two ways to work with configuration in the ZCode client, and this plugin serves both:
+There are two ways to work with configuration in the Zeno client, and this plugin serves both:
 
 - **A person** manages resources through the client's graphical interface — **Settings → Plugin Management**, **Settings → Skills**, **Settings → Subagents**, **Settings → MCP**, and the **`/` menu** in the input box.
 - **An agent** repairs configuration by reading and editing the underlying files directly with its file tools. The locations and rules below are what an agent uses to find the right file and field.
@@ -38,12 +38,12 @@ There are two ways to work with configuration in the ZCode client, and this plug
 
 ## Instructions / AGENTS.md: merge order
 
-`AGENTS.md` is not a skill, command, hook, MCP server, or plugin. It is the instruction file ZCode loads into the model context for broad behavior rules.
+`AGENTS.md` is not a skill, command, hook, MCP server, or plugin. It is the instruction file Zeno loads into the model context for broad behavior rules.
 
 - **User scope**: `~/.zcode/AGENTS.md`. Use this for personal defaults that should apply in every workspace, such as preferred language, review style, or local workflow conventions.
 - **Workspace scope**: `<repo>/AGENTS.md`. Use this for repository-specific rules that should be shared with the project, such as architecture boundaries, logging rules, testing requirements, and commit/MR policy.
-- **Resolution**: ZCode searches for the workspace `AGENTS.md` from the current working directory upward until the detected project root. The user default file is resolved from the user's home directory.
-- **Merge order**: when both files exist, ZCode injects `~/.zcode/AGENTS.md` first, then the resolved workspace `AGENTS.md`. Workspace instructions appear later, so they can narrow or override broad user defaults for that repository.
+- **Resolution**: Zeno searches for the workspace `AGENTS.md` from the current working directory upward until the detected project root. The user default file is resolved from the user's home directory.
+- **Merge order**: when both files exist, Zeno injects `~/.zcode/AGENTS.md` first, then the resolved workspace `AGENTS.md`. Workspace instructions appear later, so they can narrow or override broad user defaults for that repository.
 - **Migration and creation**: onboarding can copy existing user memory from `~/.claude/CLAUDE.md` into `~/.zcode/AGENTS.md`. The built-in `/init` command targets the current workspace `AGENTS.md`, creating or updating repository instructions instead of editing the user default file.
 
 ## Skills and commands: discovery order (identical)
@@ -85,8 +85,12 @@ Within a level, `.zcode` is scanned before `.agents`. A deeper working-directory
 - **Built-in capabilities**:
   - **Browser Use**: Native sessions use `agent.browsers` (`node_repl`); Antigravity sessions use `zcode-host` `zcode_browser_*` tools.
   - **Computer Use**: Native desktop control uses `cua_driver` MCP (`apps` and `computer`, default `background` delivery); load the `computer-use` skill before driving a native desktop app.
-  - **Gen UI & Image Generation**: Session visualization HTML fragments render via `::visualize{...}`; native image generation uses `GenerateImage` / `zcode_generate_image` (configured in **Settings → Image Generation**).
-  - **Memory**: Unified `claude-mem` memory (`memory_*` tools) when enabled.
+  - **Gen UI & Image Generation**: Session visualization HTML fragments render via `::visualize{...}`; native image generation uses `GenerateImage` / `zcode_generate_image` (configured in **Settings → Image Generation**, supporting `override_quality`, `purpose: "preview" | "asset"`, `::image{"id":"img_xxx"}`, `transparent_background`, up to 5 `reference_images`, and animated GIFs).
+  - **Web Search**: Native sessions use `WebSearch` (configured in **Settings → Web Search**: **Model native** or **External** with ordered **Tavily** multi-key quota caching and **AnySearch** optional-key keys plus automatic cooldown circuit breaking). Antigravity sessions keep using built-in `search_web` when quota is available.
+  - **Screen Ink & MiniSkydive**: Standalone screen pen shortcut is configured in **Settings → Screen Ink** (does not start Computer Use; opens the mini-window automatically when Zeno is hidden/minimized/fully occluded or on non-chat views). Optional desktop companion is managed in **Settings → MiniSkydive**.
+  - **Model Capability Probe**: In **Settings → Model Providers**, the model edit dialog includes an explicit **Probe** button next to Advanced config (3-state `supported` / `unsupported` / `unknown` so transient errors never uncheck existing capabilities).
+  - **Portable Data Root**: Installed Windows builds store Zeno data under `<installDir>/data/` (`.zcode/` and `electron/`); proxy priority is Zeno settings → environment variables → OS system proxy.
+  - **Memory**: Unified `claude-mem` memory (`memory_*` tools) when enabled; semantic vector index runs on demand (`standby`) and auto-backfills in the background after startup (15s delay, ≥10m cooldown) with automatic SQLite trigger cleanup on delete/prune.
   - **Plugin discovery, scheduled automations, cross-session control, and topic attachments**: Deferred by default. Native sessions load them via `ToolSearch` + `DeferredToolCall` (`SearchPlugins` / `SuggestPluginInstall`, `Cron*`, `ListSessions` / `ReadSession` / etc., `ReadTopicResource`). Antigravity sessions load the same host-backed capabilities via `zcode_tool_search` + `zcode_call_tool` (`zcode_search_plugins`, `zcode_suggest_plugin_install`, `zcode_cron_*`, `zcode_session_*`, `zcode_project_list`, `zcode_read_topic_resource`). Dynamic workflows and off-peak tasks are native-only.
 - **Antigravity isolated profile sync**: Zeno syncs active skills, translated plugin subagents, MCP servers, and targeted hooks into the isolated Antigravity profile automatically, while excluding native-only skills that conflict with Antigravity (`control-browser`, `control-browser-compact`, `web-gui-tester`, `dynamic-workflows`). The `computer-use` skill IS synced for `cua_driver` MCP. Mode, reply-language, and output-style changes are appended as `<system-reminder>` deltas at turn time to preserve prompt caching.
 
@@ -94,7 +98,7 @@ Within a level, `.zcode` is scanned before `.agents`. A deeper working-directory
 
 - Personal, used across projects → user scope (`~/.zcode/...` or `~/.agents/...`).
 - Team- or project-shared, versioned with the repository → workspace scope (`<repo>/.zcode/...` or `.agents/...`).
-- Shared with other coding agents that read `~/.agents/skills/` → put skills there; to override a same-named skill only inside ZCode, use `.zcode/skills/`.
+- Shared with other coding agents that read `~/.agents/skills/` → put skills there; to override a same-named skill only inside Zeno, use `.zcode/skills/`.
 - Personal default instructions → `~/.zcode/AGENTS.md`; repository-specific instructions → `<repo>/AGENTS.md`. If both exist, keep broad preferences in the user file and project rules in the workspace file.
 - MCP servers → user configuration for personal servers, or workspace configuration to share with a team; both scopes connect automatically. Because opening a project now auto-connects the MCP servers declared in its configuration, only open workspaces you trust.
 - Secrets → never commit them to version control; use environment variables or local settings.
