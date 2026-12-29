@@ -82,7 +82,7 @@ Zeno 没有消灭单步执行里的 ReAct（`Thought → Action → Observation`
 
 ### 方式一：安装 Windows 安装包（推荐）
 
-前往 **[GitHub Releases](https://github.com/tranhaianh20571-droid/zcode-antigravity/releases)** 下载最新的 `Zeno-<version>-win-<arch>.exe` 安装运行。
+前往 **[GitHub Releases](https://github.com/tranhaianh20571-droid/zeno/releases)** 下载最新的 `Zeno-<version>-win-<arch>.exe` 安装运行。
 
 > 首次安装提示：社区自构建安装包不含商业代码签名证书，若出现 Windows SmartScreen 提示，选择「更多信息 → 仍要运行」即可。
 
@@ -110,8 +110,8 @@ Zeno 没有消灭单步执行里的 ReAct（`Thought → Action → Observation`
 环境要求：Git、Node.js **24.14.0+**（参考 [mise.toml](mise.toml)）、pnpm **10.33.2**；打包 Windows `.exe` 需 CMake 与 Visual Studio 2022 C++ Build Tools。
 
 ```bash
-git clone https://github.com/tranhaianh20571-droid/zcode-antigravity.git
-cd zcode-antigravity
+git clone https://github.com/tranhaianh20571-droid/zeno.git
+cd zeno
 
 # 初始化依赖、运行时资产与基础构建
 pnpm bootstrap

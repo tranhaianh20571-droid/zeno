@@ -82,7 +82,7 @@ In Zeno, multimodality is not just "extra attachment formats"—it gives humans 
 
 ### Option 1: Install the Windows Installer
 
-Download the latest `Zeno-<version>-win-<arch>.exe` from **[GitHub Releases](https://github.com/tranhaianh20571-droid/zcode-antigravity/releases)** and run it.
+Download the latest `Zeno-<version>-win-<arch>.exe` from **[GitHub Releases](https://github.com/tranhaianh20571-droid/zeno/releases)** and run it.
 
 > First-run note: community-built installers are not code-signed; if Windows SmartScreen appears, choose **More info → Run anyway**.
 
@@ -110,8 +110,8 @@ Download the latest `Zeno-<version>-win-<arch>.exe` from **[GitHub Releases](htt
 Prerequisites: Git, Node.js **24.14.0+** (see [mise.toml](mise.toml)), pnpm **10.33.2** (plus CMake and Visual Studio 2022 C++ Build Tools for Windows `.exe` builds).
 
 ```bash
-git clone https://github.com/tranhaianh20571-droid/zcode-antigravity.git
-cd zcode-antigravity
+git clone https://github.com/tranhaianh20571-droid/zeno.git
+cd zeno
 
 pnpm bootstrap
 pnpm dev:desktop
