@@ -84,6 +84,7 @@ import type {
   CuaPort,
   GenUiInspectPort,
   ImageGenerationPort,
+  WebSearchPort,
   ExecutionShellSelection,
   AutomationPort,
   OffPeakPort,
@@ -468,6 +469,8 @@ export interface AgentRuntimeDeps {
   genUiInspectPort?: GenUiInspectPort;
   /** 原生图片生成/按需验图端口；协议宿主注入，供 GenerateImage / InspectGeneratedImage 使用。 */
   imageGenerationPort?: ImageGenerationPort;
+  /** 独立托管联网搜索端口（Tavily / AnySearch + 冷却熔断）；仅原生 ZCode 引擎使用。 */
+  webSearchPort?: WebSearchPort;
   fileSystemPort?: FileSystemPort;
   httpClientPort?: HttpClientPort;
   imageProcessorPort?: ImageProcessorPort;

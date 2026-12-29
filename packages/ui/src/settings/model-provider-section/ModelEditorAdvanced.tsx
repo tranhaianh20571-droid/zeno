@@ -15,11 +15,13 @@ export function ModelEditorAdvanced({
   open,
   errorField,
   validationAttempt,
+  headerAction,
   children,
 }: {
   open: boolean;
   errorField?: ErrorField | null;
   validationAttempt: number;
+  headerAction?: ReactNode;
   children: ReactNode;
 }) {
   const { intl } = useZCodeIntl();
@@ -54,20 +56,23 @@ export function ModelEditorAdvanced({
   }, [open, expanded, errorField, validationAttempt]);
   return (
     <div ref={ref} data-model-advanced="true">
-      <button
-        type="button"
-        data-model-advanced-trigger="true"
-        aria-expanded={expanded}
-        aria-controls={contentId}
-        onClick={() => setExpanded((value) => !value)}
-        className="flex w-fit cursor-pointer items-center gap-2 rounded-sm bg-transparent px-2 py-1 text-ui-base text-foreground hover:bg-hover focus-visible:outline-2 focus-visible:outline-primary"
-      >
-        <ChevronRightIcon
-          className={`size-4 transition-transform motion-reduce:transition-none ${expanded ? "rotate-90" : ""}`}
-          aria-hidden="true"
-        />
-        {intl.formatMessage({ id: "settings.modelProvider.advancedConfig" })}
-      </button>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <button
+          type="button"
+          data-model-advanced-trigger="true"
+          aria-expanded={expanded}
+          aria-controls={contentId}
+          onClick={() => setExpanded((value) => !value)}
+          className="flex w-fit cursor-pointer items-center gap-2 rounded-sm bg-transparent px-2 py-1 text-ui-base text-foreground hover:bg-hover focus-visible:outline-2 focus-visible:outline-primary"
+        >
+          <ChevronRightIcon
+            className={`size-4 transition-transform motion-reduce:transition-none ${expanded ? "rotate-90" : ""}`}
+            aria-hidden="true"
+          />
+          {intl.formatMessage({ id: "settings.modelProvider.advancedConfig" })}
+        </button>
+        {headerAction}
+      </div>
       {/* 保持控件挂载，保留推理等级编辑器的局部草稿；收起时退出键盘及读屏导航。 */}
       <div
         id={contentId}

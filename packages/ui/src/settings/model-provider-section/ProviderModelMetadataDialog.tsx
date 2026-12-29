@@ -38,6 +38,10 @@ import {
 } from "@/settings/model-provider-section/ModelConfigHelp.js";
 
 import { ModelEditorAdvanced } from "@/settings/model-provider-section/ModelEditorAdvanced.js";
+import {
+  ModelCapabilityProbeBar,
+  type ModelCapabilityProbeContext,
+} from "@/settings/model-provider-section/ModelCapabilityProbeBar.js";
 
 export function selectFocusedInputText(event: Pick<FocusEvent<HTMLInputElement>, "currentTarget">) {
   event.currentTarget.select();
@@ -61,6 +65,7 @@ export function ProviderModelMetadataDialog({
   saving = false,
   modelDefaultsLoaded = false,
   onModelIdBlur,
+  probeContext,
 }: {
   mode?: "add" | "edit";
   open: boolean;
@@ -79,6 +84,7 @@ export function ProviderModelMetadataDialog({
   saving?: boolean;
   modelDefaultsLoaded?: boolean;
   onModelIdBlur?: () => void;
+  probeContext?: ModelCapabilityProbeContext;
 }) {
   const { intl } = useZCodeIntl();
   const [validationAttempt, setValidationAttempt] = useState(0);
@@ -303,6 +309,16 @@ export function ProviderModelMetadataDialog({
             open={open}
             errorField={draftErrorField}
             validationAttempt={validationAttempt}
+            headerAction={
+              probeContext ? (
+                <ModelCapabilityProbeBar
+                  open={open}
+                  draft={draft}
+                  probeContext={probeContext}
+                  onDraftChange={onDraftChange}
+                />
+              ) : undefined
+            }
           >
             <ModelSettingsGroup group="modalities">
               <div className="space-y-3">

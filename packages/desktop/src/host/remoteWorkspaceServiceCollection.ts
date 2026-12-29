@@ -3,6 +3,8 @@ import {
   IFileService,
   IGenUiService,
   IImageGenerationService,
+  IWebSearchService,
+  IModelCapabilityProbeService,
   IMediaPreviewService,
   IGitService,
   IGitCheckpointService,
@@ -70,6 +72,8 @@ export const REMOTE_WORKSPACE_RPC_REGISTRATIONS = [
   ["fileService", IFileService],
   ["genUiService", IGenUiService],
   ["imageGenerationService", IImageGenerationService],
+  ["webSearchService", IWebSearchService],
+  ["modelCapabilityProbeService", IModelCapabilityProbeService],
   ["mediaPreviewService", IMediaPreviewService],
   ["gitService", IGitService],
   ["gitCheckpointService", IGitCheckpointService],
@@ -202,6 +206,16 @@ export function createServerRemoteWorkspaceServiceCollection(params: {
       IImageGenerationService,
       params.sourceServices?.getOptional(IImageGenerationService) ??
         params.connectionServices.imageGenerationService,
+    )
+    .register(
+      IWebSearchService,
+      params.sourceServices?.getOptional(IWebSearchService) ??
+        params.connectionServices.webSearchService,
+    )
+    .register(
+      IModelCapabilityProbeService,
+      params.sourceServices?.getOptional(IModelCapabilityProbeService) ??
+        params.connectionServices.modelCapabilityProbeService,
     )
     .register(IMediaPreviewService, params.connectionServices.mediaPreviewService)
     .register(IGitService, params.connectionServices.gitService)

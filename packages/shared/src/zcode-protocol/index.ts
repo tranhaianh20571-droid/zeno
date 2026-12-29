@@ -43,6 +43,7 @@ import {
   genUiInspectResultSchema,
 } from "../gen-ui/inspectProtocol.js";
 import {
+  imageGalleryDisplayItemSchema,
   imageGenerateCancelParamsSchema,
   imageGenerateCancelResultSchema,
   imageGenerateParamsSchema,
@@ -51,6 +52,11 @@ import {
   imageInspectParamsSchema,
   imageInspectResultSchema,
 } from "../imageGeneration.js";
+import {
+  webSearchParamsSchema as zcodeWebSearchParamsSchema,
+  webSearchResultSchema as zcodeWebSearchResultSchema,
+} from "../webSearch.js";
+export { zcodeWebSearchParamsSchema, zcodeWebSearchResultSchema };
 import { zcodeAutomationBotDeliveryTargetSchema } from "../bots.js";
 import { executionOutputPreviewSchema } from "../execution-output-preview.js";
 import { completeModelPropertiesDataSchema } from "../model-config.js";
@@ -1862,6 +1868,12 @@ export const zcodeToolUpdatedEventPayloadSchema = z.discriminatedUnion("kind", [
       outputPreview: executionOutputPreviewSchema.optional(),
       stdoutTail: z.string().optional(),
       stderrTail: z.string().optional(),
+      // 修复原因：并发多图生图增量进度事件携带 progress/total/message/imageSlots，
+      // 缺省声明会导致 v3 .strict() 丢弃整条 tool.updated，使骨架无法逐张替换。
+      progress: z.number().nonnegative().optional(),
+      total: z.number().positive().optional(),
+      message: z.string().optional(),
+      imageSlots: z.array(imageGalleryDisplayItemSchema).max(16).optional(),
     })
     .strict(),
   zcodeToolCallBasePayloadSchema
@@ -4847,6 +4859,8 @@ export const zcodeProtocolMethods = {
   interactionImageInspect: "interaction/imageInspect",
   // Host → agent 通知：并发生图时每张完成即推送增量进度（fire-and-forget，复用 client.notify 的 ZCodeProtocolMethod 类型）。
   imageGenerateProgress: "interaction/imageGenerateProgress",
+  // 独立托管联网搜索反向请求：agent 发起，Host IWebSearchService 唯一执行（Tavily / AnySearch + 冷却）。
+  interactionWebSearch: "interaction/webSearch",
   // Worker 按需受管 Worktree 反向端口：设备侧 Host 独占目录、记录、合并与清理。
   workerWorktreeAcquire: "workerWorktree/acquire",
   workerWorktreeInspect: "workerWorktree/inspect",

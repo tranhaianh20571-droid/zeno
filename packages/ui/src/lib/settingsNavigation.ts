@@ -10,6 +10,7 @@ export type SettingsSectionId =
   | "browser"
   | "modelProvider"
   | "imageGeneration"
+  | "webSearch"
   | "remoteDevices"
   | "dataSync"
   | "personalization"
@@ -99,6 +100,7 @@ function isSettingsSectionId(value: string): value is SettingsSectionId {
     value === "browser" ||
     value === "modelProvider" ||
     value === "imageGeneration" ||
+    value === "webSearch" ||
     value === "remoteDevices" ||
     value === "dataSync" ||
     value === "personalization" ||

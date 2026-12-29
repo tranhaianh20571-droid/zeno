@@ -17,6 +17,7 @@ import type {
   BrowserControlPort,
   GenUiInspectPort,
   ImageGenerationPort,
+  WebSearchPort,
   CollaborationMode,
   ContextSourcePort,
   DynamicWorkflowRunArtifact,
@@ -236,6 +237,7 @@ export interface ZCodeAppOptions {
   genUiInspectPort?: GenUiInspectPort;
   /** 原生图片生成/按需验图端口；协议 Host 注入，供 GenerateImage / InspectGeneratedImage 使用。 */
   imageGenerationPort?: ImageGenerationPort;
+  webSearchPort?: WebSearchPort;
   /** 可由协议宿主注入的进程级 node_repl Browser broker；缺省时 app 自建并拥有。 */
   nodeReplBrowserBroker?: NodeReplBrowserBroker;
   fileSystemPort?: FileSystemPort;

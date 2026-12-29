@@ -294,6 +294,7 @@ export type {
 } from "./cuaDriver.js";
 
 import type { ImageGenerationSettings } from "./imageGeneration.js";
+import type { WebSearchSettings } from "./webSearch.js";
 
 export interface AppSettings {
   /** 当前 App/Host 不再显示提交前体验套餐推荐；不改变任何入口的模型选择。 */
@@ -504,6 +505,7 @@ export interface AppSettings {
   claudeMemEnabled?: boolean;
   /** 原生图片生成（OpenAI 兼容双协议 + GPT-Image-2.6 GIF）持久化配置；apiKey 只由 Host 读写。 */
   imageGeneration?: ImageGenerationSettings;
+  webSearch?: WebSearchSettings;
   /** Agent 回复语言（自由文本，未设置时跟随对话语言）；只由 Main 写入，见 docs/i18n/agent-reply-language.md。 */
   replyLanguage?: string;
   onboardingOccupation?:

@@ -4,8 +4,6 @@ import {
   ArrowDown,
   ArrowUp,
   CheckCircle2,
-  Eye,
-  EyeOff,
   LoaderCircle,
   Plus,
   Trash2,
@@ -20,6 +18,7 @@ import {
   type ImageTestConnectionResult,
   type ImageTestGenerateResult,
 } from "@zcode/shared";
+import { ApiKeyInput } from "@/settings/model-provider-section/ApiKeyInput.js";
 import { Button } from "@/components/ui/button.js";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card.js";
 import { Input } from "@/components/ui/input.js";
@@ -101,12 +100,10 @@ export function ImageGenerationServiceSection() {
   const { intl } = useZCodeIntl();
   const {
     imageService,
-    config,
     draft,
     updateDraft,
     dirty,
     save,
-    clearApiKey,
     saving,
     loading,
     error,
@@ -316,45 +313,14 @@ export function ImageGenerationServiceSection() {
               aria-invalid={baseUrlError}
             />
           </Field>
-          <Field
-            label={intl.formatMessage({ id: "settings.imageGeneration.apiKey" })}
-            description={
-              config?.hasApiKey
-                ? intl.formatMessage({ id: "settings.imageGeneration.apiKeyConfigured" }, { masked: config.apiKeyMasked })
-                : intl.formatMessage({ id: "settings.imageGeneration.apiKeyDescription" })
-            }
-          >
-            <div className="flex flex-wrap gap-2">
-              <Input
-                type={showKey ? "text" : "password"}
-                value={draft.apiKey}
-                onChange={(event) => updateDraft({ apiKey: event.target.value })}
-                placeholder={config?.hasApiKey ? config.apiKeyMasked : "sk-…"}
-                autoComplete="new-password"
-                className="min-w-56 flex-1"
-              />
-              <Button
-                type="button"
-                variant="outline"
-                size="icon"
-                onClick={() => setShowKey((value) => !value)}
-                aria-label={intl.formatMessage({
-                  id: showKey ? "settings.imageGeneration.hideKey" : "settings.imageGeneration.showKey",
-                })}
-              >
-                {showKey ? <EyeOff /> : <Eye />}
-              </Button>
-              {config?.hasApiKey ? (
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => void clearApiKey().then((next) => next && toast(intl.formatMessage({ id: "settings.imageGeneration.keyCleared" })))}
-                  disabled={saving}
-                >
-                  {intl.formatMessage({ id: "settings.imageGeneration.clearKey" })}
-                </Button>
-              ) : null}
-            </div>
+          <Field label={intl.formatMessage({ id: "settings.imageGeneration.apiKey" })}>
+            <ApiKeyInput
+              value={draft.apiKey}
+              visible={showKey}
+              onChange={(value) => updateDraft({ apiKey: value })}
+              onBlur={() => {}}
+              onToggleVisibility={() => setShowKey((value) => !value)}
+            />
           </Field>
 
           <div className="grid gap-2" data-testid="image-generation-models">

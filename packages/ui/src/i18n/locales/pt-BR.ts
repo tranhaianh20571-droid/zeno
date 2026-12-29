@@ -10433,6 +10433,8 @@ const ptBR: Record<string, string> = {
   "settings.imageGeneration.fallbackNotice": "Alternância de modelo: {from} indisponível, usando {to}",
   "chat.imageGeneration.modelFallbackNote": "Alternância de modelo: {from} indisponível; gerado por {to}",
   "settings.imageGeneration.title": "Geração de imagens",
+  "settings.webSearch.title": "Busca na web",
+  "settings.webSearch.searchDescription": "Configurar chaves prioritárias, cooldown e cota de Tavily / AnySearch",
   "settings.imageGeneration.unavailable": "Image generation service is unavailable on this Host.",
   "settings.imageGeneration.uncategorizedProject": "Uncategorized",
   "settings.imageGeneration.unsavedChanges": "Alterações não salvas",

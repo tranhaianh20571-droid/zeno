@@ -59,6 +59,7 @@ export class ToolExecutorImpl implements ToolExecutor {
       cuaEnabled: options.cuaEnabled,
       genUiInspectPort: options.genUiInspectPort,
       imageGenerationPort: options.imageGenerationPort,
+      webSearchPort: options.webSearchPort,
       browserDocumentationRoot: options.browserDocumentationRoot,
       fileSystemPort: options.fileSystemPort,
       httpClientPort: options.httpClientPort,

@@ -13,7 +13,7 @@ function toDraft(config: ImageGenerationPublicConfig): ImageGenerationDraft {
   return {
     enabled: config.enabled,
     baseUrl: config.baseUrl,
-    apiKey: "",
+    apiKey: config.apiKey ?? "",
     defaultModels,
     protocolMode: config.protocolMode,
     defaultQuality: config.defaultQuality,

@@ -10013,6 +10013,8 @@ const hiIN: Record<string, string> = {
   "settings.imageGeneration.fallbackNotice": "मॉडल बदलाव: {from} अनुपलब्ध, {to} का उपयोग किया गया",
   "chat.imageGeneration.modelFallbackNote": "मॉडल बदलाव: {from} अनुपलब्ध; {to} से बनाया गया",
   "settings.imageGeneration.title": "छवि निर्माण",
+  "settings.webSearch.title": "वेब खोज",
+  "settings.webSearch.searchDescription": "Tavily / AnySearch प्राथमिकता कुंजी, कूलडाउन और कोटा सेट करें",
   "settings.imageGeneration.unavailable": "Image generation service is unavailable on this Host.",
   "settings.imageGeneration.uncategorizedProject": "Uncategorized",
   "settings.imageGeneration.unsavedChanges": "असहेजे परिवर्तन",

@@ -9671,6 +9671,8 @@ const koKR: Record<string, string> = {
   "settings.imageGeneration.fallbackNotice": "모델 대체: {from} 사용 불가로 {to}(으)로 전환됨",
   "chat.imageGeneration.modelFallbackNote": "모델 대체: {from} 사용 불가, 실제 생성 모델은 {to}",
   "settings.imageGeneration.title": "이미지 생성",
+  "settings.webSearch.title": "웹 검색",
+  "settings.webSearch.searchDescription": "Tavily / AnySearch 우선 키, 쿨다운 및 잔여 한도 설정",
   "settings.imageGeneration.unavailable": "Image generation service is unavailable on this Host.",
   "settings.imageGeneration.uncategorizedProject": "분류되지 않음",
   "settings.imageGeneration.unsavedChanges": "저장되지 않은 변경 사항",

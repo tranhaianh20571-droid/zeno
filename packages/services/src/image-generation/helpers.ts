@@ -31,6 +31,8 @@ export function toPublicConfig(settings: ImageGenerationSettings): ImageGenerati
     defaultOutputFormat: settings.defaultOutputFormat,
     hasApiKey,
     apiKeyMasked: hasApiKey ? maskImageGenerationApiKey(settings.apiKey) : "",
+    // 与模型配置页一致：供本机设置页密码框（小圆点 + 点眼睛）直接编辑覆盖，绝不落日志与 localStorage。
+    apiKey: settings.apiKey,
   };
 }
 

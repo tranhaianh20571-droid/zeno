@@ -1469,6 +1469,7 @@ export async function createZCodeApp(options: ZCodeAppOptions): Promise<ZCodeApp
       cuaPort: options.cuaPort,
       genUiInspectPort: options.genUiInspectPort,
       imageGenerationPort: options.imageGenerationPort,
+      webSearchPort: options.webSearchPort,
       fileSystemPort,
       httpClientPort,
       imageProcessorPort,

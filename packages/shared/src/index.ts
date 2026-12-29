@@ -123,6 +123,8 @@ export * from "./hook-compatibility.js";
 export * from "./conversation-message-projection-policy.js";
 export * from "./conversation-share.js";
 export * from "./imageGeneration.js";
+export * from "./webSearch.js";
+export * from "./modelCapabilityProbe.js";
 export * from "./conversation-share-content.js";
 export * from "./conversation-preview-artifacts.js";
 export * from "./zcode-session-task-status.js";

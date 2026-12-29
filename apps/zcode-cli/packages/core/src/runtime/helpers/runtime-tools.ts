@@ -450,6 +450,7 @@ function createRuntimeToolExecutor(
       deps.imageGenerationPort && runtime.config.readOnlyVerify !== true
         ? deps.imageGenerationPort
         : undefined,
+    webSearchPort: deps.webSearchPort,
     browserDocumentationRoot: browserUseEnabled
       ? runtime.config.runtimeFeatures?.browserDocumentationRoot
       : undefined,

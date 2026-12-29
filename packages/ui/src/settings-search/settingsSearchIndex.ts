@@ -31,6 +31,12 @@ export const SETTINGS_SEARCH_ITEMS = [
     visibility: "all",
   },
   {
+    id: "settings.webSearch.title",
+    section: "webSearch",
+    description: "settings.webSearch.searchDescription",
+    visibility: "all",
+  },
+  {
     id: "settings.locale",
     section: "general",
     description: "settings.localeDescription",

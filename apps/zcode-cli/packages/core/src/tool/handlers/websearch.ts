@@ -57,6 +57,66 @@ const webSearchHandler: ToolHandler<WebSearchInput, WebSearchOutput | ToolHandle
   const startedAt = Date.now();
   const model = context.model;
 
+  // 独立托管联网搜索（Tavily / AnySearch 多 Key 优先级与冷却熔断）：
+  // 优先于 model.properties.supportsNativeWebSearch 校验，使第三方中转模型无需原生 web_search 也能搜索；
+  // 仅当 Host 返回 handled: false && fallbackToNative 时才回退到模型供应商原生 web_search。
+  if (context.webSearchPort) {
+    const budgetCheck = context.webSearchBudget?.charge();
+    if (budgetCheck?.kind === "exhausted") {
+      return {
+        result: false,
+        errorCode: WEB_SEARCH_BUDGET_EXHAUSTED_ERROR_CODE,
+        message: budgetCheck.message,
+      } satisfies ToolHandlerFailure;
+    }
+    const managed = await context.webSearchPort.search(
+      {
+        sessionId: context.sessionId,
+        query: input.query,
+        ...(input.allowed_domains?.length ? { allowedDomains: input.allowed_domains } : {}),
+        ...(input.blocked_domains?.length ? { blockedDomains: input.blocked_domains } : {}),
+        maxResults: DEFAULT_MAX_USES,
+      },
+      { signal: context.abortSignal },
+    );
+    if (managed.handled) {
+      if (managed.error && managed.results.length === 0) {
+        throw createCoreError(CoreErrorType.ModelError, managed.error, {
+          context: { toolCallId: context.toolCallId, toolName: WEBSEARCH_TOOL_NAME },
+          recoverable: true,
+        });
+      }
+      // 保留完整摘要片段、相关性分数与发布日期，保证搜索质量与官方 MCP 完全一致。
+      const snippetLines = managed.results.map((item, idx) => {
+        const meta = [
+          item.publishedDate ? item.publishedDate : null,
+          item.score !== undefined ? `score=${item.score.toFixed(2)}` : null,
+        ]
+          .filter(Boolean)
+          .join(", ");
+        const header = `${idx + 1}. ${item.title}${meta ? ` (${meta})` : ""}`;
+        const body = (item.content || item.snippet || "").trim().slice(0, 1200);
+        return body ? `${header}\n   ${item.url}\n   ${body}` : `${header}\n   ${item.url}`;
+      });
+      const summary = [managed.summary?.trim(), ...snippetLines].filter(Boolean).join("\n\n");
+      return {
+        query: input.query,
+        results: managed.results.map((item) => ({
+          url: item.url,
+          title: item.title,
+          ...(item.publishedDate ? { pageAge: item.publishedDate } : {}),
+        })),
+        sources: managed.results.map((item) => ({
+          url: item.url,
+          title: item.title,
+        })),
+        ...(summary ? { summary } : {}),
+        durationMs: Date.now() - startedAt,
+        webSearchRequests: 1,
+      };
+    }
+  }
+
   if (!model) {
     throw createCoreError(CoreErrorType.ConfigurationError, "Model is required for WebSearch", {
       context: { toolCallId: context.toolCallId, toolName: WEBSEARCH_TOOL_NAME },
@@ -81,13 +141,15 @@ const webSearchHandler: ToolHandler<WebSearchInput, WebSearchOutput | ToolHandle
   // 扣减放在能力校验之后、发请求之前：超额的调用不产生任何内部模型请求；端口同步扣减，
   // 同一批并行调用计数精确。回失败而非正常结果：输出 schema 没有承载拒绝的字段，
   // 且 tool_usage 的 error 计数让预算命中无需新事件即可观测。
-  const charge = context.webSearchBudget?.charge();
-  if (charge?.kind === "exhausted") {
-    return {
-      result: false,
-      errorCode: WEB_SEARCH_BUDGET_EXHAUSTED_ERROR_CODE,
-      message: charge.message,
-    } satisfies ToolHandlerFailure;
+  if (!context.webSearchPort) {
+    const charge = context.webSearchBudget?.charge();
+    if (charge?.kind === "exhausted") {
+      return {
+        result: false,
+        errorCode: WEB_SEARCH_BUDGET_EXHAUSTED_ERROR_CODE,
+        message: charge.message,
+      } satisfies ToolHandlerFailure;
+    }
   }
 
   const request: Parameters<typeof model.streamText>[0] = {

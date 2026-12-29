@@ -9,6 +9,7 @@ import type {
   CuaPort,
   GenUiInspectPort,
   ImageGenerationPort,
+  WebSearchPort,
   CollaborationMode,
   CoordinatorResponsePort,
   DynamicWorkflowRunPort,
@@ -108,6 +109,7 @@ export interface ToolExecutorOptions {
   cuaEnabled?: boolean;
   genUiInspectPort?: GenUiInspectPort;
   imageGenerationPort?: ImageGenerationPort;
+  webSearchPort?: WebSearchPort;
   browserDocumentationRoot?: string;
   fileSystemPort?: FileSystemPort;
   httpClientPort?: HttpClientPort;
@@ -313,6 +315,7 @@ export interface ToolExecutorDeps {
   cuaEnabled?: boolean;
   genUiInspectPort?: GenUiInspectPort;
   imageGenerationPort?: ImageGenerationPort;
+  webSearchPort?: WebSearchPort;
   browserDocumentationRoot?: string;
   fileSystemPort?: FileSystemPort;
   httpClientPort?: HttpClientPort;

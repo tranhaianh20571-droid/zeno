@@ -6,6 +6,8 @@ export const REMOTE_WORKSPACE_RPC_CHANNELS = [
   "fileService",
   "genUiService",
   "imageGenerationService",
+  "webSearchService",
+  "modelCapabilityProbeService",
   "gitService",
   "gitCheckpointService",
   "systemService",

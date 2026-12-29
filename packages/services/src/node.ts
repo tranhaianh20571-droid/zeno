@@ -63,6 +63,12 @@ import { IGenUiService } from "./gen-ui/contract.js";
 import { createGenUiService } from "./gen-ui/node.js";
 import { IImageGenerationService } from "./image-generation/contract.js";
 import { createImageGenerationService } from "./image-generation/service.js";
+import { IWebSearchService } from "./web-search/contract.js";
+import { createWebSearchService } from "./web-search/service.js";
+import {
+  IModelCapabilityProbeService,
+  createModelCapabilityProbeService,
+} from "./model-provider/modelCapabilityProbeService.js";
 // import { channelReplyHostRequestSchema, channelReplyResultSchema } from "@zcode/shared";
 /* eslint-disable max-lines -- host process 服务注册和启动装配需要集中维护，拆散后会更难追踪依赖注入顺序 */
 // Node.js service implementations — NOT safe to import in browser code
@@ -435,6 +441,14 @@ export { createMemoryService } from "./memory/memoryService.js";
 export { createImageGenerationService } from "./image-generation/service.js";
 export type { CreateImageGenerationServiceOptions } from "./image-generation/service.js";
 export { IImageGenerationService } from "./image-generation/contract.js";
+export { createWebSearchService } from "./web-search/service.js";
+export type { CreateWebSearchServiceOptions } from "./web-search/service.js";
+export { IWebSearchService } from "./web-search/contract.js";
+export {
+  createModelCapabilityProbeService,
+  IModelCapabilityProbeService,
+} from "./model-provider/modelCapabilityProbeService.js";
+export type { CreateModelCapabilityProbeServiceOptions } from "./model-provider/modelCapabilityProbeService.js";
 export {
   ClaudeMemService,
   ClaudeMemServiceError,
@@ -2045,6 +2059,15 @@ export function createLocalServices(options: {
     networkFetch: claudeMemProxyFetch.fetch,
     broadcastService,
   });
+  // 独立托管联网搜索（Tavily / AnySearch 多 Key 优先级与冷却熔断）：复用统一动态代理 fetch。
+  const webSearchService = createWebSearchService({
+    settingService,
+    networkFetch: claudeMemProxyFetch.fetch,
+  });
+  // 模型能力按需三态探针（手动触发，零常驻进程，复用统一动态代理 fetch）。
+  const modelCapabilityProbeService = createModelCapabilityProbeService({
+    networkFetch: claudeMemProxyFetch.fetch,
+  });
   // antigravityAccountService 在 zcodeAgentService / taskIndexSyncer 之前创建：与下方 hasActiveTurnRef 同理，
   // 用前向引用占位，真正升级替换前调用时（异步）再读取最新活跃 Antigravity 会话轮次。
   let hasActiveAntigravitySessionTurnRef: (() => Promise<boolean>) | undefined;
@@ -2887,6 +2910,8 @@ export function createLocalServices(options: {
     genUiInspectExecutor: options?.genUiInspectExecutor,
     // 原生图片生成反向 RPC（interaction/imageGenerate、interaction/imageInspect）直接路由到 Host 唯一所有者。
     imageGenerationService,
+    // 独立托管联网搜索反向 RPC（interaction/webSearch）直接路由到 Host 唯一所有者。
+    webSearchService,
     // 机器人凭据只归属于授权 Host；远端独立服务不能借用本机配置扩大读取范围。
     // 渠道工具等待插件入口接入，仅停用默认发送接线，保留完整实现。
     // channelReplyExecutor: async (value) => {
@@ -4013,6 +4038,8 @@ export function createLocalServices(options: {
     )
     .register(IMemoryService, memoryService)
     .register(IImageGenerationService, imageGenerationService)
+    .register(IWebSearchService, webSearchService)
+    .register(IModelCapabilityProbeService, modelCapabilityProbeService)
     .register(IAntigravityAccountService, antigravityAccountService)
     .register(IOutputStyleService, createOutputStyleService())
     .register(ISettingsSyncService, createSettingsSyncService({ settingService }))

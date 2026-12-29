@@ -9,6 +9,7 @@ import {
   zcodeImageGenerateParamsSchema,
   zcodeImageGenerateCancelParamsSchema,
   zcodeImageInspectParamsSchema,
+  zcodeWebSearchParamsSchema,
   zcodeCuaAppsParamsSchema,
   zcodeCuaOverlayParamsSchema,
   zcodeCuaTaskParamsSchema,
@@ -278,6 +279,36 @@ export function handleClientToolRequest({
   }
 
   // 原生图片生成反向请求（CLI → Host）。
+  if (request.method === zcodeProtocolMethods.interactionWebSearch) {
+    const parsed = zcodeWebSearchParamsSchema.safeParse(request.params);
+    if (!parsed.success) {
+      void client.respondError(request.id, {
+        code: -32602,
+        message: "Invalid interaction/webSearch params",
+        data: parsed.error.flatten(),
+      });
+      return true;
+    }
+    const service = options?.webSearchService;
+    if (!service) {
+      void client.respond(request.id, { handled: false, fallbackToNative: true, results: [] });
+      return true;
+    }
+    void service
+      .search(parsed.data)
+      .then((result) => void client.respond(request.id, result))
+      .catch((error: unknown) => {
+        void client.respond(request.id, {
+          handled: false,
+          fallbackToNative: true,
+          results: [],
+          error: error instanceof Error ? error.message : String(error),
+          errorCode: "web_search_failed",
+        });
+      });
+    return true;
+  }
+
   if (request.method === zcodeProtocolMethods.interactionImageGenerate) {
     const parsed = zcodeImageGenerateParamsSchema.safeParse(request.params);
     if (!parsed.success) {

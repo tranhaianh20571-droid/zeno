@@ -9893,6 +9893,8 @@ const jaJP: Record<string, string> = {
   "settings.imageGeneration.fallbackNotice": "モデルフォールバック：{from} が利用不可のため {to} に切り替えました",
   "chat.imageGeneration.modelFallbackNote": "モデルフォールバック：{from} が使えないため {to} で生成しました",
   "settings.imageGeneration.title": "画像生成",
+  "settings.webSearch.title": "Web 検索",
+  "settings.webSearch.searchDescription": "Tavily / AnySearch の優先キー、クールダウン、残量を確認",
   "settings.imageGeneration.unavailable": "Image generation service is unavailable on this Host.",
   "settings.imageGeneration.uncategorizedProject": "未分類",
   "settings.imageGeneration.unsavedChanges": "未保存の変更があります",

@@ -9864,6 +9864,8 @@ const ruRU: Record<string, string> = {
   "settings.imageGeneration.fallbackNotice": "Запасная модель: {from} недоступна, использована {to}",
   "chat.imageGeneration.modelFallbackNote": "Запасная модель: {from} недоступна, изображение создано моделью {to}",
   "settings.imageGeneration.title": "Генерация изображений",
+  "settings.webSearch.title": "Веб-поиск",
+  "settings.webSearch.searchDescription": "Настройка приоритета ключей, паузы и квот Tavily / AnySearch",
   "settings.imageGeneration.unavailable": "Image generation service is unavailable on this Host.",
   "settings.imageGeneration.uncategorizedProject": "Uncategorized",
   "settings.imageGeneration.unsavedChanges": "Есть несохранённые изменения",

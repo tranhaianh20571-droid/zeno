@@ -21,7 +21,7 @@ export function draftToPatch(draft: ImageGenerationDraft): ImageGenerationConfig
   return {
     enabled: draft.enabled,
     baseUrl: draft.baseUrl.trim(),
-    ...(draft.apiKey.trim() ? { apiKey: draft.apiKey.trim() } : {}),
+    apiKey: draft.apiKey.trim(),
     defaultModels: models,
     ...(models[0] ? { defaultModel: models[0] } : {}),
     protocolMode: draft.protocolMode,

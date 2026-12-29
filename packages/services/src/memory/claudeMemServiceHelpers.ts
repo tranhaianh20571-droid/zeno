@@ -360,6 +360,18 @@ export async function evaluateSemanticIndexDiagnosticCheck(input: {
       error: status.reason ?? "meaning_search_unavailable",
     };
   }
+  if (status.state === "standby") {
+    // 原因：standby 是 claude-mem 空闲卸载 ONNX 省内存的正常按需态；
+    // 全量已建索引（indexed >= total）不应亮橙色警告，仅存在未建缺口时才提示 warn。
+    const fullyIndexed = status.total === 0 || status.indexed >= status.total;
+    return {
+      id: "semantic_index",
+      status: fullyIndexed ? "pass" : "warn",
+      durationMs: elapsed(),
+      detail: `standby (${progress})`,
+      ...(status.reason ? { error: status.reason } : {}),
+    };
+  }
   return {
     id: "semantic_index",
     status: "warn",

@@ -176,6 +176,7 @@
   "packages/server/test/remoteOfficialPluginAssets.test.ts",
   "packages/server/test/tsupConfig.test.ts",
   "packages/services/test/imageGenerationService.test.ts",
+  "packages/services/test/webSearchAndProbe.test.ts",
   "packages/services/test/workerWorktreeService.test.ts",
   "packages/web/test/viteConfigLoad.test.ts",
   "packages/zcode-server-cli/test/packaging.test.ts",

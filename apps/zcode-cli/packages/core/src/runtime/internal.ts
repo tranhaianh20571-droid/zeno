@@ -109,6 +109,7 @@ export interface AgentRuntimeInternal
   cuaPort?: AgentRuntimeDeps["cuaPort"];
   genUiInspectPort?: AgentRuntimeDeps["genUiInspectPort"];
   imageGenerationPort?: AgentRuntimeDeps["imageGenerationPort"];
+  webSearchPort?: AgentRuntimeDeps["webSearchPort"];
   workerWorktreePort?: AgentRuntimeDeps["workerWorktreePort"];
   automationPort?: AgentRuntimeDeps["automationPort"];
   pluginDiscoveryPort?: AgentRuntimeDeps["pluginDiscoveryPort"];

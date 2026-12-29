@@ -216,6 +216,7 @@ export type {
   CuaPort,
   GenUiInspectPort,
   ImageGenerationPort,
+  WebSearchPort,
   ExecutionShellSelection,
   FileSystemPort,
   HttpClientPort,

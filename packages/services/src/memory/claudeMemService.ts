@@ -98,6 +98,9 @@ export type {
 const log = createServiceLogger("claude-mem");
 
 const DEFAULT_HEALTH_TIMEOUT_MS = 1_500;
+const SEMANTIC_AUTO_BACKFILL_DELAY_MS = 15_000;
+const SEMANTIC_AUTO_BACKFILL_COOLDOWN_MS = 10 * 60_000;
+const STOP_WORKER_EXIT_TIMEOUT_MS = 3_000;
 // Windows 首次冷启动 Bun worker-service.cjs 约需 8–10 秒，5 秒过短会误报「未响应」假失败。
 const DEFAULT_START_TIMEOUT_MS = 15_000;
 const START_POLL_INTERVAL_MS = 50;
@@ -126,6 +129,9 @@ export class ClaudeMemService implements IClaudeMemService {
   #workerHandle: ClaudeMemWorkerProcess | undefined;
   #bunUpgradeFlight: Promise<ClaudeMemStatus> | undefined;
   #ensureWorkerFlight: Promise<boolean> | undefined;
+  #autoBackfillTimer: ReturnType<typeof setTimeout> | undefined;
+  #lastAutoBackfillAt = 0;
+  #autoBackfillInFlight = false;
 
   constructor(options: ClaudeMemServiceOptions = {}) {
     this.#options = options;
@@ -322,6 +328,16 @@ export class ClaudeMemService implements IClaudeMemService {
         ? this.#workerClient.getMeaningSearchStatus().catch(() => undefined)
         : Promise.resolve(undefined),
     ]);
+    if (
+      health.healthy &&
+      summary.enabled !== false &&
+      summary.searchByMeaning &&
+      meaningSearch?.state === "standby" &&
+      meaningSearch.total > 0 &&
+      meaningSearch.indexed < meaningSearch.total
+    ) {
+      this.#scheduleAutoSemanticBackfill();
+    }
     return composeClaudeMemStatus({
       bun,
       plugin,
@@ -548,12 +564,74 @@ export class ClaudeMemService implements IClaudeMemService {
       writeFallbackPid: (pid) => this.#workerClient.writePidFile(pid, port),
     });
     this.#workerHandle = handle;
-    if (ready) log.info(undefined, "claude-mem worker started", { port });
-    else log.warn(undefined, "claude-mem worker did not become healthy before timeout", { port });
+    if (ready) {
+      log.info(undefined, "claude-mem worker started", { port });
+      this.#scheduleAutoSemanticBackfill();
+    } else {
+      log.warn(undefined, "claude-mem worker did not become healthy before timeout", { port });
+    }
     return await this.getStatus();
   }
 
+  #clearAutoSemanticBackfillTimer(): void {
+    if (this.#autoBackfillTimer !== undefined) {
+      clearTimeout(this.#autoBackfillTimer);
+      this.#autoBackfillTimer = undefined;
+    }
+  }
+
+  /**
+   * 后台静默补建语义索引（默认策略：启动就绪延迟 15s + 两次触发间隔 ≥ 10 分钟）：
+   * 仅当 searchByMeaning 开启、state === "standby" 且存在缺口（indexed < total）时执行，
+   * 避免频繁拉起本地 ONNX 进程导致内存常驻不退。
+   */
+  #scheduleAutoSemanticBackfill(): void {
+    if (this.#autoBackfillTimer !== undefined || this.#autoBackfillInFlight) return;
+    if (this.#now() - this.#lastAutoBackfillAt < SEMANTIC_AUTO_BACKFILL_COOLDOWN_MS) return;
+    const timer = setTimeout(() => {
+      this.#autoBackfillTimer = undefined;
+      void this.#runAutoSemanticBackfill();
+    }, SEMANTIC_AUTO_BACKFILL_DELAY_MS);
+    (timer as { unref?: () => void }).unref?.();
+    this.#autoBackfillTimer = timer;
+  }
+
+  async #runAutoSemanticBackfill(): Promise<void> {
+    if (this.#autoBackfillInFlight) return;
+    if (this.#now() - this.#lastAutoBackfillAt < SEMANTIC_AUTO_BACKFILL_COOLDOWN_MS) return;
+    this.#autoBackfillInFlight = true;
+    try {
+      const rawSettings = await this.#readSettingsRaw();
+      const summary = extractClaudeMemRawSettingsSummary(rawSettings);
+      if (!summary.configured || summary.enabled === false || !summary.searchByMeaning) return;
+      const health = await this.checkHealth();
+      if (!health.healthy) return;
+      const meaning = await this.#workerClient.getMeaningSearchStatus().catch(() => undefined);
+      if (
+        !meaning ||
+        meaning.state !== "standby" ||
+        meaning.total <= 0 ||
+        meaning.indexed >= meaning.total
+      ) {
+        return;
+      }
+      this.#lastAutoBackfillAt = this.#now();
+      await this.#workerClient.startMeaningSearchBackfill();
+      log.info(undefined, "claude-mem auto semantic backfill triggered", {
+        indexed: meaning.indexed,
+        total: meaning.total,
+      });
+    } catch (error) {
+      log.debug(undefined, "claude-mem auto semantic backfill skipped", {
+        errorMessage: extractErrorMessage(error),
+      });
+    } finally {
+      this.#autoBackfillInFlight = false;
+    }
+  }
+
   async stopWorker(): Promise<ClaudeMemStatus> {
+    this.#clearAutoSemanticBackfillTimer();
     if (this.#workerHandle) {
       try {
         this.#workerHandle.kill("SIGTERM");
@@ -564,6 +642,8 @@ export class ClaudeMemService implements IClaudeMemService {
     }
     const endpoint = await this.#workerClient.resolveEndpoint(await this.#readSettingsRaw(), false);
     const pid = endpoint.pid;
+    const isAlive = this.#options.isProcessAlive ?? isProcessAlive;
+    const sleep = this.#options.sleep ?? sleepMs;
     if (pid !== null) {
       try {
         if (this.#options.killProcess) {
@@ -573,6 +653,37 @@ export class ClaudeMemService implements IClaudeMemService {
         }
       } catch {
         // process already stopped or inaccessible; pid cleanup still proceeds
+      }
+      // 修复原因：Windows 上 SIGTERM 退出异步延迟，原 stopWorker 发完信号立即返回，
+      // restartWorker 随后的 startWorker 探测到垂死旧进程误判 reuse，旧进程退出后 Worker 即掉线。
+      // 显式等待旧 PID 退出；超时按进程树/SIGKILL 强杀，消除重启竞态与孤儿进程。
+      const exited = await waitForProcessExit(pid, {
+        isProcessAlive: isAlive,
+        sleep,
+        now: this.#now,
+        timeoutMs: STOP_WORKER_EXIT_TIMEOUT_MS,
+      });
+      if (!exited) {
+        try {
+          if (this.#options.killProcess) {
+            this.#options.killProcess(pid, "SIGKILL");
+          } else if (this.#platform === "win32") {
+            await this.#runner.run("taskkill", ["/PID", String(pid), "/T", "/F"], {
+              timeoutMs: 3_000,
+              env: this.#env,
+            }).catch(() => undefined);
+          } else {
+            process.kill(pid, "SIGKILL");
+          }
+        } catch {
+          // ignore force-kill errors
+        }
+        await waitForProcessExit(pid, {
+          isProcessAlive: isAlive,
+          sleep,
+          now: this.#now,
+          timeoutMs: 1_500,
+        });
       }
     }
     this.#workerClient.resetHealthyPort();

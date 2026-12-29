@@ -56,6 +56,10 @@ import {
   DEFAULT_IMAGE_GENERATION_SETTINGS,
   imageGenerationSettingsSchema,
 } from "./imageGeneration.js";
+import {
+  DEFAULT_WEB_SEARCH_SETTINGS,
+  webSearchSettingsSchema,
+} from "./webSearch.js";
 
 /** 引导职业枚举；单独导出供 onboarding 记录回填 settings 时做窄化校验。 */
 const appSettingsOccupationSchema = z.enum([
@@ -890,6 +894,10 @@ const appSettingsObjectSchema = z.object({
   imageGeneration: imageGenerationSettingsSchema
     .catch(DEFAULT_IMAGE_GENERATION_SETTINGS)
     .default(DEFAULT_IMAGE_GENERATION_SETTINGS),
+  // 独立托管联网搜索配置：默认 native（跟随模型原生），旧配置缺省回退默认值。
+  webSearch: webSearchSettingsSchema
+    .catch(DEFAULT_WEB_SEARCH_SETTINGS)
+    .default(DEFAULT_WEB_SEARCH_SETTINGS),
   // 手改出的非法值（空串、超长）按未设置处理，不能让这一项把整份设置读坏。
   replyLanguage: replyLanguageSchema.optional().catch(undefined),
   lastWorkspaceSession: z.array(appWorkspaceSessionEntrySchema).default([]),
@@ -1085,6 +1093,7 @@ export const appSettingsPatchSchema = z.object({
   memoryEnabled: z.boolean().optional(),
   claudeMemEnabled: z.boolean().optional(),
   imageGeneration: imageGenerationSettingsSchema.optional(),
+  webSearch: webSearchSettingsSchema.optional(),
   replyLanguage: replyLanguageSchema.optional(),
   lastWorkspaceSession: z.array(appWorkspaceSessionEntrySchema).optional(),
   lastActiveWorkspace: appWorkspaceSessionEntrySchema.nullable().optional(),

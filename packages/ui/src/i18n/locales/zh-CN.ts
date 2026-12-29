@@ -3902,7 +3902,8 @@ const zhCN: Record<string, string> = {
     "开启后按当轮提问自动检索并注入相关历史记忆（默认关闭，会略增每轮上下文开销）。",
   "settings.memory.claudeMem.drawer.meaningSearch.ready": "语义索引已就绪（{indexed}/{total}）",
   "settings.memory.claudeMem.drawer.meaningSearch.preparing": "正在准备语义模型（{indexed}/{total}）…",
-  "settings.memory.claudeMem.drawer.meaningSearch.standby": "待建语义索引（{indexed}/{total}）",
+  "settings.memory.claudeMem.drawer.meaningSearch.standby": "按需待补（{indexed}/{total}）",
+  "settings.memory.claudeMem.drawer.meaningSearch.standbyReady": "按需就绪（{indexed}/{total}）",
   "settings.memory.claudeMem.drawer.meaningSearch.unavailable": "语义模型暂不可用，当前回退关键词搜索",
   "settings.memory.claudeMem.drawer.meaningSearch.unavailableWithReason":
     "已回退关键词搜索（{reason}）",
@@ -9852,6 +9853,8 @@ const zhCN: Record<string, string> = {
   "settings.imageGeneration.fallbackNotice": "模型回退：{from} 无可用渠道或不存在，已改用 {to}",
   "chat.imageGeneration.modelFallbackNote": "模型回退：{from} 不可用，实际由 {to} 生成",
   "settings.imageGeneration.title": "图片生成",
+  "settings.webSearch.title": "联网搜索",
+  "settings.webSearch.searchDescription": "配置 Tavily / AnySearch 多密钥优先级、自动冷却熔断与剩余额度查看",
   "settings.imageGeneration.unavailable": "当前 Host 未提供图片生成服务。",
   "settings.imageGeneration.uncategorizedProject": "未归类",
   "settings.imageGeneration.unsavedChanges": "有未保存的修改",

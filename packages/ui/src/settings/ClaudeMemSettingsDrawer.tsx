@@ -281,7 +281,9 @@ export function ClaudeMemSettingsDrawer({
               ) : (
                 <span
                   className={
-                    meaningSearch.state === "ready"
+                    meaningSearch.state === "ready" ||
+                    (meaningSearch.state === "standby" &&
+                      (meaningSearch.total === 0 || meaningSearch.indexed >= meaningSearch.total))
                       ? "size-1.5 shrink-0 rounded-full bg-success"
                       : meaningSearch.state === "unavailable"
                         ? "size-1.5 shrink-0 rounded-full bg-destructive"
@@ -309,7 +311,13 @@ export function ClaudeMemSettingsDrawer({
                       )
                     : meaningSearch.state === "standby"
                       ? intl.formatMessage(
-                          { id: "settings.memory.claudeMem.drawer.meaningSearch.standby" },
+                          {
+                            id:
+                              meaningSearch.total === 0 ||
+                              meaningSearch.indexed >= meaningSearch.total
+                                ? "settings.memory.claudeMem.drawer.meaningSearch.standbyReady"
+                                : "settings.memory.claudeMem.drawer.meaningSearch.standby",
+                          },
                           { indexed: meaningSearch.indexed, total: meaningSearch.total },
                         )
                       : meaningSearch.reason
@@ -324,7 +332,10 @@ export function ClaudeMemSettingsDrawer({
                           })}
               </span>
             </div>
-            {(meaningSearch.state === "standby" || meaningSearch.state === "unavailable") &&
+            {((meaningSearch.state === "standby" &&
+              meaningSearch.total > 0 &&
+              meaningSearch.indexed < meaningSearch.total) ||
+              meaningSearch.state === "unavailable") &&
             onPrepareSemanticIndex ? (
               <Button
                 type="button"

@@ -8,6 +8,7 @@ import { Switch } from "@/components/ui/switch.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { useProviderModelDraft } from "@/settings/model-provider-section/useProviderModelDraft.js";
 import { ProviderModelMetadataDialog } from "@/settings/model-provider-section/ProviderModelMetadataDialog.js";
+import type { ModelCapabilityProbeContext } from "@/settings/model-provider-section/ModelCapabilityProbeBar.js";
 import { formatModelContextWindowLabel } from "@/lib/tokenNumberFormat.js";
 import type { ModelConfigResolution, ProviderConfigObject } from "@zcode/provider";
 import { shouldShowModelVisionBadge } from "@/lib/modelVisionBadge.js";
@@ -19,6 +20,7 @@ export function ModelRowInput({
   providerName = providerId,
   providerEnabled = true,
   providerAccess,
+  probeContext,
   inputTestId,
   deleteTestId,
   onCommit,
@@ -33,6 +35,7 @@ export function ModelRowInput({
   providerName?: string;
   providerEnabled?: boolean;
   providerAccess?: ProviderConfigObject["access"];
+  probeContext?: ModelCapabilityProbeContext;
   inputTestId?: string;
   deleteTestId?: string;
   onCommit: (model: ProviderSettingsFormModel, basedOnRevision: number) => void | Promise<void>;
@@ -313,6 +316,7 @@ export function ModelRowInput({
           onModelIdBlur={() => {
             void editor.flush().catch(() => undefined);
           }}
+          probeContext={probeContext}
           modelIdReadOnly={model.builtin}
         />
         {onDelete ? (

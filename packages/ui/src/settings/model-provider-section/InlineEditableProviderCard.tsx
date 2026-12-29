@@ -845,6 +845,19 @@ export function InlineEditableProviderCard({
           providerName={getProviderFormLabel(provider)}
           providerEnabled={provider.enabled}
           providerAccess={provider.config.access}
+          probeContext={
+            baseUrlValue.trim() &&
+            (apiFormat === "openai-chat-completions" ||
+              apiFormat === "openai-responses" ||
+              apiFormat === "anthropic-messages")
+              ? {
+                  apiType: apiFormat,
+                  baseUrl: baseUrlValue.trim(),
+                  ...(apiKeyValue.trim() ? { apiKey: apiKeyValue.trim() } : {}),
+                  providerId: provider.providerId,
+                }
+              : undefined
+          }
           models={models}
           onTestModel={onTestModel ? handleTestModel : undefined}
           onModelCommit={handleModelCommit}

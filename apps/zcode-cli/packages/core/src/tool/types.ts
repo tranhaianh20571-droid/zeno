@@ -19,6 +19,7 @@ import type {
   CuaPort,
   GenUiInspectPort,
   ImageGenerationPort,
+  WebSearchPort,
   CoordinatorResponsePort,
   DynamicWorkflowRunPort,
   DynamicWorkflowSnippetPort,
@@ -261,6 +262,7 @@ export interface ToolExecutionContext {
   genUiInspectPort?: GenUiInspectPort;
   /** 原生图片生成/按需验图端口；GenerateImage / InspectGeneratedImage 经此调用 Host 服务。 */
   imageGenerationPort?: ImageGenerationPort;
+  webSearchPort?: WebSearchPort;
   /** 官方 browser-use plugin docs 资产目录；只在 browser-use 启用时用于 agent.browsers.documentation()。 */
   browserDocumentationRoot?: string;
   fileSystemPort?: FileSystemPort;

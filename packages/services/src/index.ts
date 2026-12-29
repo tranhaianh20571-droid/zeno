@@ -452,6 +452,8 @@ export { createHighspeedMockTransport } from "./highspeed/highspeedMockTransport
 export { IGenUiService } from "./gen-ui/contract.js";
 export type { GenUiPrepareParams } from "./gen-ui/contract.js";
 export { IImageGenerationService } from "./image-generation/contract.js";
+export { IWebSearchService } from "./web-search/contract.js";
+export { IModelCapabilityProbeService } from "./model-provider/modelCapabilityProbeContract.js";
 
 export { ITaskGroupService } from "#src/task-groups/contract.js";
 export type {

@@ -10365,6 +10365,8 @@ const idID: Record<string, string> = {
   "settings.imageGeneration.fallbackNotice": "Model cadangan: {from} tidak tersedia, beralih ke {to}",
   "chat.imageGeneration.modelFallbackNote": "Model cadangan: {from} tidak tersedia; dibuat oleh {to}",
   "settings.imageGeneration.title": "Pembuatan Gambar",
+  "settings.webSearch.title": "Pencarian Web",
+  "settings.webSearch.searchDescription": "Atur prioritas kunci, cooldown, dan kuota Tavily / AnySearch",
   "settings.imageGeneration.unavailable": "Image generation service is unavailable on this Host.",
   "settings.imageGeneration.uncategorizedProject": "Uncategorized",
   "settings.imageGeneration.unsavedChanges": "Ada perubahan yang belum disimpan",

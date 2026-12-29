@@ -1989,22 +1989,40 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
   const activeSelectionSideChatSessionId = activeSelectionSideChatTab?.childSessionId ?? null;
   const lastDisplayedInkIdentityRef = useRef<string | null>(null);
   const lastReportedSideChatIdRef = useRef<string | null>(null);
+  const wasWorkspaceVisibleRef = useRef(isWorkspaceVisible);
   const activeFullViewSurface = activeFullView?.surface ?? null;
   // 所见即所得：
-  // 1) 侧边栏全视图且非对话页遮住主聊天时，上报 mainChatOccludedByFullView=true 触发小浮屏；
-  // 2) 侧边栏全视图或刚切换到辅助会话页签时默认指向辅助会话；
+  // 1) 主窗切离聊天页（设置/自动化/插件商店）或侧边栏全视图展示非对话页遮住主聊天时，
+  //    上报 mainChatOccludedByFullView=true，使打开画笔联动唤出小浮屏；
+  // 2) 仅在可见→不可见切换时上报遮挡，避免后台非活跃工作区 tab 误覆盖当前活跃窗状态；
   // 3) 半开态下主会话与辅助会话同时可见，通过 pointerDown/focus 维持用户最近交互的活跃面。
   useEffect(() => {
+    const mainTarget = {
+      sessionId: activeTaskId ?? null,
+      workspacePath: workspaceAbsPath,
+      ...(workspaceIdentity ? { workspaceIdentity } : {}),
+      ...(activeTaskTitle?.trim() ? { title: activeTaskTitle.trim() } : {}),
+    };
     if (!isWorkspaceVisible) {
-      lastDisplayedInkIdentityRef.current = null;
-      lastReportedSideChatIdRef.current = null;
+      if (wasWorkspaceVisibleRef.current) {
+        wasWorkspaceVisibleRef.current = false;
+        lastDisplayedInkIdentityRef.current = null;
+        lastReportedSideChatIdRef.current = null;
+        platform?.reportDisplayedSession?.({
+          surface: "main",
+          target: mainTarget,
+          mainChatOccludedByFullView: true,
+        });
+      }
       return;
     }
+    wasWorkspaceVisibleRef.current = true;
     const isSideTabVisible =
       isSidePaneVisible && Boolean(activeSelectionSideChatTab?.childSessionId);
     const sideChatId = isSideTabVisible ? (activeSelectionSideChatTab?.childSessionId ?? null) : null;
     const mainChatOccludedByFullView =
-      isFullView && activeFullViewSurface !== "conversation" && !isSideTabVisible;
+      workspaceMainView !== "chat" ||
+      (isFullView && activeFullViewSurface !== "conversation" && !isSideTabVisible);
     const identity = `${workspaceAbsPath}|${workspaceIdentity ?? ""}|${activeTaskId ?? ""}|${sideChatId ?? ""}|${mainChatOccludedByFullView ? "occ" : "vis"}`;
     if (lastDisplayedInkIdentityRef.current === identity) return;
     const sideTabChanged = sideChatId !== lastReportedSideChatIdRef.current;
@@ -2025,12 +2043,6 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
             parentSessionId: activeSelectionSideChatTab.parentSessionId,
           }
         : null;
-    const mainTarget = {
-      sessionId: activeTaskId ?? null,
-      workspacePath: workspaceAbsPath,
-      ...(workspaceIdentity ? { workspaceIdentity } : {}),
-      ...(activeTaskTitle?.trim() ? { title: activeTaskTitle.trim() } : {}),
-    };
     const next =
       sideTarget && (isFullView || sideTabChanged)
         ? sideTarget
@@ -2052,6 +2064,7 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
     platform,
     workspaceAbsPath,
     workspaceIdentity,
+    workspaceMainView,
   ]);
   const handleOpenSelectionSideConversationLauncher = useCallback(() => {
     if (!activeTaskId) return;

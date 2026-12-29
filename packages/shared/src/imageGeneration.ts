@@ -169,7 +169,7 @@ export const DEFAULT_IMAGE_GENERATION_SETTINGS: ImageGenerationSettings = {
   defaultOutputFormat: "png",
 };
 
-/** 服务端下发给 UI 的公开配置：只暴露掩码，绝不返回明文 apiKey。 */
+/** 服务端下发给 UI 的公开配置：桌面本机设置页按模型配置页交互回显 apiKey（不写 localStorage、不落日志）。 */
 export interface ImageGenerationPublicConfig {
   enabled: boolean;
   baseUrl: string;
@@ -181,6 +181,7 @@ export interface ImageGenerationPublicConfig {
   defaultOutputFormat: ImageGenerationDefaultOutputFormat;
   hasApiKey: boolean;
   apiKeyMasked: string;
+  apiKey?: string;
 }
 
 /**

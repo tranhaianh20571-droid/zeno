@@ -352,7 +352,8 @@ export function createImageGenerationService(
       }
       if (parsed.clearApiKey) {
         next.apiKey = "";
-      } else if (parsed.apiKey !== undefined && parsed.apiKey.trim()) {
+      } else if (parsed.apiKey !== undefined) {
+        // 对齐模型配置页：用户直接覆盖或清空输入框保存即更新密钥。
         next.apiKey = parsed.apiKey.trim();
       }
       await options.settingService.update({ imageGeneration: next });

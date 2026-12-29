@@ -39,6 +39,7 @@ import { ModelRowInput } from "./ProviderFormControls.js";
 import { PresetProviderApiKeyBanner } from "./PresetProviderApiKeyBanner.js";
 import { type ProviderModelDraftValues } from "@/settings/model-provider-section/ProviderModelMetadata.js";
 import { ProviderModelMetadataDialog } from "@/settings/model-provider-section/ProviderModelMetadataDialog.js";
+import type { ModelCapabilityProbeContext } from "@/settings/model-provider-section/ModelCapabilityProbeBar.js";
 import {
   PROVIDER_CONNECTION_API_FORMATS,
   ProviderApiFormatSelect,
@@ -352,6 +353,7 @@ export function ProviderModelsSection({
   providerName,
   providerEnabled = true,
   providerAccess,
+  probeContext,
   models,
   onTestModel,
   onModelCommit,
@@ -365,6 +367,7 @@ export function ProviderModelsSection({
   providerName?: string;
   providerEnabled?: boolean;
   providerAccess?: ProviderConfigObject["access"];
+  probeContext?: ModelCapabilityProbeContext;
   models: ProviderSettingsFormModel[];
   onTestModel?: (model: string) => Promise<ModelConnectivityResult>;
   onModelCommit: (
@@ -512,6 +515,7 @@ export function ProviderModelsSection({
                     providerName={providerName}
                     providerEnabled={providerEnabled}
                     providerAccess={providerAccess}
+                    probeContext={probeContext}
                     inputTestId={testId(TID_MODEL_PROVIDER_MODEL_INPUT, String(index))}
                     deleteTestId={testId(TID_MODEL_PROVIDER_MODEL_DELETE_BUTTON, String(index))}
                     model={model}
@@ -579,6 +583,7 @@ export function ProviderModelsSection({
           onModelIdBlur={() => {
             void editor.flush().catch(() => undefined);
           }}
+          probeContext={probeContext}
         />
       </>
     </div>

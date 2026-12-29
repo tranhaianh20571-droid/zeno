@@ -203,6 +203,7 @@ export class AgentRuntime {
   private cuaPort?: AgentRuntimeDeps["cuaPort"];
   private genUiInspectPort?: AgentRuntimeDeps["genUiInspectPort"];
   private imageGenerationPort?: AgentRuntimeDeps["imageGenerationPort"];
+  private webSearchPort?: AgentRuntimeDeps["webSearchPort"];
   private workerWorktreePort?: AgentRuntimeDeps["workerWorktreePort"];
   private automationPort?: AgentRuntimeDeps["automationPort"];
   private pluginDiscoveryPort?: AgentRuntimeDeps["pluginDiscoveryPort"];
@@ -383,6 +384,7 @@ export class AgentRuntime {
     this.cuaPort = deps.cuaPort;
     this.genUiInspectPort = deps.genUiInspectPort;
     this.imageGenerationPort = deps.imageGenerationPort;
+    this.webSearchPort = deps.webSearchPort;
     this.workerWorktreePort = deps.workerWorktreePort;
     this.automationPort = deps.automationPort;
     this.pluginDiscoveryPort = deps.pluginDiscoveryPort;

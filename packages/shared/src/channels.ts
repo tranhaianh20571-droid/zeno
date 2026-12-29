@@ -125,6 +125,10 @@ export const ServiceChannels = {
   MediaPreview: "media-preview",
   /** 原生图片生成（配置、双协议客户端、图片库）唯一 Host 服务 */
   ImageGeneration: "image-generation",
+  /** 独立托管联网搜索（Tavily / AnySearch 多 Key 优先级与冷却熔断）唯一 Host 服务 */
+  WebSearch: "web-search",
+  /** 模型能力按需三态探针（手动触发，零常驻进程） */
+  ModelCapabilityProbe: "model-capability-probe",
   System: "system",
   Terminal: "terminal",
   /** Git 服务 */

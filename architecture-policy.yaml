@@ -3197,6 +3197,22 @@ exceptions:
       - packages/ui/src/settings/image-generation/imageGenerationUiTypes.ts
       - packages/ui/src/settings/image-generation/useImageGenerationSettings.ts
     reason: 原生图片生成（docs/specs/native-image-generation-and-gallery.md）：Host 侧 IImageGenerationService（唯一写入所有者）及其 OpenAI 双协议客户端/图片库/验图合成模块、CLI 端口与反向 RPC 桥接/工具处理器、Antigravity zcode-host 静态工具、共享协议以及对话内联渲染器与设置页独立分区，均旁置于既有未受管 shared/services/ui/zcode-cli 根目录，接管整个 legacy 根不在本次范围。
+  - id: managed-web-search-and-capability-probe-new-files
+    rule: unmanaged-new-file
+    paths:
+      - apps/zcode-cli/packages/bootstrap/src/zcode-protocol/web-search-broker.ts
+      - apps/zcode-cli/packages/contracts/src/interfaces/web-search.port.ts
+      - packages/services/src/model-provider/modelCapabilityProbeContract.ts
+      - packages/services/src/model-provider/modelCapabilityProbeService.ts
+      - packages/services/src/web-search/contract.ts
+      - packages/services/src/web-search/providers.ts
+      - packages/services/src/web-search/service.ts
+      - packages/shared/src/modelCapabilityProbe.ts
+      - packages/shared/src/webSearch.ts
+      - packages/ui/src/settings/model-provider-section/ModelCapabilityProbeBar.tsx
+      - packages/ui/src/settings/model-provider-section/ModelEditorAdvanced.tsx
+      - packages/ui/src/settings/web-search/WebSearchSettingsSection.tsx
+    reason: 独立托管联网搜索（docs/specs/managed-web-search.md）与模型能力按需三态探针（docs/specs/model-capability-probe.md）：新增文件旁置于既有未受管 shared/services/ui/zcode-cli 根目录（含本次编辑涉及的既有 ModelEditorAdvanced.tsx 对齐 upstream 基线），接管整个 legacy 根不在本次范围。
   - id: cua-miniskydive-and-antigravity-cohesion-new-files
     rule: unmanaged-new-file
     paths:

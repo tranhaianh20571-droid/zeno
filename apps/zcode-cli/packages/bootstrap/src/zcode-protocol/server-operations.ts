@@ -155,6 +155,7 @@ import {
 } from "./browser-control-broker.js";
 import { createProtocolCuaBroker } from "./cua-broker.js";
 import { createProtocolImageGenerationBroker } from "./image-generation-broker.js";
+import { createProtocolWebSearchBroker } from "./web-search-broker.js";
 import { mapComputerUseOperationEvent } from "./computer-use-operation-event.js";
 import { protocolMcpServersToRuntimeMcpConfig } from "./protocol-mcp-config.js";
 import {
@@ -4118,6 +4119,8 @@ async function createRecord(
     genUiInspectPort: createProtocolGenUiInspectBroker(context),
     // 原生图片生成与按需验图：经 interaction/imageGenerate、interaction/imageInspect 交给 Host 唯一服务。
     imageGenerationPort: createProtocolImageGenerationBroker(context),
+    // 独立托管联网搜索：经 interaction/webSearch 优先交给 Host IWebSearchService（Tavily / AnySearch + 冷却）。
+    webSearchPort: createProtocolWebSearchBroker(context),
     // Protocol server 是受信任的 Desktop/Web/Mobile Host；灰度开关由这里显式注入，
     // 不从 workspace/project 配置或环境变量读取，关闭时仍可通过删掉该字段回滚到 hard block。
     workspaceHookTrustEnabled: true,

@@ -595,6 +595,7 @@ async function executeToolCallImpl(
         cuaEnabled: deps.cuaEnabled,
         genUiInspectPort: deps.genUiInspectPort,
         imageGenerationPort: deps.imageGenerationPort,
+        webSearchPort: deps.webSearchPort,
         browserDocumentationRoot: deps.browserDocumentationRoot,
         fileSystemPort: deps.fileSystemPort,
         trackFileMutation: (operation) => {

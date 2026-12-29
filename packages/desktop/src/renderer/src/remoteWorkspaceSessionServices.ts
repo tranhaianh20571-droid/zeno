@@ -43,6 +43,8 @@ export function buildRemoteWorkspaceSessionServices(
     genUiService: remoteServices.genUiService,
     // 图片生成与图片库数据归属于目标 Environment 的 Host（index.sqlite 在远端 dataBaseDir）。
     imageGenerationService: remoteServices.imageGenerationService,
+    webSearchService: remoteServices.webSearchService,
+    modelCapabilityProbeService: remoteServices.modelCapabilityProbeService,
     mediaPreviewService: remoteServices.mediaPreviewService,
     gitService: remoteServices.gitService,
     gitCheckpointService: remoteServices.gitCheckpointService,

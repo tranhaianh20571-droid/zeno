@@ -510,7 +510,7 @@ describe("image generation service", () => {
     const initial = await service.getConfig();
     expect(initial.hasApiKey).toBe(false);
     expect(initial.apiKeyMasked).toBe("");
-    expect(JSON.stringify(initial)).not.toContain("apiKey\"");
+    expect(initial.apiKey).toBe("");
 
     const saved = await service.updateConfig({
       enabled: true,
@@ -519,7 +519,8 @@ describe("image generation service", () => {
     });
     expect(saved.hasApiKey).toBe(true);
     expect(saved.apiKeyMasked).toBe("sk-…4321");
-    expect(JSON.stringify(saved)).not.toContain("super-secret");
+    // v4.3.0: 与模型配置页一致，本机设置页密码框回显 apiKey 供点小眼睛查看及直接覆盖。
+    expect(saved.apiKey).toBe("sk-super-secret-987654321");
     expect(saved.baseUrl).toBe("https://api.example.com/v1");
 
     const kept = await service.updateConfig({ defaultModels: ["my-custom-image-model", "backup-model"] });

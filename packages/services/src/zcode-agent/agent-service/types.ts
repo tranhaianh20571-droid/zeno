@@ -32,6 +32,7 @@ import type { RemoteConversationTelemetry } from "#src/conversation-telemetry/re
 import type { RemoteConversationTelemetryEvent } from "@zcode/shared/conversation-telemetry";
 import type { AppControlService } from "#src/app-control/contract.js";
 import type { IImageGenerationService } from "#src/image-generation/contract.js";
+import type { IWebSearchService } from "#src/web-search/contract.js";
 import type { PluginUiToolResultNotification } from "@zcode/shared/mcp-apps";
 import type { Emitter, IDisposable } from "@zcode/rpc";
 import type { AccountProviderConfigSnapshot, ModelSelectionView, ProviderSource } from "@zcode/provider";
@@ -269,6 +270,8 @@ export interface CreateZCodeAgentServiceBaseOptions extends Omit<
   ) => Promise<import("@zcode/shared/gen-ui").GenUiInspectResult>;
   /** 原生图片生成 Host 唯一所有者：interaction/imageGenerate、imageInspect 直接路由到此。 */
   imageGenerationService?: IImageGenerationService;
+  /** 独立托管联网搜索 Host 唯一所有者：interaction/webSearch 直接路由到此。 */
+  webSearchService?: IWebSearchService;
   /** App 工具只在受信 Host 装配；handler 不接受模型自报权限。 */
   resolveAppControlService?: () => AppControlService | undefined;
   appControlSourceServerId?: string;

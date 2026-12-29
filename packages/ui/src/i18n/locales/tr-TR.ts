@@ -10386,6 +10386,8 @@ const trTR: Record<string, string> = {
   "settings.imageGeneration.fallbackNotice": "Model yedeği: {from} kullanılamıyor, {to} kullanıldı",
   "chat.imageGeneration.modelFallbackNote": "Model yedeği: {from} kullanılamadı, görseli {to} oluşturdu",
   "settings.imageGeneration.title": "Görsel Üretimi",
+  "settings.webSearch.title": "Web Araması",
+  "settings.webSearch.searchDescription": "Tavily / AnySearch öncelikli anahtarları, bekleme ve kotasını yapılandır",
   "settings.imageGeneration.unavailable": "Image generation service is unavailable on this Host.",
   "settings.imageGeneration.uncategorizedProject": "Uncategorized",
   "settings.imageGeneration.unsavedChanges": "Kaydedilmemiş değişiklikler",

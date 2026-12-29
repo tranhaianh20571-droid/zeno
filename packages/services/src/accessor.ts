@@ -8,6 +8,8 @@ import type {
 } from "#src/managed-worktree-tasks/contract.js";
 import type { IGenUiService } from "./gen-ui/contract.js";
 import type { IImageGenerationService } from "./image-generation/contract.js";
+import type { IWebSearchService } from "./web-search/contract.js";
+import type { IModelCapabilityProbeService } from "./model-provider/modelCapabilityProbeContract.js";
 import { IOffPeakTaskService } from "./session/offPeakTask.js";
 import type { IHighspeedCardService } from "./highspeed/highspeedCard.js";
 import type { IPluginUiBridgeService } from "./plugin-ui-bridge/contract.js";
@@ -141,6 +143,10 @@ export interface IServiceAccessor {
   readonly genUiService?: IGenUiService;
   /** 原生图片生成与独立图片库（Host 唯一写入所有者）；旧 host 可不提供。 */
   readonly imageGenerationService?: IImageGenerationService;
+  /** 独立托管联网搜索（Tavily / AnySearch 多 Key 优先级与冷却熔断）；旧 host 可不提供。 */
+  readonly webSearchService?: IWebSearchService;
+  /** 模型能力按需三态探针（手动触发，零常驻进程）；旧 host 可不提供。 */
+  readonly modelCapabilityProbeService?: IModelCapabilityProbeService;
   readonly pluginUiBridgeService?: IPluginUiBridgeService;
   /** 页面 sampling；只有桌面本地任务开放。 */
   readonly pluginUiSamplingService?: IPluginUiSamplingService;

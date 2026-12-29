@@ -85,6 +85,7 @@ import {
 } from "@/conversation-share-interaction/SettingsShareManagement.js";
 import { ModelProviderSection } from "@/settings/ModelProviderSection.js";
 import { ImageGenerationSettingsSection } from "@/settings/image-generation/ImageGenerationSettingsSection.js";
+import { WebSearchSettingsSection } from "@/settings/web-search/WebSearchSettingsSection.js";
 import { useCodingPlanUpgradeDialog } from "@/settings/CodingPlanUpgradeDialogProvider.js";
 import { useEnterpriseCodingPlanProducts } from "@/settings/model-provider-section/useEnterpriseCodingPlanProducts.js";
 import { UsageStatsSection, type UsageStatsSectionTab } from "@/settings/UsageStatsSection.js";
@@ -2198,6 +2199,8 @@ export function SettingsPage({
                             </ServiceProvider>
                           ) : activeSection === "imageGeneration" ? (
                             <ImageGenerationSettingsSection />
+                          ) : activeSection === "webSearch" ? (
+                            <WebSearchSettingsSection />
                           ) : activeSection === "personalization" ? (
                             // 个性化指令编辑的是本机 ~/.zcode/AGENTS.md（Agent 实际读取的文件）。
                             // 仅桌面本地入口可编辑：手机远控的 base services 可能归属远程

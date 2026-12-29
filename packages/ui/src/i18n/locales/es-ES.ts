@@ -10503,6 +10503,8 @@ const esES: Record<string, string> = {
   "settings.imageGeneration.fallbackNotice": "Modelo alternativo: {from} no disponible, se usó {to}",
   "chat.imageGeneration.modelFallbackNote": "Modelo alternativo: {from} no disponible; generado por {to}",
   "settings.imageGeneration.title": "Generación de imágenes",
+  "settings.webSearch.title": "Búsqueda web",
+  "settings.webSearch.searchDescription": "Configurar claves prioritarias, enfriamiento y cuota de Tavily / AnySearch",
   "settings.imageGeneration.unavailable": "Image generation service is unavailable on this Host.",
   "settings.imageGeneration.uncategorizedProject": "Uncategorized",
   "settings.imageGeneration.unsavedChanges": "Cambios sin guardar",
