@@ -272,6 +272,14 @@ export function ChatContextUsage({
     size: number;
     cache?: { hitRate: number | null };
     breakdown?: ZCodeContextUsageBreakdownItem[];
+    speed?: {
+      tps: number;
+      estimated: boolean;
+      streaming: boolean;
+      avgTps: number | null;
+      outputTokens: number;
+      durationMs: number;
+    } | null;
   } | null;
   selectedProvider: ZCodeProvider;
   intl: ReturnType<typeof useZCodeIntl>["intl"];
@@ -1018,7 +1026,7 @@ export function ChatContextUsage({
             </div>
           ) : null}
           {renderableTaskUsage &&
-          (breakdownSegments.length > 0 || cacheHitRateLabel) ? (
+          (breakdownSegments.length > 0 || cacheHitRateLabel || taskUsage?.speed) ? (
             <>
               {breakdownSegments.length > 0 ? (
                 <div
@@ -1068,6 +1076,41 @@ export function ChatContextUsage({
                   <span className="font-mono text-ui-sm text-foreground">
                     {cacheHitRateLabel}
                   </span>
+                </div>
+              ) : null}
+              {taskUsage?.speed ? (
+                <div
+                  className={cn(
+                    "space-y-1.5 text-ui-sm",
+                    (breakdownSegments.length > 0 || Boolean(cacheHitRateLabel)) &&
+                      "border-t border-border pt-3",
+                  )}
+                  data-testid="context-usage-tps"
+                >
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="text-foreground-subtle">
+                      {locale.toLowerCase().startsWith("zh") ? "输出速度" : "Output speed"}
+                    </span>
+                    <span className="inline-flex items-center gap-1.5 font-mono text-ui-sm tabular-nums text-foreground">
+                      {taskUsage.speed.streaming ? (
+                        <span
+                          aria-hidden="true"
+                          className="size-1.5 animate-pulse rounded-full bg-success"
+                        />
+                      ) : null}
+                      {`${taskUsage.speed.estimated ? "~" : ""}${taskUsage.speed.tps.toFixed(1)} t/s`}
+                    </span>
+                  </div>
+                  {taskUsage.speed.avgTps !== null ? (
+                    <div className="flex items-center justify-between gap-3 text-ui-xs">
+                      <span className="text-foreground-subtlest">
+                        {locale.toLowerCase().startsWith("zh") ? "会话均速" : "Session avg"}
+                      </span>
+                      <span className="font-mono tabular-nums text-foreground-subtle">
+                        {`${taskUsage.speed.avgTps.toFixed(1)} t/s`}
+                      </span>
+                    </div>
+                  ) : null}
                 </div>
               ) : null}
             </>

@@ -18,6 +18,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlarmClockIcon } from "lucide-react";
 import { cn } from "@/components/lib/utils.js";
+import type { SessionOutputSpeed } from "@/chat-input-toolbar/sessionOutputSpeed.js";
 import {
   BUILTIN_MODEL_PROVIDER_IDS,
   getModelProviderFamilySpec,
@@ -406,6 +407,7 @@ export interface V4ComposerToolbarProps {
   /** 当前 scope 的 Composer 选择；新任务与已有会话都只显示这份状态。 */
   draftConfig?: Partial<SessionConfigState>;
   usage: SessionUsageState | null;
+  sessionSpeed?: SessionOutputSpeed | null;
   disabled: boolean;
   modelSelectionPending?: boolean;
   onConnectionPendingChange?: (pending: boolean) => void;
@@ -462,6 +464,7 @@ function V4ComposerModelControlsImpl({
   draftMode = false,
   draftConfig,
   usage,
+  sessionSpeed,
   disabled,
   modelSelectionPending = false,
   onConnectionPendingChange,
@@ -1166,8 +1169,9 @@ function V4ComposerModelControlsImpl({
       size: contextWindow.maxTokens,
       ...(contextWindow.cache ? { cache: contextWindow.cache } : {}),
       ...(contextWindow.breakdown ? { breakdown: contextWindow.breakdown } : {}),
+      ...(sessionSpeed ? { speed: sessionSpeed } : {}),
     };
-  }, [usage?.contextWindow]);
+  }, [sessionSpeed, usage?.contextWindow]);
   // 工具条热键已转正为命令表命令：tooltip 快捷键文案读生效表，
   // 改绑后按钮提示即时跟随（不能用硬编码文案）。
   const modelShortcutLabel = useShortcutCommandLabel("openModelMenu");
