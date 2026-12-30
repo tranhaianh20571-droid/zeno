@@ -460,6 +460,15 @@ function buildProbeRequest(
   return null;
 }
 
+function isLoopbackUrl(rawUrl: string): boolean {
+  try {
+    const host = new URL(rawUrl).hostname.toLowerCase();
+    return host === "127.0.0.1" || host === "localhost" || host === "::1" || host === "[::1]";
+  } catch {
+    return false;
+  }
+}
+
 export interface CreateModelCapabilityProbeServiceOptions {
   networkFetch?: typeof fetch;
   now?: () => number;
@@ -495,7 +504,9 @@ export function createModelCapabilityProbeService(
           const timer = AbortSignal.timeout(PROBE_TIMEOUT_MS);
           const signal = callOptions?.signal ? AbortSignal.any([callOptions.signal, timer]) : timer;
           try {
-            const response = await fetchImpl(built.url, {
+            // 根因：resolveHostProxyForUrl 不默认放行 127.0.0.1，本机中转探测必须直连 globalThis.fetch。
+            const doFetch = isLoopbackUrl(built.url) ? globalThis.fetch : fetchImpl;
+            const response = await doFetch(built.url, {
               method: "POST",
               headers: built.headers,
               body: JSON.stringify(built.body),
