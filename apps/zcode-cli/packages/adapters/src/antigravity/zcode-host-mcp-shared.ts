@@ -10,6 +10,7 @@ import type {
   ExternalTurnWorkerHost,
   GenUiInspectPort,
   ImageGenerationPort,
+  WebSearchPort,
   Logger,
 } from "@zcode/contracts";
 import {
@@ -42,6 +43,13 @@ export const ZCODE_INSPECT_GENERATED_IMAGE_TOOL = "zcode_inspect_generated_image
 export const ZCODE_HOST_IMAGE_GEN_TOOL_NAMES = [
   ZCODE_GENERATE_IMAGE_TOOL,
   ZCODE_INSPECT_GENERATED_IMAGE_TOOL,
+] as const;
+
+export const ZCODE_WEB_CRAWL_TOOL = "zcode_web_crawl";
+export const ZCODE_IMAGE_SEARCH_TOOL = "zcode_image_search";
+export const ZCODE_HOST_WEB_TOOL_NAMES = [
+  ZCODE_WEB_CRAWL_TOOL,
+  ZCODE_IMAGE_SEARCH_TOOL,
 ] as const;
 
 export const ZCODE_HOST_MEMORY_TOOL_NAMES = CLAUDE_MEM_MEMORY_TOOL_NAMES;
@@ -115,6 +123,7 @@ export const ZCODE_HOST_SAFE_TOOL_NAMES: readonly string[] = [
   ZCODE_INSPECT_GEN_UI_TOOL,
   ZCODE_TOOL_SEARCH_TOOL,
   ...ZCODE_HOST_IMAGE_GEN_TOOL_NAMES,
+  ...ZCODE_HOST_WEB_TOOL_NAMES,
   ...ZCODE_HOST_BROWSER_READ_TOOL_NAMES,
   ...ZCODE_HOST_MEMORY_TOOL_NAMES,
   ...ZCODE_HOST_WORKER_READ_TOOL_NAMES,
@@ -171,6 +180,7 @@ export interface ZcodeHostRuntimeContext {
   readonly genUiOutputDirectory?: string;
   readonly genUiInspectPort?: GenUiInspectPort;
   readonly imageGenerationPort?: ImageGenerationPort;
+  readonly webSearchPort?: WebSearchPort;
   /** 会话入口治理模式（静态兜底）；实时状态优先经 getGovernanceMode 读取。 */
   readonly governanceMode?: "native" | "intent";
   /** 惰性读取当前轮最新治理模式，避免会话中途切模式后 zcode-host 守卫过期。 */

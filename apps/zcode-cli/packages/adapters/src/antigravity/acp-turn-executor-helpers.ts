@@ -5,6 +5,7 @@ import {
   type BrowserControlPort,
   type GenUiInspectPort,
   type ImageGenerationPort,
+  type WebSearchPort,
   type CollaborationMode,
   type ExternalTurnExecutionRequest,
   type ExternalTurnExecutionResult,
@@ -184,6 +185,8 @@ export interface AntigravityAcpTurnExecutorOptions {
   readonly genUiInspectPort?: GenUiInspectPort;
   /** Host image generation / inspection reverse-RPC port used by zcode_generate_image / zcode_inspect_generated_image. */
   readonly imageGenerationPort?: ImageGenerationPort;
+  /** Host managed web search / crawl reverse-RPC port used by zcode_web_crawl / zcode_image_search. */
+  readonly webSearchPort?: WebSearchPort;
   /** Plugin enablement snapshot for zcode-host. */
   readonly hostCapabilities?: AntigravityHostCapabilitiesSnapshot;
   /** Flat convenience fields matching hostCapabilities (used by create-app/tests). */

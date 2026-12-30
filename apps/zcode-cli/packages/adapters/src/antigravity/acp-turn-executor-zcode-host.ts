@@ -77,6 +77,7 @@ export async function ensureAntigravityZcodeHostServer(input: {
       ...(options.genUiOutputDirectory ? { genUiOutputDirectory: options.genUiOutputDirectory } : {}),
       ...(options.genUiInspectPort ? { genUiInspectPort: options.genUiInspectPort } : {}),
       ...(options.imageGenerationPort ? { imageGenerationPort: options.imageGenerationPort } : {}),
+      ...(options.webSearchPort ? { webSearchPort: options.webSearchPort } : {}),
       ...(input.governanceMode ? { governanceMode: input.governanceMode } : {}),
       ...(input.getGovernanceMode ? { getGovernanceMode: input.getGovernanceMode } : {}),
       pluginDiscoveryEnabled: capabilities.pluginDiscoveryEnabled === true,

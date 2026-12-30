@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, utimes } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -137,6 +137,189 @@ describe("webSearchService (Tavily + AnySearch priority & cooldown)", () => {
     const after = await service.getConfig();
     expect(after.channels[0]?.quota?.remaining).toBe(88);
     expect(after.channels[0]?.localRequestCount).toBe(1);
+  });
+
+  it("supports 4-group per-capability routing (AnySearch first for text, Firecrawl first for crawl)", async () => {
+    const called: string[] = [];
+    const fetchMock = vi.fn(async (input: unknown, init?: RequestInit) => {
+      const url = String(input);
+      called.push(`${init?.method ?? "GET"} ${url}`);
+      if (url.includes("api.anysearch.com/v1/search")) {
+        return jsonResp({ code: 0, data: { results: [{ title: "AS", url: "https://a.example", snippet: "ok" }] } });
+      }
+      if (url.includes("api.firecrawl.dev/v2/map")) {
+        return jsonResp({ links: ["https://docs.example/a", "https://docs.example/b"] });
+      }
+      if (url.includes("api.tavily.com/search")) {
+        const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+        expect(body.include_images).toBe(true);
+        expect(body.include_image_descriptions).toBe(true);
+        expect(body.include_usage).toBe(true);
+        return jsonResp({
+          results: [{ title: "T", url: "https://t.example", content: "c" }],
+          images: [{ url: "https://img.example/1.png", title: "Bridge", description: "Sunset" }],
+          usage: { credits: 1 },
+        });
+      }
+      return jsonResp({ error: "unexpected" }, 500);
+    });
+    const service = createWebSearchService({
+      settingService: makeSettings({
+        mode: "external",
+        channels: [
+          { id: "t1", provider: "tavily", label: "Tavily", apiKey: "tvly-secret", enabled: true },
+          { id: "f1", provider: "firecrawl", label: "Firecrawl", apiKey: "fc-secret", enabled: true },
+          { id: "a1", provider: "anysearch", label: "AnySearch", apiKey: "", enabled: true },
+        ],
+        routing: {
+          textSearch: [
+            { channelId: "a1", enabled: true },
+            { channelId: "t1", enabled: true },
+          ],
+          imageSearch: [{ channelId: "t1", enabled: true }],
+          webCrawl: [{ channelId: "f1", enabled: true }],
+        },
+      }),
+      networkFetch: fetchMock as unknown as typeof fetch,
+      resolveDataBaseDir: () => dataDir,
+    });
+
+    const textRes = await service.search({ query: "hello", mode: "text" });
+    expect(textRes.provider).toBe("anysearch");
+
+    const imgRes = await service.search({ query: "bridge", mode: "text_to_image" });
+    expect(imgRes.provider).toBe("tavily");
+    expect(imgRes.matchMode).toBe("text_to_image");
+    expect(imgRes.images?.[0]?.imageUrl).toBe("https://img.example/1.png");
+
+    const mapRes = await service.crawl({ action: "map", url: "https://docs.example", onlyMainContent: true });
+    expect(mapRes.provider).toBe("firecrawl");
+    expect(mapRes.links).toHaveLength(2);
+  });
+
+  it("returns semantic fallback hint for image_to_image without DeepSeek, and uses visual_exact with DeepSeek", async () => {
+    const fetchMock = vi.fn(async (input: unknown, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes("api.deepseek.com/v1/tools/search")) {
+        const body = JSON.parse(String(init?.body ?? "{}")) as {
+          type?: string;
+          image?: { base64?: string; region?: { x_min: number } };
+        };
+        expect(body.type).toBe("image_to_image");
+        expect(body.image?.base64).toBe("QUJD");
+        expect(body.image?.region?.x_min).toBe(0.1);
+        return jsonResp({
+          results: [
+            {
+              title: "Match",
+              page_url: "https://src.example/p",
+              image: {
+                original_url: "https://orig.example/1.png",
+                preview_url: "https://tmp.example/1.png",
+                alt: "Alt text",
+              },
+            },
+          ],
+        });
+      }
+      return jsonResp({ error: "unexpected" }, 500);
+    });
+
+    const withoutDs = createWebSearchService({
+      settingService: makeSettings({
+        mode: "external",
+        channels: [{ id: "t1", provider: "tavily", label: "T1", apiKey: "tvly-1", enabled: true }],
+      }),
+      networkFetch: fetchMock as unknown as typeof fetch,
+      resolveDataBaseDir: () => dataDir,
+    });
+    const fallbackRes = await withoutDs.search({
+      mode: "image_to_image",
+      image: { url: "https://example.com/a.png" },
+    });
+    expect(fallbackRes.handled).toBe(false);
+    expect(fallbackRes.suggestedFallback).toBe("vision_then_text_search");
+
+    const withDs = createWebSearchService({
+      settingService: makeSettings({
+        mode: "external",
+        channels: [{ id: "d1", provider: "deepseek", label: "DS", apiKey: "sk-ds-secret", enabled: true }],
+      }),
+      networkFetch: fetchMock as unknown as typeof fetch,
+      resolveDataBaseDir: () => dataDir,
+    });
+    const exactRes = await withDs.search({
+      mode: "image_to_image",
+      image: { base64: "data:image/png;base64,QUJD" },
+      region: { x_min: 0.1, y_min: 0.2, x_max: 0.9, y_max: 0.8 },
+    });
+    expect(exactRes.handled).toBe(true);
+    expect(exactRes.matchMode).toBe("visual_exact");
+    expect(exactRes.images?.[0]?.imageUrl).toBe("https://orig.example/1.png");
+    expect(exactRes.images?.[0]?.previewUrl).toBe("https://tmp.example/1.png");
+
+    const stateRaw = await readFile(join(dataDir, ".zcode", "v2", "web-search-state.json"), "utf8");
+    expect(stateRaw).not.toContain("sk-ds-secret");
+  });
+
+  it("persists Firecrawl crawl artifacts, lazily prunes >7d dirs, and clears cache on demand", async () => {
+    const startTime = Date.UTC(2026, 11, 30, 12, 0, 0);
+    const fetchMock = vi.fn(async (input: unknown, init?: RequestInit) => {
+      const url = String(input);
+      if (init?.method === "POST" && url.endsWith("/v2/crawl")) {
+        return jsonResp({ id: "job-1" });
+      }
+      if (init?.method === "GET" && url.endsWith("/v2/crawl/job-1")) {
+        return jsonResp({
+          status: "completed",
+          creditsUsed: 2,
+          data: [
+            { markdown: "# Auth\nHello auth", metadata: { sourceURL: "https://docs.example/auth", title: "Auth" } },
+          ],
+        });
+      }
+      return jsonResp({ error: "unexpected" }, 500);
+    });
+    const service = createWebSearchService({
+      settingService: makeSettings({
+        mode: "external",
+        channels: [{ id: "f1", provider: "firecrawl", label: "FC", apiKey: "fc-key", enabled: true }],
+      }),
+      networkFetch: fetchMock as unknown as typeof fetch,
+      resolveDataBaseDir: () => dataDir,
+      now: () => startTime,
+    });
+
+    const first = await service.crawl({
+      action: "crawl",
+      url: "https://docs.example",
+      sessionId: "sess-old",
+      onlyMainContent: true,
+    });
+    expect(first.handled).toBe(true);
+    expect(first.artifactDir).toContain("cli");
+    expect(first.pages).toHaveLength(1);
+
+    // Backdate job dir by 8 days to verify lazy pruning
+    const oldDate = new Date(startTime - 8 * 24 * 3_600_000);
+    await utimes(first.artifactDir!, oldDate, oldDate);
+
+    const statsBefore = await service.getCrawlCacheStats();
+    expect(statsBefore.jobCount).toBe(1);
+
+    const second = await service.crawl({
+      action: "crawl",
+      url: "https://docs.example",
+      sessionId: "sess-new",
+      onlyMainContent: true,
+    });
+    expect(second.handled).toBe(true);
+    const statsAfterPrune = await service.getCrawlCacheStats();
+    expect(statsAfterPrune.jobCount).toBe(1);
+
+    const cleared = await service.clearCrawlCache();
+    expect(cleared.jobCount).toBe(0);
+    expect(cleared.totalBytes).toBe(0);
   });
 });
 

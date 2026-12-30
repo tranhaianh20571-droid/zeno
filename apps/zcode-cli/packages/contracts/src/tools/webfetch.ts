@@ -13,6 +13,10 @@ import { toToolJsonSchema } from "./json-schema.js";
 export const WebFetchInputSchema = z.object({
   url: z.string().url().describe("The URL to fetch content from"),
   prompt: z.string().describe("The prompt to run on the fetched content"),
+  onlyMainContent: z
+    .boolean()
+    .optional()
+    .describe("Strip nav/sidebar/footer when using cloud fallback (default true)"),
 });
 
 export type WebFetchInput = z.infer<typeof WebFetchInputSchema>;

@@ -2,16 +2,24 @@ import { randomUUID } from "node:crypto";
 import type { WebSearchPort } from "@zcode/contracts";
 import {
   zcodeProtocolMethods,
+  zcodeWebCrawlResultSchema,
+  zcodeWebFetchFallbackResultSchema,
   zcodeWebSearchResultSchema,
+  type WebCrawlParams,
+  type WebFetchFallbackParams,
   type WebSearchParams,
 } from "@zcode/shared";
+import { z } from "zod";
 import type { ZCodeProtocolAgentServerContext } from "./server-types.js";
 
 const WEB_SEARCH_TIMEOUT_MS = 35_000;
+const WEB_FETCH_FALLBACK_TIMEOUT_MS = 45_000;
+const WEB_CRAWL_TIMEOUT_MS = 115_000;
+const CANCEL_RESULT_SCHEMA = z.object({ cancelled: z.boolean() }).strict();
 
 /**
- * 托管联网搜索反向 RPC broker：把原生 WebSearch 优先转发到 Host `interaction/webSearch`；
- * Host 返回 `handled: false, fallbackToNative: true` 时回退到模型供应商原生 web_search。
+ * 托管联网搜索 / 单页抓取兜底 / 多页爬虫反向 RPC broker。
+ * 统一经由 Host `IWebSearchService` 执行，CLI 不持有任何 API Key。
  */
 export function createProtocolWebSearchBroker(
   context: ZCodeProtocolAgentServerContext,
@@ -30,6 +38,64 @@ export function createProtocolWebSearchBroker(
           ...(options?.signal ? { signal: options.signal } : {}),
           timeoutMs: WEB_SEARCH_TIMEOUT_MS,
         },
+      );
+    },
+
+    async fetchFallback(input, options) {
+      const params: WebFetchFallbackParams = {
+        ...input,
+        requestId: input.requestId ?? randomUUID(),
+      };
+      return await context.requestClient(
+        zcodeProtocolMethods.interactionWebFetchFallback,
+        params,
+        zcodeWebFetchFallbackResultSchema,
+        {
+          ...(options?.signal ? { signal: options.signal } : {}),
+          timeoutMs: WEB_FETCH_FALLBACK_TIMEOUT_MS,
+        },
+      );
+    },
+
+    async crawl(input, options) {
+      const requestId = input.requestId ?? randomUUID();
+      const params: WebCrawlParams = {
+        ...input,
+        requestId,
+      };
+      const onAbort = () => {
+        // 中止时通知 Host 取消 Firecrawl 云端任务，避免后台继续消耗 credits。
+        void context
+          .requestClient(
+            zcodeProtocolMethods.interactionWebCrawlCancel,
+            { requestId },
+            CANCEL_RESULT_SCHEMA,
+            { timeoutMs: 5_000 },
+          )
+          .catch(() => undefined);
+      };
+      options?.signal?.addEventListener("abort", onAbort, { once: true });
+      try {
+        return await context.requestClient(
+          zcodeProtocolMethods.interactionWebCrawl,
+          params,
+          zcodeWebCrawlResultSchema,
+          {
+            ...(options?.signal ? { signal: options.signal } : {}),
+            timeoutMs: WEB_CRAWL_TIMEOUT_MS,
+          },
+        );
+      } finally {
+        options?.signal?.removeEventListener("abort", onAbort);
+      }
+    },
+
+    async cancelCrawl(input) {
+      return await context.requestClient(
+        zcodeProtocolMethods.interactionWebCrawlCancel,
+        input,
+        CANCEL_RESULT_SCHEMA,
+        { timeoutMs: 5_000 },
       );
     },
   };

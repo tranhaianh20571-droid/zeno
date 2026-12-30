@@ -3205,6 +3205,9 @@ exceptions:
       - packages/services/src/model-provider/modelCapabilityProbeContract.ts
       - packages/services/src/model-provider/modelCapabilityProbeService.ts
       - packages/services/src/web-search/contract.ts
+      - packages/services/src/web-search/crawlArtifacts.ts
+      - packages/services/src/web-search/deepseekFirecrawlProviders.ts
+      - packages/services/src/web-search/providerShared.ts
       - packages/services/src/web-search/providers.ts
       - packages/services/src/web-search/service.ts
       - packages/shared/src/modelCapabilityProbe.ts
@@ -3212,7 +3215,11 @@ exceptions:
       - packages/ui/src/settings/model-provider-section/ModelCapabilityProbeBar.tsx
       - packages/ui/src/settings/model-provider-section/ModelEditorAdvanced.tsx
       - packages/ui/src/settings/web-search/WebSearchSettingsSection.tsx
+      - packages/ui/src/ToolCallBlocks/renderers/WebSearchImagesStrip.tsx
       - packages/ui/src/chat-input-toolbar/sessionOutputSpeed.ts
+      - apps/zcode-cli/packages/contracts/src/tools/webcrawl.ts
+      - apps/zcode-cli/packages/core/src/tool/handlers/webcrawl.ts
+      - apps/zcode-cli/packages/adapters/src/antigravity/zcode-host-web-tools.ts
     reason: 独立托管联网搜索（docs/specs/managed-web-search.md）与模型能力按需三态探针（docs/specs/model-capability-probe.md）：新增文件旁置于既有未受管 shared/services/ui/zcode-cli 根目录（含本次编辑涉及的既有 ModelEditorAdvanced.tsx 对齐 upstream 基线），接管整个 legacy 根不在本次范围。
   - id: cua-miniskydive-and-antigravity-cohesion-new-files
     rule: unmanaged-new-file

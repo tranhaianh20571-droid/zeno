@@ -1324,6 +1324,8 @@ export async function createZCodeApp(options: ZCodeAppOptions): Promise<ZCodeApp
         imageGenerationPort:
           options.antigravityTurnExecutorOptions?.imageGenerationPort ??
           options.imageGenerationPort,
+        webSearchPort:
+          options.antigravityTurnExecutorOptions?.webSearchPort ?? options.webSearchPort,
         genUiOutputDirectory,
         desktopVisualGuidance: isDesktop
           ? buildDesktopVisualGuidance(

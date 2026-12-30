@@ -9,9 +9,46 @@ import type { ProviderNativeToolSpec, ToolContractDeclaration } from "./contract
 const DEFAULT_MAX_USES = 8;
 const MAX_USES = 8;
 
+const WebSearchImageRegionSchema = z
+  .object({
+    x_min: z.number().min(0).max(1),
+    y_min: z.number().min(0).max(1),
+    x_max: z.number().min(0).max(1),
+    y_max: z.number().min(0).max(1),
+  })
+  .strict();
+
+const WebSearchImageInputSchema = z
+  .object({
+    url: z.string().optional().describe("Public HTTP/HTTPS image URL for image_to_image search"),
+    filePath: z
+      .string()
+      .optional()
+      .describe("Local image file path (read transiently by Host; never logged)"),
+  })
+  .strict();
+
 const WebSearchProviderInputSchema = z
   .object({
-    query: z.string().min(2).describe("The search query to use"),
+    query: z
+      .string()
+      .min(1)
+      .optional()
+      .describe("Search query (required for text/text_to_image; optional hint for image_to_image)"),
+    mode: z
+      .enum(["text", "text_to_image", "image_to_image"])
+      .optional()
+      .describe("Search mode: text (default), text_to_image, or image_to_image"),
+    image: WebSearchImageInputSchema.optional().describe(
+      "Query image for mode='image_to_image' (requires url or filePath)",
+    ),
+    region: WebSearchImageRegionSchema.optional().describe(
+      "Optional normalized 0..1 bounding box to crop the query image",
+    ),
+    include_images: z
+      .boolean()
+      .optional()
+      .describe("When true in text mode, also return matching images when the provider supports it"),
     allowed_domains: z
       .array(z.string())
       .optional()
@@ -23,8 +60,7 @@ const WebSearchProviderInputSchema = z
   })
   .strict();
 
-// 两种域名不能同时给出：由 WebSearch validateInput 检查（13-websearch.md），不写成 refine——
-// runtime schema 失败会先返回 InputValidationError，固定文字会变成 JSON。
+// 两种域名不能同时给出：由 WebSearch validateInput 检查（13-websearch.md），不写成 refine。
 export const WebSearchInputSchema = WebSearchProviderInputSchema.extend({
   maxUses: z
     .number()
@@ -77,6 +113,21 @@ export const WebSearchResultItemSchema = z
 
 export type WebSearchResultItem = z.infer<typeof WebSearchResultItemSchema>;
 
+export const WebSearchImageItemSchema = z
+  .object({
+    imageUrl: z.string().min(1),
+    previewUrl: z.string().optional(),
+    sourceUrl: z.string().optional(),
+    title: z.string().optional(),
+    description: z.string().optional(),
+    width: z.number().int().positive().optional(),
+    height: z.number().int().positive().optional(),
+    provider: z.string().optional(),
+  })
+  .strict();
+
+export type WebSearchImageItem = z.infer<typeof WebSearchImageItemSchema>;
+
 const WebSearchModelUsageSchema = z
   .object({
     inputTokens: z.number().optional(),
@@ -99,6 +150,9 @@ export const WebSearchOutputSchema = z
     query: z.string(),
     results: z.array(WebSearchResultItemSchema),
     sources: z.array(WebSearchSourceSchema),
+    images: z.array(WebSearchImageItemSchema).optional(),
+    matchMode: z.enum(["text", "text_to_image", "visual_exact"]).optional(),
+    suggestedFallback: z.enum(["vision_then_text_search"]).optional(),
     summary: z.string().optional(),
     durationMs: z.number().nonnegative(),
     webSearchRequests: z.number().int().nonnegative().optional(),
@@ -124,8 +178,7 @@ export const WEBSEARCH_TOOL_CONTRACT: ToolContractDeclaration = {
   outputSchema: WebSearchOutputJsonSchema,
   permission: {
     permission: "websearch",
-    reason:
-      "WebSearch performs read-only provider-native web searches through an internal model request",
+    reason: "WebSearch performs read-only web or image searches",
     riskLevel: "low",
     sideEffectScope: "network",
     needsApproval: false,
@@ -137,7 +190,7 @@ export const WEBSEARCH_TOOL_CONTRACT: ToolContractDeclaration = {
     maxModelBytes: 20_000,
     strategy: "truncate",
     preview: {
-      maxLines: 30,
+      maxLines: 40,
       direction: "head",
     },
   },

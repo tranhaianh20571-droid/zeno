@@ -4,6 +4,7 @@ import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { ToolSnapshotFieldNotice } from "@/ToolCallBlocks/ToolSnapshotFieldNotice.js";
 import { ToolLayout } from "../ToolLayout.js";
 import type { ToolCallBlockRenderContext } from "../shared.js";
+import { WebSearchImagesStrip } from "./WebSearchImagesStrip.js";
 
 const SEARCH_TOOL_ICON = <SearchIcon className="size-4 shrink-0 text-foreground-subtle" />;
 
@@ -172,6 +173,7 @@ function SearchToolCallLayout(
           }
         />
       )}
+      <WebSearchImagesStrip output={toolCall.output} />
     </>
   );
 }

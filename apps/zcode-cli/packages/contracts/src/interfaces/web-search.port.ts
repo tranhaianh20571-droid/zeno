@@ -1,9 +1,23 @@
-import type { WebSearchParams, WebSearchResult } from "@zcode/shared";
+import type {
+  WebCrawlCancelParams,
+  WebCrawlParams,
+  WebCrawlResult,
+  WebFetchFallbackParams,
+  WebFetchFallbackResult,
+  WebSearchParams,
+  WebSearchResult,
+} from "@zcode/shared";
 
 /**
- * 独立托管联网搜索端口（CLI Core 通过此窄契约访问 Host IWebSearchService，不依赖 HTTP 细节）。
- * 仅服务原生 ZCode 引擎；Antigravity 继续走自带 search_web。
+ * 独立托管联网搜索 / 单页抓取兜底 / 多页爬虫端口。
+ * CLI Core 与 Antigravity zcode-host 均通过此窄契约访问 Host IWebSearchService。
  */
 export interface WebSearchPort {
   search(input: WebSearchParams, options?: { signal?: AbortSignal }): Promise<WebSearchResult>;
+  fetchFallback?(
+    input: WebFetchFallbackParams,
+    options?: { signal?: AbortSignal },
+  ): Promise<WebFetchFallbackResult>;
+  crawl?(input: WebCrawlParams, options?: { signal?: AbortSignal }): Promise<WebCrawlResult>;
+  cancelCrawl?(input: WebCrawlCancelParams): Promise<{ cancelled: boolean }>;
 }

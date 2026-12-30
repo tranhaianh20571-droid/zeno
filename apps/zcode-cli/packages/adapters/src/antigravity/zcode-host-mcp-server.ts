@@ -13,6 +13,7 @@ import {
   type ExternalTurnWorkerHost,
   type GenUiInspectPort,
   type ImageGenerationPort,
+  type WebSearchPort,
   type Logger,
   type SessionId,
 } from "@zcode/contracts";
@@ -30,6 +31,7 @@ import {
   buildZcodeHostHandoffTool,
 } from "./zcode-host-handoff-tools.js";
 import { buildZcodeHostImageGenTools } from "./zcode-host-image-gen-tools.js";
+import { buildZcodeHostWebTools } from "./zcode-host-web-tools.js";
 import {
   MAX_TOOL_TEXT_BYTES,
   ZCODE_HOST_MCP_SERVER_NAME,
@@ -65,6 +67,9 @@ export {
   ZCODE_GENERATE_IMAGE_TOOL,
   ZCODE_INSPECT_GENERATED_IMAGE_TOOL,
   ZCODE_HOST_IMAGE_GEN_TOOL_NAMES,
+  ZCODE_WEB_CRAWL_TOOL,
+  ZCODE_IMAGE_SEARCH_TOOL,
+  ZCODE_HOST_WEB_TOOL_NAMES,
   ZCODE_HOST_MCP_MAX_RESPONSE_BYTES,
   ZCODE_HOST_MCP_SERVER_NAME,
   ZCODE_HOST_MEMORY_MAX_RESPONSE_BYTES,
@@ -95,6 +100,7 @@ export interface ZcodeHostMcpServerOptions {
   readonly genUiOutputDirectory?: string;
   readonly genUiInspectPort?: GenUiInspectPort;
   readonly imageGenerationPort?: ImageGenerationPort;
+  readonly webSearchPort?: WebSearchPort;
   readonly governanceMode?: "native" | "intent";
   readonly getGovernanceMode?: () => "native" | "intent";
   readonly pluginDiscoveryEnabled?: boolean;
@@ -157,6 +163,7 @@ export async function startZcodeHostMcpServer(
     ...(options.genUiOutputDirectory ? { genUiOutputDirectory: options.genUiOutputDirectory } : {}),
     ...(options.genUiInspectPort ? { genUiInspectPort: options.genUiInspectPort } : {}),
     ...(options.imageGenerationPort ? { imageGenerationPort: options.imageGenerationPort } : {}),
+    ...(options.webSearchPort ? { webSearchPort: options.webSearchPort } : {}),
     ...(options.governanceMode ? { governanceMode: options.governanceMode } : {}),
     ...(options.getGovernanceMode ? { getGovernanceMode: options.getGovernanceMode } : {}),
     ...(options.claudeMem ? { memory: options.claudeMem } : {}),
@@ -288,6 +295,10 @@ function buildZcodeHostTools(input: {
   // 生图/验图工具随 zcode-host 静态注册（仅会话创建时决定是否挂载，不随轮次/模型增删）。
   if (input.context.imageGenerationPort) {
     tools.push(...buildZcodeHostImageGenTools(input.context));
+  }
+  // 爬虫与搜图工具（zcode_web_crawl / zcode_image_search）静态挂载，不撞名原生 search_web / read_url_content。
+  if (input.context.webSearchPort) {
+    tools.push(...buildZcodeHostWebTools(input.context));
   }
   if (!input.browserEnabled || !input.context.browserControlPort) return tools;
   tools.push(...buildZcodeHostBrowserTools(input.context, input.context.browserControlPort));

@@ -1,4 +1,4 @@
-import { IGenUiService, IImageGenerationService } from "@zcode/services";
+import { IGenUiService, IImageGenerationService, IWebSearchService } from "@zcode/services";
 import { ProxyChannel, type IChannelClient } from "@zcode/rpc";
 import {
   IFileService,
@@ -137,6 +137,7 @@ export class RemoteServiceAccess implements IServiceAccessor {
   readonly mcpSyncService: IMcpSyncService;
   readonly genUiService: IGenUiService;
   readonly imageGenerationService?: IImageGenerationService;
+  readonly webSearchService?: IWebSearchService;
   readonly pluginUiBridgeService: IPluginUiBridgeService;
   readonly pluginUiSamplingService: IPluginUiSamplingService;
   readonly pluginUiAppToolsService: IPluginUiAppToolsService;
@@ -366,6 +367,11 @@ export class RemoteServiceAccess implements IServiceAccessor {
     // 旧 Host 可能未注册 image-generation 频道；仍建代理，由调用方按可选能力消费。
     this.imageGenerationService = ProxyChannel.toService<IImageGenerationService>(
       channelClient.getChannel(IImageGenerationService.channelName),
+    );
+    // 修复 v4.3.0 漏接：桌面渲染层需经 ProxyChannel 访问 Host IWebSearchService；
+    // 手机远控仍不进 allowlist（对话经桌面 Host 内部 RPC 搜索，明文 Key 不下发手机）。
+    this.webSearchService = ProxyChannel.toService<IWebSearchService>(
+      channelClient.getChannel(IWebSearchService.channelName),
     );
     this.pluginUiBridgeService = ProxyChannel.toService<IPluginUiBridgeService>(
       channelClient.getChannel(IPluginUiBridgeService.channelName),

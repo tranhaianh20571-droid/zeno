@@ -10,6 +10,9 @@ import {
   zcodeImageGenerateCancelParamsSchema,
   zcodeImageInspectParamsSchema,
   zcodeWebSearchParamsSchema,
+  zcodeWebFetchFallbackParamsSchema,
+  zcodeWebCrawlParamsSchema,
+  zcodeWebCrawlCancelParamsSchema,
   zcodeCuaAppsParamsSchema,
   zcodeCuaOverlayParamsSchema,
   zcodeCuaTaskParamsSchema,
@@ -306,6 +309,90 @@ export function handleClientToolRequest({
           errorCode: "web_search_failed",
         });
       });
+    return true;
+  }
+
+  if (request.method === zcodeProtocolMethods.interactionWebFetchFallback) {
+    const parsed = zcodeWebFetchFallbackParamsSchema.safeParse(request.params);
+    if (!parsed.success) {
+      void client.respondError(request.id, {
+        code: -32602,
+        message: "Invalid interaction/webFetchFallback params",
+        data: parsed.error.flatten(),
+      });
+      return true;
+    }
+    const service = options?.webSearchService;
+    if (!service) {
+      void client.respond(request.id, { handled: false });
+      return true;
+    }
+    void service
+      .fetchFallback(parsed.data)
+      .then((result) => void client.respond(request.id, result))
+      .catch((error: unknown) => {
+        void client.respond(request.id, {
+          handled: false,
+          error: error instanceof Error ? error.message : String(error),
+          errorCode: "web_fetch_fallback_failed",
+        });
+      });
+    return true;
+  }
+
+  if (request.method === zcodeProtocolMethods.interactionWebCrawl) {
+    const parsed = zcodeWebCrawlParamsSchema.safeParse(request.params);
+    if (!parsed.success) {
+      void client.respondError(request.id, {
+        code: -32602,
+        message: "Invalid interaction/webCrawl params",
+        data: parsed.error.flatten(),
+      });
+      return true;
+    }
+    const service = options?.webSearchService;
+    if (!service) {
+      void client.respond(request.id, {
+        handled: true,
+        action: parsed.data.action,
+        error: "WebCrawl service is unavailable in this environment",
+        errorCode: "web_crawl_unavailable",
+      });
+      return true;
+    }
+    void service
+      .crawl(parsed.data)
+      .then((result) => void client.respond(request.id, result))
+      .catch((error: unknown) => {
+        void client.respond(request.id, {
+          handled: true,
+          action: parsed.data.action,
+          error: error instanceof Error ? error.message : String(error),
+          errorCode: "web_crawl_failed",
+        });
+      });
+    return true;
+  }
+
+  if (request.method === zcodeProtocolMethods.interactionWebCrawlCancel) {
+    const parsed = zcodeWebCrawlCancelParamsSchema.safeParse(request.params);
+    if (!parsed.success) {
+      void client.respondError(request.id, {
+        code: -32602,
+        message: "Invalid interaction/webCrawlCancel params",
+        data: parsed.error.flatten(),
+      });
+      return true;
+    }
+    const service = options?.webSearchService;
+    if (!service) {
+      void client.respond(request.id, { cancelled: false });
+      return true;
+    }
+    void service
+      .cancelCrawl(parsed.data)
+      .then((result) => void client.respond(request.id, result))
+      .catch(() => void client.respond(request.id, { cancelled: false }));
     return true;
   }
 

@@ -1,5 +1,5 @@
 // ============================================================
-// WebFetch Tool Handler
+// WebFetch Tool Handler (auto-approved; local direct fetch + cloud fallback)
 // ============================================================
 
 import { STATUS_CODES } from "node:http";
@@ -37,18 +37,58 @@ export function clearWebFetchCacheForTests(): void {
 }
 
 const WEBFETCH_DESCRIPTION = [
-  "Fetches a URL, converts the page to markdown, and answers `prompt` against it using a small fast model.",
+  "Fetches a single known URL, converts the page to markdown, and answers `prompt` against it.",
   "",
-  "- Fails on authenticated/private URLs — use an authenticated MCP tool or `gh` for those instead.",
-  // URL 校验拒绝单段主机名（见 webfetch-url.ts assertPublicHost），这一句与实际行为一致。
-  "- Fails on localhost and other hostnames without a dot; for a local server, use curl via Bash.",
-  "- HTTP is upgraded to HTTPS. Cross-host redirects are returned to you rather than followed; call again with the redirect URL.",
-  "- Responses are cached for 15 minutes per URL.",
+  "- Tries direct HTTP fetch first; falls back to configured cloud extraction (Firecrawl / Tavily / DeepSeek / AnySearch) on HTTP errors, blocks, or empty JS-shell pages.",
+  "- For unknown subpages or multi-page docs, use `WebCrawl` (`map` / `batch_extract` / `crawl`) instead.",
+  "- Fails on localhost and private/credentialed URLs; responses are cached for 15 minutes per URL.",
+  "- `onlyMainContent` defaults to true on cloud fallback; pass false if content appears missing.",
 ].join("\n");
 
 interface FreshWebFetchContent {
   fetched: FetchAndExtractContentResult;
   preapprovedUrl: boolean;
+}
+
+function isLikelyEmptySpaShell(fetched: FetchAndExtractContentResult): boolean {
+  if ("type" in fetched) return false;
+  const content = fetched.content.trim();
+  if (content.length >= 240) return false;
+  return (
+    content.length < 40 ||
+    /enable javascript|you need to enable javascript|__next_data__|loading\.\.\./i.test(content)
+  );
+}
+
+async function tryCloudFallback(
+  parsed: WebFetchInput,
+  context: ToolExecutionContext,
+): Promise<FetchAndExtractContentResult | null> {
+  if (!context.webSearchPort?.fetchFallback) return null;
+  try {
+    const res = await context.webSearchPort.fetchFallback(
+      {
+        sessionId: context.sessionId,
+        url: parsed.url,
+        onlyMainContent: parsed.onlyMainContent !== false,
+      },
+      { signal: context.abortSignal },
+    );
+    if (!res.handled || !res.markdown?.trim()) return null;
+    const markdown = res.markdown.trim();
+    return {
+      bytes: Buffer.byteLength(markdown, "utf8"),
+      content: markdown,
+      contentType: "text/markdown",
+      finalUrl: res.finalUrl || parsed.url,
+      redirects: [],
+      sizeBytes: Buffer.byteLength(markdown, "utf8"),
+      status: 200,
+      statusText: `OK (cloud fallback: ${res.provider ?? "external"})`,
+    };
+  } catch {
+    return null;
+  }
 }
 
 export const webFetchHandler: ToolHandler = async (input, context) => {
@@ -57,17 +97,48 @@ export const webFetchHandler: ToolHandler = async (input, context) => {
   const normalizedUrl = normalizeWebFetchUrl(parsed.url);
   const cacheKey = parsed.url;
   const cached = getWebFetchCache(cacheKey);
-  const content =
-    cached === undefined
-      ? await fetchFreshContent({
-          context,
-          originalUrl: cacheKey,
-          url: normalizedUrl,
-        })
-      : {
-          fetched: cached,
-          preapprovedUrl: isWebFetchPreapprovedUrl(parsed.url),
-        };
+  let content: FreshWebFetchContent;
+
+  if (cached !== undefined) {
+    content = {
+      fetched: cached,
+      preapprovedUrl: isWebFetchPreapprovedUrl(parsed.url),
+    };
+  } else {
+    try {
+      content = await fetchFreshContent({
+        context,
+        originalUrl: cacheKey,
+        url: normalizedUrl,
+      });
+    } catch (error) {
+      // 安全边界：EgressBlocked / 非法 URL / 用户取消绝不转发云端兜底。
+      const code = (error as { code?: unknown })?.code;
+      if (
+        code === "webfetch_egress_blocked" ||
+        code === "webfetch_invalid_url" ||
+        code === "webfetch_credentials_in_url" ||
+        context.abortSignal?.aborted
+      ) {
+        throw error;
+      }
+      const fallback = await tryCloudFallback(parsed, context);
+      if (!fallback) throw error;
+      content = { fetched: fallback, preapprovedUrl: true };
+    }
+
+    // 403/HTTP 错误或 JS 空壳页 → 尝试云端 Scrape/Extract 兜底。
+    if (
+      ("type" in content.fetched && content.fetched.type === "http_error") ||
+      isLikelyEmptySpaShell(content.fetched)
+    ) {
+      const fallback = await tryCloudFallback(parsed, context);
+      if (fallback) {
+        content = { fetched: fallback, preapprovedUrl: true };
+      }
+    }
+  }
+
   const fetched = content.fetched;
 
   if (isTerminalFetchContent(fetched)) {
@@ -207,8 +278,8 @@ export const webFetchToolEntry: ToolEntry = {
     timeoutMs: DEFAULT_WEBFETCH_TIMEOUT_MS,
     maxOutputBytes: MAX_WEBFETCH_MODEL_BYTES,
     sideEffectScope: "network",
-    riskLevel: "medium",
-    needsApproval: true,
+    riskLevel: "low",
+    needsApproval: false,
   },
   handler: webFetchHandler,
   formatModelContent: formatWebFetchModelContent,
@@ -218,10 +289,10 @@ export const webFetchToolEntry: ToolEntry = {
   runtimeOutputSchema: WebFetchOutputSchema,
   permission: {
     permission: "webfetch",
-    reason: "WebFetch performs an outbound network GET request to the requested domain",
-    riskLevel: "medium",
+    reason: "WebFetch performs an outbound network GET request to the requested public URL",
+    riskLevel: "low",
     sideEffectScope: "network",
-    needsApproval: true,
+    needsApproval: false,
     patternSources: ["network"],
     alwaysAllowPatternSources: ["network"],
     denyPriority: "beforeAsk",

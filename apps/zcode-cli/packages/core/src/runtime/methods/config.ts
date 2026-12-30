@@ -359,9 +359,9 @@ function filterRuntimeVisibleTools(
 }
 
 function shouldExposeWebSearch(this: AgentRuntimeInternal, model?: Model): boolean {
-  // 无 Model 的调用只枚举完整注册表，供持久化和 UI 元数据使用；真实执行始终传入
-  // 当前 Active Model，并只读取其冻结的完整能力事实。
+  // 无 Model 的调用只枚举完整注册表；有托管 webSearchPort 时允许任意第三方中转模型调用 WebSearch。
   if (!model) return true;
+  if (this.webSearchPort) return true;
   return model.properties.supportsNativeWebSearch;
 }
 

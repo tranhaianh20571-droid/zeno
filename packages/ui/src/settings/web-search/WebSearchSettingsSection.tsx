@@ -11,11 +11,17 @@ import {
 } from "lucide-react";
 import {
   WEB_SEARCH_ANYSEARCH_CONSOLE_URL,
+  WEB_SEARCH_PROVIDERS,
+  WEB_SEARCH_ROUTING_KEYS,
+  resolveNormalizedRouteEntries,
   type WebSearchChannel,
   type WebSearchChannelStatus,
   type WebSearchMode,
   type WebSearchProvider,
   type WebSearchPublicConfig,
+  type WebSearchRouteEntry,
+  type WebSearchRouting,
+  type WebSearchRoutingKey,
 } from "@zcode/shared";
 import { Badge } from "@/components/ui/badge.js";
 import { Button } from "@/components/ui/button.js";
@@ -44,13 +50,28 @@ function formatClock(timestamp: number): string {
   return `${hh}:${mm}`;
 }
 
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
 function makeChannelId(provider: WebSearchProvider): string {
   const rand = Math.random().toString(36).slice(2, 8);
   return `${provider}-${Date.now().toString(36)}-${rand}`;
 }
 
 function providerLabel(provider: WebSearchProvider): string {
-  return provider === "tavily" ? "Tavily" : "AnySearch";
+  switch (provider) {
+    case "tavily":
+      return "Tavily";
+    case "deepseek":
+      return "DeepSeek";
+    case "firecrawl":
+      return "Firecrawl";
+    case "anysearch":
+      return "AnySearch";
+  }
 }
 
 function cooldownLabel(
@@ -59,10 +80,64 @@ function cooldownLabel(
 ): string {
   if (cooldown.reason === "auth_invalid") return isZh ? "Key 无效" : "Invalid key";
   if (cooldown.reason === "rate_limited") {
-    return isZh ? `限流至 ${formatClock(cooldown.until)}` : `Rate limited until ${formatClock(cooldown.until)}`;
+    return isZh
+      ? `限流至 ${formatClock(cooldown.until)}`
+      : `Rate limited until ${formatClock(cooldown.until)}`;
   }
-  return isZh ? `额度冷却至 ${formatClock(cooldown.until)}` : `Quota cooldown until ${formatClock(cooldown.until)}`;
+  return isZh
+    ? `额度冷却至 ${formatClock(cooldown.until)}`
+    : `Quota cooldown until ${formatClock(cooldown.until)}`;
 }
+
+function formatQuotaText(channel: WebSearchChannelStatus, isZh: boolean): string {
+  const quota = channel.quota;
+  if (channel.provider === "anysearch") {
+    return isZh ? `本机 ${channel.localRequestCount} 次` : `${channel.localRequestCount} req`;
+  }
+  if (channel.provider === "deepseek") {
+    if (quota?.source === "remote" && typeof quota.remaining === "number") {
+      return `${quota.remaining.toFixed(2)} ${quota.currency ?? ""}`.trim();
+    }
+    return isZh ? `本机 ${channel.localRequestCount} 次` : `${channel.localRequestCount} req`;
+  }
+  if (quota?.source === "remote" && typeof quota.remaining === "number") {
+    return typeof quota.limit === "number"
+      ? `${quota.remaining} / ${quota.limit}`
+      : isZh
+        ? `剩余 ${quota.remaining}`
+        : `${quota.remaining} left`;
+  }
+  return isZh ? `本机 ${channel.localRequestCount} 次` : `${channel.localRequestCount} req`;
+}
+
+const ROUTE_META: Readonly<
+  Record<WebSearchRoutingKey, { zh: string; en: string; noteZh: string; noteEn: string }>
+> = {
+  textSearch: {
+    zh: "文本搜索",
+    en: "Text search",
+    noteZh: "WebSearch",
+    noteEn: "WebSearch",
+  },
+  imageSearch: {
+    zh: "搜图",
+    en: "Image search",
+    noteZh: "DeepSeek 独占图搜图",
+    noteEn: "DeepSeek for reverse search",
+  },
+  webFetch: {
+    zh: "单页抓取兜底",
+    en: "WebFetch fallback",
+    noteZh: "直抓失败自动回退",
+    noteEn: "Auto fallback on failure",
+  },
+  webCrawl: {
+    zh: "多页爬虫",
+    en: "WebCrawl",
+    noteZh: "map/crawl 限 Firecrawl·Tavily",
+    noteEn: "map/crawl: Firecrawl & Tavily",
+  },
+};
 
 export function WebSearchSettingsSection() {
   const { intl, locale } = useZCodeIntl();
@@ -76,11 +151,11 @@ export function WebSearchSettingsSection() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [refreshingAll, setRefreshingAll] = useState(false);
+  const [clearingCache, setClearingCache] = useState(false);
   const [testingId, setTestingId] = useState<string | null>(null);
   const [revealedIds, setRevealedIds] = useState<ReadonlySet<string>>(() => new Set());
   const [editingId, setEditingId] = useState<string | null>(null);
 
-  // 新增渠道草稿（简洁单行，零冗长说明）
   const [adding, setAdding] = useState(false);
   const [newProvider, setNewProvider] = useState<WebSearchProvider>("tavily");
   const [newLabel, setNewLabel] = useState("");
@@ -108,12 +183,12 @@ export function WebSearchSettingsSection() {
       mode?: WebSearchMode;
       fallbackToNative?: boolean;
       channels?: WebSearchChannel[];
+      routing?: WebSearchRouting;
     }) => {
       if (!webSearchService) return;
       setSaving(true);
       try {
-        const next = await webSearchService.updateConfig(patch);
-        setConfig(next);
+        setConfig(await webSearchService.updateConfig(patch));
       } catch (error) {
         toast(error instanceof Error ? error.message : String(error));
       } finally {
@@ -134,8 +209,12 @@ export function WebSearchSettingsSection() {
 
   const handleAddChannel = async () => {
     if (!config) return;
-    if (newProvider === "tavily" && !newApiKey.trim()) {
-      toast(isZh ? "请填写 Tavily API Key" : "Tavily API Key is required");
+    if (newProvider !== "anysearch" && !newApiKey.trim()) {
+      toast(
+        isZh
+          ? `请填写 ${providerLabel(newProvider)} API Key`
+          : `${providerLabel(newProvider)} API Key is required`,
+      );
       return;
     }
     const label =
@@ -154,16 +233,6 @@ export function WebSearchSettingsSection() {
     setShowNewKey(false);
     setAdding(false);
     toast(isZh ? "已添加搜索渠道" : "Channel added");
-  };
-
-  const handleMove = async (index: number, delta: -1 | 1) => {
-    if (!config) return;
-    const target = index + delta;
-    if (target < 0 || target >= config.channels.length) return;
-    const next = toPlainChannels(config.channels);
-    const [moved] = next.splice(index, 1);
-    next.splice(target, 0, moved!);
-    await commitConfig({ channels: next });
   };
 
   const handleToggleChannel = async (id: string, enabled: boolean) => {
@@ -191,6 +260,26 @@ export function WebSearchSettingsSection() {
     await commitConfig({ channels: next });
   };
 
+  const handleRouteUpdate = async (key: WebSearchRoutingKey, nextEntries: WebSearchRouteEntry[]) => {
+    if (!config) return;
+    const nextRouting: WebSearchRouting = { ...config.routing, [key]: nextEntries };
+    await commitConfig({ routing: nextRouting });
+  };
+
+  const handleMoveRoute = async (
+    key: WebSearchRoutingKey,
+    entries: WebSearchRouteEntry[],
+    index: number,
+    delta: -1 | 1,
+  ) => {
+    const target = index + delta;
+    if (target < 0 || target >= entries.length) return;
+    const next = [...entries];
+    const [moved] = next.splice(index, 1);
+    next.splice(target, 0, moved!);
+    await handleRouteUpdate(key, next);
+  };
+
   const handleRefreshUsage = async (channelId?: string) => {
     if (!webSearchService || !config) return;
     setRefreshingAll(true);
@@ -207,6 +296,18 @@ export function WebSearchSettingsSection() {
     const channels = await webSearchService.clearCooldown(channelId);
     setConfig({ ...config, channels });
     toast(isZh ? "已解除冷却" : "Cooldown cleared");
+  };
+
+  const handleClearCrawlCache = async () => {
+    if (!webSearchService || !config) return;
+    setClearingCache(true);
+    try {
+      const crawlCache = await webSearchService.clearCrawlCache();
+      setConfig({ ...config, crawlCache });
+      toast(isZh ? "已清理爬虫产物" : "Crawl artifacts cleared");
+    } finally {
+      setClearingCache(false);
+    }
   };
 
   const handleTest = async (channel: WebSearchChannelStatus) => {
@@ -248,6 +349,8 @@ export function WebSearchSettingsSection() {
 
   const mode: WebSearchMode = config?.mode ?? "native";
   const channels = config?.channels ?? [];
+  const channelById = new Map(channels.map((ch) => [ch.id, ch]));
+  const crawlCache = config?.crawlCache ?? { jobCount: 0, fileCount: 0, totalBytes: 0 };
 
   return (
     <div
@@ -255,12 +358,11 @@ export function WebSearchSettingsSection() {
       className={cn("grid gap-5 rounded-xl transition-colors", highlighted && "bg-accent/40")}
       data-testid="web-search-settings-section"
     >
-      {/* 顶层模式分段切换：清爽简洁，选外部搜索才展开下方渠道列表 */}
       <Card>
         <CardContent className="flex flex-wrap items-center justify-between gap-4 py-4">
           <div className="space-y-0.5">
             <div className="text-ui-base font-medium text-foreground">
-              {isZh ? "搜索来源" : "Search provider mode"}
+              {isZh ? "搜索与抓取来源" : "Search & fetch provider mode"}
             </div>
             <div className="text-ui-sm text-foreground-subtle">
               {mode === "native"
@@ -268,8 +370,8 @@ export function WebSearchSettingsSection() {
                   ? "跟随当前模型自带的联网搜索"
                   : "Use the active model's built-in search"
                 : isZh
-                  ? "按优先级调度外部搜索渠道，仅服务原生引擎"
-                  : "Route native-engine searches by channel priority"}
+                  ? "共享密钥池，按能力独立调度优先级与冷却"
+                  : "Shared key pool with per-capability priority and cooldowns"}
             </div>
           </div>
           <div className="inline-flex rounded-lg border border-border bg-background p-0.5">
@@ -300,10 +402,11 @@ export function WebSearchSettingsSection() {
 
       {mode === "external" ? (
         <>
+          {/* 上半区：共享密钥池 */}
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2">
               <span className="text-ui-base font-medium text-foreground">
-                {isZh ? "渠道优先级" : "Channel priority"}
+                {isZh ? "渠道密钥池" : "Channel key pool"}
               </span>
               <Badge variant="secondary" className="font-normal">
                 {channels.length}
@@ -320,11 +423,7 @@ export function WebSearchSettingsSection() {
                 <RefreshCw className={cn("size-3.5", refreshingAll && "animate-spin")} />
                 {isZh ? "刷新额度" : "Refresh quota"}
               </Button>
-              <Button
-                type="button"
-                size="sm"
-                onClick={() => setAdding((v) => !v)}
-              >
+              <Button type="button" size="sm" onClick={() => setAdding((v) => !v)}>
                 <Plus className="size-3.5" />
                 {isZh ? "添加渠道" : "Add channel"}
               </Button>
@@ -347,8 +446,11 @@ export function WebSearchSettingsSection() {
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="tavily">Tavily</SelectItem>
-                        <SelectItem value="anysearch">AnySearch</SelectItem>
+                        {WEB_SEARCH_PROVIDERS.map((p) => (
+                          <SelectItem key={p} value={p}>
+                            {providerLabel(p)}
+                          </SelectItem>
+                        ))}
                       </SelectContent>
                     </Select>
                   </div>
@@ -359,9 +461,7 @@ export function WebSearchSettingsSection() {
                     <Input
                       value={newLabel}
                       onChange={(e) => setNewLabel(e.target.value)}
-                      placeholder={
-                        newProvider === "tavily" ? "Tavily 1" : "AnySearch 1"
-                      }
+                      placeholder={`${providerLabel(newProvider)} 1`}
                     />
                   </div>
                 </div>
@@ -385,7 +485,12 @@ export function WebSearchSettingsSection() {
                   <Button type="button" variant="ghost" size="sm" onClick={() => setAdding(false)}>
                     {intl.formatMessage({ id: "common.cancel" })}
                   </Button>
-                  <Button type="button" size="sm" disabled={saving} onClick={() => void handleAddChannel()}>
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={saving}
+                    onClick={() => void handleAddChannel()}
+                  >
                     {isZh ? "确认添加" : "Add"}
                   </Button>
                 </div>
@@ -395,53 +500,39 @@ export function WebSearchSettingsSection() {
 
           {channels.length === 0 ? (
             <div className="rounded-xl border border-dashed border-border bg-surface/50 px-4 py-8 text-center text-ui-sm text-foreground-subtle">
-              {isZh ? "暂未添加渠道，点击「添加渠道」配置 Tavily 或 AnySearch。" : "No channels yet. Click Add channel to configure Tavily or AnySearch."}
+              {isZh
+                ? "暂未添加渠道，点击「添加渠道」配置 Tavily、DeepSeek、Firecrawl 或 AnySearch。"
+                : "No channels yet. Add Tavily, DeepSeek, Firecrawl, or AnySearch."}
             </div>
           ) : (
             <div className="grid gap-2.5">
-              {channels.map((channel, index) => {
+              {channels.map((channel) => {
                 const isEditing = editingId === channel.id;
                 const isRevealed = revealedIds.has(channel.id);
                 const cooldown = channel.cooldown ?? null;
-                const quota = channel.quota;
-                const quotaText =
-                  channel.provider === "tavily"
-                    ? quota?.source === "remote" && typeof quota.remaining === "number"
-                      ? typeof quota.limit === "number"
-                        ? `${quota.remaining} / ${quota.limit}`
-                        : isZh
-                          ? `已用 ${quota.used ?? 0}`
-                          : `Used ${quota.used ?? 0}`
-                      : isZh
-                        ? `本机 ${channel.localRequestCount} 次`
-                        : `${channel.localRequestCount} req`
-                    : isZh
-                      ? `本机 ${channel.localRequestCount} 次`
-                      : `${channel.localRequestCount} req`;
 
                 return (
                   <Card key={channel.id} className={cn(!channel.enabled && "opacity-65")}>
                     <CardContent className="grid gap-3 py-3.5">
                       <div className="flex flex-wrap items-center justify-between gap-3">
                         <div className="flex min-w-0 items-center gap-2.5">
-                          <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-muted font-mono text-ui-xs font-medium text-foreground-subtle">
-                            {index + 1}
-                          </span>
-                          <Badge variant={channel.provider === "tavily" ? "default" : "secondary"}>
+                          <Badge
+                            variant={channel.provider === "anysearch" ? "secondary" : "default"}
+                          >
                             {providerLabel(channel.provider)}
                           </Badge>
                           <span className="truncate text-ui-base font-medium text-foreground">
                             {channel.label}
                           </span>
                           <Badge variant="outline" className="font-mono font-normal">
-                            {quotaText}
+                            {formatQuotaText(channel, isZh)}
                           </Badge>
                           {cooldown ? (
                             <Badge variant="destructive" className="font-normal">
                               {cooldownLabel(cooldown, isZh)}
                             </Badge>
                           ) : channel.enabled ? (
-                            <Badge variant="secondary" className="text-success font-normal">
+                            <Badge variant="secondary" className="font-normal text-success">
                               {isZh ? "可用" : "Ready"}
                             </Badge>
                           ) : null}
@@ -464,8 +555,10 @@ export function WebSearchSettingsSection() {
                               type="button"
                               variant="ghost"
                               size="icon-sm"
-                              title={isZh ? "打开 AnySearch 控制台查看余额" : "Open AnySearch console"}
-                              onClick={() => void platform?.openExternal?.(WEB_SEARCH_ANYSEARCH_CONSOLE_URL)}
+                              title={isZh ? "打开 AnySearch 控制台" : "Open AnySearch console"}
+                              onClick={() =>
+                                void platform?.openExternal?.(WEB_SEARCH_ANYSEARCH_CONSOLE_URL)
+                              }
                             >
                               <ExternalLink className="size-3.5" />
                             </Button>
@@ -490,29 +583,11 @@ export function WebSearchSettingsSection() {
                           >
                             {isEditing ? (isZh ? "收起" : "Done") : isZh ? "编辑" : "Edit"}
                           </Button>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon-sm"
-                            disabled={index === 0 || saving}
-                            onClick={() => void handleMove(index, -1)}
-                            aria-label="Move up"
-                          >
-                            <ArrowUp className="size-3.5" />
-                          </Button>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon-sm"
-                            disabled={index === channels.length - 1 || saving}
-                            onClick={() => void handleMove(index, 1)}
-                            aria-label="Move down"
-                          >
-                            <ArrowDown className="size-3.5" />
-                          </Button>
                           <Switch
                             checked={channel.enabled}
-                            onCheckedChange={(enabled) => void handleToggleChannel(channel.id, enabled)}
+                            onCheckedChange={(enabled) =>
+                              void handleToggleChannel(channel.id, enabled)
+                            }
                             aria-label={channel.label}
                           />
                           <Button
@@ -559,7 +634,9 @@ export function WebSearchSettingsSection() {
                               onBlur={() => {
                                 const current = config?.channels.find((c) => c.id === channel.id);
                                 if (current) {
-                                  void handleUpdateChannelField(channel.id, { apiKey: current.apiKey });
+                                  void handleUpdateChannelField(channel.id, {
+                                    apiKey: current.apiKey,
+                                  });
                                 }
                               }}
                               onToggleVisibility={() => {
@@ -581,10 +658,108 @@ export function WebSearchSettingsSection() {
             </div>
           )}
 
+          {/* 下半区：四组独立优先级路由 */}
+          {channels.length > 0 ? (
+            <div className="grid gap-3 pt-1">
+              <div className="text-ui-base font-medium text-foreground">
+                {isZh ? "按能力设置优先级" : "Per-capability priority"}
+              </div>
+              <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+                {WEB_SEARCH_ROUTING_KEYS.map((key) => {
+                  const meta = ROUTE_META[key];
+                  const entries = resolveNormalizedRouteEntries(channels, config?.routing, key);
+                  return (
+                    <Card key={key}>
+                      <CardContent className="grid gap-2 py-3.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-ui-sm font-medium text-foreground">
+                            {isZh ? meta.zh : meta.en}
+                          </span>
+                          <span className="text-ui-xs text-foreground-subtle">
+                            {isZh ? meta.noteZh : meta.noteEn}
+                          </span>
+                        </div>
+                        {entries.length === 0 ? (
+                          <div className="py-2 text-ui-xs text-foreground-subtle">
+                            {isZh ? "当前密钥池中无支持此能力的渠道" : "No compatible channel yet"}
+                          </div>
+                        ) : (
+                          <div className="grid gap-1.5">
+                            {entries.map((entry, idx) => {
+                              const ch = channelById.get(entry.channelId);
+                              if (!ch) return null;
+                              return (
+                                <div
+                                  key={entry.channelId}
+                                  className={cn(
+                                    "flex items-center justify-between gap-2 rounded-lg border border-border/70 bg-background px-2.5 py-1.5",
+                                    (!entry.enabled || !ch.enabled) && "opacity-55",
+                                  )}
+                                >
+                                  <div className="flex min-w-0 items-center gap-2">
+                                    <span className="font-mono text-ui-xs text-foreground-subtle">
+                                      {idx + 1}
+                                    </span>
+                                    <Badge variant="outline" className="font-normal">
+                                      {providerLabel(ch.provider)}
+                                    </Badge>
+                                    <span className="truncate text-ui-sm text-foreground">
+                                      {ch.label}
+                                    </span>
+                                  </div>
+                                  <div className="flex items-center gap-0.5">
+                                    <Button
+                                      type="button"
+                                      variant="ghost"
+                                      size="icon-sm"
+                                      disabled={idx === 0 || saving}
+                                      onClick={() => void handleMoveRoute(key, entries, idx, -1)}
+                                      aria-label="Move up"
+                                    >
+                                      <ArrowUp className="size-3.5" />
+                                    </Button>
+                                    <Button
+                                      type="button"
+                                      variant="ghost"
+                                      size="icon-sm"
+                                      disabled={idx === entries.length - 1 || saving}
+                                      onClick={() => void handleMoveRoute(key, entries, idx, 1)}
+                                      aria-label="Move down"
+                                    >
+                                      <ArrowDown className="size-3.5" />
+                                    </Button>
+                                    <Switch
+                                      checked={entry.enabled}
+                                      onCheckedChange={(enabled) => {
+                                        const next = entries.map((item) =>
+                                          item.channelId === entry.channelId
+                                            ? { ...item, enabled }
+                                            : item,
+                                        );
+                                        void handleRouteUpdate(key, next);
+                                      }}
+                                      aria-label={`${meta.en} ${ch.label}`}
+                                    />
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </CardContent>
+                    </Card>
+                  );
+                })}
+              </div>
+            </div>
+          ) : null}
+
           <Card>
             <CardContent className="flex items-center justify-between gap-4 py-3.5">
               <span className="text-ui-base text-foreground">
-                {isZh ? "外部渠道全部不可用时回退模型原生" : "Fallback to model native when all external channels fail"}
+                {isZh
+                  ? "外部渠道全部不可用时回退模型原生"
+                  : "Fallback to model native when all external channels fail"}
               </span>
               <Switch
                 checked={config?.fallbackToNative ?? true}
@@ -595,6 +770,32 @@ export function WebSearchSettingsSection() {
           </Card>
         </>
       ) : null}
+
+      {/* 爬虫产物缓存行（7 天自动懒清理 + 手动立即清理） */}
+      <Card>
+        <CardContent className="flex flex-wrap items-center justify-between gap-4 py-3.5">
+          <div className="space-y-0.5">
+            <div className="text-ui-base font-medium text-foreground">
+              {isZh ? "爬虫产物缓存" : "Crawl artifact cache"}
+            </div>
+            <div className="text-ui-sm text-foreground-subtle">
+              {isZh
+                ? `${crawlCache.jobCount} 次任务 · ${formatBytes(crawlCache.totalBytes)}（超 7 天自动清理）`
+                : `${crawlCache.jobCount} jobs · ${formatBytes(crawlCache.totalBytes)} (auto-pruned after 7 days)`}
+            </div>
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={clearingCache || crawlCache.jobCount === 0}
+            onClick={() => void handleClearCrawlCache()}
+          >
+            {clearingCache ? <LoaderCircle className="size-3.5 animate-spin" /> : <Trash2 className="size-3.5" />}
+            {isZh ? "立即清理" : "Clear now"}
+          </Button>
+        </CardContent>
+      </Card>
     </div>
   );
 }

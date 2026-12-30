@@ -1,135 +1,37 @@
 import {
   WEB_SEARCH_ANYSEARCH_BASE_URL,
   WEB_SEARCH_TAVILY_BASE_URL,
+  type WebCrawlParams,
   type WebSearchChannel,
   type WebSearchChannelQuota,
-  type WebSearchCooldownReason,
   type WebSearchParams,
   type WebSearchResultItem,
 } from "@zcode/shared";
+import type { RawCrawlPage } from "./crawlArtifacts.js";
+import {
+  WEB_CRAWL_TIMEOUT_MS,
+  WEB_FETCH_FALLBACK_TIMEOUT_MS,
+  WEB_SEARCH_REQUEST_TIMEOUT_MS,
+  WEB_SEARCH_USAGE_TIMEOUT_MS,
+  abortFailure,
+  clampCrawlLimit,
+  clampMaxBreadth,
+  clampMaxDepth,
+  classifyHttpError,
+  combinedSignal,
+  normalizeTavilyImages,
+  readErrorMessage,
+  sanitizeSecret,
+  type ProviderCrawlOutcome,
+  type ProviderFetchOutcome,
+  type ProviderMapOutcome,
+  type ProviderSearchOutcome,
+} from "./providerShared.js";
 
-export const WEB_SEARCH_REQUEST_TIMEOUT_MS = 25_000;
-export const WEB_SEARCH_USAGE_TIMEOUT_MS = 12_000;
+export * from "./providerShared.js";
+export * from "./deepseekFirecrawlProviders.js";
 
-export interface ProviderSearchSuccess {
-  ok: true;
-  results: WebSearchResultItem[];
-  summary?: string;
-  creditsUsed?: number;
-}
-
-export interface ProviderSearchFailure {
-  ok: false;
-  statusCode?: number;
-  error: string;
-  errorCode: string;
-  cooldownReason?: WebSearchCooldownReason;
-  retryAfterMs?: number;
-  /** 超时/中止不触发自动冷却或静默重发下一个渠道。 */
-  abortOrTimeout?: boolean;
-}
-
-export type ProviderSearchOutcome = ProviderSearchSuccess | ProviderSearchFailure;
-
-function nextUtcMidnightMs(nowMs: number): number {
-  const d = new Date(nowMs);
-  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1, 0, 0, 0, 0);
-}
-
-export function resolveCooldownUntil(
-  reason: WebSearchCooldownReason,
-  provider: WebSearchChannel["provider"],
-  nowMs: number,
-  retryAfterMs?: number,
-): number {
-  if (reason === "rate_limited") {
-    return nowMs + Math.max(5_000, Math.min(30 * 60_000, retryAfterMs ?? 60_000));
-  }
-  if (reason === "auth_invalid") {
-    return nowMs + 24 * 3_600_000;
-  }
-  // quota_exhausted: AnySearch 每日 UTC 00:00 重置；Tavily 冷却 6 小时（或手动恢复/刷新有余额即解）。
-  if (provider === "anysearch") return nextUtcMidnightMs(nowMs);
-  return nowMs + 6 * 3_600_000;
-}
-
-function parseRetryAfterMs(response: Response): number | undefined {
-  const raw = response.headers.get("retry-after")?.trim();
-  if (!raw) return undefined;
-  const seconds = Number(raw);
-  if (Number.isFinite(seconds) && seconds > 0) return Math.round(seconds * 1000);
-  const dateMs = Date.parse(raw);
-  if (Number.isFinite(dateMs) && dateMs > Date.now()) return dateMs - Date.now();
-  return undefined;
-}
-
-function classifyHttpError(
-  status: number,
-  message: string,
-  provider: WebSearchChannel["provider"],
-  response: Response,
-): Pick<ProviderSearchFailure, "cooldownReason" | "retryAfterMs" | "errorCode"> {
-  if (status === 401 || status === 403) {
-    return { cooldownReason: "auth_invalid", errorCode: "web_search_auth_invalid" };
-  }
-  if (
-    status === 402 ||
-    status === 432 ||
-    status === 433 ||
-    /quota.*exhausted|usage limit|credit|insufficient.*balance|plan.*limit/i.test(message)
-  ) {
-    return { cooldownReason: "quota_exhausted", errorCode: "web_search_quota_exhausted" };
-  }
-  if (status === 429) {
-    return {
-      cooldownReason: "rate_limited",
-      retryAfterMs: parseRetryAfterMs(response),
-      errorCode: "web_search_rate_limited",
-    };
-  }
-  void provider;
-  return { errorCode: `web_search_http_${status}` };
-}
-
-async function readErrorMessage(response: Response): Promise<string> {
-  let text = "";
-  try {
-    text = await response.text();
-  } catch {
-    return `HTTP ${response.status}`;
-  }
-  if (!text) return `HTTP ${response.status}`;
-  try {
-    const parsed = JSON.parse(text) as {
-      detail?: { error?: string } | string;
-      message?: string;
-      error?: { message?: string } | string;
-    };
-    if (typeof parsed.detail === "string") return parsed.detail.slice(0, 300);
-    if (typeof parsed.detail === "object" && parsed.detail?.error) {
-      return parsed.detail.error.slice(0, 300);
-    }
-    if (typeof parsed.error === "string") return parsed.error.slice(0, 300);
-    if (typeof parsed.error === "object" && parsed.error?.message) {
-      return parsed.error.message.slice(0, 300);
-    }
-    if (typeof parsed.message === "string") return parsed.message.slice(0, 300);
-  } catch {
-    // 非 JSON 错误体直接截断
-  }
-  return text.slice(0, 300);
-}
-
-function combinedSignal(caller: AbortSignal | undefined, timeoutMs: number): AbortSignal {
-  const timer = AbortSignal.timeout(timeoutMs);
-  return caller ? AbortSignal.any([caller, timer]) : timer;
-}
-
-export function sanitizeSecret(text: string, secret: string): string {
-  const trimmed = secret.trim();
-  if (!trimmed || trimmed.length < 6) return text;
-  return text.replaceAll(trimmed, "[REDACTED]");
-}
+// ── Tavily ──────────────────────────────────────────────────────────────────
 
 export async function runTavilySearch(
   channel: WebSearchChannel,
@@ -146,13 +48,16 @@ export async function runTavilySearch(
       cooldownReason: "auth_invalid",
     };
   }
+  const wantImages = params.mode === "text_to_image" || params.includeImages === true;
   const combined = combinedSignal(signal, WEB_SEARCH_REQUEST_TIMEOUT_MS);
   const body: Record<string, unknown> = {
-    query: params.query,
+    query: params.query ?? "",
     search_depth: params.searchDepth ?? "basic",
     max_results: Math.min(20, Math.max(1, params.maxResults ?? 8)),
     include_answer: false,
     include_raw_content: false,
+    include_usage: true,
+    ...(wantImages ? { include_images: true, include_image_descriptions: true } : {}),
   };
   if (params.allowedDomains?.length) body.include_domains = params.allowedDomains;
   if (params.blockedDomains?.length) body.exclude_domains = params.blockedDomains;
@@ -161,35 +66,21 @@ export async function runTavilySearch(
   try {
     response = await fetchImpl(`${WEB_SEARCH_TAVILY_BASE_URL}/search`, {
       method: "POST",
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        "Content-Type": "application/json",
-      },
+      headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
       body: JSON.stringify(body),
       signal: combined,
     });
   } catch (error) {
-    if (signal?.aborted) {
-      return { ok: false, error: "Search cancelled", errorCode: "web_search_aborted", abortOrTimeout: true };
-    }
-    if (combined.aborted) {
-      return { ok: false, error: "Tavily search timed out", errorCode: "web_search_timeout", abortOrTimeout: true };
-    }
-    return {
-      ok: false,
-      error: sanitizeSecret(error instanceof Error ? error.message : String(error), apiKey),
-      errorCode: "web_search_network_error",
-    };
+    return abortFailure("Tavily", signal, combined, error, apiKey);
   }
 
   if (!response.ok) {
     const message = sanitizeSecret(await readErrorMessage(response), apiKey);
-    const classified = classifyHttpError(response.status, message, "tavily", response);
     return {
       ok: false,
       statusCode: response.status,
       error: `HTTP ${response.status}: ${message}`,
-      ...classified,
+      ...classifyHttpError(response.status, message, response),
     };
   }
 
@@ -202,6 +93,7 @@ export async function runTavilySearch(
       score?: number;
       published_date?: string;
     }>;
+    images?: unknown;
     usage?: { credits?: number };
   };
   const results: WebSearchResultItem[] = [];
@@ -219,6 +111,7 @@ export async function runTavilySearch(
         : {}),
     });
   }
+  const images = wantImages ? normalizeTavilyImages(data.images) : undefined;
   const creditsUsed =
     typeof data.usage?.credits === "number" && Number.isFinite(data.usage.credits)
       ? Math.max(0, data.usage.credits)
@@ -228,8 +121,210 @@ export async function runTavilySearch(
   return {
     ok: true,
     results,
+    ...(images && images.length > 0 ? { images } : {}),
+    matchMode: params.mode === "text_to_image" ? "text_to_image" : "text",
     ...(typeof data.answer === "string" && data.answer.trim() ? { summary: data.answer.trim() } : {}),
     creditsUsed,
+  };
+}
+
+export async function runTavilyExtract(
+  channel: WebSearchChannel,
+  urls: readonly string[],
+  fetchImpl: typeof fetch,
+  signal?: AbortSignal,
+): Promise<ProviderCrawlOutcome> {
+  const apiKey = channel.apiKey.trim();
+  if (!apiKey) {
+    return {
+      ok: false,
+      error: "Tavily API Key is empty",
+      errorCode: "web_search_auth_invalid",
+      cooldownReason: "auth_invalid",
+    };
+  }
+  const combined = combinedSignal(signal, WEB_FETCH_FALLBACK_TIMEOUT_MS);
+  let response: Response;
+  try {
+    response = await fetchImpl(`${WEB_SEARCH_TAVILY_BASE_URL}/extract`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        urls: urls.slice(0, 20),
+        extract_depth: "basic",
+        format: "markdown",
+        include_usage: true,
+      }),
+      signal: combined,
+    });
+  } catch (error) {
+    return abortFailure("Tavily extract", signal, combined, error, apiKey);
+  }
+  if (!response.ok) {
+    const message = sanitizeSecret(await readErrorMessage(response), apiKey);
+    return {
+      ok: false,
+      statusCode: response.status,
+      error: `HTTP ${response.status}: ${message}`,
+      ...classifyHttpError(response.status, message, response),
+    };
+  }
+  const data = (await response.json()) as {
+    results?: Array<{ url?: string; title?: string; raw_content?: string }>;
+    failed_results?: Array<{ url?: string; error?: string }>;
+    usage?: { credits?: number };
+  };
+  const pages: RawCrawlPage[] = [];
+  for (const item of Array.isArray(data.results) ? data.results : []) {
+    if (!item?.url || typeof item.raw_content !== "string") continue;
+    pages.push({
+      url: item.url,
+      ...(typeof item.title === "string" && item.title.trim() ? { title: item.title.trim() } : {}),
+      markdown: item.raw_content,
+    });
+  }
+  return {
+    ok: true,
+    pages,
+    failedCount: Array.isArray(data.failed_results) ? data.failed_results.length : 0,
+    ...(typeof data.usage?.credits === "number" && Number.isFinite(data.usage.credits)
+      ? { creditsUsed: Math.max(0, data.usage.credits) }
+      : {}),
+  };
+}
+
+export async function runTavilyMap(
+  channel: WebSearchChannel,
+  params: WebCrawlParams,
+  fetchImpl: typeof fetch,
+  signal?: AbortSignal,
+): Promise<ProviderMapOutcome> {
+  const apiKey = channel.apiKey.trim();
+  if (!apiKey) {
+    return {
+      ok: false,
+      error: "Tavily API Key is empty",
+      errorCode: "web_search_auth_invalid",
+      cooldownReason: "auth_invalid",
+    };
+  }
+  const combined = combinedSignal(signal, WEB_CRAWL_TIMEOUT_MS);
+  const body: Record<string, unknown> = {
+    url: params.url,
+    max_depth: Math.max(1, clampMaxDepth(params.maxDepth)),
+    max_breadth: clampMaxBreadth(params.maxBreadth),
+    limit: clampCrawlLimit("map", params.limit),
+    include_usage: true,
+  };
+  if (params.instructions) body.instructions = params.instructions;
+  if (params.includePaths?.length) body.select_paths = params.includePaths;
+  if (params.excludePaths?.length) body.exclude_paths = params.excludePaths;
+
+  let response: Response;
+  try {
+    response = await fetchImpl(`${WEB_SEARCH_TAVILY_BASE_URL}/map`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      signal: combined,
+    });
+  } catch (error) {
+    return abortFailure("Tavily map", signal, combined, error, apiKey);
+  }
+  if (!response.ok) {
+    const message = sanitizeSecret(await readErrorMessage(response), apiKey);
+    return {
+      ok: false,
+      statusCode: response.status,
+      error: `HTTP ${response.status}: ${message}`,
+      ...classifyHttpError(response.status, message, response),
+    };
+  }
+  const data = (await response.json()) as { results?: unknown; usage?: { credits?: number } };
+  const links = Array.isArray(data.results)
+    ? data.results.filter((u): u is string => typeof u === "string" && u.trim().length > 0)
+    : [];
+  return {
+    ok: true,
+    links,
+    ...(typeof data.usage?.credits === "number" && Number.isFinite(data.usage.credits)
+      ? { creditsUsed: Math.max(0, data.usage.credits) }
+      : {}),
+  };
+}
+
+export async function runTavilyCrawl(
+  channel: WebSearchChannel,
+  params: WebCrawlParams,
+  fetchImpl: typeof fetch,
+  signal?: AbortSignal,
+): Promise<ProviderCrawlOutcome> {
+  const apiKey = channel.apiKey.trim();
+  if (!apiKey) {
+    return {
+      ok: false,
+      error: "Tavily API Key is empty",
+      errorCode: "web_search_auth_invalid",
+      cooldownReason: "auth_invalid",
+    };
+  }
+  const combined = combinedSignal(signal, WEB_CRAWL_TIMEOUT_MS);
+  const body: Record<string, unknown> = {
+    url: params.url,
+    max_depth: Math.max(1, clampMaxDepth(params.maxDepth)),
+    max_breadth: clampMaxBreadth(params.maxBreadth),
+    limit: clampCrawlLimit("crawl", params.limit),
+    format: "markdown",
+    extract_depth: "basic",
+    timeout: 80,
+    include_usage: true,
+  };
+  if (params.instructions) {
+    body.instructions = params.instructions;
+    body.chunks_per_source = 2;
+  }
+  if (params.includePaths?.length) body.select_paths = params.includePaths;
+  if (params.excludePaths?.length) body.exclude_paths = params.excludePaths;
+
+  let response: Response;
+  try {
+    response = await fetchImpl(`${WEB_SEARCH_TAVILY_BASE_URL}/crawl`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      signal: combined,
+    });
+  } catch (error) {
+    return abortFailure("Tavily crawl", signal, combined, error, apiKey);
+  }
+  if (!response.ok) {
+    const message = sanitizeSecret(await readErrorMessage(response), apiKey);
+    return {
+      ok: false,
+      statusCode: response.status,
+      error: `HTTP ${response.status}: ${message}`,
+      ...classifyHttpError(response.status, message, response),
+    };
+  }
+  const data = (await response.json()) as {
+    results?: Array<{ url?: string; title?: string; raw_content?: string }>;
+    usage?: { credits?: number };
+  };
+  const pages: RawCrawlPage[] = [];
+  for (const item of Array.isArray(data.results) ? data.results : []) {
+    if (!item?.url || typeof item.raw_content !== "string") continue;
+    pages.push({
+      url: item.url,
+      ...(typeof item.title === "string" && item.title.trim() ? { title: item.title.trim() } : {}),
+      markdown: item.raw_content,
+    });
+  }
+  return {
+    ok: true,
+    pages,
+    ...(typeof data.usage?.credits === "number" && Number.isFinite(data.usage.credits)
+      ? { creditsUsed: Math.max(0, data.usage.credits) }
+      : {}),
   };
 }
 
@@ -281,10 +376,8 @@ export async function fetchTavilyUsage(
       limit = planLimit + (paygoLimit > 0 ? paygoLimit : 0);
     } else if (planUsage !== undefined) {
       used = planUsage;
-      limit = null;
     } else if (keyUsage !== undefined) {
       used = keyUsage;
-      limit = null;
     }
     const remaining = limit !== null && used !== null ? Math.max(0, limit - used) : null;
     return {
@@ -306,6 +399,9 @@ export async function fetchTavilyUsage(
   }
 }
 
+
+// ── AnySearch ───────────────────────────────────────────────────────────────
+
 export async function runAnySearch(
   channel: WebSearchChannel,
   params: WebSearchParams,
@@ -317,7 +413,7 @@ export async function runAnySearch(
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
 
-  let query = params.query;
+  let query = params.query ?? "";
   if (params.allowedDomains?.length) {
     query = `${query} (${params.allowedDomains.map((d) => `site:${d}`).join(" OR ")})`;
   } else if (params.blockedDomains?.length) {
@@ -336,27 +432,16 @@ export async function runAnySearch(
       signal: combined,
     });
   } catch (error) {
-    if (signal?.aborted) {
-      return { ok: false, error: "Search cancelled", errorCode: "web_search_aborted", abortOrTimeout: true };
-    }
-    if (combined.aborted) {
-      return { ok: false, error: "AnySearch timed out", errorCode: "web_search_timeout", abortOrTimeout: true };
-    }
-    return {
-      ok: false,
-      error: sanitizeSecret(error instanceof Error ? error.message : String(error), apiKey),
-      errorCode: "web_search_network_error",
-    };
+    return abortFailure("AnySearch", signal, combined, error, apiKey);
   }
 
   if (!response.ok) {
     const message = sanitizeSecret(await readErrorMessage(response), apiKey);
-    const classified = classifyHttpError(response.status, message, "anysearch", response);
     return {
       ok: false,
       statusCode: response.status,
       error: `HTTP ${response.status}: ${message}`,
-      ...classified,
+      ...classifyHttpError(response.status, message, response),
     };
   }
 
@@ -364,12 +449,7 @@ export async function runAnySearch(
     code?: number;
     message?: string;
     data?: {
-      results?: Array<{
-        title?: string;
-        url?: string;
-        snippet?: string;
-        content?: string;
-      }>;
+      results?: Array<{ title?: string; url?: string; snippet?: string; content?: string }>;
     };
   };
   if (typeof payload.code === "number" && payload.code !== 0) {
@@ -399,5 +479,61 @@ export async function runAnySearch(
       ...(content ? { content } : {}),
     });
   }
-  return { ok: true, results };
+  return { ok: true, results, matchMode: "text" };
 }
+
+export async function runAnySearchExtract(
+  channel: WebSearchChannel,
+  url: string,
+  fetchImpl: typeof fetch,
+  signal?: AbortSignal,
+): Promise<ProviderFetchOutcome> {
+  const apiKey = channel.apiKey.trim();
+  const combined = combinedSignal(signal, WEB_FETCH_FALLBACK_TIMEOUT_MS);
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
+
+  let response: Response;
+  try {
+    response = await fetchImpl(`${WEB_SEARCH_ANYSEARCH_BASE_URL}/v1/extract`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ url }),
+      signal: combined,
+    });
+  } catch (error) {
+    return abortFailure("AnySearch extract", signal, combined, error, apiKey);
+  }
+  if (!response.ok) {
+    const message = sanitizeSecret(await readErrorMessage(response), apiKey);
+    return {
+      ok: false,
+      statusCode: response.status,
+      error: `HTTP ${response.status}: ${message}`,
+      ...classifyHttpError(response.status, message, response),
+    };
+  }
+  const payload = (await response.json()) as {
+    code?: number;
+    message?: string;
+    data?: { title?: string; content?: string; markdown?: string; url?: string };
+  };
+  if (typeof payload.code === "number" && payload.code !== 0) {
+    return {
+      ok: false,
+      error: sanitizeSecret(payload.message ?? `AnySearch extract error ${payload.code}`, apiKey),
+      errorCode: `anysearch_${payload.code}`,
+    };
+  }
+  const markdown = payload.data?.markdown || payload.data?.content || "";
+  if (!markdown.trim()) {
+    return { ok: false, error: "AnySearch extract returned empty content", errorCode: "web_fetch_empty" };
+  }
+  return {
+    ok: true,
+    finalUrl: payload.data?.url || url,
+    ...(payload.data?.title?.trim() ? { title: payload.data.title.trim() } : {}),
+    markdown,
+  };
+}
+

@@ -75,6 +75,12 @@ export function resolveToolCallRenderer(context: ToolCallBlockRenderContext) {
   const toolCall = context.toolCallNode.toolCall;
   const toolName = toolCall.toolName ?? toolCall.kind;
   if (isSessionToolName(toolName)) return SessionToolCallBlock;
+  if (
+    toolName === "zcode_image_search" ||
+    toolName === "mcp__zcode-host__zcode_image_search"
+  ) {
+    return SearchToolCallBlock;
+  }
   // 参数生成和中途停止尚未经过执行归一化，必须让 Local 及 Antigravity zcode_tool_search 名称也复用同一卡片与文案。
   if (
     toolName === "ToolSearch" ||

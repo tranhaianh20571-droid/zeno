@@ -29,7 +29,7 @@ export function buildWebSearchOutput(
   const modelUsage = hasModelUsage(result.usage) ? result.usage : undefined;
 
   return {
-    query: input.query,
+    query: input.query ?? "",
     results,
     sources,
     summary,
@@ -52,6 +52,23 @@ export function formatWebSearchModelContent(output: unknown): string {
 
   if (data.summary) {
     lines.push("Summary:", data.summary, "");
+  }
+
+  if (data.images && data.images.length > 0) {
+    lines.push("Images:");
+    for (const img of data.images.slice(0, 10)) {
+      const label = img.title || img.description || img.imageUrl;
+      const sourceNote = img.sourceUrl ? ` (source: ${img.sourceUrl})` : "";
+      lines.push(`- ${label}: ${img.imageUrl}${sourceNote}`);
+    }
+    lines.push("");
+  }
+
+  if (data.suggestedFallback === "vision_then_text_search") {
+    lines.push(
+      "Fallback hint: Inspect the image visually, retry with mode='text_to_image' or 'text', and disclose that results are semantic matches rather than exact reverse-image search.",
+      "",
+    );
   }
 
   if (links.length > 0) {
