@@ -44,6 +44,8 @@ const WEBSEARCH_PROVIDER_DESCRIPTION = [
   "",
   "- The current month is (provided in the conversation below) — use this when searching for recent information.",
   "- `allowed_domains` / `blocked_domains` filter results (mutually exclusive).",
+  "- `search_depth` defaults to `basic`; pass `advanced` only when deeper snippets are needed.",
+  "- For full-page content or multiple pages, use `WebFetch` / `WebCrawl` instead of repeating `advanced` searches.",
   "- For `image_to_image`, if the response returns `suggestedFallback: vision_then_text_search`, inspect the image yourself, retry with `text_to_image` or `text`, and state that it is a semantic match rather than exact reverse-image search.",
   "- Prefer `imageUrl` and `sourceUrl` over temporary preview URLs when citing images.",
   '- After answering from results, end with a "Sources:" list of the URLs you used as markdown links.',
@@ -77,6 +79,7 @@ const webSearchHandler: ToolHandler<WebSearchInput, WebSearchOutput | ToolHandle
         ...(input.image ? { image: input.image } : {}),
         ...(input.region ? { region: input.region } : {}),
         ...(input.include_images !== undefined ? { includeImages: input.include_images } : {}),
+        ...(input.search_depth ? { searchDepth: input.search_depth } : {}),
         ...(input.allowed_domains?.length ? { allowedDomains: input.allowed_domains } : {}),
         ...(input.blocked_domains?.length ? { blockedDomains: input.blocked_domains } : {}),
         maxResults: DEFAULT_MAX_USES,
@@ -109,7 +112,7 @@ const webSearchHandler: ToolHandler<WebSearchInput, WebSearchOutput | ToolHandle
           .filter(Boolean)
           .join(", ");
         const header = `${idx + 1}. ${item.title}${meta ? ` (${meta})` : ""}`;
-        const body = (item.content || item.snippet || "").trim().slice(0, 1200);
+        const body = (item.content || item.snippet || "").trim().slice(0, 2400);
         return body ? `${header}\n   ${item.url}\n   ${body}` : `${header}\n   ${item.url}`;
       });
       const summary = [managed.summary?.trim(), ...snippetLines].filter(Boolean).join("\n\n");
@@ -268,7 +271,7 @@ export const webSearchToolEntry: ToolEntry = {
     destructive: false,
     concurrentSafe: true,
     timeoutMs: DEFAULT_TIMEOUT_MS,
-    maxOutputBytes: 20_000,
+    maxOutputBytes: 32_000,
     sideEffectScope: "network",
     riskLevel: "low",
     needsApproval: false,

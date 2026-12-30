@@ -49,6 +49,10 @@ const WebSearchProviderInputSchema = z
       .boolean()
       .optional()
       .describe("When true in text mode, also return matching images when the provider supports it"),
+    search_depth: z
+      .enum(["basic", "advanced"])
+      .optional()
+      .describe("Search depth for providers that support it: basic (default, cheaper) or advanced (deeper snippets)"),
     allowed_domains: z
       .array(z.string())
       .optional()
@@ -186,11 +190,11 @@ export const WEBSEARCH_TOOL_CONTRACT: ToolContractDeclaration = {
     denyPriority: "beforeAsk",
   },
   resultBudget: {
-    maxInlineBytes: 10_000,
-    maxModelBytes: 20_000,
+    maxInlineBytes: 24_000,
+    maxModelBytes: 32_000,
     strategy: "truncate",
     preview: {
-      maxLines: 40,
+      maxLines: 80,
       direction: "head",
     },
   },

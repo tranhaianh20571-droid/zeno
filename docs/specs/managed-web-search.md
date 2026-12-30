@@ -47,7 +47,8 @@ Status: in-progress
 - 结果结构同时保存 `previewUrl`（临时预览图，如 DeepSeek 约 7 天过期链）与 `imageUrl`（原图 URL）及 `sourceUrl`（来源页）、`title`、`description`、`width`、`height`。
 - UI 渲染使用 `referrerPolicy="no-referrer"`、`loading="lazy"`、`decoding="async"`，加载顺序 `previewUrl` → `imageUrl` → 标题与源站链接兜底卡，不展示碎图图标。
 
-## 4. 记忆与提示词兼容
+## 4. 预算、记忆与提示词兼容
+- `WebSearch` 输出预算：`maxInlineBytes = 24_000`、`maxModelBytes / maxOutputBytes = 32_000`、单条摘要 `2,400` 字符、可选 `search_depth`（默认 `basic`，按需 `advanced`）；`include_raw_content` 保持 `false`（整页正文交由 `WebFetch` / `WebCrawl` 落盘）。
 - `CLAUDE_MEM_MEMORY_PROMPT`（原生 ZCode 与 Antigravity 共用）保持逐字节静态，同时兼容仅启动时间线注入与 `semanticInjectEnabled` 每轮 `<system-reminder>` 注入；不随开关切换文本，保住 Prompt Cache。
 - 工具描述与 `system-prompt-append.ts` 保持静态短句风格（不拼入 Key / 优先级 / 冷却状态）。
 
