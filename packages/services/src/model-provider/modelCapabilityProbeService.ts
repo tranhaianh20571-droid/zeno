@@ -502,7 +502,10 @@ export function createModelCapabilityProbeService(
             };
           }
           const timer = AbortSignal.timeout(PROBE_TIMEOUT_MS);
-          const signal = callOptions?.signal ? AbortSignal.any([callOptions.signal, timer]) : timer;
+          // 跨进程 ProxyChannel 可能把 AbortSignal 序列化成普通对象 {}，必须先校验 instanceof。
+          const callerSignal =
+            callOptions?.signal instanceof AbortSignal ? callOptions.signal : undefined;
+          const signal = callerSignal ? AbortSignal.any([callerSignal, timer]) : timer;
           try {
             // 根因：resolveHostProxyForUrl 不默认放行 127.0.0.1，本机中转探测必须直连 globalThis.fetch。
             const doFetch = isLoopbackUrl(built.url) ? globalThis.fetch : fetchImpl;

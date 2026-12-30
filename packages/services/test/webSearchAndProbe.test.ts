@@ -474,5 +474,19 @@ describe("modelCapabilityProbeService (3-state guard)", () => {
     expect(byId.pdf).toBe("unsupported");
     expect(byId.structuredOutput).toBe("unknown");
     expect(byId.midConversationSystemMessage).toBe("unknown");
+
+    // 回归：模拟 ProxyChannel 跨进程把 AbortSignal 序列化成普通对象 {}，不得抛 TypeError。
+    const serializedRes = await svc.probe(
+      {
+        apiType: "openai-chat-completions",
+        baseUrl: "https://relay.example/v1",
+        apiKey: "sk-probe-secret",
+        modelId: "test-model",
+        probes: ["image"],
+      },
+      { signal: {} as AbortSignal },
+    );
+    expect(serializedRes.ok).toBe(true);
+    expect(serializedRes.items[0]?.status).toBe("supported");
   });
 });

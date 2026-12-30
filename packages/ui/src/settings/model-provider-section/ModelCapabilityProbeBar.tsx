@@ -8,6 +8,7 @@ import {
 import { Badge } from "@/components/ui/badge.js";
 import { Button } from "@/components/ui/button.js";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover.js";
+import { toast } from "@/components/ui/toast.js";
 import { useOptionalServices } from "@/hooks/useServices.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import type { ProviderModelDraftValues } from "@/settings/model-provider-section/ProviderModelMetadata.js";
@@ -61,15 +62,16 @@ export function ModelCapabilityProbeBar({
   );
   const [running, setRunning] = useState(false);
   const [results, setResults] = useState<Record<string, ModelCapabilityProbeItemResult>>({});
+  const [errorText, setErrorText] = useState<string | null>(null);
   const [popoverOpen, setPopoverOpen] = useState(false);
-  const abortRef = useRef<AbortController | null>(null);
+  const requestSeqRef = useRef(0);
 
   useEffect(() => {
     if (!open) {
-      abortRef.current?.abort();
-      abortRef.current = null;
+      requestSeqRef.current += 1;
       setRunning(false);
       setResults({});
+      setErrorText(null);
       setPopoverOpen(false);
     }
   }, [open]);
@@ -120,30 +122,38 @@ export function ModelCapabilityProbeBar({
     const modelId = draft.idValue.trim();
     const probes = ALL_PROBES.map((p) => p.id).filter((id) => selected.has(id));
     if (!modelId || probes.length === 0) return;
-    abortRef.current?.abort();
-    const controller = new AbortController();
-    abortRef.current = controller;
+    // 修复 v4.4.3 无反馈 bug：ProxyChannel 跨进程序列化会把 AbortSignal 变成普通对象 {}，
+    // 导致 Host AbortSignal.any 抛出 TypeError。改用本地递增序号丢弃过期结果，并显式 catch 反馈。
+    const seq = requestSeqRef.current + 1;
+    requestSeqRef.current = seq;
     setRunning(true);
+    setErrorText(null);
     try {
-      const res = await probeService.probe(
-        {
-          apiType: probeContext.apiType,
-          baseUrl: probeContext.baseUrl.trim(),
-          ...(probeContext.apiKey ? { apiKey: probeContext.apiKey } : {}),
-          ...(probeContext.providerId ? { providerId: probeContext.providerId } : {}),
-          modelId,
-          probes,
-        },
-        { signal: controller.signal },
-      );
-      if (controller.signal.aborted) return;
+      const res = await probeService.probe({
+        apiType: probeContext.apiType,
+        baseUrl: probeContext.baseUrl.trim(),
+        ...(probeContext.apiKey ? { apiKey: probeContext.apiKey } : {}),
+        ...(probeContext.providerId ? { providerId: probeContext.providerId } : {}),
+        modelId,
+        probes,
+      });
+      if (requestSeqRef.current !== seq) return;
       const nextMap: Record<string, ModelCapabilityProbeItemResult> = {};
       for (const item of res.items) nextMap[item.id] = item;
       setResults(nextMap);
       applyProbeResults(res.items);
+      if (!res.ok && res.items.length === 0) {
+        const msg = isZh ? "能力检测请求无效" : "Invalid capability probe request";
+        setErrorText(msg);
+        toast(msg);
+      }
+    } catch (error) {
+      if (requestSeqRef.current !== seq) return;
+      const msg = error instanceof Error ? error.message : String(error);
+      setErrorText(msg);
+      toast(isZh ? `检测失败：${msg}` : `Probe failed: ${msg}`);
     } finally {
-      if (abortRef.current === controller) {
-        abortRef.current = null;
+      if (requestSeqRef.current === seq) {
         setRunning(false);
       }
     }
@@ -207,6 +217,11 @@ export function ModelCapabilityProbeBar({
             {running ? <LoaderCircle className="size-3.5 animate-spin" /> : null}
             {running ? (isZh ? "检测中…" : "Probing…") : isZh ? "开始检测" : "Run probe"}
           </Button>
+          {errorText ? (
+            <div className="rounded-md bg-destructive/10 px-2 py-1.5 text-ui-xs text-destructive break-all">
+              {errorText}
+            </div>
+          ) : null}
           {resultList.length > 0 ? (
             <div className="flex flex-wrap gap-1 border-t border-border pt-2">
               {resultList.map(({ def, item }) => (
