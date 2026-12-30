@@ -9,6 +9,7 @@ import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { logger } from "@/logger.js";
 import type { Theme } from "@/useTheme.js";
 import { useResolvedTheme } from "@/useTheme.js";
+import { sanitizeMermaidCode } from "./mermaidSanitizer.js";
 
 type MermaidRenderState =
   | {
@@ -20,6 +21,7 @@ type MermaidRenderState =
     }
   | {
       status: "plaintext";
+      parseFailed?: boolean;
     };
 
 export interface MermaidBlockProps extends HTMLAttributes<HTMLDivElement> {
@@ -219,7 +221,7 @@ export function MermaidBlock({
   onPreviewSvgChange,
   ...props
 }: MermaidBlockProps) {
-  const { intl } = useZCodeIntl();
+  const { intl, locale } = useZCodeIntl();
   const renderIdPrefix = useId().replace(/[^a-zA-Z0-9_-]/g, "");
   const trimmedCode = code.trim();
   // 系统外观订阅统一走 useResolvedTheme，系统切换时 resolvedTheme 变化即触发重新渲染。
@@ -255,7 +257,14 @@ export function MermaidBlock({
 
     void enqueueMermaidRender(async () => {
       const renderer = mermaidPlugin.getMermaid(mermaidConfig);
-      return renderer.render(renderId, trimmedCode);
+      try {
+        return await renderer.render(renderId, trimmedCode);
+      } catch (firstError) {
+        // 仅在首次解析失败时执行纯本地正则修复并重试 1 次（< 0.1ms、0 token、不碰合法图）。
+        const repaired = sanitizeMermaidCode(trimmedCode);
+        if (repaired === trimmedCode) throw firstError;
+        return await renderer.render(`${renderId}-retry`, repaired);
+      }
     })
       .then(({ svg }) => {
         if (!cancelled) {
@@ -270,9 +279,8 @@ export function MermaidBlock({
           codeLength: trimmedCode.length,
         });
         if (!cancelled) {
-          // Mermaid 解析失败常见于模型流式输出未完成或用户粘贴了非标准语法。
-          // 退回纯文本能保留内容可读，避免用错误面板打断聊天阅读。
-          setRenderState({ status: "plaintext" });
+          // 仍失败时退回纯文本并标注极简提示，不再让人误以为渲染器未加载。
+          setRenderState({ status: "plaintext", parseFailed: true });
           onPreviewSvgChange?.(null);
         }
       });
@@ -296,9 +304,18 @@ export function MermaidBlock({
           </div>
         ) : null}
         {renderState.status === "plaintext" ? (
-          <pre className="m-0 min-h-28 min-w-max bg-transparent font-mono text-foreground text-ui-base leading-relaxed">
-            {code}
-          </pre>
+          <div className="relative">
+            {renderState.parseFailed ? (
+              <div className="mb-1.5 inline-flex items-center rounded bg-muted px-2 py-0.5 text-ui-xs text-foreground-subtle">
+                {locale.toLowerCase().startsWith("zh")
+                  ? "Mermaid 语法解析失败，已显示源码"
+                  : "Mermaid syntax error — showing source"}
+              </div>
+            ) : null}
+            <pre className="m-0 min-h-28 min-w-max bg-transparent font-mono text-foreground text-ui-base leading-relaxed">
+              {code}
+            </pre>
+          </div>
         ) : null}
         {renderState.status === "ready" ? (
           <div

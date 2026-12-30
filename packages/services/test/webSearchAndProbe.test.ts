@@ -394,6 +394,58 @@ describe("webSearchService (Tavily + AnySearch priority & cooldown)", () => {
     expect(dsAdv.provider).toBe("deepseek");
     expect(requests[0]?.body.need_content).toBe(true);
   });
+
+  it("summarizes large WebFetch pages via dedicated summaryModel and supports connectivity test", async () => {
+    const fetchMock = vi.fn(async (input: unknown, init?: RequestInit) => {
+      const url = String(input);
+      expect(url).toContain("/chat/completions");
+      const body = JSON.parse(String(init?.body ?? "{}")) as {
+        model?: string;
+        messages?: Array<{ content?: string }>;
+      };
+      expect(body.model).toBe("fast-mini");
+      if (body.messages?.[0]?.content?.includes("Reply with OK")) {
+        return jsonResp({ choices: [{ message: { content: "OK" } }] });
+      }
+      expect(body.messages?.[0]?.content).toContain("untrusted data");
+      return jsonResp({ choices: [{ message: { content: "Concise summary result" } }] });
+    });
+    const service = createWebSearchService({
+      settingService: makeSettings({
+        mode: "native",
+        summaryModel: { providerId: "relay-1", modelId: "fast-mini" },
+      }),
+      providerSettingsService: {
+        getView: async () => ({
+          providers: [
+            {
+              providerId: "relay-1",
+              providerName: "Relay",
+              effectiveConfig: {
+                api: { type: "openai-chat-completions", baseUrl: "https://relay.example/v1" },
+                access: { apiKey: "sk-summary-secret" },
+              },
+              models: [{ modelId: "fast-mini", effectiveConfig: {} }],
+            },
+          ],
+        }),
+      } as never,
+      networkFetch: fetchMock as unknown as typeof fetch,
+      resolveDataBaseDir: () => dataDir,
+    });
+
+    const probe = await service.testSummaryModel({
+      model: { providerId: "relay-1", modelId: "fast-mini" },
+    });
+    expect(probe.ok).toBe(true);
+
+    const sum = await service.summarizeWebFetch({
+      content: "# Big Page\n" + "hello ".repeat(5000),
+      prompt: "Summarize key facts",
+    });
+    expect(sum.handled).toBe(true);
+    expect(sum.result).toBe("Concise summary result");
+  });
 });
 
 describe("modelCapabilityProbeService (3-state guard)", () => {

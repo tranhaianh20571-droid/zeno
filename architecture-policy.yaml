@@ -3211,8 +3211,10 @@ exceptions:
       - packages/services/src/web-search/providerShared.ts
       - packages/services/src/web-search/providers.ts
       - packages/services/src/web-search/service.ts
+      - packages/services/src/web-search/summaryModel.ts
       - packages/shared/src/modelCapabilityProbe.ts
       - packages/shared/src/webSearch.ts
+      - packages/ui/src/components/ai-elements/mermaidSanitizer.ts
       - packages/ui/src/settings/model-provider-section/ModelCapabilityProbeBar.tsx
       - packages/ui/src/settings/model-provider-section/ModelEditorAdvanced.tsx
       - packages/ui/src/settings/web-search/ProviderKeyGroupCard.tsx

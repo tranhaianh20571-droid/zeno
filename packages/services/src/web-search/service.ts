@@ -9,6 +9,8 @@ import {
   resolveNormalizedProviderRoute,
   webCrawlCancelParamsSchema,
   webFetchFallbackParamsSchema,
+  webFetchSummarizeParamsSchema,
+  webFetchSummaryTestParamsSchema,
   webSearchConfigPatchSchema,
   webSearchDefaultsSchema,
   webSearchParamsSchema,
@@ -20,6 +22,10 @@ import {
   type WebCrawlResult,
   type WebFetchFallbackParams,
   type WebFetchFallbackResult,
+  type WebFetchSummarizeParams,
+  type WebFetchSummarizeResult,
+  type WebFetchSummaryTestParams,
+  type WebFetchSummaryTestResult,
   type WebSearchChannel,
   type WebSearchChannelCooldown,
   type WebSearchChannelQuota,
@@ -36,11 +42,14 @@ import {
   type WebSearchTestParams,
   type WebSearchTestResult,
 } from "@zcode/shared";
+import type { ICredentialService } from "../credential/credential.js";
+import type { IProviderSettingsService } from "../model-provider/providerFacadeServices.js";
 import type { ISettingService } from "../setting/setting.js";
 import { getDataBaseDir } from "../paths.js";
 import { createServiceLogger } from "../logger/serviceLogger.js";
 import { executeCrawlOperation } from "./crawlRunner.js";
 import type { IWebSearchService } from "./contract.js";
+import { runWebFetchSummarize, testWebFetchSummaryModel } from "./summaryModel.js";
 import {
   clearAllCrawlArtifacts,
   getCrawlArtifactStats,
@@ -77,6 +86,8 @@ interface PersistedStateFile {
 
 export interface CreateWebSearchServiceOptions {
   settingService: Pick<ISettingService, "get" | "update">;
+  providerSettingsService?: IProviderSettingsService;
+  credentialService?: ICredentialService;
   networkFetch?: typeof fetch;
   resolveDataBaseDir?: () => string;
   now?: () => number;
@@ -367,6 +378,7 @@ export function createWebSearchService(
         channels: buildChannelStatuses(settings),
         providerRouting: buildNormalizedProviderRouting(settings),
         defaults: resolveDefaults(settings.defaults),
+        summaryModel: settings.summaryModel ?? null,
         crawlCache,
       };
     },
@@ -383,6 +395,8 @@ export function createWebSearchService(
         ...(current.routing ? { routing: current.routing } : {}),
         providerRouting: parsed.providerRouting ?? current.providerRouting,
         defaults: parsed.defaults ? resolveDefaults(parsed.defaults) : resolveDefaults(current.defaults),
+        summaryModel:
+          parsed.summaryModel !== undefined ? parsed.summaryModel : (current.summaryModel ?? null),
       };
       next.providerRouting = buildNormalizedProviderRouting(next);
 
@@ -411,6 +425,7 @@ export function createWebSearchService(
         channels: buildChannelStatuses(next),
         providerRouting: next.providerRouting,
         defaults: next.defaults,
+        summaryModel: next.summaryModel ?? null,
         crawlCache,
       };
     },
@@ -705,6 +720,44 @@ export function createWebSearchService(
 
     async clearCrawlCache(): Promise<WebCrawlCacheStats> {
       return clearAllCrawlArtifacts(resolveBase());
+    },
+
+    async summarizeWebFetch(
+      rawParams: WebFetchSummarizeParams,
+      callOptions?: { signal?: AbortSignal },
+    ): Promise<WebFetchSummarizeResult> {
+      const parsed = webFetchSummarizeParamsSchema.safeParse(rawParams);
+      if (!parsed.success) {
+        return { handled: false, error: "Invalid summarize request" };
+      }
+      const settings = await readSettings();
+      return runWebFetchSummarize(
+        {
+          providerSettingsService: options.providerSettingsService,
+          credentialService: options.credentialService,
+          networkFetch: fetchImpl,
+          now,
+        },
+        settings.summaryModel,
+        parsed.data,
+        callOptions?.signal,
+      );
+    },
+
+    async testSummaryModel(rawParams: WebFetchSummaryTestParams): Promise<WebFetchSummaryTestResult> {
+      const parsed = webFetchSummaryTestParamsSchema.safeParse(rawParams);
+      if (!parsed.success) {
+        return { ok: false, latencyMs: 0, error: "Invalid model selection" };
+      }
+      return testWebFetchSummaryModel(
+        {
+          providerSettingsService: options.providerSettingsService,
+          credentialService: options.credentialService,
+          networkFetch: fetchImpl,
+          now,
+        },
+        parsed.data.model,
+      );
     },
   };
 }

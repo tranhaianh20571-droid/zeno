@@ -58,6 +58,8 @@ import {
   webCrawlResultSchema as zcodeWebCrawlResultSchema,
   webFetchFallbackParamsSchema as zcodeWebFetchFallbackParamsSchema,
   webFetchFallbackResultSchema as zcodeWebFetchFallbackResultSchema,
+  webFetchSummarizeParamsSchema as zcodeWebFetchSummarizeParamsSchema,
+  webFetchSummarizeResultSchema as zcodeWebFetchSummarizeResultSchema,
   webSearchParamsSchema as zcodeWebSearchParamsSchema,
   webSearchResultSchema as zcodeWebSearchResultSchema,
 } from "../webSearch.js";
@@ -67,6 +69,8 @@ export {
   zcodeWebCrawlResultSchema,
   zcodeWebFetchFallbackParamsSchema,
   zcodeWebFetchFallbackResultSchema,
+  zcodeWebFetchSummarizeParamsSchema,
+  zcodeWebFetchSummarizeResultSchema,
   zcodeWebSearchParamsSchema,
   zcodeWebSearchResultSchema,
 };
@@ -4875,6 +4879,7 @@ export const zcodeProtocolMethods = {
   // 独立托管联网搜索与爬虫反向请求：agent 发起，Host IWebSearchService 唯一执行（Tavily / DeepSeek / Firecrawl / AnySearch + 冷却）。
   interactionWebSearch: "interaction/webSearch",
   interactionWebFetchFallback: "interaction/webFetchFallback",
+  interactionWebFetchSummarize: "interaction/webFetchSummarize",
   interactionWebCrawl: "interaction/webCrawl",
   interactionWebCrawlCancel: "interaction/webCrawlCancel",
   // Worker 按需受管 Worktree 反向端口：设备侧 Host 独占目录、记录、合并与清理。

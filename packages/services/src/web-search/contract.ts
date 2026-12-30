@@ -5,6 +5,10 @@ import type {
   WebCrawlResult,
   WebFetchFallbackParams,
   WebFetchFallbackResult,
+  WebFetchSummarizeParams,
+  WebFetchSummarizeResult,
+  WebFetchSummaryTestParams,
+  WebFetchSummaryTestResult,
   WebSearchChannelStatus,
   WebSearchConfigPatch,
   WebSearchParams,
@@ -29,6 +33,11 @@ export interface IWebSearchService {
     input: WebFetchFallbackParams,
     options?: { signal?: AbortSignal },
   ): Promise<WebFetchFallbackResult>;
+  summarizeWebFetch(
+    input: WebFetchSummarizeParams,
+    options?: { signal?: AbortSignal },
+  ): Promise<WebFetchSummarizeResult>;
+  testSummaryModel(input: WebFetchSummaryTestParams): Promise<WebFetchSummaryTestResult>;
   crawl(input: WebCrawlParams, options?: { signal?: AbortSignal }): Promise<WebCrawlResult>;
   cancelCrawl(input: WebCrawlCancelParams): Promise<{ cancelled: boolean }>;
   testChannel(input: WebSearchTestParams): Promise<WebSearchTestResult>;

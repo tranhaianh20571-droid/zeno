@@ -37,7 +37,7 @@ export function clearWebFetchCacheForTests(): void {
 }
 
 const WEBFETCH_DESCRIPTION = [
-  "Fetches a single known URL, converts the page to markdown, and answers `prompt` against it.",
+  "Fetches a single known URL and converts the page to markdown. Returns markdown directly for pages <= 24 KB; larger pages are saved to `cli/artifacts/` and summarized (20s timeout, falling back to a 24 KB preview).",
   "",
   "- Tries direct HTTP fetch first; falls back to configured cloud extraction (Firecrawl / Tavily / DeepSeek / AnySearch) on HTTP errors, blocks, or empty JS-shell pages.",
   "- For unknown subpages or multi-page docs, use `WebCrawl` (`map` / `batch_extract` / `crawl`) instead.",

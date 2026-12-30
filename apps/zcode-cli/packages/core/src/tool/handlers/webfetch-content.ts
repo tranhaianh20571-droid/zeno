@@ -1,3 +1,4 @@
+import { WEB_FETCH_DIRECT_RETURN_MAX_BYTES } from "@zcode/shared";
 import type { ToolExecutionContext } from "../types.js";
 import { MAX_MODEL_INPUT_CHARS, WEBFETCH_TOOL_NAME } from "./webfetch-constants.js";
 import { webFetchError } from "./webfetch-errors.js";
@@ -24,7 +25,7 @@ export async function maybePersistRawContent(
   context: ToolExecutionContext,
 ): Promise<{ path?: string; uri: string } | undefined> {
   if (!context.artifactStore) return undefined;
-  if (Buffer.byteLength(content, "utf8") <= MAX_MODEL_INPUT_CHARS) return undefined;
+  if (Buffer.byteLength(content, "utf8") <= WEB_FETCH_DIRECT_RETURN_MAX_BYTES) return undefined;
 
   const artifact = await context.artifactStore.writeToolResultArtifact(
     {

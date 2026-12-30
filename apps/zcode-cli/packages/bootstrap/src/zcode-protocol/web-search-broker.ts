@@ -4,9 +4,11 @@ import {
   zcodeProtocolMethods,
   zcodeWebCrawlResultSchema,
   zcodeWebFetchFallbackResultSchema,
+  zcodeWebFetchSummarizeResultSchema,
   zcodeWebSearchResultSchema,
   type WebCrawlParams,
   type WebFetchFallbackParams,
+  type WebFetchSummarizeParams,
   type WebSearchParams,
 } from "@zcode/shared";
 import { z } from "zod";
@@ -14,6 +16,7 @@ import type { ZCodeProtocolAgentServerContext } from "./server-types.js";
 
 const WEB_SEARCH_TIMEOUT_MS = 35_000;
 const WEB_FETCH_FALLBACK_TIMEOUT_MS = 45_000;
+const WEB_FETCH_SUMMARIZE_TIMEOUT_MS = 25_000;
 const WEB_CRAWL_TIMEOUT_MS = 115_000;
 const CANCEL_RESULT_SCHEMA = z.object({ cancelled: z.boolean() }).strict();
 
@@ -53,6 +56,22 @@ export function createProtocolWebSearchBroker(
         {
           ...(options?.signal ? { signal: options.signal } : {}),
           timeoutMs: WEB_FETCH_FALLBACK_TIMEOUT_MS,
+        },
+      );
+    },
+
+    async summarizeWebFetch(input, options) {
+      const params: WebFetchSummarizeParams = {
+        ...input,
+        requestId: input.requestId ?? randomUUID(),
+      };
+      return await context.requestClient(
+        zcodeProtocolMethods.interactionWebFetchSummarize,
+        params,
+        zcodeWebFetchSummarizeResultSchema,
+        {
+          ...(options?.signal ? { signal: options.signal } : {}),
+          timeoutMs: WEB_FETCH_SUMMARIZE_TIMEOUT_MS,
         },
       );
     },

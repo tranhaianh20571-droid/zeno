@@ -2062,6 +2062,8 @@ export function createLocalServices(options: {
   // 独立托管联网搜索（Tavily / AnySearch 多 Key 优先级与冷却熔断）：复用统一动态代理 fetch。
   const webSearchService = createWebSearchService({
     settingService,
+    providerSettingsService: providerRuntime.providerSettings,
+    credentialService,
     networkFetch: claudeMemProxyFetch.fetch,
   });
   // 模型能力按需三态探针（手动触发，零常驻进程，复用统一动态代理 fetch）。

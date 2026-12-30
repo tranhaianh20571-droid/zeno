@@ -11,6 +11,7 @@ import {
   zcodeImageInspectParamsSchema,
   zcodeWebSearchParamsSchema,
   zcodeWebFetchFallbackParamsSchema,
+  zcodeWebFetchSummarizeParamsSchema,
   zcodeWebCrawlParamsSchema,
   zcodeWebCrawlCancelParamsSchema,
   zcodeCuaAppsParamsSchema,
@@ -335,6 +336,33 @@ export function handleClientToolRequest({
           handled: false,
           error: error instanceof Error ? error.message : String(error),
           errorCode: "web_fetch_fallback_failed",
+        });
+      });
+    return true;
+  }
+
+  if (request.method === zcodeProtocolMethods.interactionWebFetchSummarize) {
+    const parsed = zcodeWebFetchSummarizeParamsSchema.safeParse(request.params);
+    if (!parsed.success) {
+      void client.respondError(request.id, {
+        code: -32602,
+        message: "Invalid interaction/webFetchSummarize params",
+        data: parsed.error.flatten(),
+      });
+      return true;
+    }
+    const service = options?.webSearchService;
+    if (!service) {
+      void client.respond(request.id, { handled: false });
+      return true;
+    }
+    void service
+      .summarizeWebFetch(parsed.data)
+      .then((result) => void client.respond(request.id, result))
+      .catch((error: unknown) => {
+        void client.respond(request.id, {
+          handled: false,
+          error: error instanceof Error ? error.message : String(error),
         });
       });
     return true;

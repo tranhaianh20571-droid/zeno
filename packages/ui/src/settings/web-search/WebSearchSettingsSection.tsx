@@ -7,6 +7,7 @@ import {
   WEB_SEARCH_ROUTING_KEYS,
   WEB_SEARCH_SNIPPET_CHAR_OPTIONS,
   resolveNormalizedProviderRoute,
+  type WebFetchSummaryModel,
   type WebSearchChannel,
   type WebSearchChannelStatus,
   type WebSearchDefaults,
@@ -82,6 +83,7 @@ export function WebSearchSettingsSection() {
   const services = useOptionalServices();
   const platform = useOptionalPlatform();
   const webSearchService = services?.webSearchService;
+  const providerSettingsService = services?.providerSettingsService;
   const { ref, highlighted } = useSettingsSearchTarget("settings.webSearch.title");
 
   const [config, setConfig] = useState<WebSearchPublicConfig | null>(null);
@@ -91,6 +93,10 @@ export function WebSearchSettingsSection() {
   const [refreshingProvider, setRefreshingProvider] = useState<WebSearchProvider | null>(null);
   const [clearingCache, setClearingCache] = useState(false);
   const [testingId, setTestingId] = useState<string | null>(null);
+  const [testingSummary, setTestingSummary] = useState(false);
+  const [summaryModelOptions, setSummaryModelOptions] = useState<
+    Array<{ value: string; label: string; providerId: string; modelId: string }>
+  >([]);
 
   const loadConfig = useCallback(async () => {
     if (!webSearchService) {
@@ -108,6 +114,37 @@ export function WebSearchSettingsSection() {
     void loadConfig();
   }, [loadConfig]);
 
+  useEffect(() => {
+    if (!providerSettingsService) return;
+    let cancelled = false;
+    void providerSettingsService
+      .getView()
+      .then((view) => {
+        if (cancelled) return;
+        const list: Array<{ value: string; label: string; providerId: string; modelId: string }> = [];
+        for (const p of view.providers ?? []) {
+          const eff = (p.effectiveConfig ?? {}) as { api?: { type?: string }; apiFormat?: string; label?: string };
+          const apiType = String(eff.api?.type ?? eff.apiFormat ?? "").toLowerCase();
+          if (apiType === "antigravity-acp") continue;
+          const pName = p.providerName || eff.label || p.providerId;
+          for (const m of p.models ?? []) {
+            if (!m.modelId) continue;
+            list.push({
+              value: `${p.providerId}::${m.modelId}`,
+              label: `${pName} / ${m.modelId}`,
+              providerId: p.providerId,
+              modelId: m.modelId,
+            });
+          }
+        }
+        setSummaryModelOptions(list);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [providerSettingsService]);
+
   const commitConfig = useCallback(
     async (patch: {
       mode?: WebSearchMode;
@@ -115,6 +152,7 @@ export function WebSearchSettingsSection() {
       channels?: WebSearchChannel[];
       providerRouting?: WebSearchProviderRouting;
       defaults?: WebSearchDefaults;
+      summaryModel?: WebFetchSummaryModel | null;
     }) => {
       if (!webSearchService) return;
       setSaving(true);
@@ -299,6 +337,21 @@ export function WebSearchSettingsSection() {
     await commitConfig({
       providerRouting: { ...config.providerRouting, [key]: next },
     });
+  };
+
+  const handleTestSummaryModel = async () => {
+    if (!webSearchService || !config?.summaryModel) return;
+    setTestingSummary(true);
+    try {
+      const res = await webSearchService.testSummaryModel({ model: config.summaryModel });
+      if (res.ok) {
+        toast(isZh ? `摘要模型可用 · ${res.latencyMs}ms` : `Summary model OK · ${res.latencyMs}ms`);
+      } else {
+        toast(res.error || (isZh ? "摘要模型测试失败" : "Summary model test failed"));
+      }
+    } finally {
+      setTestingSummary(false);
+    }
   };
 
   const handleClearCrawlCache = async () => {
@@ -628,6 +681,67 @@ export function WebSearchSettingsSection() {
           </Card>
         </>
       ) : null}
+
+      {/* WebFetch 大页独立摘要模型（≤ 24 KB 直返 Markdown；> 24 KB 用此模型 20s 摘要） */}
+      <Card>
+        <CardContent className="flex flex-wrap items-center justify-between gap-4 py-3.5">
+          <div className="space-y-0.5">
+            <div className="text-ui-base font-medium text-foreground">
+              {isZh ? "WebFetch 摘要模型" : "WebFetch summary model"}
+            </div>
+            <div className="text-ui-sm text-foreground-subtle">
+              {isZh
+                ? "≤ 24 KB 网页直返 Markdown；大页用此模型摘要（20s 超时回退预览）"
+                : "Pages ≤ 24 KB return markdown directly; larger pages summarize here (20s fallback)"}
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <Select
+              value={
+                config?.summaryModel
+                  ? `${config.summaryModel.providerId}::${config.summaryModel.modelId}`
+                  : "__follow__"
+              }
+              onValueChange={(value) => {
+                if (value === "__follow__") {
+                  void commitConfig({ summaryModel: null });
+                  return;
+                }
+                const picked = summaryModelOptions.find((item) => item.value === value);
+                if (picked) {
+                  void commitConfig({
+                    summaryModel: { providerId: picked.providerId, modelId: picked.modelId },
+                  });
+                }
+              }}
+            >
+              <SelectTrigger className="w-[240px]">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__follow__">
+                  {isZh ? "跟随当前主模型" : "Follow active model"}
+                </SelectItem>
+                {summaryModelOptions.map((opt) => (
+                  <SelectItem key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={!config?.summaryModel || testingSummary}
+              onClick={() => void handleTestSummaryModel()}
+            >
+              {testingSummary ? <LoaderCircle className="size-3.5 animate-spin" /> : null}
+              {isZh ? "测试" : "Test"}
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
 
       <Card>
         <CardContent className="flex flex-wrap items-center justify-between gap-4 py-3.5">

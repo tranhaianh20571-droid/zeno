@@ -36,6 +36,8 @@ export const WEB_CRAWL_BATCH_MAX_URLS = 10;
 export const WEB_CRAWL_PAGE_PREVIEW_CHARS = 1_200;
 export const WEB_CRAWL_SUMMARY_MAX_BYTES = 24_000;
 export const WEB_CRAWL_ARTIFACT_RETENTION_MS = 7 * 24 * 3_600_000;
+export const WEB_FETCH_DIRECT_RETURN_MAX_BYTES = 24_000;
+export const WEB_FETCH_SUMMARY_TIMEOUT_MS = 20_000;
 
 export const webSearchModeSchema = z.enum(WEB_SEARCH_MODES);
 export const webSearchProviderSchema = z.enum(WEB_SEARCH_PROVIDERS);
@@ -149,6 +151,14 @@ export const DEFAULT_WEB_SEARCH_DEFAULTS: WebSearchDefaults = {
   snippetChars: WEB_SEARCH_DEFAULT_SNIPPET_CHARS,
 };
 
+export const webFetchSummaryModelSchema = z
+  .object({
+    providerId: z.string().trim().min(1).max(128),
+    modelId: z.string().trim().min(1).max(256),
+  })
+  .strict();
+export type WebFetchSummaryModel = z.infer<typeof webFetchSummaryModelSchema>;
+
 export const webSearchSettingsSchema = z.object({
   mode: webSearchModeSchema.default("native"),
   fallbackToNative: z.boolean().default(true),
@@ -156,6 +166,7 @@ export const webSearchSettingsSchema = z.object({
   routing: webSearchRoutingSchema.optional(),
   providerRouting: webSearchProviderRoutingSchema.optional(),
   defaults: webSearchDefaultsSchema.optional(),
+  summaryModel: webFetchSummaryModelSchema.nullable().optional(),
 });
 export type WebSearchSettings = z.infer<typeof webSearchSettingsSchema>;
 
@@ -310,6 +321,7 @@ export const webSearchPublicConfigSchema = z
     routing: webSearchRoutingSchema.optional(),
     providerRouting: webSearchProviderRoutingSchema.optional(),
     defaults: webSearchDefaultsSchema.optional(),
+    summaryModel: webFetchSummaryModelSchema.nullable().optional(),
     crawlCache: webCrawlCacheStatsSchema.optional(),
   })
   .strict();
@@ -323,6 +335,7 @@ export const webSearchConfigPatchSchema = z
     routing: webSearchRoutingSchema.optional(),
     providerRouting: webSearchProviderRoutingSchema.optional(),
     defaults: webSearchDefaultsSchema.optional(),
+    summaryModel: webFetchSummaryModelSchema.nullable().optional(),
   })
   .strict();
 export type WebSearchConfigPatch = z.infer<typeof webSearchConfigPatchSchema>;
@@ -472,6 +485,43 @@ export const webFetchFallbackResultSchema = z
   })
   .strict();
 export type WebFetchFallbackResult = z.infer<typeof webFetchFallbackResultSchema>;
+
+// ── WebFetch 独立摘要模型 ──
+
+export const webFetchSummarizeParamsSchema = z
+  .object({
+    requestId: z.string().min(1).max(128).optional(),
+    content: z.string().min(1).max(200_000),
+    prompt: z.string().min(1).max(4000),
+  })
+  .strict();
+export type WebFetchSummarizeParams = z.infer<typeof webFetchSummarizeParamsSchema>;
+
+export const webFetchSummarizeResultSchema = z
+  .object({
+    handled: z.boolean(),
+    result: z.string().optional(),
+    modelLabel: z.string().optional(),
+    error: z.string().max(500).optional(),
+  })
+  .strict();
+export type WebFetchSummarizeResult = z.infer<typeof webFetchSummarizeResultSchema>;
+
+export const webFetchSummaryTestParamsSchema = z
+  .object({
+    model: webFetchSummaryModelSchema,
+  })
+  .strict();
+export type WebFetchSummaryTestParams = z.infer<typeof webFetchSummaryTestParamsSchema>;
+
+export const webFetchSummaryTestResultSchema = z
+  .object({
+    ok: z.boolean(),
+    latencyMs: z.number().int().nonnegative(),
+    error: z.string().max(500).nullable().optional(),
+  })
+  .strict();
+export type WebFetchSummaryTestResult = z.infer<typeof webFetchSummaryTestResultSchema>;
 
 // ── WebCrawl（map / batch_extract / crawl） ──
 

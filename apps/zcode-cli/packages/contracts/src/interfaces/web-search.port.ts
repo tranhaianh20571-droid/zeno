@@ -4,6 +4,8 @@ import type {
   WebCrawlResult,
   WebFetchFallbackParams,
   WebFetchFallbackResult,
+  WebFetchSummarizeParams,
+  WebFetchSummarizeResult,
   WebSearchParams,
   WebSearchResult,
 } from "@zcode/shared";
@@ -18,6 +20,10 @@ export interface WebSearchPort {
     input: WebFetchFallbackParams,
     options?: { signal?: AbortSignal },
   ): Promise<WebFetchFallbackResult>;
+  summarizeWebFetch?(
+    input: WebFetchSummarizeParams,
+    options?: { signal?: AbortSignal },
+  ): Promise<WebFetchSummarizeResult>;
   crawl?(input: WebCrawlParams, options?: { signal?: AbortSignal }): Promise<WebCrawlResult>;
   cancelCrawl?(input: WebCrawlCancelParams): Promise<{ cancelled: boolean }>;
 }

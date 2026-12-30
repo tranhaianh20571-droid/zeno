@@ -4,7 +4,11 @@ Status: in-progress
 
 ## 1. 目标与分工
 
-- **`WebFetch`（单页读取，免审批 `needsApproval: false`）**：已知单个 URL 时使用。保留免费本地直抓优先（公网出站防护禁 localhost/内网 IP/凭证 URL）；当遇到 **403 / 4xx-5xx / 网络失败 / JS 空壳 SPA 页面** 且 `external` 模式配置了可用 `webFetch` 路由渠道时，自动按 `webFetch` 优先级回退云端（Firecrawl `/v2/scrape`、Tavily `/extract`、DeepSeek `/v1/tools/fetch`、AnySearch `/v1/extract`）。支持可选 `onlyMainContent`（默认 `true`，可传 `false` 重抓）。
+- **`WebFetch`（单页读取，免审批 `readOnly: true` / `needsApproval: false`）**：已知单个 URL 时使用。保留免费本地直抓优先（公网出站防护禁 localhost/内网 IP/凭证 URL）；当遇到 **403 / 4xx-5xx / 网络失败 / JS 空壳 SPA 页面** 且 `external` 模式配置了可用 `webFetch` 路由渠道时，自动按 `webFetch` 优先级回退云端（Firecrawl `/v2/scrape`、Tavily `/extract`、DeepSeek `/v1/tools/fetch`、AnySearch `/v1/extract`）。支持可选 `onlyMainContent`（默认 `true`，可传 `false` 重抓）。
+  - **`≤ 24 KB` 小页直返 Markdown**：跳过二次 LLM 摘要（零额外等待、零额外 token、保真代码与表格）。
+  - **`> 24 KB` 大页落盘 + 可选独立摘要模型（`20s` 短超时）**：先将完整 Markdown 存至 `cli/artifacts/`，优先使用 `设置 → 联网搜索` 中配置的 **WebFetch 摘要模型**（复用已保存模型与凭据，排除 `antigravity-acp`，支持 `测试` 按钮，本机地址绕过系统代理，零新进程、零主缓存影响）；未配置时回退当前主模型；摘要超时（`20s`）或失败时绝不丢弃页面，自动返回前 `24 KB` 干净 Markdown 与落盘路径。
+  - **摘要提示词**：精简去冗并标记网页内容为不可信数据（防提示词注入）。
+- **Mermaid 代码块容错（前端纯本地）**：仅在首次 `renderer.render()` 报错时执行轻量本地正则修复（补节点/边标签双引号、归一化 `<br` 标签）并重试 1 次（`< 0.1 ms`、0 token、0 缓存影响）；仍失败则退回源码 `<pre>` 并显示极简提示徽标。
 - **`WebCrawl`（多页与站点地图，免审批 `needsApproval: false`）**：未知子页结构或需要一次读取多页时使用，收口为单一工具的三种 `action`：
   - `map`：仅枚举站点 URL 清单（0 正文，默认 `limit=50`，硬上限 `100`）；
   - `batch_extract`：传入 1–10 个已知 URL 并行提取正文（复用 `webCrawl` 优先级，若无 Firecrawl/Tavily 可回退 DeepSeek/AnySearch）；
