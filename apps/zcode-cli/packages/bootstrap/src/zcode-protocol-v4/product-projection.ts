@@ -70,7 +70,7 @@ import {
   CoreErrorType,
   ModelErrorCode,
   SessionEventType,
-  getModelUsageContextTokens,
+  getModelCompleteContextTokens,
 } from "@zcode/contracts";
 import {
   clearSettledOutputPreviews,
@@ -6250,7 +6250,8 @@ export class ProductProjection {
       }
     }
     if (!isMainTurn) return [...deltas, ...retryClearDeltas];
-    const reportedUsedTokens = getModelUsageContextTokens(usage);
+    // 外部多步执行器会分别上报整轮累加 usage 和单步 contextUsed；优先用后者更新上下文水位。
+    const reportedUsedTokens = getModelCompleteContextTokens(payload);
     const hasReportedCache = Boolean(payload.cacheHit);
     const hasRealInputOrCache =
       (usage?.inputTokens ?? 0) > 0 ||

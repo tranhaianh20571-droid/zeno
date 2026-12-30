@@ -137,12 +137,9 @@ export function parseUsageUpdate(update: Record<string, unknown>): ParsedUsageUp
   const rawSize = numberValue(update.size ?? update.contextWindow ?? update.context_window);
   const rawUsed = numberValue(update.used);
   const contextWindowSize = rawSize !== undefined && rawSize > 0 ? rawSize : undefined;
-  const contextUsed =
-    rawUsed !== undefined && rawUsed > 0
-      ? rawUsed
-      : usage?.totalTokens !== undefined && usage.totalTokens > 0
-        ? usage.totalTokens
-        : undefined;
+  // 修复原因：多步轮次中 usage.totalTokens 是整轮所有内部 LLM 调用的累加值，
+  // update.used 缺失或为 0 时若回退到 usage.totalTokens，会把单次上下文水位放大数倍。
+  const contextUsed = rawUsed !== undefined && rawUsed > 0 ? rawUsed : undefined;
   return {
     ...(usage ? { usage } : {}),
     ...(contextWindowSize !== undefined ? { contextWindowSize } : {}),

@@ -44,7 +44,9 @@
     }
   }
   ```
-- **关键口径差异**：`agy.exe` 的 `inputTokens` **不包含** `cachedReadTokens` / `cachedWriteTokens`（实测 `2288 + 19118 + 22 = 21428 === totalTokens === used`）；`thoughtTokens` 已包含在 `outputTokens` 内。
+- **关键口径差异**：
+  - `agy.exe` 的 `inputTokens` **不包含** `cachedReadTokens` / `cachedWriteTokens`（实测 `2288 + 19118 + 22 = 21428 === totalTokens === used`）；`thoughtTokens` 已包含在 `outputTokens` 内。
+  - **多步轮次累加差异（2026-12-30 真机核对 `4820cd08-515a-4e40-af73-54438992ad75.db`）**：单轮内发生多次内部 LLM 调用时，`promptResult.usage`（与 `turnUsage`）上报的是**整轮所有内部调用的累加值**（例如 5 步累加 `input=910166, cache=720257, output=11292, total=921458`）；而底层会话库 `gen_metadata` 每行 protobuf 的 `1.4` 子消息记录单步用量（`1.4.2` uncached input、`1.4.5` cached read、`1.4.3` output），最后一条有效行才是真实单次上下文水位（`2482 + 186602 + 1807 = 190891`）。
 - **原生压缩**：`agy acp` 支持在 `session/prompt` 中发送 `/compact`（实测生成 `step_type = 23, status = 3` 的原生压缩步骤，并在完成后推送更新后的 `usage_update` 与 `promptResult.usage`）。
 
 ### 1.2 既有问题
@@ -94,16 +96,22 @@ sequenceDiagram
   - 识别 `thoughtTokens` / `reasoningTokens` / `reasoning_tokens` / `reasoning`。
   - `agy` 风格（含 `cachedReadTokens` / `cachedWriteTokens` 且 `totalTokens === input + cachedRead + cachedWrite + output` 或 `used === input + cachedRead + cachedWrite + output`，或当 `input + output < totalTokens` 且差值匹配 cache 时）：归一化 `inputTokens = rawInput + cachedRead + cachedWrite`，确保全仓库唯一口径（`inputTokens` 为包含 cache 的总输入，`hitRate = cacheRead / inputTokens`）。
   - **严格区分未知与零**：缺失 `input`/`output` 且无 `used` 时返回 `undefined`，绝不补全 0。`size` 作为 `contextWindowSize` 单独提取，仅在正整数时透传。
-  - 若一轮存在多次 `usage_update`（例如后台唤醒或多步模型调用），`promptResult.usage` 作为整轮真实合并用量优先；上下文水位 `contextUsed` 取最后一次正数 `usage_update.used` 或归一化后 `totalTokens`。
-- `ExternalTurnExecutionResult` 新增可选字段 `contextWindowSize?: number` 与 `contextUsed?: number`。
+  - 若一轮存在多次 `usage_update`（例如后台唤醒或多步模型调用），`promptResult.usage` 作为整轮真实合并用量优先（用于 `model_usage`、`turn_usage`、累计消耗与缓存命中率）；
+  - **上下文水位 `contextUsed` 与整轮累加用量解耦**：
+    - `parseUsageUpdate` 仅在 `usage_update.used > 0` 时提取 `contextUsed`，严禁回退到整轮累加的 `usage.totalTokens`；
+    - `AntigravityAcpTurnExecutor` 在普通 turn 结束时优先读取本轮新增 `gen_metadata`（`idx > genMetadataWatermark`）中最后一条有效单步记录的 `1.4.2 + 1.4.5 + 1.4.3`，缺失时才回退到 `usage_update.used`（严禁回退到 `promptResult.usage.totalTokens`）；
+    - `compactSession` 保持读取 `/compact` 完成后的 `usage_update.used`（不读取汇总调用自身的 `gen_metadata`，也不回退到累加 `totalTokens`）。
+- `ExternalTurnExecutionResult` 与 `ExternalTurnAssistantMessageCompletion` 均支持可选 `contextWindowSize?: number` / `contextUsed?: number`；`ModelCompletePayload` 与 `TokenUsageInfo` 新增可选 `contextUsed?: number`（仅记录真实单次上下文水位，不影响账单累加字段）。
+- 统一读取助手：`@zcode/contracts` 导出 `getModelCompleteContextTokens(payload)`，按 `positiveInteger(payload.contextUsed) ?? getModelUsageContextTokens(payload.usage)` 计算。
 - `external-turn.ts`：
   - 若 `result.usage` 存在且具备有效 token：
-    - `completeAssistantMessage` 写入真实 `tokens`。
+    - `completeAssistantMessage` 写入真实累加 `tokens`；若 `result.contextUsed > 0`，一并写入 `tokens.contextUsed`（确保切回原生模型时 `persistedTokenUsageBaseline`、手动压缩前 `latestContextTokens` 与冷恢复 `contextUsedFromTokens` 均取单步水位，避免误触发自动压缩）。
     - 调用 `recordMainTurnCacheHitUsage(this, result.usage)` 生成 `cacheHit` 并随 `ModelComplete` 发出。
     - 调用 `recordModelUsageFact` 写入 `model_usage`（`querySource: "main_turn"`、`providerId: selection.providerId`、`modelId: selection.modelId`、`durationMs`、`toolCallCount`、`status`）。
   - 若 `result.usage` 缺失：不写全 0 的 `model_usage` 记录，不发送 `cacheHit`，`ModelComplete` 省略虚假用量（兼容协议可选或保留 `contextWindow` 时不覆盖旧 cache）。
-  - `ModelComplete` 携带 `contextWindow = result.contextWindowSize ?? readCatalogModelContextWindow(this, options.selection)`。
+  - `ModelComplete` 携带 `contextWindow = result.contextWindowSize ?? readCatalogModelContextWindow(this, options.selection)` 以及可选 `contextUsed`（正整数时透传）。
   - 不伪造 `contextUsageBreakdown`。
+- `event-reducer.ts`、`product-projection.ts`、`session-mapper.ts` 统一优先读取 `payload.contextUsed` / `tokens.contextUsed`（缺省时回退原 `usage` 计算口径，完全兼容原生模型与历史数据）；`invalidateRuntimeTokenUsage` 必须将 `contextUsed` 一并归零，防止 compact 后泄漏压缩前水位。
 
 ### 2.2 缓存命中率展示与切模型稳定性
 

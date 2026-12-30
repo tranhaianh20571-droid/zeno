@@ -924,6 +924,8 @@ export interface ModelCompletePayload {
   };
   content: string;
   contextUsageBreakdown?: ContextUsageBreakdownItem[];
+  /** 外部多步执行器上报的最新单次上下文占用 token；缺省时消费方回退 getModelUsageContextTokens(usage)。 */
+  contextUsed?: number;
   contextWindow?: number;
   fileChanges?: TurnFileChangeSummary;
   querySource?: string;

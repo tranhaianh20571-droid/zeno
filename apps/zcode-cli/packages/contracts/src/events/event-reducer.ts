@@ -34,7 +34,7 @@ import type {
   StreamingToolLedgerPayload,
 } from "./stream-recovery.events.js";
 import { SessionEventType as EventTypes } from "./session.events.js";
-import { getModelUsageContextTokens } from "../model/index.js";
+import { getModelCompleteContextTokens } from "../model/index.js";
 import { parseCheckpointCreatedPayload, parseRewindTriggeredPayload } from "../rewind/index.js";
 import {
   GOAL_COMPLETION_VERIFICATION_QUERY_SOURCE,
@@ -219,9 +219,8 @@ export class EventReducer {
           updatedAt: e.timestamp,
         };
       }
-      // AI SDK v6 的 provider input 已经是 total input（含 cache read/write）；
-      // 这里通过统一 helper 计算 context used，避免各处重复理解 cache breakdown。
-      const contextUsed = getModelUsageContextTokens(payload.usage);
+      // 外部多步执行器可能将整轮累加 usage 与单步 contextUsed 分开上报；统一走 getModelCompleteContextTokens。
+      const contextUsed = getModelCompleteContextTokens(payload);
       return {
         ...p,
         ...(contextUsed !== undefined ? { contextUsed } : {}),

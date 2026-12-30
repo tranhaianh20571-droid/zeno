@@ -165,6 +165,8 @@ export interface ExternalTurnAssistantMessageCompletion {
   finish?: string;
   error?: { name: string; data?: Record<string, unknown> };
   usage?: ModelUsage;
+  /** 最新单步上下文占用 token（与整轮累加 usage 解耦，供历史基线与冷恢复读取）。 */
+  contextUsed?: number;
 }
 
 export interface ExternalTurnSubagentSessionDescriptor {

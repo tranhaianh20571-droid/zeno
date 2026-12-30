@@ -41,6 +41,8 @@ import { createAntigravityAcpEventTranslator } from "./acp-event-translator.js";
 import { parseUsage, parseUsageUpdate } from "./acp-event-translator-utils.js";
 import {
   inspectAntigravityTurnSteps,
+  readAntigravityLatestStepContextUsed,
+  readAntigravitySessionGenMetadataWatermark,
   readAntigravitySessionStepWatermark,
 } from "./acp-sqlite-inspector.js";
 import { registerAntigravityBuiltinGuardrailHook } from "./builtin-guardrail-hook.js";
@@ -470,6 +472,10 @@ export class AntigravityAcpTurnExecutor implements ExternalTurnExecutorPort {
     schedulePoll();
     try {
       const watermark = readAntigravitySessionStepWatermark(resolved.profileDir, acpSessionId);
+      const genMetadataWatermark = readAntigravitySessionGenMetadataWatermark(
+        resolved.profileDir,
+        acpSessionId,
+      );
       await this.options.hooks?.onTurnBeforePrompt?.({
         acpSessionId,
         manager,
@@ -570,7 +576,15 @@ export class AntigravityAcpTurnExecutor implements ExternalTurnExecutorPort {
       const promptUsageRecord = asRecord(promptResult?.usage);
       const promptUsage = promptUsageRecord ? parseUsage(promptUsageRecord) : undefined;
       const effectiveUsage = promptUsage ?? finalized.usage;
-      const effectiveContextUsed = finalized.contextUsed ?? effectiveUsage?.totalTokens;
+      // 修复原因：真机实测 agy.exe 的 session/prompt 返回体与 turnUsage 均携带整轮累加 usage，
+      // 多步工具调用时直接当上下文占用会放大数倍。优先读本轮 gen_metadata 最后一条有效单步用量，
+      // 缺失时才回退 usage_update.used，严禁回退整轮累加的 totalTokens。
+      const stepContextUsed = readAntigravityLatestStepContextUsed(
+        resolved.profileDir,
+        acpSessionId,
+        genMetadataWatermark,
+      );
+      const effectiveContextUsed = stepContextUsed ?? finalized.contextUsed;
       const risk = inspectAntigravityTurnSteps({
         acpSessionId,
         now: new Date(),
@@ -789,7 +803,8 @@ export class AntigravityAcpTurnExecutor implements ExternalTurnExecutorPort {
       const promptUsageRecord = asRecord(promptResult?.usage);
       const promptUsage = promptUsageRecord ? parseUsage(promptUsageRecord) : undefined;
       const effectiveUsage = promptUsage ?? usage;
-      const effectiveContextUsed = contextUsed ?? effectiveUsage?.totalTokens;
+      // /compact 后的上下文水位仅采信 usage_update.used，避免把整轮累加 totalTokens 写回压缩后水位。
+      const effectiveContextUsed = contextUsed;
       return {
         compacted: true,
         stopReason,

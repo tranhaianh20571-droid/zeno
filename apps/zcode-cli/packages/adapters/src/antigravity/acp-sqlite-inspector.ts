@@ -96,12 +96,56 @@ export function readAntigravitySessionStepWatermark(
   const dbPath = resolveAntigravitySessionDatabasePath(profileDir, acpSessionId);
   if (!dbPath) return -1;
   return (
-    readSteps(dbPath, (database) => {
+    readTable(dbPath, "steps", (database) => {
       const row = database.prepare("SELECT max(idx) AS idx FROM steps").get() as
         | { idx?: unknown }
         | undefined;
       return typeof row?.idx === "number" ? row.idx : -1;
     }) ?? -1
+  );
+}
+
+export function readAntigravitySessionGenMetadataWatermark(
+  profileDir: string,
+  acpSessionId: string,
+): number {
+  const dbPath = resolveAntigravitySessionDatabasePath(profileDir, acpSessionId);
+  if (!dbPath) return -1;
+  return (
+    readTable(dbPath, "gen_metadata", (database) => {
+      const row = database.prepare("SELECT max(idx) AS idx FROM gen_metadata").get() as
+        | { idx?: unknown }
+        | undefined;
+      return typeof row?.idx === "number" ? row.idx : -1;
+    }) ?? -1
+  );
+}
+
+/**
+ * 从 agy.exe 会话库的 gen_metadata 表读取本轮新增记录中最后一条有效单步调用的真实上下文占用：
+ * protobuf 字段路径 1.4 => { 2: uncachedInput, 5: cachedRead, 3: output }。
+ * 跳过中断/未完成的行（uncachedInput + cachedRead === 0），仅返回正数结果。
+ */
+export function readAntigravityLatestStepContextUsed(
+  profileDir: string,
+  acpSessionId: string,
+  sinceGenMetadataIndex: number,
+): number | undefined {
+  const dbPath = resolveAntigravitySessionDatabasePath(profileDir, acpSessionId);
+  if (!dbPath) return undefined;
+  return (
+    readTable(dbPath, "gen_metadata", (database) => {
+      const rows = database
+        .prepare("SELECT idx, data FROM gen_metadata WHERE idx > ? ORDER BY idx DESC")
+        .all(sinceGenMetadataIndex) as Array<{ idx?: unknown; data?: unknown }>;
+      for (const row of rows) {
+        const bytes = toBytes(row.data);
+        if (!bytes) continue;
+        const contextTokens = parseGenMetadataStepContextTokens(bytes);
+        if (contextTokens !== undefined) return contextTokens;
+      }
+      return undefined;
+    }) ?? undefined
   );
 }
 
@@ -218,6 +262,14 @@ export function classifyAntigravityTurnFailure(
 }
 
 function readSteps<T>(dbPath: string, read: (database: DatabaseSync) => T): T | null {
+  return readTable(dbPath, "steps", read);
+}
+
+function readTable<T>(
+  dbPath: string,
+  tableName: string,
+  read: (database: DatabaseSync) => T,
+): T | null {
   try {
     statSync(dbPath);
   } catch {
@@ -227,11 +279,11 @@ function readSteps<T>(dbPath: string, read: (database: DatabaseSync) => T): T | 
   try {
     database = new DatabaseSync(dbPath, { readOnly: true });
     database.exec("PRAGMA busy_timeout = 100");
-    const hasSteps =
+    const hasTable =
       database
-        .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'steps'")
-        .get() !== undefined;
-    if (!hasSteps) return null;
+        .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?")
+        .get(tableName) !== undefined;
+    if (!hasTable) return null;
     return read(database);
   } catch {
     return null;
@@ -242,6 +294,123 @@ function readSteps<T>(dbPath: string, read: (database: DatabaseSync) => T): T | 
       // ignore close errors
     }
   }
+}
+
+function toBytes(value: unknown): Uint8Array | undefined {
+  if (value instanceof Uint8Array) return value;
+  if (value instanceof ArrayBuffer) return new Uint8Array(value);
+  if (value && typeof value === "object" && "data" in value) {
+    const data = (value as { data?: unknown }).data;
+    if (Array.isArray(data) && data.every((item) => typeof item === "number")) {
+      return Uint8Array.from(data);
+    }
+  }
+  return undefined;
+}
+
+function decodeProtobufVarint(bytes: Uint8Array, start: number): [bigint, number] | undefined {
+  let result = 0n;
+  let shift = 0n;
+  let pos = start;
+  while (pos < bytes.length) {
+    const byte = bytes[pos++];
+    if (byte === undefined) return undefined;
+    result |= BigInt(byte & 0x7f) << shift;
+    if ((byte & 0x80) === 0) return [result, pos];
+    shift += 7n;
+    if (shift > 70n) return undefined;
+  }
+  return undefined;
+}
+
+function findProtobufLengthDelimitedField(
+  bytes: Uint8Array,
+  targetFieldNumber: number,
+): Uint8Array | undefined {
+  let pos = 0;
+  while (pos < bytes.length) {
+    const tag = decodeProtobufVarint(bytes, pos);
+    if (!tag) return undefined;
+    const [tagValue, nextPos] = tag;
+    const fieldNumber = Number(tagValue >> 3n);
+    const wireType = Number(tagValue & 7n);
+    pos = nextPos;
+    if (wireType === 0) {
+      const val = decodeProtobufVarint(bytes, pos);
+      if (!val) return undefined;
+      pos = val[1];
+    } else if (wireType === 2) {
+      const lengthEntry = decodeProtobufVarint(bytes, pos);
+      if (!lengthEntry) return undefined;
+      const [lenBig, dataStart] = lengthEntry;
+      if (lenBig > BigInt(bytes.length - dataStart)) return undefined;
+      const dataEnd = dataStart + Number(lenBig);
+      if (fieldNumber === targetFieldNumber) {
+        return bytes.subarray(dataStart, dataEnd);
+      }
+      pos = dataEnd;
+    } else if (wireType === 5) {
+      if (pos + 4 > bytes.length) return undefined;
+      pos += 4;
+    } else if (wireType === 1) {
+      if (pos + 8 > bytes.length) return undefined;
+      pos += 8;
+    } else {
+      return undefined;
+    }
+  }
+  return undefined;
+}
+
+function parseGenMetadataStepContextTokens(bytes: Uint8Array): number | undefined {
+  // 仅读取顶层 field 1 -> 子消息 field 4，跳过体积较大的响应体字段，保持 O(字段数) 扫描开销。
+  const outer = findProtobufLengthDelimitedField(bytes, 1);
+  if (!outer) return undefined;
+  const usage = findProtobufLengthDelimitedField(outer, 4);
+  if (!usage) return undefined;
+
+  let uncachedInput = 0;
+  let cachedRead = 0;
+  let output = 0;
+  let pos = 0;
+  while (pos < usage.length) {
+    const tag = decodeProtobufVarint(usage, pos);
+    if (!tag) return undefined;
+    const [tagValue, nextPos] = tag;
+    const fieldNumber = Number(tagValue >> 3n);
+    const wireType = Number(tagValue & 7n);
+    pos = nextPos;
+    if (wireType === 0) {
+      const val = decodeProtobufVarint(usage, pos);
+      if (!val) return undefined;
+      const [rawValue, afterVal] = val;
+      pos = afterVal;
+      if (rawValue > BigInt(Number.MAX_SAFE_INTEGER)) return undefined;
+      const numeric = Number(rawValue);
+      if (fieldNumber === 2) uncachedInput = numeric;
+      else if (fieldNumber === 5) cachedRead = numeric;
+      else if (fieldNumber === 3) output = numeric;
+    } else if (wireType === 2) {
+      const lengthEntry = decodeProtobufVarint(usage, pos);
+      if (!lengthEntry) return undefined;
+      const [lenBig, dataStart] = lengthEntry;
+      if (lenBig > BigInt(usage.length - dataStart)) return undefined;
+      pos = dataStart + Number(lenBig);
+    } else if (wireType === 5) {
+      if (pos + 4 > usage.length) return undefined;
+      pos += 4;
+    } else if (wireType === 1) {
+      if (pos + 8 > usage.length) return undefined;
+      pos += 8;
+    } else {
+      return undefined;
+    }
+  }
+
+  const inputTotal = uncachedInput + cachedRead;
+  if (inputTotal <= 0) return undefined;
+  const total = inputTotal + output;
+  return Number.isSafeInteger(total) && total > 0 ? total : undefined;
 }
 
 function decodePayload(payload: unknown): string {

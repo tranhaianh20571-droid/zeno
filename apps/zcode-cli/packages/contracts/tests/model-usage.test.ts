@@ -5,6 +5,7 @@ import {
   createModelUsageSummary,
   createModelUsageSummaryFromEvents,
   createSessionEvent,
+  getModelCompleteContextTokens,
   getModelUsageContextTokens,
   getModelUsageInputWindowTokens,
   getModelUsageTotalTokens,
@@ -90,6 +91,30 @@ describe("model usage contracts", () => {
     ).toBe(137_210);
     expect(getModelUsageContextTokens({ inputTokens: 10, outputTokens: 4 })).toBe(14);
     expect(getModelUsageContextTokens({ totalTokens: 10, cacheReadTokens: 4 })).toBe(10);
+  });
+
+  it("prefers explicit single-step contextUsed over cumulative turn usage", () => {
+    expect(
+      getModelCompleteContextTokens({
+        contextUsed: 190_891,
+        usage: {
+          inputTokens: 910_166,
+          outputTokens: 11_292,
+          cacheReadTokens: 720_257,
+          totalTokens: 921_458,
+        },
+      }),
+    ).toBe(190_891);
+    expect(
+      getModelCompleteContextTokens({
+        contextUsed: 0,
+        usage: {
+          inputTokens: 10,
+          outputTokens: 4,
+          totalTokens: 14,
+        },
+      }),
+    ).toBe(14);
   });
 
   it("uses normalized total input as input window tokens", () => {

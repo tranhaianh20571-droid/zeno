@@ -644,6 +644,17 @@ export function getModelUsageContextTokens(usage?: ModelUsage): number | undefin
   return totalTokens;
 }
 
+/**
+ * 权威上下文占用读取入口：外部多步执行器显式上报单步 `contextUsed` 时优先采用，
+ * 避免把整轮累加 `usage` 当成单次上下文窗口水位；原生单步请求无 `contextUsed` 时回退 `usage`。
+ */
+export function getModelCompleteContextTokens(payload: {
+  contextUsed?: number;
+  usage?: ModelUsage;
+}): number | undefined {
+  return positiveInteger(payload.contextUsed) ?? getModelUsageContextTokens(payload.usage);
+}
+
 export function getModelUsageInputWindowTokens(usage?: ModelUsage): number | undefined {
   if (!usage) return undefined;
 

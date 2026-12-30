@@ -403,6 +403,8 @@ export interface TokenUsageInfo {
   input: number;
   output: number;
   reasoning: number;
+  /** 外部多步执行器上报的单步真实上下文占用 token；缺省时沿用 total 或 input + output。 */
+  contextUsed?: number;
   cache: {
     read: number;
     write: number;

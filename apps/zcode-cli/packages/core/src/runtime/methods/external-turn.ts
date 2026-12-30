@@ -294,10 +294,17 @@ export async function runExternalTurn(
       (result.usage.cacheReadTokens ?? 0) > 0 ||
       (result.usage.cacheWriteTokens ?? 0) > 0 ||
       (result.usage.totalTokens ?? 0) > 0);
+  const normalizedContextUsed =
+    typeof result.contextUsed === "number" &&
+    Number.isFinite(result.contextUsed) &&
+    result.contextUsed > 0
+      ? Math.floor(result.contextUsed)
+      : undefined;
   await hostState.completeAssistantMessage({
     completed: Date.now(),
     finish: result.stopReason === "cancelled" ? "cancelled" : "stop",
     ...(hasRealUsage && result.usage ? { usage: result.usage } : {}),
+    ...(normalizedContextUsed !== undefined ? { contextUsed: normalizedContextUsed } : {}),
   });
   const response = await normalizeGenUiReferencesForRuntime(this, result.response);
   if (response !== result.response) result = { ...result, response };
@@ -339,6 +346,7 @@ export async function runExternalTurn(
     SessionEventType.ModelComplete,
     {
       content: result.response,
+      ...(normalizedContextUsed !== undefined ? { contextUsed: normalizedContextUsed } : {}),
       ...(contextWindow !== undefined ? { contextWindow } : {}),
       stopReason: result.stopReason ?? "end_turn",
       querySource: "main_turn",
@@ -426,7 +434,16 @@ function createExternalTurnHost(
         completed: update?.completed ?? Date.now(),
         ...(update?.finish ? { finish: update.finish } : {}),
         ...(update?.error ? { error: update.error } : {}),
-        ...(update?.usage ? { tokens: toTokenUsageInfo(update.usage) } : {}),
+        ...(update?.usage
+          ? {
+              tokens: {
+                ...toTokenUsageInfo(update.usage),
+                ...(update.contextUsed !== undefined && update.contextUsed > 0
+                  ? { contextUsed: Math.floor(update.contextUsed) }
+                  : {}),
+              },
+            }
+          : {}),
       },
       traceContext,
     );

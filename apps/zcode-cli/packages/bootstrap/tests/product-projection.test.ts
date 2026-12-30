@@ -11395,4 +11395,44 @@ describe("ATC latest Agent file changes", () => {
     );
     expect(projection.getSnapshot().latestFileChanges?.turnId).toBe("user-1");
   });
+
+  it("uses payload.contextUsed for contextWindow.usedTokens while preserving cumulative spend", () => {
+    const log = new EventLog();
+    const projection = new ProductProjection("session-1", "epoch-1");
+    const apply = (type: SessionEventTypeUnion, payload: unknown, turnId = "turn-1") =>
+      projection.applyEvent(log.push(type, payload, { turnId }));
+    apply(SessionEventType.TurnStarted, { turnNumber: 1, input: "run", messageId: "user-1" });
+    apply(SessionEventType.ModelComplete, {
+      querySource: "main_turn",
+      content: "done",
+      stopReason: "end_turn",
+      contextWindow: 1_048_576,
+      contextUsed: 190_891,
+      usage: {
+        inputTokens: 910_166,
+        outputTokens: 11_292,
+        cacheReadTokens: 720_257,
+        cacheWriteTokens: 0,
+        totalTokens: 921_458,
+      },
+      cacheHit: {
+        inputTokens: 910_166,
+        cacheReadTokens: 720_257,
+        cacheWriteTokens: 0,
+        latestHitRate: 720_257 / 910_166,
+        hitRate: 720_257 / 910_166,
+        hitRateRequestCount: 1,
+        totalInputTokens: 910_166,
+        totalCacheReadTokens: 720_257,
+        totalCacheWriteTokens: 0,
+      },
+    });
+    const usage = projection.getSnapshot().usage;
+    expect(usage.contextWindow?.usedTokens).toBe(190_891);
+    expect(usage.contextWindow?.maxTokens).toBe(1_048_576);
+    expect(usage.contextWindow?.cache?.hitRate).toBeCloseTo(720_257 / 910_166, 5);
+    expect(usage.cumulative.inputTokens).toBe(910_166);
+    expect(usage.cumulative.outputTokens).toBe(11_292);
+    expect(usage.cumulative.cacheReadTokens).toBe(720_257);
+  });
 });

@@ -373,6 +373,30 @@ describe("EventReducer", () => {
       expect(projection.contextUsed).toBe(17_778);
     });
 
+    it("prefers payload.contextUsed over cumulative usage when updating projection contextUsed", () => {
+      const events: SessionEvent[] = [
+        createSessionEvent(SessionEventType.SessionCreated, sessionId, {
+          mode: "build",
+          contextWindow: 1_048_576,
+        }),
+        createSessionEvent(SessionEventType.ModelComplete, sessionId, {
+          content: "done",
+          querySource: "main_turn",
+          stopReason: "end_turn",
+          contextUsed: 190_891,
+          usage: {
+            inputTokens: 910_166,
+            outputTokens: 11_292,
+            cacheReadTokens: 720_257,
+            totalTokens: 921_458,
+          },
+        }),
+      ];
+
+      const projection = reducer.reduce(events);
+      expect(projection.contextUsed).toBe(190_891);
+    });
+
     it("should project the current session goal from target_changed events", () => {
       const target = buildTarget(sessionId, "Ship target events", "active");
       const completedTarget = { ...target, status: "complete" as const };

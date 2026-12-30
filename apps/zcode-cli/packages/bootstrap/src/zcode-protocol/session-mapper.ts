@@ -29,7 +29,7 @@ import {
 import {
   EventReducer,
   SessionEventType,
-  getModelUsageContextTokens,
+  getModelCompleteContextTokens,
   type ActiveToolCall,
   type BackgroundTaskInfo,
   type GoalCompletionVerificationOutput,
@@ -674,7 +674,7 @@ function latestContextUsageBreakdownFromEvents(
       continue;
     }
     const parsed = zcodeContextUsageBreakdownSchema.safeParse(payload.contextUsageBreakdown);
-    const used = getModelUsageContextTokens(payload.usage);
+    const used = getModelCompleteContextTokens(payload);
     if (!parsed.success || parsed.data.length === 0 || used === undefined) {
       continue;
     }
@@ -804,11 +804,18 @@ function contextUsedFromTokens(
         total?: number;
         input: number;
         output?: number;
+        contextUsed?: number;
       }
     | undefined,
 ): number | undefined {
   if (!tokens) {
     return undefined;
+  }
+
+  // 外部多步执行器将单步上下文占用独立记在 contextUsed，冷恢复必须优先采信它。
+  const explicitContextUsed = positiveInteger(tokens.contextUsed);
+  if (explicitContextUsed !== undefined) {
+    return explicitContextUsed;
   }
 
   const total = positiveInteger(tokens.total);

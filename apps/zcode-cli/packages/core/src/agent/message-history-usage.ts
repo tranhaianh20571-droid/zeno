@@ -19,14 +19,18 @@ export function persistedTokenUsageBaseline(
   const cacheReadTokens = nonNegativeInteger(tokens.cache.read) ?? 0;
   const cacheWriteTokens = nonNegativeInteger(tokens.cache.write) ?? 0;
   const totalTokens = positiveInteger(tokens.total);
+  // 外部多步执行器会将整轮累加 usage 与单步 contextUsed 分开记录；
+  // 切回原生模型时必须优先以单步 contextUsed 作为自动压缩水位基线，避免误触发压缩。
+  const explicitContextUsed = positiveInteger(tokens.contextUsed);
   // 历史 TokenUsageInfo 会把缺失的 provider outputTokens 归一化成 0。
   // 没有可用 total 时，0 无法证明 usage 已覆盖 assistant，必须把 assistant 留给本地估算。
   const contextUsageTokens =
-    outputTokens > 0
+    explicitContextUsed ??
+    (outputTokens > 0
       ? inputTokens + outputTokens
       : totalTokens !== undefined && totalTokens >= inputTokens
         ? totalTokens
-        : undefined;
+        : undefined);
 
   return {
     cacheReadTokens,

@@ -39,6 +39,7 @@ export function toTokenUsageInfo(usage?: {
   input: number;
   output: number;
   reasoning: number;
+  contextUsed?: number;
   cache: { read: number; write: number };
 } {
   return {
