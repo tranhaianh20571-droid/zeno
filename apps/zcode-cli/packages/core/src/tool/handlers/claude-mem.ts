@@ -59,9 +59,9 @@ const MEMORY_TRANSCRIPT_SEGMENT_DESCRIPTION = [
 ].join("\n");
 
 const MEMORY_SAVE_DESCRIPTION = [
-  "Save a durable memory when the user explicitly asks, or when a lasting preference, correction, decision, or environment fact would change future sessions.",
+  "Routine session memories are captured automatically by claude-mem. Call only when the user explicitly asks you to remember something.",
   "",
-  "- Never save secrets or credentials, transient logs or task status, or facts already recorded in the repository.",
+  "- Never save secrets or credentials, transient logs, or facts already recorded in the repository.",
   "- Keep memory concise and self-contained.",
 ].join("\n");
 

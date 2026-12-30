@@ -102,7 +102,7 @@ export function buildZcodeHostMemoryTools(context: ZcodeHostRuntimeContext): Too
     {
       annotations: { readOnlyHint: false },
       description:
-        "Save one durable project memory with claude-mem only when explicitly requested or clearly durable.",
+        "Routine memories are captured automatically by claude-mem. Save one durable project memory only when the user explicitly asks to remember something.",
       execute: async (args) => {
         const record = asRecord(args) ?? {};
         return memoryResult(

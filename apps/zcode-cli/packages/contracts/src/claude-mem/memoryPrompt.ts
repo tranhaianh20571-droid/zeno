@@ -15,7 +15,7 @@ export const CLAUDE_MEM_MEMORY_PROMPT = [
   "2. Call `memory_search` when you need prior decisions, preferences, fixes, or conventions not covered by the repository or already-injected context, or when injected snippets omit details you need. Do not search on surface keyword overlap alone.",
   "3. Pull details only for the records you select with `memory_get_observations`, `memory_timeline` (context around an anchor), or `memory_transcript_segment` (original transcript excerpts).",
   "",
-  "Save memory with `memory_save` only when the user explicitly asks, or when a durable fact would change future sessions: a lasting preference, correction, decision, or environment fact not derivable from the repository. Never save secrets or credentials, transient logs or task status, or facts already recorded in the repo.",
+  "Routine session memories are captured automatically by `claude-mem`. Call `memory_save` only when the user explicitly asks you to remember something. Never save secrets or credentials, transient logs, or facts already recorded in the repo.",
 ].join("\n");
 
 export interface BuildMemoryPromptContentInput {
