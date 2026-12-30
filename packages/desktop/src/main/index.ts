@@ -3916,6 +3916,11 @@ app.on("will-quit", () => {
 });
 
 app.whenReady().then(async () => {
+  // Bugfix：!gotTheLock 时前面仅调用了异步 app.quit()，未阻止 whenReady 回调继续执行，
+  // 导致次实例仍会初始化服务、读写 setting.json 甚至建出第二个窗口；未拿到单实例锁时立刻早退。
+  if (!gotTheLock) {
+    return;
+  }
   markMainLaunchAppReady();
   installRequestSecurityDiagnostics(session.defaultSession.webRequest, logger);
   installLocalMediaPreviewProtocol(session.defaultSession.protocol, {

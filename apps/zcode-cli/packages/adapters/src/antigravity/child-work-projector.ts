@@ -378,6 +378,9 @@ export class AntigravityChildWorkProjector {
     for (const child of scan.children) {
       const projection = this.#launchForChild(child);
       if (!projection) continue;
+      // Bugfix：已 finalize 的子代理不能再向已收口（TurnComplete）的子会话写入迟到转录步，
+      // 否则会触发 v4.assistantConservation 丢弃告警，并把新 tool part 永久留在 running 态。
+      if (projection.finalized) continue;
       boundChildren.set(projection.agentId, child);
       if (!projection.bound) {
         projection.bound = true;
@@ -414,6 +417,10 @@ export class AntigravityChildWorkProjector {
     for (const projection of this.#launches.values()) {
       if (projection.finalized || projection.childStatus !== "running") continue;
       if (projection.bound) continue;
+      // Bugfix：此前漏判 toolStatus，只要 invoke_subagent 启动/hook 耗时超过 1000ms 未落盘，
+      // 就会在工具仍 pending/running 时强行 finalize，表现为子代理卡片 1 秒自动停止。
+      // 与 hasPendingBackgroundWork() 保持同一口径：工具未进入终态前绝不按发现宽限期提前收口。
+      if (projection.toolStatus === "pending" || projection.toolStatus === "running") continue;
       if (this.#now() - projection.launchedAt >= this.#discoveryGraceMs) {
         projection.childStatus = projection.toolStatus === "failed" ? "failed" : "completed";
         await this.#finalizeLaunch(projection, undefined);
@@ -544,6 +551,8 @@ export class AntigravityChildWorkProjector {
     const now = this.#now();
     const childSessions = this.#host.childSessions;
     const lastText = projection.lastText;
+    const reportText = child?.report?.trim() || "";
+    const finalText = lastText || reportText;
     if (childSessions) {
       const emitChild = (type: SessionEventType, payload: unknown) =>
         childSessions.emitEvent(projection.childSessionId, type, payload, {
@@ -587,6 +596,44 @@ export class AntigravityChildWorkProjector {
           sessionId: projection.childSessionId,
         });
       }
+      // Bugfix：Antigravity 子代理的最终汇报常仅写在 subagent.json 的 report 字段而不在
+      // transcript 的 PLANNER_RESPONSE.content 中；若不补写到子会话，点开子会话只剩思考与工具记录、
+      // 且目录冷查询缺少 summary。在 TurnComplete 前补写文本分片并同步作为最终响应。
+      if (!lastText && reportText) {
+        const blockIndex = projection.nextBlockIndex++;
+        const partId = `acp-child-report-${sanitizeId(projection.agentId)}-${blockIndex}`;
+        await emitChild(SessionEventType.ModelStreaming, {
+          assistantMessageId: projection.assistantMessageId,
+          delta: "",
+          done: false,
+          kind: "text_start",
+          partId,
+        });
+        await emitChild(SessionEventType.ModelStreaming, {
+          assistantMessageId: projection.assistantMessageId,
+          delta: reportText,
+          done: false,
+          kind: "text_delta",
+          partId,
+        });
+        await emitChild(SessionEventType.ModelStreaming, {
+          delta: "",
+          done: false,
+          kind: "text_end",
+          partId,
+        });
+        await childSessions.upsertPart({
+          messageId: projection.assistantMessageId,
+          part: {
+            blockIndex,
+            id: partId,
+            text: reportText,
+            time: { end: now, start: now },
+            type: "text",
+          },
+          sessionId: projection.childSessionId,
+        });
+      }
       const succeeded = projection.childStatus === "completed";
       const cancelled = projection.childStatus === "stopped";
       const finish = succeeded ? "stop" : cancelled ? "cancelled" : "error";
@@ -619,7 +666,7 @@ export class AntigravityChildWorkProjector {
         sessionId: projection.childSessionId,
       });
       await emitChild(SessionEventType.ModelComplete, {
-        content: lastText,
+        content: finalText,
         querySource: "subagent_turn",
         stopReason: succeeded ? "end_turn" : cancelled ? "cancelled" : "error",
         toolCallCount: projection.toolCallCount,
@@ -628,7 +675,7 @@ export class AntigravityChildWorkProjector {
       await emitChild(SessionEventType.TurnComplete, {
         duration: Math.max(0, now - projection.launchedAt),
         historyRoundCount: 1,
-        response: lastText,
+        response: finalText,
         resultType: succeeded ? "success" : cancelled ? "cancelled" : "error_during_execution",
         tokenCount: 0,
         toolCallCount: projection.toolCallCount,

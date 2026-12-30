@@ -346,6 +346,68 @@ export function normalizeAntigravityMcpToolName(
 
 const RUN_COMMAND_TOOL_NAME = "run_command";
 
+const ANTIGRAVITY_BUILTIN_TOOL_MAP: ReadonlyMap<
+  string,
+  { readonly toolName: string; readonly kind?: string }
+> = new Map([
+  ["read_file", { toolName: "Read", kind: "read" }],
+  ["view_file", { toolName: "Read", kind: "read" }],
+  ["write_file", { toolName: "Write", kind: "edit" }],
+  ["edit_file", { toolName: "Edit", kind: "edit" }],
+  ["grep_search", { toolName: "Grep", kind: "search" }],
+  ["find_by_name", { toolName: "Glob", kind: "search" }],
+  ["list_dir", { toolName: "list_dir", kind: "search" }],
+]);
+
+/**
+ * 归一化 Antigravity 常见内置文件/搜索/编辑工具名到 ZCode 标准名（或可归类 search kind），
+ * 使 UI toolIdentity 能稳定命中 Read/Write/Edit/Grep/Glob/explore，并与思考行合并到同一摘要折叠组。
+ * 未命中时返回 undefined，保持原有回退逻辑。
+ */
+export function normalizeAntigravityBuiltinTool(
+  update: Record<string, unknown>,
+  rawInput: Record<string, unknown>,
+  title: string,
+): { readonly toolName: string; readonly kind?: string; readonly input: Record<string, unknown> } | undefined {
+  const candidates = [
+    stringValue(update.name),
+    stringValue(update.toolName),
+    stringValue(update.tool_name),
+    title,
+  ]
+    .filter((value): value is string => Boolean(value))
+    .map((value) => value.trim().toLowerCase());
+  const matched = candidates.find((name) => ANTIGRAVITY_BUILTIN_TOOL_MAP.has(name));
+  if (!matched) return undefined;
+  const spec = ANTIGRAVITY_BUILTIN_TOOL_MAP.get(matched)!;
+  const input: Record<string, unknown> = { ...rawInput };
+  // 补齐标准参数别名以便 Read/Write/Edit/Grep/Glob 渲染器与文件摘要直接提取路径和模式。
+  const filePath =
+    stringValue(rawInput.file_path) ??
+    stringValue(rawInput.Path) ??
+    stringValue(rawInput.AbsolutePath) ??
+    stringValue(rawInput.TargetFile);
+  if (filePath !== undefined && input.file_path === undefined) {
+    input.file_path = filePath;
+  }
+  const searchPath =
+    stringValue(rawInput.path) ??
+    stringValue(rawInput.SearchDirectory) ??
+    stringValue(rawInput.SearchPath) ??
+    stringValue(rawInput.DirectoryPath);
+  if (searchPath !== undefined && input.path === undefined) {
+    input.path = searchPath;
+  }
+  const pattern =
+    stringValue(rawInput.pattern) ??
+    stringValue(rawInput.Query) ??
+    stringValue(rawInput.Pattern);
+  if (pattern !== undefined && input.pattern === undefined) {
+    input.pattern = pattern;
+  }
+  return { toolName: spec.toolName, ...(spec.kind ? { kind: spec.kind } : {}), input };
+}
+
 /**
  * 识别 agy.exe 的终端命令工具特征：`name === "run_command"` 或 `rawInput.CommandLine`（大写 C）为非空字符串。
  * 刻意不单独匹配小写 `rawInput.commandLine`：保留旧式 `{ title: "npm test", rawInput: { commandLine } }` 的既有命名。

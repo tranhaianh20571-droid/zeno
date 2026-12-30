@@ -44,9 +44,10 @@ import {
 } from "./store.js";
 
 type DispatchCommand = (
-  type: "lockQueueItemEdit" | "releaseQueueItemEdit",
+  type: "lockQueueItemEdit" | "releaseQueueItemEdit" | "recallUserQuery",
   payload: Record<string, unknown>,
   sessionId: string,
+  options?: { baseRevision?: number },
 ) => Promise<CommandAck>;
 
 type DraftConfig = Pick<V4ComposerDraft, "mode" | "planEnabled" | "modelSelection">;
@@ -89,6 +90,10 @@ export interface ComposerEditMode {
   editorId: string;
   pendingLockQueueItemId: string | null;
   beginUserQueryEdit: (target: ConversationRowTarget) => Promise<void>;
+  recallUserQuery: (
+    target: ConversationRowTarget,
+    workspaceMode: "preserve" | "rewind",
+  ) => Promise<"recalled" | "blocked" | "failed">;
   beginQueueItemEdit: (queueItemId: string) => Promise<void>;
   /** 取消：释放队列锁并切回原 scope；原草稿随 scope 恢复。 */
   cancelEdit: () => void;
@@ -304,6 +309,7 @@ export function useComposerEditMode(params: {
   composerDraftStateRef: RefObject<{ hasContent: boolean; busy: boolean }>;
   composerTextRef: RefObject<string>;
   readCurrentDraftConfig: () => DraftConfig;
+  restoreRecalledComposerDraft?: (draft: Omit<V4ComposerDraft, "updatedAt">) => void;
   /** 读回已发送附件，用于编辑态媒体卡的缩略图与预览；runtime 未就绪时缺省。 */
   readAttachment?: (
     params: ConversationAttachmentReadParams,
@@ -322,6 +328,7 @@ export function useComposerEditMode(params: {
     composerDraftStateRef,
     composerTextRef,
     readCurrentDraftConfig,
+    restoreRecalledComposerDraft,
     readAttachment,
     dispatchCommand,
     intl,
@@ -441,6 +448,142 @@ export function useComposerEditMode(params: {
       runWithSwitchGuard,
       sessionId,
       snapshotRef,
+    ],
+  );
+
+  const recallUserQuery = useCallback(
+    async (
+      target: ConversationRowTarget,
+      workspaceMode: "preserve" | "rewind",
+    ): Promise<"recalled" | "blocked" | "failed"> => {
+      if (!sessionId || busyGuard()) return "failed";
+      const current = snapshotRef.current;
+      if (!current || current.sessionId !== sessionId) return "failed";
+      const row = current.rows.window.find((candidate) => candidate.rowId === target.rowId);
+      if (!row || row.kind !== "userInput" || !row.actions?.canEdit || !row.entityId) {
+        return "failed";
+      }
+      try {
+        const ack = await dispatchCommand(
+          "recallUserQuery",
+          { target, workspaceMode },
+          sessionId,
+          { baseRevision: current.revision },
+        );
+        if (ack.result?.type === "recallUserQuery" && ack.result.disposition === "blocked") {
+          return "blocked";
+        }
+        if (
+          (ack.status !== "accepted" && ack.status !== "duplicate") ||
+          ack.result?.type !== "recallUserQuery" ||
+          ack.result.disposition !== "recalled" ||
+          !ack.result.restored
+        ) {
+          toast(intl.formatMessage({ id: "chat.message.recallFailed" }));
+          return "failed";
+        }
+        const restored = ack.result.restored;
+        // 撤回成功时先退出任何进行中的编辑态，把内容直接写入主会话普通草稿。
+        if (sessionKey && getComposerEditSession(sessionKey)) {
+          releaseCurrentQueueLock();
+          useComposerEditStore.getState().end(sessionKey);
+        }
+        const commandText = v4QueuedCommandText(restored.inputKind ?? "sendText", restored.text);
+        const parsed = parseComposerPromptContexts(commandText, {
+          workspacePath,
+          workspaceIdentity,
+        });
+        const visibleText = parseConversationShareContext(parsed.visibleContent).visibleContent;
+        const config = submittedEditConfig(restored, readCurrentDraftConfig());
+        const draftPayload = { text: visibleText, ...config };
+        if (restoreRecalledComposerDraft) {
+          restoreRecalledComposerDraft(draftPayload);
+        } else {
+          persistV4ComposerDraft(workspacePath, workspaceIdentity, sessionId, draftPayload);
+        }
+        const attachmentItems = replaceComposerAttachmentsForScope(
+          workspacePath,
+          workspaceIdentity,
+          sessionId,
+          restored.attachments,
+        );
+        if (readAttachment) {
+          restored.attachments.forEach((attachment, index) => {
+            const isVideo = attachment.mime.startsWith("video/");
+            if (!isVideo && !attachment.mime.startsWith("image/")) return;
+            const item = attachmentItems[index];
+            if (!item) return;
+            void readAttachment({
+              sessionId,
+              ref: attachment.previewRef ?? attachment.ref,
+              ...(isVideo ? { mediaType: attachment.mime } : {}),
+            })
+              .then((result) => {
+                const url =
+                  "url" in result
+                    ? result.url
+                    : URL.createObjectURL(
+                        new Blob([Uint8Array.from(result.bytes)], { type: result.mediaType }),
+                      );
+                const applied = setComposerAttachmentPreviewUrlForScope(
+                  workspacePath,
+                  workspaceIdentity,
+                  sessionId,
+                  item.id,
+                  url,
+                );
+                if (!applied && !("url" in result)) URL.revokeObjectURL(url);
+              })
+              .catch((error: unknown) =>
+                logger.warn("[v4-composer-edit] 读取回退附件预览失败", error),
+              );
+          });
+        }
+        seedCodeCommentContextsForScope(`${workspaceKey}\0${sessionId}`, parsed.codeComments);
+        seedWebElementContextsForScope(workspacePath, workspaceIdentity, sessionId, parsed.webElements);
+        seedPptxElementReferencesForScope(
+          { workspacePath, workspaceIdentity, remoteSessionId },
+          sessionId,
+          parsed.pptxElements,
+        );
+        const selections = restored.conversationQuotes ?? parsed.conversationSelections;
+        setConversationSelectionReferenceScope(
+          sessionId,
+          workspaceKey,
+          selections.map((quote) =>
+            isConversationSelectionReference(quote)
+              ? quote
+              : {
+                  ...quote,
+                  id: createUuid(),
+                  sourceSessionId: sessionId,
+                  sourceRowId: row.rowId,
+                  contentType: "user" as const,
+                },
+          ),
+        );
+        return "recalled";
+      } catch (error) {
+        logger.warn("[v4-composer-edit] 回退上一条消息失败", error);
+        toast(intl.formatMessage({ id: "chat.message.recallFailed" }));
+        return "failed";
+      }
+    },
+    [
+      busyGuard,
+      dispatchCommand,
+      intl,
+      readAttachment,
+      readCurrentDraftConfig,
+      releaseCurrentQueueLock,
+      remoteSessionId,
+      restoreRecalledComposerDraft,
+      sessionId,
+      sessionKey,
+      snapshotRef,
+      workspaceIdentity,
+      workspaceKey,
+      workspacePath,
     ],
   );
 
@@ -572,6 +715,7 @@ export function useComposerEditMode(params: {
     editorId,
     pendingLockQueueItemId,
     beginUserQueryEdit,
+    recallUserQuery,
     beginQueueItemEdit,
     cancelEdit,
     finishEdit,

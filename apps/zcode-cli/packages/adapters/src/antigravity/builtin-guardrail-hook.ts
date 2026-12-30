@@ -144,9 +144,12 @@ export function buildAntigravityGuardrailHookCommand(
   const platform = input.platform ?? process.platform;
   const execPath = input.execPath ?? process.execPath;
   if (platform === "win32") {
-    return `"${escapeWindowsShellArg(execPath)}" "${escapeWindowsShellArg(input.scriptPath)}"`;
+    // Bugfix：打包态桌面端 process.execPath 为 Zeno.exe（Electron 二进制），未设置
+    // ELECTRON_RUN_AS_NODE=1 时 agy.exe 执行 PreToolUse hook 会拉起新的 Zeno 桌面窗口。
+    // 通过 cmd.exe /d /s /c 仅对本次 hook 子进程注入 ELECTRON_RUN_AS_NODE=1（普通 node.exe 亦无害）。
+    return `cmd.exe /d /s /c "set ELECTRON_RUN_AS_NODE=1&& "${escapeWindowsShellArg(execPath)}" "${escapeWindowsShellArg(input.scriptPath)}""`;
   }
-  return `${quotePosixShellArg(execPath)} ${quotePosixShellArg(input.scriptPath)}`;
+  return `ELECTRON_RUN_AS_NODE=1 ${quotePosixShellArg(execPath)} ${quotePosixShellArg(input.scriptPath)}`;
 }
 
 export function buildAntigravityBuiltinGuardrailGroup(input: {

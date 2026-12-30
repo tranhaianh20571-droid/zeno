@@ -148,6 +148,8 @@ export interface DraftConfigControl {
   persistComposerContent: (content: ComposerDraftContent) => void;
   updateComposerContent: (content: ComposerDraftContent) => void;
   replaceComposerDraft: (draft: Omit<V4ComposerDraft, "updatedAt">) => void;
+  /** recallUserQuery 回退成功后强制更新 draft 与 scope incarnation，让挂载中的编辑器立刻回填并聚焦。 */
+  restoreRecalledComposerDraft: (draft: Omit<V4ComposerDraft, "updatedAt">) => void;
   /** 新任务被接纳后，把当前完整 Root Draft 原子式转移到真实 Session scope。 */
   promoteComposerDraft: (createdSessionId: string) => boolean;
   /** 在提交前捕获原意图；只在权威 accepted 后调用返回函数。 */
@@ -1079,6 +1081,19 @@ export function useDraftConfigControl(params: {
     [updateComposerDraft],
   );
 
+  const restoreRecalledComposerDraft = useCallback(
+    (replacement: Omit<V4ComposerDraft, "updatedAt">) => {
+      if (!isCurrentScope()) return;
+      const nextDraft: V4ComposerDraft = { ...replacement, updatedAt: Date.now() };
+      const nextState = { ...stateRef.current, incarnation: Symbol(scopeKey), draft: nextDraft };
+      stateRef.current = nextState;
+      setStoredState(nextState);
+      persistDraft(nextDraft);
+      bumpScopeContentRevision(scopePersistenceTarget);
+    },
+    [bumpScopeContentRevision, isCurrentScope, persistDraft, scopeKey, scopePersistenceTarget],
+  );
+
   const promoteComposerDraft = useCallback(
     (createdSessionId: string) => {
       if (!isCurrentScope() || scopeId !== V4_DRAFT_SCOPE_ROOT) return false;
@@ -1332,6 +1347,7 @@ export function useDraftConfigControl(params: {
     persistComposerContent,
     updateComposerContent,
     replaceComposerDraft,
+    restoreRecalledComposerDraft,
     promoteComposerDraft,
     captureAcceptedModelSelection,
     handleDraftSelectModel,

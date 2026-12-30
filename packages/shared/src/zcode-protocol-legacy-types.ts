@@ -190,6 +190,9 @@ export const zcodeTokenUsageSchema = z
     input: z.number().int().nonnegative(),
     output: z.number().int().nonnegative(),
     reasoning: z.number().int().nonnegative(),
+    // Bugfix：Antigravity 等外部多步执行器会在 message.info.tokens 中持久化单步上下文水位 contextUsed，
+    // 此前 strict schema 漏掉该字段，导致 zcode-task-index-syncer 回源同步历史消息时抛 ZodError。
+    contextUsed: z.number().int().nonnegative().optional(),
     cache: z
       .object({
         read: z.number().int().nonnegative(),

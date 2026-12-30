@@ -20,6 +20,7 @@ import { useConversationProjection } from "@/v4/useConversationProjection.js";
 type DirectoryItem = RunningSubagentSummary | ZCodeSessionEndedSubagent;
 
 const EMPTY_RUNNING: readonly RunningSubagentSummary[] = [];
+const EMPTY_ENDED: readonly ZCodeSessionEndedSubagent[] = [];
 
 export function buildSubagentDirectoryOpenRequest(
   tab: SubagentDirectorySidePaneTab,
@@ -148,7 +149,30 @@ const SubagentDirectoryContents = memo(function SubagentDirectoryContents({
     refreshKey: subagents?.revision ?? 0,
   });
   const running = subagents?.running ?? EMPTY_RUNNING;
-  const endedTotal = subagents?.endedTotal ?? 0;
+  const snapshotEnded = subagents?.ended ?? EMPTY_ENDED;
+  // Bugfix：标题计数来自 V4 快照（subagents.endedTotal），而列表原本只读 RPC 分页结果；
+  // 当 RPC 首刷滞后或返回为空时会出现「已结束 · N」下整片空白。合并 RPC 分页项与 V4 快照
+  // 已结束预览（同 childSessionId 以 RPC 项为准并排除运行中项），保证列表可见且可点击进入。
+  const endedItems = useMemo<readonly ZCodeSessionEndedSubagent[]>(() => {
+    const runningIds = new Set(running.map((item) => item.childSessionId));
+    const merged = new Map<string, ZCodeSessionEndedSubagent>();
+    for (const item of directory.ended.items) {
+      if (!runningIds.has(item.childSessionId)) {
+        merged.set(item.childSessionId, item);
+      }
+    }
+    for (const item of snapshotEnded) {
+      if (!runningIds.has(item.childSessionId) && !merged.has(item.childSessionId)) {
+        merged.set(item.childSessionId, item);
+      }
+    }
+    return [...merged.values()].sort(
+      (left, right) =>
+        (right.endedAt ?? 0) - (left.endedAt ?? 0) ||
+        right.childSessionId.localeCompare(left.childSessionId),
+    );
+  }, [directory.ended.items, running, snapshotEnded]);
+  const endedTotal = Math.max(subagents?.endedTotal ?? 0, directory.ended.total, endedItems.length);
   const handleOpen = (item: DirectoryItem) => {
     onOpenSubagentSession(buildSubagentDirectoryOpenRequest(tab, item));
   };
@@ -171,7 +195,7 @@ const SubagentDirectoryContents = memo(function SubagentDirectoryContents({
           <h3 className="px-3 pb-1.5 text-ui-sm font-medium text-foreground-subtlest">
             {intl.formatMessage({ id: "subagentDirectory.ended" })} · {endedTotal}
           </h3>
-          {directory.ended.items.map((item) => (
+          {endedItems.map((item) => (
             <DirectoryRow key={item.childSessionId} item={item} onOpen={handleOpen} />
           ))}
           {directory.ended.nextCursor ? (

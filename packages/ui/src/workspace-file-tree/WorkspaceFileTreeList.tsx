@@ -16,6 +16,7 @@ import type {
   WorkspaceFileGitStatusLabels,
   WorkspaceFileTreeContextMenuLabels,
   WorkspaceFileTreeEditorState,
+  WorkspaceFileTreeFileMutations,
 } from "@/workspace-file-tree/types.js";
 
 export function WorkspaceFileTreeList({
@@ -39,6 +40,7 @@ export function WorkspaceFileTreeList({
   onOpenPreview,
   onOpenBrowserUrl,
   onKeyDown,
+  fileMutations,
 }: {
   rootError: Error | null;
   showInitialLoading: boolean;
@@ -60,6 +62,7 @@ export function WorkspaceFileTreeList({
   onOpenPreview: (row: WorkspaceFileTreeRow) => void;
   onOpenBrowserUrl?: (url: string) => void;
   onKeyDown: (event: KeyboardEvent<HTMLDivElement>, row: WorkspaceFileTreeRow) => void;
+  fileMutations?: WorkspaceFileTreeFileMutations;
 }) {
   const { intl } = useZCodeIntl();
   if (rootError) {
@@ -110,6 +113,7 @@ export function WorkspaceFileTreeList({
       onOpenPreview={onOpenPreview}
       onOpenBrowserUrl={onOpenBrowserUrl}
       onKeyDown={onKeyDown}
+      fileMutations={fileMutations}
     />
   );
   return (

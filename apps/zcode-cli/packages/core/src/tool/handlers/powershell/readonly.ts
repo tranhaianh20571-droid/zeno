@@ -6,7 +6,11 @@ import {
 } from "../bash-git-runtime-safety.js";
 import type { BashCommandInvocation } from "../bash-command-parser.js";
 import { evaluateBashReadonlyPolicy, hasKnownBashWriteOption } from "../bash-readonly-policy.js";
-import { tokenizePowerShellCommand, type PowerShellToken } from "./tokenizer.js";
+import {
+  tokenizePowerShellCommand,
+  type PowerShellLexFailure,
+  type PowerShellToken,
+} from "./tokenizer.js";
 
 /**
  * PowerShell 只读判定（纯函数，不拉起 PowerShell 进程，fail-closed）：
@@ -156,8 +160,11 @@ export function analyzePowerShellCommand(
     };
   }
   if (lex.forbidden.length > 0) {
-    const first = lex.forbidden[0]!;
-    return { readOnly: false, confirmReason: failure(first.kind, first.segment) };
+    const residual = filterSafePowerShellFailures(command, lex.tokens, lex.forbidden);
+    if (residual.length > 0) {
+      const first = residual[0]!;
+      return { readOnly: false, confirmReason: failure(first.kind, first.segment) };
+    }
   }
 
   const statements = splitTopLevelTokens(lex.tokens, (token) => token.kind === "sep");
@@ -292,6 +299,25 @@ function evaluateStageSlice(
       i = closeIndex;
       continue;
     }
+    if (token.kind === "op" && token.value === "{") {
+      const closeIndex = findMatchingBrace(argTokens, i);
+      if (closeIndex < 0) return failure("unsupported_syntax", "{");
+      const blockTokens = argTokens.slice(i + 1, closeIndex);
+      const canonical = READONLY_CMDLET_ALIASES.get(first.value.toLowerCase());
+      if (canonical !== "where-object" || !isSafeWhereObjectScriptBlock(blockTokens, source)) {
+        return failure("script", "{");
+      }
+      // 合法的纯字面量 Where-Object { ... } 脚本块，直接标记已通过并跳过块内 token。
+      i = closeIndex;
+      argWordTokens.push({
+        ...token,
+        kind: "word",
+        value: "__safe_where_block__",
+        raw: source.slice(token.start, argTokens[closeIndex]!.end),
+        end: argTokens[closeIndex]!.end,
+      });
+      continue;
+    }
     if (token.kind !== "word") {
       return failure("unsupported_syntax", token.raw || token.value);
     }
@@ -301,7 +327,11 @@ function evaluateStageSlice(
   const lowerName = first.value.toLowerCase();
   const canonicalCmdlet = READONLY_CMDLET_ALIASES.get(lowerName);
   if (canonicalCmdlet) {
-    if (canonicalCmdlet === "where-object" && !isWhereObjectAttributeComparison(argWordTokens)) {
+    if (
+      canonicalCmdlet === "where-object" &&
+      !argWordTokens.some((word) => word.value === "__safe_where_block__") &&
+      !isWhereObjectAttributeComparison(argWordTokens)
+    ) {
       return failure("unsupported_syntax", first.value);
     }
     return undefined;
@@ -375,9 +405,153 @@ function evaluateStageSlice(
   return undefined;
 }
 
+const SAFE_ENV_READ_PREFIX_RE = /^\$env:[A-Za-z_][A-Za-z0-9_]*/i;
+const SAFE_WHERE_PROPERTY_RE = /^\$(?:_|PSItem)\.[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*$/i;
+const SAFE_WHERE_LITERAL_TOKENS = new Set(["$true", "$false", "$null"]);
+const SAFE_WHERE_LOGICAL_OPERATORS = new Set(["-and", "-or"]);
+const SAFE_WHERE_MAX_CLAUSES = 4;
+
+function findMatchingBrace(tokens: readonly PowerShellToken[], openIndex: number): number {
+  let depth = 0;
+  for (let i = openIndex; i < tokens.length; i++) {
+    const token = tokens[i]!;
+    if (token.kind === "op" && token.value === "{") depth++;
+    else if (token.kind === "op" && token.value === "}") {
+      depth--;
+      if (depth === 0) return i;
+    }
+  }
+  return -1;
+}
+
+function isSafeWhereLiteralToken(token: PowerShellToken): boolean {
+  if (token.kind !== "word") return false;
+  if (token.raw.startsWith("'") && token.raw.endsWith("'") && token.raw.length >= 2) return true;
+  if (
+    token.raw.startsWith('"') &&
+    token.raw.endsWith('"') &&
+    token.raw.length >= 2 &&
+    !token.dynamic
+  ) {
+    return true;
+  }
+  if (/^-?\d+(?:\.\d+)?$/.test(token.raw)) return true;
+  if (SAFE_WHERE_LITERAL_TOKENS.has(token.raw.toLowerCase())) return true;
+  return false;
+}
+
 /**
- * Where-Object / where / ? 仅允许属性比较写法（如 `Where-Object Length -gt 10` 或 `-Property Name -EQ foo`）。
- * 脚本块 `{ ... }` 已由全局 `{`/`}` 禁用先行拦截；这里再要求显式比较运算符或 `-Property` 形式。
+ * 仅允许 1–4 条纯属性字面量比较子句（以 -and / -or 连接）：
+ * 例如 `{ $_.Name -notmatch 'foo' -and $_.Length -gt 0 }`。
+ * 拒绝嵌套脚本块、括号、管道、分号、方法调用与任何赋值或动态求值。
+ */
+function isSafeWhereObjectScriptBlock(
+  blockTokens: readonly PowerShellToken[],
+  _source: string,
+): boolean {
+  if (blockTokens.length === 0) return false;
+  if (blockTokens.some((token) => token.kind !== "word")) return false;
+  let clauses = 0;
+  let index = 0;
+  while (index < blockTokens.length) {
+    if (clauses > 0) {
+      const connector = blockTokens[index]!;
+      if (!SAFE_WHERE_LOGICAL_OPERATORS.has(connector.value.toLowerCase())) return false;
+      index += 1;
+    }
+    const left = blockTokens[index];
+    const op = blockTokens[index + 1];
+    const right = blockTokens[index + 2];
+    if (!left || !op || !right) return false;
+    if (!SAFE_WHERE_PROPERTY_RE.test(left.raw)) return false;
+    if (!WHERE_COMPARISON_OPERATORS.has(op.value.toLowerCase())) return false;
+    if (!isSafeWhereLiteralToken(right)) return false;
+    clauses += 1;
+    if (clauses > SAFE_WHERE_MAX_CLAUSES) return false;
+    index += 3;
+  }
+  return clauses > 0;
+}
+
+/**
+ * 收集受控放行区间：
+ * 1) 白名单只读 cmdlet 后的安全纯字面量 Where-Object { ... } 脚本块（仅放行其花括号与块内 $_ / $PSItem / $true / $false / $null）。
+ * 2) 处于非命令位置、非赋值、非成员/下标调用的纯 $env:<IDENT> 读取（如 "$env:APPDATA\foo"）。
+ * 其它任何禁用字符原样保留 fail-closed。
+ */
+function filterSafePowerShellFailures(
+  source: string,
+  tokens: readonly PowerShellToken[],
+  failures: readonly PowerShellLexFailure[],
+): PowerShellLexFailure[] {
+  const safeWhereRanges: Array<{ start: number; end: number }> = [];
+  for (let i = 0; i < tokens.length; i++) {
+    const token = tokens[i]!;
+    if (token.kind !== "word") continue;
+    const isStageHead =
+      i === 0 ||
+      tokens[i - 1]?.kind === "sep" ||
+      tokens[i - 1]?.kind === "pipe" ||
+      tokens[i - 1]?.kind === "lparen";
+    if (!isStageHead) continue;
+    if (READONLY_CMDLET_ALIASES.get(token.value.toLowerCase()) !== "where-object") continue;
+    const openToken = tokens[i + 1];
+    if (!openToken || openToken.kind !== "op" || openToken.value !== "{") continue;
+    const closeIndex = findMatchingBrace(tokens, i + 1);
+    if (closeIndex < 0) continue;
+    const blockTokens = tokens.slice(i + 2, closeIndex);
+    if (isSafeWhereObjectScriptBlock(blockTokens, source)) {
+      safeWhereRanges.push({ start: openToken.start, end: tokens[closeIndex]!.end });
+      i = closeIndex;
+    }
+  }
+
+  const isInSafeWhereRange = (offset: number): boolean =>
+    safeWhereRanges.some((range) => offset >= range.start && offset < range.end);
+
+  const isSafeEnvReadFailure = (failureItem: PowerShellLexFailure): boolean => {
+    if (failureItem.kind !== "script" || failureItem.segment !== "$" || failureItem.start === undefined) {
+      return false;
+    }
+    const slice = source.slice(failureItem.start);
+    const match = SAFE_ENV_READ_PREFIX_RE.exec(slice);
+    if (!match) return false;
+    const endOffset = failureItem.start + match[0].length;
+    const nextChar = source[endOffset];
+    // 拒绝下标、方法/属性调用与紧邻赋值（$env:FOO[0] / $env:FOO.Length / $env:FOO=1）。
+    if (nextChar === "." || nextChar === "(" || nextChar === "[" || nextChar === "=") {
+      return false;
+    }
+    // 禁止 $env:FOO 作为命令名或赋值左侧（$env:FOO = 1）。
+    const tokenIndex = tokens.findIndex(
+      (token) => failureItem.start! >= token.start && failureItem.start! < token.end,
+    );
+    if (tokenIndex < 0) return false;
+    const hostToken = tokens[tokenIndex]!;
+    if (hostToken.kind !== "word") return false;
+    const isStageHead =
+      tokenIndex === 0 ||
+      tokens[tokenIndex - 1]?.kind === "sep" ||
+      tokens[tokenIndex - 1]?.kind === "pipe" ||
+      tokens[tokenIndex - 1]?.kind === "lparen";
+    if (isStageHead) return false;
+    const nextToken = tokens[tokenIndex + 1];
+    if (nextToken?.kind === "word" && nextToken.value.startsWith("=")) return false;
+    return true;
+  };
+
+  return failures.filter((item) => {
+    if (item.start !== undefined && isInSafeWhereRange(item.start)) {
+      return !(item.kind === "script" && (item.segment === "{" || item.segment === "}" || item.segment === "$"));
+    }
+    if (isSafeEnvReadFailure(item)) return false;
+    return true;
+  });
+}
+
+/**
+ * Where-Object / where / ? 支持属性比较写法（如 `Where-Object Length -gt 10` 或 `-Property Name -EQ foo`）
+ * 以及经过安全白名单核验的纯字面量脚本块（`{ $_.Name -notmatch 'foo' }`）。
  */
 function isWhereObjectAttributeComparison(words: readonly PowerShellToken[]): boolean {
   if (words.length === 0) return false;

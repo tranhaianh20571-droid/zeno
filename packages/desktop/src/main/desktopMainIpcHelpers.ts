@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
-import { realpath } from "node:fs/promises";
-import { normalize } from "node:path";
-import { fileURLToPath } from "node:url";
+import { realpath, stat } from "node:fs/promises";
+import { isAbsolute, normalize } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import type { BrowserWindow } from "electron";
 import { shell } from "electron";
 import {
@@ -145,5 +145,215 @@ async function openDarwinPathInFileManager(target: string, logger: DesktopIpcLog
       });
       return { success: false, error: shellMessage };
     }
+  }
+}
+
+function runExecFile(
+  file: string,
+  args: string[],
+  timeoutMs = 10_000,
+): Promise<{ stdout: string; stderr: string }> {
+  return new Promise((resolve, reject) => {
+    execFile(
+      file,
+      args,
+      { timeout: timeoutMs, windowsHide: true, encoding: "utf8", maxBuffer: 4 * 1024 * 1024 },
+      (error, stdout, stderr) => {
+        if (error) reject(error);
+        else resolve({ stdout: String(stdout ?? ""), stderr: String(stderr ?? "") });
+      },
+    );
+  });
+}
+
+function encodePowerShellCommand(script: string): string {
+  return Buffer.from(script, "utf16le").toString("base64");
+}
+
+function parseUriList(raw: string): string[] {
+  const result: string[] = [];
+  for (const line of raw.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith("#")) continue;
+    try {
+      if (trimmed.startsWith("file://")) {
+        result.push(fileURLToPath(trimmed));
+      }
+    } catch {
+      // 跳过非法 URI 条目。
+    }
+  }
+  return result;
+}
+
+/**
+ * 将真实文件/文件夹路径写入操作系统文件剪贴板（支持粘贴到资源管理器 / Finder / 聊天工具）。
+ */
+export async function copyFilesToOsClipboard(
+  rawPaths: unknown,
+  logger: DesktopIpcLogger,
+): Promise<{ success: boolean; error?: string }> {
+  if (!Array.isArray(rawPaths) || rawPaths.length === 0) {
+    return { success: false, error: "empty paths" };
+  }
+  const resolvedPaths: string[] = [];
+  for (const entry of rawPaths) {
+    if (typeof entry !== "string") continue;
+    const trimmed = entry.trim();
+    if (!trimmed || !isAbsolute(trimmed)) continue;
+    try {
+      const normalized = normalize(trimmed);
+      await stat(normalized);
+      resolvedPaths.push(normalized);
+    } catch (error) {
+      logger.warn("[file-clipboard] 目标文件不存在或不可读", {
+        path: trimmed,
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return { success: false, error: error instanceof Error ? error.message : String(error) };
+    }
+  }
+  if (resolvedPaths.length === 0) {
+    return { success: false, error: "no valid paths" };
+  }
+  try {
+    if (process.platform === "win32") {
+      // 使用 UTF-16LE EncodedCommand + UTF-8 Base64 JSON 传参，彻底避免中文路径、引号与方括号注入。
+      const pathsB64 = Buffer.from(JSON.stringify(resolvedPaths), "utf8").toString("base64");
+      const script = [
+        "$ErrorActionPreference = 'Stop'",
+        `$json = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${pathsB64}'))`,
+        "$paths = @(ConvertFrom-Json -InputObject $json)",
+        "Set-Clipboard -LiteralPath $paths",
+      ].join("\n");
+      await runExecFile("powershell.exe", [
+        "-NoProfile",
+        "-NonInteractive",
+        "-STA",
+        "-EncodedCommand",
+        encodePowerShellCommand(script),
+      ]);
+      return { success: true };
+    }
+    if (process.platform === "darwin") {
+      const listExpr = resolvedPaths
+        .map((filePath) => {
+          const escaped = filePath.replaceAll("\\", "\\\\").replaceAll('"', '\\"');
+          return `(POSIX file "${escaped}")`;
+        })
+        .join(", ");
+      await runExecFile("osascript", ["-e", `set the clipboard to {${listExpr}}`]);
+      return { success: true };
+    }
+    const uriList = resolvedPaths.map((filePath) => pathToFileURL(filePath).href).join("\n");
+    try {
+      await runExecFile("wl-copy", ["--type", "text/uri-list", uriList]);
+      return { success: true };
+    } catch {
+      return await new Promise((resolve) => {
+        const child = execFile("xclip", ["-selection", "clipboard", "-t", "text/uri-list"], (err) => {
+          if (err) resolve({ success: false, error: err.message });
+          else resolve({ success: true });
+        });
+        child.stdin?.end(uriList, "utf8");
+      });
+    }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    logger.warn("[file-clipboard] 写入系统文件剪贴板失败", { error: message });
+    return { success: false, error: message };
+  }
+}
+
+/**
+ * 读取操作系统文件剪贴板中的真实文件/文件夹绝对路径列表。
+ */
+export async function readFilePathsFromOsClipboard(logger: DesktopIpcLogger): Promise<string[]> {
+  try {
+    if (process.platform === "win32") {
+      const script = [
+        "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8",
+        "Add-Type -AssemblyName System.Windows.Forms",
+        "$list = [System.Windows.Forms.Clipboard]::GetFileDropList()",
+        "if ($list -and $list.Count -gt 0) { @($list) | ConvertTo-Json -Compress }",
+      ].join("\n");
+      const { stdout } = await runExecFile("powershell.exe", [
+        "-NoProfile",
+        "-NonInteractive",
+        "-STA",
+        "-EncodedCommand",
+        encodePowerShellCommand(script),
+      ]);
+      const trimmed = stdout.trim();
+      if (!trimmed) return [];
+      const parsed: unknown = JSON.parse(trimmed);
+      if (typeof parsed === "string") return parsed ? [parsed] : [];
+      if (Array.isArray(parsed)) {
+        return parsed.filter((item): item is string => typeof item === "string" && item.length > 0);
+      }
+      return [];
+    }
+    if (process.platform === "darwin") {
+      const script = [
+        'set output to ""',
+        "try",
+        "  set theFiles to the clipboard as «class furl»",
+        "  set output to POSIX path of theFiles",
+        "on error",
+        "  try",
+        "    set theList to the clipboard as list",
+        "    repeat with f in theList",
+        '      set output to output & (POSIX path of (f as alias)) & linefeed',
+        "    end repeat",
+        "  end try",
+        "end try",
+        "return output",
+      ].join("\n");
+      const { stdout } = await runExecFile("osascript", ["-e", script]);
+      return stdout
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter((line) => line.length > 0 && isAbsolute(line));
+    }
+    try {
+      const { stdout } = await runExecFile("wl-paste", ["--type", "text/uri-list"]);
+      return parseUriList(stdout);
+    } catch {
+      const { stdout } = await runExecFile("xclip", [
+        "-o",
+        "-selection",
+        "clipboard",
+        "-t",
+        "text/uri-list",
+      ]);
+      return parseUriList(stdout);
+    }
+  } catch (error) {
+    logger.warn("[file-clipboard] 读取系统文件剪贴板失败", {
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return [];
+  }
+}
+
+/**
+ * 使用系统回收站/废纸篓安全移除本地文件或文件夹。
+ */
+export async function trashLocalFile(
+  rawPath: unknown,
+  logger: DesktopIpcLogger,
+): Promise<{ success: boolean; error?: string }> {
+  const trimmed = typeof rawPath === "string" ? rawPath.trim() : "";
+  if (!trimmed || !isAbsolute(trimmed)) {
+    return { success: false, error: "invalid path" };
+  }
+  const target = normalize(trimmed);
+  try {
+    await shell.trashItem(target);
+    return { success: true };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    logger.warn("[trash-file] 移入回收站失败", { path: target, error: message });
+    return { success: false, error: message };
   }
 }

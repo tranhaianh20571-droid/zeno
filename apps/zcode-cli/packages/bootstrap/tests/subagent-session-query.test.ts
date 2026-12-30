@@ -1588,3 +1588,238 @@ it("cold foreground child uses its newer resumed outcome instead of the original
     }),
   ]);
 });
+
+describe("Antigravity single-message subagent cold directory projection", () => {
+  function antigravityParentMessage(input: {
+    agentId: string;
+    childSessionId: string;
+    tool?: string;
+    stateEnd?: number;
+  }): MessageWithParts {
+    const part: ToolPart = {
+      id: `part-${input.agentId}` as ToolPart["id"],
+      sessionID: "parent" as ToolPart["sessionID"],
+      messageID: `msg-${input.agentId}` as ToolPart["messageID"],
+      type: "tool",
+      callID: `call-${input.agentId}`,
+      tool: input.tool ?? "Agent",
+      metadata: {
+        source: "antigravity-acp",
+        agentId: input.agentId,
+        childSessionId: input.childSessionId,
+        background: true,
+        status: "completed",
+      },
+      state: {
+        status: "completed",
+        input: {
+          description: `Task ${input.agentId}`,
+          subagent_type: "Researcher",
+          run_in_background: true,
+        },
+        metadata: {
+          source: "antigravity-acp",
+          agentId: input.agentId,
+          childSessionId: input.childSessionId,
+          background: true,
+        },
+        output: "",
+        title: `Task ${input.agentId}`,
+        time: { start: 100, end: input.stateEnd ?? 110 },
+      },
+    };
+    return {
+      info: {
+        id: `msg-${input.agentId}` as never,
+        sessionID: "parent" as never,
+        role: "assistant",
+        time: { created: 100, completed: 120 },
+        parentID: "user" as never,
+        modelID: "gemini" as never,
+        providerID: "antigravity" as never,
+        mode: "build",
+        agent: "zcode",
+        path: { cwd: "/workspace", root: "/workspace" },
+        cost: 0,
+        tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+      },
+      parts: [part],
+    };
+  }
+
+  function antigravityChildMessage(input: {
+    childSessionId: string;
+    agentId: string;
+    finish: "stop" | "cancelled" | "error";
+    completedAt: number;
+    errorName?: string;
+    reportText?: string;
+  }): MessageWithParts {
+    return {
+      info: {
+        id: `child-assistant-${input.agentId}` as never,
+        sessionID: input.childSessionId as never,
+        role: "assistant",
+        finish: input.finish,
+        time: { created: 105, completed: input.completedAt },
+        parentID: `child-user-${input.agentId}` as never,
+        modelID: "gemini" as never,
+        providerID: "antigravity" as never,
+        mode: "build",
+        agent: "zcode",
+        path: { cwd: "/workspace", root: "/workspace" },
+        cost: 0,
+        tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+        ...(input.errorName ? { error: { name: input.errorName, data: { status: input.finish } } } : {}),
+        metadata: {
+          antigravitySubagent: {
+            agentId: input.agentId,
+            readOnly: true,
+            role: "Researcher",
+          },
+        },
+      } as MessageWithParts["info"],
+      parts: [
+        {
+          id: `child-tool-${input.agentId}` as ToolPart["id"],
+          sessionID: input.childSessionId as ToolPart["sessionID"],
+          messageID: `child-assistant-${input.agentId}` as ToolPart["messageID"],
+          type: "tool",
+          callID: `child-call-${input.agentId}`,
+          tool: "Read",
+          metadata: { providerApiType: "antigravity-acp" },
+          state: {
+            status: "completed",
+            input: { file_path: "/workspace/a.ts" },
+            metadata: {},
+            output: "ok",
+            title: "Read a.ts",
+            time: { start: 106, end: 150 },
+          },
+        },
+        ...(input.reportText
+          ? [
+              {
+                id: `child-text-${input.agentId}` as never,
+                sessionID: input.childSessionId as never,
+                messageID: `child-assistant-${input.agentId}` as never,
+                type: "text" as const,
+                text: input.reportText,
+                time: { start: input.completedAt, end: input.completedAt },
+              },
+            ]
+          : []),
+      ],
+    };
+  }
+
+  it("classifies completed Antigravity single-message child with tool parts as success on cold restart", () => {
+    const childId = "sess_subagent_antigravity_call_1";
+    const childSessionInfo = session(childId);
+    childSessionInfo.time.updated = 250;
+
+    const result = projectSessionSubagents({
+      revision: 3,
+      parentSession: session("parent", "interactive"),
+      messages: [antigravityParentMessage({ agentId: "ag_1", childSessionId: childId, stateEnd: 110 })],
+      childSessionsById: new Map([[childId, childSessionInfo]]),
+      childMessagesById: new Map([
+        [
+          childId,
+          [
+            antigravityChildMessage({
+              childSessionId: childId,
+              agentId: "ag_1",
+              finish: "stop",
+              completedAt: 250,
+              reportText: "Investigation summary",
+            }),
+          ],
+        ],
+      ]),
+      childProjectionsById: new Map(),
+      hasRuntimeTask: () => false,
+      runtimeStartedAt: 1_000,
+    });
+
+    expect(result.running).toEqual([]);
+    expect(result.ended).toEqual([
+      expect.objectContaining({
+        childSessionId: childId,
+        status: "success",
+        endedAt: 250,
+        summary: "Investigation summary",
+      }),
+    ]);
+  });
+
+  it("preserves failed/cancelled terminal status and supports raw invoke_subagent parent parts", () => {
+    const failedChildId = "sess_subagent_antigravity_call_2";
+    const cancelledChildId = "sess_subagent_antigravity_call_3";
+    const failedSession = session(failedChildId);
+    failedSession.time.updated = 310;
+    const cancelledSession = session(cancelledChildId);
+    cancelledSession.time.updated = 320;
+
+    const messages = [
+      antigravityParentMessage({
+        agentId: "ag_2",
+        childSessionId: failedChildId,
+        tool: "invoke_subagent",
+      }),
+      antigravityParentMessage({
+        agentId: "ag_3",
+        childSessionId: cancelledChildId,
+      }),
+    ];
+    const parentSession = session("parent", "interactive");
+    expect(collectSubagentParentMessageIds(parentSession, messages)).toEqual({
+      [failedChildId]: ["msg-ag_2"],
+      [cancelledChildId]: ["msg-ag_3"],
+    });
+
+    const result = projectSessionSubagents({
+      revision: 4,
+      parentSession,
+      messages,
+      childSessionsById: new Map([
+        [failedChildId, failedSession],
+        [cancelledChildId, cancelledSession],
+      ]),
+      childMessagesById: new Map([
+        [
+          failedChildId,
+          [
+            antigravityChildMessage({
+              childSessionId: failedChildId,
+              agentId: "ag_2",
+              finish: "error",
+              completedAt: 310,
+              errorName: "SubagentFailed",
+            }),
+          ],
+        ],
+        [
+          cancelledChildId,
+          [
+            antigravityChildMessage({
+              childSessionId: cancelledChildId,
+              agentId: "ag_3",
+              finish: "cancelled",
+              completedAt: 320,
+              errorName: "SubagentStopped",
+            }),
+          ],
+        ],
+      ]),
+      childProjectionsById: new Map(),
+      hasRuntimeTask: () => false,
+      runtimeStartedAt: 1_000,
+    });
+
+    expect(result.ended).toEqual([
+      expect.objectContaining({ childSessionId: cancelledChildId, status: "cancelled", endedAt: 320 }),
+      expect.objectContaining({ childSessionId: failedChildId, status: "failed", endedAt: 310 }),
+    ]);
+  });
+});

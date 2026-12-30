@@ -25,6 +25,7 @@ import {
   ThumbsDownIcon,
   ThumbsUpIcon,
   TrendingUpDownIcon,
+  Undo2Icon,
   XIcon,
 } from "lucide-react";
 import { parseAutomationRunId } from "@zcode/shared";
@@ -56,6 +57,16 @@ import type {
   UserInputRow,
 } from "@zcode/shared/zcode-protocol-v4";
 import { AssistantPreviewCards } from "@/AssistantPreviewCards.js";
+import { Button } from "@/components/ui/button.js";
+import { Checkbox } from "@/components/ui/checkbox.js";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog.js";
 import { AssistantCodeCommentCards } from "@/AssistantCodeCommentCards.js";
 import { useAssistantCodeCommentFeatureEnabled } from "@/AssistantCodeCommentFeatureProvider.js";
 import {
@@ -318,6 +329,11 @@ const CopyRowAction = memo(function CopyRowAction({
 
 /** 请求在底部 composer 编辑该 user 行（docs/ui/composer-edit-mode.md）；提交由 composer 完成。 */
 export type UserInputEditHandler = (target: ConversationRowTarget) => Promise<void> | void;
+/** 请求立即撤回最新一条 real-user 消息并还原内容到主输入框草稿。 */
+export type UserInputRecallHandler = (
+  target: ConversationRowTarget,
+  workspaceMode: "preserve" | "rewind",
+) => Promise<"recalled" | "blocked" | "failed">;
 
 type AssistantMessageFeedback = "like" | "dislike";
 
@@ -358,6 +374,8 @@ export interface ConversationRowViewProps {
   onRetry?: (target: ConversationRowTarget) => void;
   /** user 行的 edit 入口：进入底部 composer 编辑态，提交走 editUserQuery。 */
   onEdit?: UserInputEditHandler;
+  /** user 行的 recall 入口（仅最新一条 real-user 消息）：立即撤回并还原内容到普通草稿。 */
+  onRecall?: UserInputRecallHandler;
   editWorkspaceRewindAvailability?: EditWorkspaceRewindAvailability;
   /** 嵌套在工具 Group 内时去掉 Reasoning 内容的重复左导线与缩进。 */
   reasoningContentVariant?: "default" | "nested";
@@ -1057,12 +1075,14 @@ const SingleUserInputRowView = memo(function SingleUserInputRowView({
   row,
   context,
   onEdit,
+  onRecall,
   editWorkspaceRewindAvailability,
   status,
 }: {
   row: UserInputRow;
   context: ConversationRowRenderContext;
   onEdit?: UserInputEditHandler;
+  onRecall?: UserInputRecallHandler;
   editWorkspaceRewindAvailability?: EditWorkspaceRewindAvailability;
   status?: string;
 }) {
@@ -1158,10 +1178,53 @@ const SingleUserInputRowView = memo(function SingleUserInputRowView({
     onOpenCodeViewer: context.onOpenCodeViewer,
   });
 
+  const [recallDialogOpen, setRecallDialogOpen] = useState(false);
+  const [recallRewindFiles, setRecallRewindFiles] = useState(false);
+  const [recallSubmitting, setRecallSubmitting] = useState(false);
+  const [recallConflict, setRecallConflict] = useState(false);
+
   const handleOpenEdit = useCallback(() => {
     if (!onEdit || !row.entityId) return;
     void onEdit({ rowId: row.rowId, entityId: row.entityId });
   }, [onEdit, row.entityId, row.rowId]);
+
+  const handleOpenRecall = useCallback(() => {
+    if (!onRecall || !row.entityId) return;
+    setRecallRewindFiles(false);
+    setRecallConflict(false);
+    setRecallDialogOpen(true);
+  }, [onRecall, row.entityId]);
+
+  const handleConfirmRecall = useCallback(
+    async (modeOverride?: "preserve" | "rewind") => {
+      if (!onRecall || !row.entityId || recallSubmitting) return;
+      const mode =
+        modeOverride ??
+        (recallRewindFiles && editWorkspaceRewindAvailability?.enabled ? "rewind" : "preserve");
+      setRecallSubmitting(true);
+      try {
+        const result = await onRecall({ rowId: row.rowId, entityId: row.entityId }, mode);
+        if (result === "blocked") {
+          setRecallConflict(true);
+          return;
+        }
+        if (result === "recalled") {
+          setRecallDialogOpen(false);
+          setRecallConflict(false);
+        }
+      } finally {
+        setRecallSubmitting(false);
+      }
+    },
+    [
+      editWorkspaceRewindAvailability?.enabled,
+      onRecall,
+      recallRewindFiles,
+      recallSubmitting,
+      row.entityId,
+      row.rowId,
+    ],
+  );
 
   return (
     <RowShell rowId={row.rowId} className="group/user-row flex flex-col items-end">
@@ -1322,7 +1385,86 @@ const SingleUserInputRowView = memo(function SingleUserInputRowView({
             <PencilIcon className="size-3.5" />
           </MessageAction>
         ) : null}
+        {onRecall && row.entityId && !editingInComposer ? (
+          <MessageAction
+            label={intl.formatMessage({ id: "chat.message.recall" })}
+            tooltip={intl.formatMessage({ id: "chat.message.recall" })}
+            onClick={handleOpenRecall}
+          >
+            <Undo2Icon className="size-3.5" />
+          </MessageAction>
+        ) : null}
       </MessageActions>
+      <Dialog
+        open={recallDialogOpen}
+        onOpenChange={(open) => {
+          if (!recallSubmitting) {
+            setRecallDialogOpen(open);
+            if (!open) setRecallConflict(false);
+          }
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>
+              {intl.formatMessage({
+                id: recallConflict
+                  ? "chat.message.recallConflictTitle"
+                  : "chat.message.recallDialogTitle",
+              })}
+            </DialogTitle>
+            <DialogDescription>
+              {intl.formatMessage({
+                id: recallConflict
+                  ? "chat.message.recallConflictDescription"
+                  : "chat.message.recallDialogDescription",
+              })}
+            </DialogDescription>
+          </DialogHeader>
+          {!recallConflict && editWorkspaceRewindAvailability?.enabled ? (
+            <label className="flex items-center gap-2 text-ui-base text-foreground cursor-pointer select-none">
+              <Checkbox
+                checked={recallRewindFiles}
+                disabled={recallSubmitting}
+                onCheckedChange={(checked) => setRecallRewindFiles(checked === true)}
+              />
+              <span>{intl.formatMessage({ id: "chat.message.recallRewindFiles" })}</span>
+            </label>
+          ) : null}
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={recallSubmitting}
+              onClick={() => {
+                setRecallDialogOpen(false);
+                setRecallConflict(false);
+              }}
+            >
+              {intl.formatMessage({ id: "common.cancel" })}
+            </Button>
+            {recallConflict ? (
+              <Button
+                type="button"
+                variant="destructive"
+                disabled={recallSubmitting}
+                onClick={() => void handleConfirmRecall("preserve")}
+              >
+                {intl.formatMessage({ id: "chat.message.recallOnlyConversation" })}
+              </Button>
+            ) : (
+              <Button
+                type="button"
+                variant="destructive"
+                disabled={recallSubmitting}
+                onClick={() => void handleConfirmRecall()}
+              >
+                {intl.formatMessage({ id: "chat.message.recallConfirm" })}
+              </Button>
+            )}
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       {editingInComposer ? (
         <button
           type="button"
@@ -1351,7 +1493,7 @@ const UserInputRowView = memo(function UserInputRowView(
           data-topic-message-id={row.botGroupSource!.messageId}
         >
           {/* 多条原文共用一个已接收输入，不能把局部编辑误当作替换整批。 */}
-          <SingleUserInputRowView {...props} row={row} onEdit={undefined} />
+          <SingleUserInputRowView {...props} row={row} onEdit={undefined} onRecall={undefined} />
         </div>
       ))}
     </div>
@@ -2088,6 +2230,7 @@ function ConversationRowViewImpl({
   onRetry,
   onFeedbackChange,
   onEdit,
+  onRecall,
   editWorkspaceRewindAvailability,
   hideAssistantActions,
   deferAssistantActions,
@@ -2106,6 +2249,7 @@ function ConversationRowViewImpl({
           row={row}
           context={context}
           onEdit={onEdit}
+          onRecall={onRecall}
           editWorkspaceRewindAvailability={editWorkspaceRewindAvailability}
           status={userInputStatus}
         />

@@ -518,6 +518,29 @@ function createExternalTurnHost(
     await runtime.sessionStore.updateTodos({ sessionID: runtime.sessionId, todos });
   };
 
+  const reportContextUsage: NonNullable<ExternalTurnHost["reportContextUsage"]> = async (
+    update,
+  ) => {
+    const contextWindow =
+      typeof update.contextWindowSize === "number" &&
+      Number.isFinite(update.contextWindowSize) &&
+      update.contextWindowSize > 0
+        ? Math.floor(update.contextWindowSize)
+        : undefined;
+    const contextUsed =
+      typeof update.contextUsed === "number" &&
+      Number.isFinite(update.contextUsed) &&
+      update.contextUsed > 0
+        ? Math.floor(update.contextUsed)
+        : undefined;
+    if (contextWindow === undefined && contextUsed === undefined) return;
+    // 只发实时水位事件更新 UI 上下文圆环；不写入 model_usage 或 cumulative 账单计数。
+    await emitEvent(SessionEventType.ContextUsageUpdated, {
+      ...(contextWindow !== undefined ? { contextWindow } : {}),
+      ...(contextUsed !== undefined ? { contextUsed } : {}),
+    });
+  };
+
   const requestPermission = async (
     input: ExternalTurnPermissionRequest,
   ): Promise<ExternalTurnPermissionDecision> => {
@@ -950,6 +973,7 @@ function createExternalTurnHost(
     listSessionEntries,
     readCanonicalMessages,
     recordFileCheckpoint,
+    reportContextUsage,
     requestPermission,
     requestUserInput,
     saveSessionEntry,

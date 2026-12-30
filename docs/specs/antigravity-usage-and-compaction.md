@@ -112,6 +112,10 @@ sequenceDiagram
   - `ModelComplete` 携带 `contextWindow = result.contextWindowSize ?? readCatalogModelContextWindow(this, options.selection)` 以及可选 `contextUsed`（正整数时透传）。
   - 不伪造 `contextUsageBreakdown`。
 - `event-reducer.ts`、`product-projection.ts`、`session-mapper.ts` 统一优先读取 `payload.contextUsed` / `tokens.contextUsed`（缺省时回退原 `usage` 计算口径，完全兼容原生模型与历史数据）；`invalidateRuntimeTokenUsage` 必须将 `contextUsed` 一并归零，防止 compact 后泄漏压缩前水位。
+- **实时 `usage_update` 投影与协议兼容（2026-12-30 补强）**：
+  - `packages/shared/src/zcode-protocol-legacy-types.ts` 的 `zcodeTokenUsageSchema` 必须放行可选字段 `contextUsed: z.number().int().nonnegative().optional()`，避免 `zcode-task-index-syncer` 回源同步 Antigravity 历史消息时因 `.strict()` 抛出 `ZodError`。
+  - `ExternalTurnHost` 暴露可选 `reportContextUsage?(update: { contextWindowSize?: number; contextUsed?: number; usage?: ModelUsage })`，当 `acp-event-translator.ts` 收到 `agy.exe` 推送的 `usage_update` 时实时发出上下文用量更新事件（不改变账单累计，只更新 live `snapshot.usage.contextWindow`），确保回合进行中或中途取消时小圆环仍能及时显示真实上下文水位。
+  - `readCatalogModelContextWindow` 对 `antigravity-acp` 模型在目录缺少显式 `contextWindow` 时回退默认 `1_000_000`（与 `antigravityAccountService.ts` 一致），避免切换模型时 `ModelSelected { contextWindow: null }` 把小圆环清空。
 
 ### 2.2 缓存命中率展示与切模型稳定性
 

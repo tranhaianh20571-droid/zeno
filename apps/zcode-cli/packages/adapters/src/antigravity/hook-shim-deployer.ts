@@ -145,9 +145,11 @@ export function buildAntigravityHookShimCommand(input: AntigravityHookShimComman
   const platform = input.platform ?? process.platform;
   const execPath = input.execPath ?? process.execPath;
   if (platform === "win32") {
-    return `"${escapeWindowsShellArg(execPath)}" "${escapeWindowsShellArg(input.scriptPath)}" "${escapeWindowsShellArg(input.eventName)}"`;
+    // Bugfix：同 guardrail hook，打包态桌面端必须注入 ELECTRON_RUN_AS_NODE=1，
+    // 防止 agy.exe 运行 hook shim 时把 Zeno.exe 当桌面端拉起。
+    return `cmd.exe /d /s /c "set ELECTRON_RUN_AS_NODE=1&& "${escapeWindowsShellArg(execPath)}" "${escapeWindowsShellArg(input.scriptPath)}" "${escapeWindowsShellArg(input.eventName)}""`;
   }
-  return `${quotePosixShellArg(execPath)} ${quotePosixShellArg(input.scriptPath)} ${quotePosixShellArg(input.eventName)}`;
+  return `ELECTRON_RUN_AS_NODE=1 ${quotePosixShellArg(execPath)} ${quotePosixShellArg(input.scriptPath)} ${quotePosixShellArg(input.eventName)}`;
 }
 
 function quotePosixShellArg(value: string): string {

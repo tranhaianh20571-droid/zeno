@@ -53,6 +53,8 @@ export function useSessionSubagents(options: {
   const [state, setState] = useState<SessionSubagentsViewState>(emptyState);
   const requestVersionRef = useRef(0);
   const requestInFlightRef = useRef(false);
+  const pendingRefreshRef = useRef(false);
+  const refreshFnRef = useRef<() => Promise<void>>(async () => undefined);
   const loadedEndedCountRef = useRef(PAGE_SIZE);
   const stateRef = useRef(state);
   stateRef.current = state;
@@ -89,10 +91,18 @@ export function useSessionSubagents(options: {
 
   const refresh = useCallback(async () => {
     if (!enabled) {
+      pendingRefreshRef.current = false;
       setState(emptyState());
       return;
     }
-    if (requestInFlightRef.current) return;
+    if (requestInFlightRef.current) {
+      // Bugfix：在途请求尚未返回时若收到新的 refreshKey（如 subagents.revision 推进），
+      // 此前直接 return 会永久丢掉本次刷新，导致目录标题已更新而列表仍停留在空页。
+      // 标记待补刷，待当前请求结束且版本未失效时补拉一次最新页。
+      pendingRefreshRef.current = true;
+      return;
+    }
+    pendingRefreshRef.current = false;
     requestInFlightRef.current = true;
     const requestVersion = ++requestVersionRef.current;
     setState((current) => ({ ...current, loading: current.revision === 0, error: null }));
@@ -139,15 +149,19 @@ export function useSessionSubagents(options: {
       setState((current) => ({ ...current, error: message, loading: false }));
     } finally {
       requestInFlightRef.current = false;
+      if (pendingRefreshRef.current && requestVersion === requestVersionRef.current) {
+        pendingRefreshRef.current = false;
+        void refreshFnRef.current();
+      }
     }
   }, [
     enabled,
-    options.remoteSessionId,
     options.sessionId,
     options.workspaceIdentity,
     options.workspacePath,
     requestPage,
   ]);
+  refreshFnRef.current = refresh;
 
   const loadMore = useCallback(async () => {
     const current = stateRef.current;
@@ -181,14 +195,20 @@ export function useSessionSubagents(options: {
       }));
     } finally {
       requestInFlightRef.current = false;
+      if (pendingRefreshRef.current && requestVersion === requestVersionRef.current) {
+        pendingRefreshRef.current = false;
+        void refreshFnRef.current();
+      }
     }
   }, [enabled, requestPage]);
 
   useEffect(() => {
     loadedEndedCountRef.current = PAGE_SIZE;
+    pendingRefreshRef.current = false;
     setState(emptyState());
     return () => {
       requestVersionRef.current += 1;
+      pendingRefreshRef.current = false;
     };
   }, [
     options.remoteSessionId,

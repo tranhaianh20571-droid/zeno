@@ -96,6 +96,7 @@ import { resolveWorkflowTurnCompletion } from "@/v4/workflowTurnCompletion.js";
 import {
   ConversationAssistantTextActions,
   type UserInputEditHandler,
+  type UserInputRecallHandler,
 } from "@/v4/ConversationRowView.js";
 import { readAssistantFeedback } from "@/v4/ConversationRowView.js";
 import type {
@@ -124,6 +125,7 @@ interface ConversationTurnGroupProps {
   onRetry?: (target: ConversationRowTarget) => void;
   onFeedbackChange?: AssistantFeedbackHandler;
   onEdit?: UserInputEditHandler;
+  onRecall?: UserInputRecallHandler;
 }
 
 interface CronAutomationTurnCard {
@@ -695,6 +697,7 @@ function ConversationWorkSegmentFlow({
   onFork,
   onRetry,
   onEdit,
+  onRecall,
   editWorkspaceRewindAvailability,
   assistantCopyText,
   assistantPreviewCards,
@@ -713,6 +716,7 @@ function ConversationWorkSegmentFlow({
   onFork?: (target: ConversationRowTarget) => void;
   onRetry?: (target: ConversationRowTarget) => void;
   onEdit?: ConversationTurnGroupProps["onEdit"];
+  onRecall?: ConversationTurnGroupProps["onRecall"];
   editWorkspaceRewindAvailability: EditWorkspaceRewindAvailability;
   assistantCopyText?: string;
   assistantPreviewCards: AssistantPreviewCard[];
@@ -764,6 +768,7 @@ function ConversationWorkSegmentFlow({
               row={item.row}
               context={context}
               onEdit={item.row.actions?.canEdit === true ? onEdit : undefined}
+              onRecall={item.row.actions?.canEdit === true ? onRecall : undefined}
               editWorkspaceRewindAvailability={editWorkspaceRewindAvailability}
             />
           );
@@ -843,6 +848,7 @@ function ConversationTurnFlow({
   onFork,
   onRetry,
   onEdit,
+  onRecall,
   editWorkspaceRewindAvailability,
   assistantCopyText,
   assistantCodeCommentCards,
@@ -857,6 +863,7 @@ function ConversationTurnFlow({
   onFork?: (target: ConversationRowTarget) => void;
   onRetry?: (target: ConversationRowTarget) => void;
   onEdit?: ConversationTurnGroupProps["onEdit"];
+  onRecall?: ConversationTurnGroupProps["onRecall"];
   editWorkspaceRewindAvailability: EditWorkspaceRewindAvailability;
   assistantCopyText?: string;
   assistantCodeCommentCards: AssistantCodeCommentCard[];
@@ -964,6 +971,7 @@ function ConversationTurnFlow({
           onFork={onFork}
           onRetry={onRetry}
           onEdit={onEdit}
+          onRecall={onRecall}
           editWorkspaceRewindAvailability={editWorkspaceRewindAvailability}
           assistantCopyText={assistantCopyText}
           assistantPreviewCards={assistantPreviewCards}
@@ -1233,6 +1241,7 @@ function ConversationTurnGroupImpl({
   onRetry,
   onFeedbackChange,
   onEdit,
+  onRecall,
 }: ConversationTurnGroupProps) {
   const isOfficeMode = useIsOfficeMode();
   const { intl } = useZCodeIntl();
@@ -1525,6 +1534,7 @@ function ConversationTurnGroupImpl({
                     row={row}
                     context={context}
                     onEdit={row.actions?.canEdit === true ? onEdit : undefined}
+                    onRecall={row.actions?.canEdit === true ? onRecall : undefined}
                     editWorkspaceRewindAvailability={editWorkspaceRewindAvailability}
                   />
                 ))}
@@ -1553,6 +1563,7 @@ function ConversationTurnGroupImpl({
                 onFork={canForkLatestAssistant ? onFork : undefined}
                 onRetry={onRetry}
                 onEdit={onEdit}
+          onRecall={onRecall}
                 editWorkspaceRewindAvailability={editWorkspaceRewindAvailability}
                 assistantCopyText={assistantCopyText}
                 assistantCodeCommentCards={assistantCodeCommentCards}
@@ -1678,6 +1689,7 @@ function ConversationTurnGroupImpl({
             apiRetry={apiRetry}
             context={assistantRowContext}
             onEdit={onEdit}
+          onRecall={onRecall}
             editWorkspaceRewindAvailability={editWorkspaceRewindAvailability}
             assistantCopyText={assistantCopyText}
             assistantCodeCommentCards={assistantCodeCommentCards}

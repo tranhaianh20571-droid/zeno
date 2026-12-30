@@ -247,6 +247,11 @@ export interface V4CommandCoreHost {
    * realUser userInput row。false/null 都由 handler 拒绝，避免旧客户端绕过 UI。
    */
   isLatestEditableUserRow?(sessionId: string, rowId: number): boolean | null;
+  /** recallUserQuery 成功后为当前会话登记刚退回输入框的附件临时预览授权。 */
+  registerRecalledAttachments?(
+    sessionId: string,
+    attachments: readonly import("@zcode/shared/zcode-protocol-v4").AttachmentRef[],
+  ): void;
   /** rowId → product turnId（editUserQuery 无 assistant anchor 时回查 store 用）。 */
   getTurnIdForRow?(sessionId: string, rowId: number): string | null;
   /**

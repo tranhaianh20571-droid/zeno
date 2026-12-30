@@ -183,6 +183,7 @@ function rowTargetActionForCommand(
   switch (type) {
     case "forkAssistant":
     case "editUserQuery":
+    case "recallUserQuery":
     case "retryTurn":
     case "applyFileRewind":
     case "setAssistantFeedback":
@@ -2469,6 +2470,27 @@ export class ConversationV4Gateway {
     return v4AttachmentPreviewSourceResultSchema.parse(result);
   }
 
+  /**
+   * 仅限当前会话刚刚通过 `recallUserQuery` 回退到输入框草稿的 AttachmentRef 授权表。
+   * 防止回退后消息行离开 rows.window 时缩略图读回触发 previewRefNotAuthorized；跨 session 严禁共享。
+   */
+  private readonly recalledAttachmentRefsBySession = new Map<string, Map<string, AttachmentRef>>();
+
+  registerRecalledAttachments(sessionId: string, attachments: readonly AttachmentRef[]): void {
+    if (attachments.length === 0) {
+      this.recalledAttachmentRefsBySession.delete(sessionId);
+      return;
+    }
+    const entries = new Map<string, AttachmentRef>();
+    for (const attachment of attachments) {
+      entries.set(attachment.ref, attachment);
+      if (attachment.previewRef) {
+        entries.set(attachment.previewRef, attachment);
+      }
+    }
+    this.recalledAttachmentRefsBySession.set(sessionId, entries);
+  }
+
   private resolveReadableMediaAttachment(
     publisher: ConversationTopicPublisher,
     sessionId: string,
@@ -2519,7 +2541,8 @@ export class ConversationV4Gateway {
 
     // 旧 renderer 没有 row target，无法按消息定位持久 artifact；一旦
     // previewRef 存在就只能授权该 durable ref，不能重新放行可变的原始路径。
-    for (const row of publisher.getSnapshot().rows.window) {
+    const snapshot = publisher.getSnapshot();
+    for (const row of snapshot.rows.window) {
       if (row.kind === "userInput") {
         for (const attachment of row.attachments ?? []) {
           if (!isPreviewableMaterial(attachment)) continue;
@@ -2546,6 +2569,18 @@ export class ConversationV4Gateway {
           },
         };
       }
+    }
+    // Bugfix：编辑排队消息时附件只存在于 queue.items 中，尚未进入 rows.window；
+    // 旧逻辑漏掉了排队项与本会话刚回退到草稿的附件，导致预览读取抛 previewRefNotAuthorized 并退化为通用图标。
+    for (const item of snapshot.queue.items) {
+      for (const attachment of item.attachments ?? []) {
+        if (!isPreviewableMaterial(attachment)) continue;
+        if (matchesRef(attachment)) return { attachment };
+      }
+    }
+    const recalled = this.recalledAttachmentRefsBySession.get(sessionId)?.get(ref);
+    if (recalled && isPreviewableMaterial(recalled)) {
+      return { attachment: recalled };
     }
     return null;
   }
@@ -3138,6 +3173,7 @@ export class ConversationV4Gateway {
       ),
     );
     this.attachmentUploads.clearSession(sessionId);
+    this.recalledAttachmentRefsBySession.delete(sessionId);
     for (const [key, entry] of this.binaryReadCache) {
       if (entry.sessionId === sessionId) this.deleteBinaryReadCacheEntry(key);
     }

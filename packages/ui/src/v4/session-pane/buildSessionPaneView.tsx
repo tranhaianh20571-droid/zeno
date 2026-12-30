@@ -469,6 +469,7 @@ export function buildSessionPaneView(args: BuildSessionPaneViewArgs): ReactNode 
     handleAssistantFeedback: turnActions.handleAssistantFeedback,
     editActionsEnabled: args.editActionsEnabled,
     onEdit: composerEditRouting.composerEdit.beginUserQueryEdit,
+    onRecall: composerEditRouting.composerEdit.recallUserQuery,
     handleLoadOlder: runtimeControls.handleLoadOlder,
     handleLoadAllOlder: runtimeControls.handleLoadAllOlder,
     conversationBottomDock,

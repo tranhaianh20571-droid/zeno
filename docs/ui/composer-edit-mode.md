@@ -17,12 +17,27 @@
 
 ## 入口与范围
 
-| 入口                              | 可编辑条件（唯一事实源）                                                       | 提交命令        |
-| --------------------------------- | ------------------------------------------------------------------------------ | --------------- |
-| 最后一条 real-user 消息的「编辑」 | `row.actions.canEdit === true`（CLI 投影）                                     | `editUserQuery` |
-| 排队消息的「编辑」                | queue item 存在，kind 不是 `compact`，`dispatch.state=queued`，没有 `editLock` | `editQueueItem` |
+| 入口                              | 可编辑条件（唯一事实源）                                                       | 提交命令          |
+| --------------------------------- | ------------------------------------------------------------------------------ | ----------------- |
+| 最后一条 real-user 消息的「编辑」 | `row.actions.canEdit === true`（CLI 投影）                                     | `editUserQuery`   |
+| 最后一条 real-user 消息的「回退」 | `row.actions.canEdit === true`（CLI 投影，仅限最新一条真实用户消息）           | `recallUserQuery` |
+| 排队消息的「编辑」                | queue item 存在，kind 不是 `compact`，`dispatch.state=queued`，没有 `editLock` | `editQueueItem`   |
 
-`guide`、`compact` 队列项与历史上较早的消息仍然没有编辑入口。
+`guide`、`compact` 队列项与历史上较早的消息仍然没有编辑或回退入口。
+
+### 最新一条用户消息「回退到输入框」（`recallUserQuery`）
+
+- **定位**：在最新一条 real-user 消息下方操作栏（复制、编辑旁）提供「回退」图标按钮（仅 `row.actions.canEdit === true` 时显示；历史更早消息不展示）。
+- **与「编辑」的区别**：
+  - 「编辑」保留原消息在时间线中，等你点发送才截断并重发；
+  - 「回退」在用户确认后**立即撤回这一轮对话**，并将该条消息原本的文本、图片/视频/PDF/文件附件、上下文引用与提交配置直接还原到**底部主输入框的普通草稿**中，供用户自由修改、增删附件后重新发送（或直接放弃不发）。
+- **文件回退与冲突保护**：
+  - 确认弹窗在 `editWorkspaceRewindAvailability.enabled === true` 时提供可选勾选项「同时重置文件」（默认不勾选），复用与 `editUserQuery` 完全一致的 `previewWorkspaceFileRewind` / `applyWorkspaceFileRewind` 安全校验与冲突弹窗。
+  - 若勾选重置文件但发生外部文件冲突，`recallUserQuery` 返回 `disposition: "blocked"` 与最新 `preview`，对话和文件均保持不变，由用户决定改走「仅撤回对话」或取消。
+- **附件可读与重发保证**：
+  - `recallUserQuery` 在 CLI 侧 `submitConversationRewind` 成功后，返回权威还原载荷（`text`、`attachments`、`conversationQuotes`、`modelSelection`、`mode`、`planEnabled`），同时在当前会话的 `V4Gateway` 中登记这批被回退的 `AttachmentRef` 为本会话临时可读预览授权项，确保还原到底部输入框后图片/视频/PDF 缩略图正常显示，且再次发送时无需重新上传即可复用原 durable ref。
+- **草稿处理**：
+  - 若主输入框当前已有未发送草稿，确认弹窗提示将替换当前草稿；确认后退回该消息内容并自动聚焦输入框。
 
 ## 界面
 

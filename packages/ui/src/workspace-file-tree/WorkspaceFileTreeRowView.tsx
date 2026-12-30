@@ -4,13 +4,19 @@ import type { EditorInfo, OpenInEditorRemoteTarget } from "@zcode/shared";
 import type { CSSProperties, KeyboardEvent, MouseEvent } from "react";
 import {
   AlertCircle,
+  ArchiveIcon,
   ChevronRight,
+  ClipboardPasteIcon,
   CopyIcon,
+  FilePlus2Icon,
   FolderOpenIcon,
+  FolderPlusIcon,
   GlobeIcon,
   LoaderCircle,
   MessageSquarePlusIcon,
   PanelRightIcon,
+  PencilIcon,
+  Trash2Icon,
 } from "lucide-react";
 import { TID_WORKSPACE_FILE_TREE_ROW, testId } from "@zcode/shared/test-ids";
 import { cn } from "@/components/lib/utils.js";
@@ -19,6 +25,9 @@ import {
   ContextMenuContent,
   ContextMenuItem,
   ContextMenuSeparator,
+  ContextMenuSub,
+  ContextMenuSubContent,
+  ContextMenuSubTrigger,
   ContextMenuTrigger,
 } from "@/components/ui/context-menu.js";
 import { toast } from "@/components/ui/toast.js";
@@ -55,6 +64,7 @@ import {
 import type {
   WorkspaceFileGitStatusLabels,
   WorkspaceFileTreeContextMenuLabels,
+  WorkspaceFileTreeFileMutations,
 } from "@/workspace-file-tree/types.js";
 import {
   createWorkspaceFileTreeHtmlBrowserUrl,
@@ -86,6 +96,7 @@ export function WorkspaceFileTreeRowView({
   onOpenPreview,
   onOpenBrowserUrl,
   onKeyDown,
+  fileMutations,
 }: {
   layout?: "absolute" | "static";
   row: WorkspaceFileTreeRow;
@@ -108,6 +119,7 @@ export function WorkspaceFileTreeRowView({
   onOpenPreview: (row: WorkspaceFileTreeRow) => void;
   onOpenBrowserUrl?: (url: string) => void;
   onKeyDown: (event: KeyboardEvent<HTMLDivElement>, row: WorkspaceFileTreeRow) => void;
+  fileMutations?: WorkspaceFileTreeFileMutations;
 }) {
   const platform = usePlatform();
   const fileApplications = useFileApplications(
@@ -378,6 +390,16 @@ export function WorkspaceFileTreeRowView({
         ? installedEditors.filter((editor) => editor.id !== "explorer" && editor.id !== "finder")
         : installedEditors;
   const canOpenPrimary = !isDeletedFile;
+  const lowerName = row.name.toLowerCase();
+  const isArchiveFile =
+    !isDirectory &&
+    !isDeletedFile &&
+    (lowerName.endsWith(".zip") || lowerName.endsWith(".tar.gz") || lowerName.endsWith(".tgz"));
+  const canUseLocalOsFileClipboard =
+    !isRemoteWorkspaceFileTree &&
+    Boolean(platform.copyFilesToClipboard) &&
+    Boolean(platform.readFilePathsFromClipboard);
+  const canMoveToTrash = !isRemoteWorkspaceFileTree && Boolean(platform.trashFile);
 
   return (
     <div
@@ -457,6 +479,79 @@ export function WorkspaceFileTreeRowView({
             <CopyIcon aria-hidden="true" className="size-4" />
             {contextMenuLabels.copyRelativePath}
           </ContextMenuItem>
+          {fileMutations ? (
+            <>
+              <ContextMenuSeparator />
+              <ContextMenuItem onSelect={() => fileMutations.onNewFile(row)}>
+                <FilePlus2Icon aria-hidden="true" className="size-4" />
+                {contextMenuLabels.newFile}
+              </ContextMenuItem>
+              <ContextMenuItem onSelect={() => fileMutations.onNewFolder(row)}>
+                <FolderPlusIcon aria-hidden="true" className="size-4" />
+                {contextMenuLabels.newFolder}
+              </ContextMenuItem>
+              <ContextMenuItem
+                disabled={isDeletedFile}
+                onSelect={() => fileMutations.onRename(row)}
+              >
+                <PencilIcon aria-hidden="true" className="size-4" />
+                {contextMenuLabels.rename}
+              </ContextMenuItem>
+              {canUseLocalOsFileClipboard ? (
+                <>
+                  <ContextMenuItem
+                    disabled={isDeletedFile}
+                    onSelect={() => fileMutations.onCopyFile(row)}
+                  >
+                    <CopyIcon aria-hidden="true" className="size-4" />
+                    {contextMenuLabels.copyFile}
+                  </ContextMenuItem>
+                  <ContextMenuItem onSelect={() => fileMutations.onPasteInto(row)}>
+                    <ClipboardPasteIcon aria-hidden="true" className="size-4" />
+                    {contextMenuLabels.paste}
+                  </ContextMenuItem>
+                </>
+              ) : null}
+              <ContextMenuSeparator />
+              <ContextMenuItem
+                disabled={isDeletedFile}
+                onSelect={() => fileMutations.onCompressZip(row)}
+              >
+                <ArchiveIcon aria-hidden="true" className="size-4" />
+                {contextMenuLabels.compressZip}
+              </ContextMenuItem>
+              {isArchiveFile ? (
+                <ContextMenuSub>
+                  <ContextMenuSubTrigger>
+                    <FolderOpenIcon aria-hidden="true" className="size-4" />
+                    {contextMenuLabels.extract}
+                  </ContextMenuSubTrigger>
+                  <ContextMenuSubContent className="w-48">
+                    <ContextMenuItem
+                      onSelect={() => fileMutations.onExtractArchive(row, "here")}
+                    >
+                      {contextMenuLabels.extractHere}
+                    </ContextMenuItem>
+                    <ContextMenuItem
+                      onSelect={() => fileMutations.onExtractArchive(row, "folder")}
+                    >
+                      {contextMenuLabels.extractToFolder}
+                    </ContextMenuItem>
+                  </ContextMenuSubContent>
+                </ContextMenuSub>
+              ) : null}
+              {canMoveToTrash ? (
+                <ContextMenuItem
+                  variant="destructive"
+                  disabled={isDeletedFile}
+                  onSelect={() => fileMutations.onMoveToTrash(row)}
+                >
+                  <Trash2Icon aria-hidden="true" className="size-4" />
+                  {contextMenuLabels.moveToTrash}
+                </ContextMenuItem>
+              ) : null}
+            </>
+          ) : null}
           <ContextMenuSeparator />
           <ContextMenuItem onSelect={() => dispatchWorkspaceFileAddToChat(workspaceFilePayload)}>
             <MessageSquarePlusIcon aria-hidden="true" className="size-4" />

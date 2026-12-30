@@ -32,17 +32,23 @@ export function isExternalTurnModelSelection(
   return Boolean(entry && isAntigravityAcpProvider(entry.providerId, entry.providerApiType));
 }
 
+const DEFAULT_ANTIGRAVITY_CONTEXT_WINDOW = 1_000_000;
+
 /**
  * 从 modelCatalogPort 读取匹配条目的 contextWindow（外部执行器选型专用，不触碰 AI SDK factory）。
- * 目录缺席、未命中或数值非法时回退 null（V4 ModelSelected/product-projection 兼容 null）。
+ * 若为 Antigravity ACP 外部模型但旧目录缺席显式 contextWindow，回退 1_000_000（与账户注册口径一致），
+ * 避免切换模型时发 ModelSelected { contextWindow: null } 把上下文小圆环清零；其它情况回退 null。
  */
 export function readCatalogModelContextWindow(
   runtime: ExternalTurnSelectionRuntime,
   selection: ModelSelection,
 ): number | null {
   const contextWindow = findCatalogEntry(runtime, selection)?.contextWindow;
-  return typeof contextWindow === "number" && Number.isFinite(contextWindow) && contextWindow > 0
-    ? contextWindow
+  if (typeof contextWindow === "number" && Number.isFinite(contextWindow) && contextWindow > 0) {
+    return contextWindow;
+  }
+  return isExternalTurnModelSelection(runtime, selection)
+    ? DEFAULT_ANTIGRAVITY_CONTEXT_WINDOW
     : null;
 }
 

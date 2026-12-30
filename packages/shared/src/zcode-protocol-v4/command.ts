@@ -313,6 +313,11 @@ export const commandPayloadSchemas = {
       planEnabled: z.boolean().optional(),
     })
     .superRefine(requireModelSelectionForExecution),
+  // 仅针对最新一条 real-user 消息（row.actions.canEdit === true）：立即撤回并还原内容到普通草稿。
+  recallUserQuery: z.object({
+    target: conversationRowTargetSchema,
+    workspaceMode: z.enum(["preserve", "rewind"]).optional(),
+  }),
   retryTurn: z.object({ target: conversationRowTargetSchema }),
   // （2026-09-12）：原 setToolWidgetState / setSessionPluginUiState 已删除——插件 UI widgetState
   // 回退为宿主 renderer 内存保存，不再写 CLI 会话存储；模型可见信息改走 ui/update-model-context。
@@ -538,6 +543,7 @@ export const COMMANDS_REQUIRING_BASE_REVISION: ReadonlySet<CommandType> = new Se
   "applyFileRewind",
   "forkAssistant",
   "editUserQuery",
+  "recallUserQuery",
   "retryTurn",
   "setAssistantFeedback",
   "sendQueuedNow",
@@ -557,6 +563,7 @@ export const ROW_TARGETING_COMMANDS: ReadonlySet<CommandType> = new Set([
   "applyFileRewind",
   "forkAssistant",
   "editUserQuery",
+  "recallUserQuery",
   "retryTurn",
   "setAssistantFeedback",
   "setHighspeedMetrics",
@@ -745,6 +752,24 @@ export const commandResultSchema = z.discriminatedUnion("type", [
     disposition: z.enum(["rewind", "fork", "blocked"]),
     sessionId: z.string().min(1),
     replacementKind: replacementInputKindSchema.optional(),
+    reasonCode: z.string().min(1).optional(),
+    preview: v4ConversationFileRewindPreviewResultSchema.optional(),
+  }),
+  z.object({
+    type: z.literal("recallUserQuery"),
+    disposition: z.enum(["recalled", "blocked"]),
+    sessionId: z.string().min(1),
+    restored: z
+      .object({
+        inputKind: z.enum(["sendText", "sendGoalCommand"]).optional(),
+        text: z.string(),
+        attachments: z.array(attachmentRefSchema),
+        conversationQuotes: conversationQuotesSchema.optional(),
+        modelSelection: modelSelectionSchema.optional(),
+        mode: submissionModeSchema.optional(),
+        planEnabled: z.boolean().optional(),
+      })
+      .optional(),
     reasonCode: z.string().min(1).optional(),
     preview: v4ConversationFileRewindPreviewResultSchema.optional(),
   }),

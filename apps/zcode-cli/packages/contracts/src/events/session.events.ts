@@ -140,6 +140,9 @@ export const SessionEventType = {
   ModelAnomalyWarning: "model_anomaly_warning",
   NetworkRequestStatus: "network_request_status",
   ModelComplete: "model_complete",
+  // 外部执行器（Antigravity ACP）回合中实时推送单步上下文窗口与占用；
+  // 只更新实时 contextWindow 投影，不累加入 cumulative 账单用量。
+  ContextUsageUpdated: "context_usage_updated",
   ModelError: "model_error",
   ToolCallScheduled: "tool_call_scheduled",
   ToolCallStarted: "tool_call_started",

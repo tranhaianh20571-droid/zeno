@@ -358,8 +358,136 @@ async function forkAssistant(
   return result;
 }
 
+/**
+ * recallUserQuery：仅针对最新一条 real-user 消息（row.actions.canEdit === true），
+ * 立即撤回该轮对话（可选安全回退本轮文件），并将权威原文、附件、引用和配置返回给输入框草稿。
+ */
+async function recallUserQuery(
+  host: V4CommandCoreHost,
+  envelope: CommandEnvelope,
+): Promise<CommandResult | undefined> {
+  const payload = envelope.payload as CommandPayloadMap["recallUserQuery"];
+  const record = requireRecord(host, envelope.sessionId);
+  const resolution = host.resolveRowActionTarget?.(
+    record.app.sessionId,
+    payload.target,
+    "recallUserQuery",
+  );
+  if (!resolution?.ok || !resolution.editTarget) {
+    throw new V4EditTargetNotLatestError(payload.target.rowId);
+  }
+  const editTarget = resolution.editTarget;
+  const restoredAttachments = stableAttachmentRefs(editTarget) ?? [];
+  const leaseId = `recall:${envelope.commandId}`;
+  const lease = record.app.runtime.acquireForegroundPromotionLease?.({
+    leaseId,
+    mode: "after-current",
+    promotedInputId: envelope.commandId,
+  });
+  if (lease && lease.kind !== "acquired") {
+    throw new V4InputAdmissionRejectedError(
+      "fault.command.inputRejected",
+      "Recall foreground promotion is busy",
+    );
+  }
+  try {
+    const runtimeHasActiveTurn =
+      record.app.runtime?.getActiveTurnInfo?.() !== undefined ||
+      record.app.runtime?.getActiveForegroundExecutionId?.() !== undefined;
+    if (record.activeAbortController || runtimeHasActiveTurn) {
+      await preemptActiveTurnAndWait(host, record, {
+        abortMessage: "v4 recallUserQuery preempts active turn",
+        goalPausedMutationReason: "recall_user_query_goal_paused",
+      });
+    }
+    let conversationRewindCommitted = false;
+    if ((payload.workspaceMode ?? "preserve") === "rewind") {
+      const turnMessageIds = resolution.messageIds ??
+        host.getMessageIdsForTurnRow?.(record.app.sessionId, resolution.row.rowId) ?? [
+          editTarget.transcriptMessageId,
+        ];
+      const fileOptions = {
+        targetMessageIds: turnMessageIds as MessageId[],
+        targetTurnId: resolution.row.turnId as TurnId,
+        traceContext: record.traceContext,
+      };
+      const preview = await record.app.runtime.previewWorkspaceFileRewind(fileOptions);
+      if (!preview.canApply || preview.ignoredFiles.length > 0 || preview.safeFiles.length === 0) {
+        const reasonCode =
+          preview.unsafeFiles.length > 0
+            ? "guard.workspaceRewindUnsafeFiles"
+            : preview.ignoredFiles.length > 0
+              ? "guard.workspaceRewindIgnoredFiles"
+              : preview.safeFiles.length === 0
+                ? "guard.workspaceRewindUnavailable"
+                : "guard.workspaceRewindApplyConflict";
+        await host.cancelInputCommand?.(
+          record.app.sessionId,
+          commandAdmissionOf(envelope).queueItemId,
+          reasonCode,
+        );
+        return {
+          type: "recallUserQuery",
+          disposition: "blocked",
+          sessionId: record.app.sessionId,
+          reasonCode,
+          preview,
+        };
+      }
+      const applied = await record.app.runtime.applyWorkspaceFileRewind({
+        ...fileOptions,
+        commitAfterApply: async () => {
+          await submitConversationRewind(host, record, editTarget.transcriptMessageId);
+          conversationRewindCommitted = true;
+        },
+      });
+      if (!applied.applied) {
+        await host.cancelInputCommand?.(
+          record.app.sessionId,
+          commandAdmissionOf(envelope).queueItemId,
+          "guard.workspaceRewindApplyConflict",
+        );
+        return {
+          type: "recallUserQuery",
+          disposition: "blocked",
+          sessionId: record.app.sessionId,
+          reasonCode: "guard.workspaceRewindApplyConflict",
+          preview: applied.preview,
+        };
+      }
+    }
+    if (!conversationRewindCommitted) {
+      await submitConversationRewind(host, record, editTarget.transcriptMessageId);
+    }
+    // 撤回后原消息离开 rows.window，提前在当前会话登记临时预览授权，保证退回输入框的缩略图可读。
+    host.registerRecalledAttachments?.(record.app.sessionId, restoredAttachments);
+    const userRow = resolution.row.kind === "userInput" ? resolution.row : undefined;
+    return {
+      type: "recallUserQuery",
+      disposition: "recalled",
+      sessionId: record.app.sessionId,
+      restored: {
+        inputKind: editTarget.intent.kind === "sendGoalCommand" ? "sendGoalCommand" : "sendText",
+        text: editTarget.intent.text,
+        attachments: [...restoredAttachments],
+        ...(editTarget.intent.conversationQuotes
+          ? { conversationQuotes: editTarget.intent.conversationQuotes }
+          : userRow?.conversationQuotes
+            ? { conversationQuotes: userRow.conversationQuotes }
+            : {}),
+        ...(userRow?.modelSelection ? { modelSelection: userRow.modelSelection } : {}),
+        ...(userRow?.mode ? { mode: userRow.mode } : {}),
+        ...(userRow?.planEnabled !== undefined ? { planEnabled: userRow.planEnabled } : {}),
+      },
+    };
+  } finally {
+    if (lease) record.app.runtime.releaseForegroundPromotionLease(leaseId);
+  }
+}
+
 export const forkEditRetryHandlers = {
   forkAssistant,
   editUserQuery,
+  recallUserQuery,
   retryTurn,
 };

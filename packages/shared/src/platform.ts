@@ -1416,6 +1416,15 @@ export interface IPlatformService {
   /** 在系统文件管理器中打开指定路径 */
   openInFileManager(path: string): Promise<{ success: boolean; error?: string }>;
 
+  /** 将真实文件/文件夹本体写入系统文件剪贴板（Desktop 本机工作区专用） */
+  copyFilesToClipboard?(paths: string[]): Promise<{ success: boolean; error?: string }>;
+
+  /** 读取系统文件剪贴板中的真实文件/文件夹路径列表（Desktop 本机工作区专用） */
+  readFilePathsFromClipboard?(): Promise<string[]>;
+
+  /** 将文件或文件夹移入系统回收站/废纸篓（Desktop 本机工作区专用） */
+  trashFile?(path: string): Promise<{ success: boolean; error?: string }>;
+
   /** 使用系统默认应用打开本地文件；普通 Web 平台返回 unsupported。 */
   openExternalFile?(path: string): Promise<{ success: boolean; error?: string }>;
 

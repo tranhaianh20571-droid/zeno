@@ -32,6 +32,8 @@ export interface PowerShellToken {
 export interface PowerShellLexFailure {
   kind: CommandRunConfirmReasonKind;
   segment?: string;
+  /** 禁用字符在原命令串中的起始偏移（供 readonly 层对受控 $env: / Where-Object 块做精确放行核验）。 */
+  start?: number;
 }
 
 export interface PowerShellLexResult {
@@ -180,7 +182,7 @@ export function tokenizePowerShellCommand(source: string): PowerShellLexResult {
         continue;
       }
       if (DYNAMIC_SCRIPT_CHARS.has(c)) {
-        forbidden.push({ kind: "script", segment: c });
+        forbidden.push({ kind: "script", segment: c, start: i });
         dynamic = true;
         value += c;
         continue;
@@ -319,7 +321,7 @@ export function tokenizePowerShellCommand(source: string): PowerShellLexResult {
       continue;
     }
     if (DYNAMIC_SCRIPT_CHARS.has(c)) {
-      forbidden.push({ kind: "script", segment: c });
+      forbidden.push({ kind: "script", segment: c, start: i });
       if (c === "{" || c === "}") {
         pushToken("op", c, i, 1);
         continue;

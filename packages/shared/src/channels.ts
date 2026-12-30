@@ -495,6 +495,12 @@ export const PlatformChannels = {
   CanOpenCommunity: "zcode:can-open-community",
   /** Renderer → Main：在系统文件管理器中打开路径 */
   OpenInFileManager: "zcode:open-in-file-manager",
+  /** Renderer → Main：将真实文件/文件夹写入操作系统文件剪贴板 */
+  CopyFilesToClipboard: "zcode:copy-files-to-clipboard",
+  /** Renderer → Main：从操作系统文件剪贴板读取文件/文件夹路径列表 */
+  ReadFilePathsFromClipboard: "zcode:read-file-paths-from-clipboard",
+  /** Renderer → Main：将文件或文件夹移入系统回收站/废纸篓 */
+  TrashFile: "zcode:trash-file",
   /** Renderer → Main：使用系统默认应用打开本地文件 */
   OpenExternalFile: "zcode:open-external-file",
   /** Renderer → Main：打开 ZCode Computer Use 权限引导 */
@@ -1349,6 +1355,18 @@ export interface PlatformChannelMap {
     response: boolean;
   };
   [PlatformChannels.OpenInFileManager]: {
+    request: string;
+    response: { success: boolean; error?: string };
+  };
+  [PlatformChannels.CopyFilesToClipboard]: {
+    request: string[];
+    response: { success: boolean; error?: string };
+  };
+  [PlatformChannels.ReadFilePathsFromClipboard]: {
+    request: undefined;
+    response: string[];
+  };
+  [PlatformChannels.TrashFile]: {
     request: string;
     response: { success: boolean; error?: string };
   };

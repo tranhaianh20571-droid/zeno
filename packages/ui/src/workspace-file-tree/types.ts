@@ -37,6 +37,27 @@ export interface WorkspaceFileTreeContextMenuLabels {
   openFailed: string;
   openWith: string;
   reveal: string;
+  newFile: string;
+  newFolder: string;
+  rename: string;
+  copyFile: string;
+  paste: string;
+  compressZip: string;
+  extract: string;
+  extractHere: string;
+  extractToFolder: string;
+  moveToTrash: string;
+}
+
+export interface WorkspaceFileTreeFileMutations {
+  onNewFile: (row: WorkspaceFileTreeRow) => void;
+  onNewFolder: (row: WorkspaceFileTreeRow) => void;
+  onRename: (row: WorkspaceFileTreeRow) => void;
+  onCopyFile: (row: WorkspaceFileTreeRow) => void;
+  onPasteInto: (row: WorkspaceFileTreeRow) => void;
+  onCompressZip: (row: WorkspaceFileTreeRow) => void;
+  onExtractArchive: (row: WorkspaceFileTreeRow, mode: "here" | "folder") => void;
+  onMoveToTrash: (row: WorkspaceFileTreeRow) => void;
 }
 
 export interface WorkspaceFileTreeEditorState {

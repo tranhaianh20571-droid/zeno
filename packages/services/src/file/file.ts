@@ -88,6 +88,41 @@ export interface IFileService {
     expectedContent: string;
     content: string;
   }): Promise<{ written: boolean }>;
+  /** 在工作区指定目录内创建空文件（严格校验 workspaceRoot 边界与合法文件名）。 */
+  createFile(params: {
+    workspaceRoot: string;
+    parentDir: string;
+    name: string;
+  }): Promise<{ path: string }>;
+  /** 在工作区指定目录内创建空文件夹（严格校验 workspaceRoot 边界与合法文件名）。 */
+  createDirectory(params: {
+    workspaceRoot: string;
+    parentDir: string;
+    name: string;
+  }): Promise<{ path: string }>;
+  /** 原地重命名工作区内的文件或文件夹（拒绝同名冲突与路径越界）。 */
+  renamePath(params: {
+    workspaceRoot: string;
+    targetPath: string;
+    newName: string;
+  }): Promise<{ path: string }>;
+  /** 将文件或文件夹列表复制到工作区目标目录（重名自动追加副本后缀，禁止自我嵌套）。 */
+  copyPathsIntoDirectory(params: {
+    workspaceRoot: string;
+    sourcePaths: string[];
+    targetDir: string;
+  }): Promise<{ copiedPaths: string[] }>;
+  /** 将工作区内的文件或文件夹压缩为同级 .zip 压缩包（重名自动递增编号）。 */
+  compressToZip(params: {
+    workspaceRoot: string;
+    sourcePath: string;
+  }): Promise<{ archivePath: string }>;
+  /** 解压工作区内的 .zip / .tar.gz / .tgz 压缩包（防 Zip Slip 与符号链接逃逸）。 */
+  extractArchive(params: {
+    workspaceRoot: string;
+    archivePath: string;
+    mode: "here" | "folder";
+  }): Promise<{ targetDir: string; extractedCount: number }>;
 }
 
 export const IFileService = createServiceDescriptor<IFileService>(ServiceChannels.File);

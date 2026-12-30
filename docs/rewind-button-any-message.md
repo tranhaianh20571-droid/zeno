@@ -2,9 +2,9 @@
 
 ## 当前状态
 
-消息卡片 footer 中的消息级“撤销”入口已下线，不再在用户消息或助手消息下方展示。V4 不存在 conversation cascade rewind 命令。
+历史上任意消息的级联“撤销”入口保持下线（不在较早的用户消息或助手消息下方展示），V4 仍不存在任意历史消息的 conversation cascade rewind 命令。
 
-本次下线针对的是聊天消息级 cascade rewind 入口，不影响 `MessageChangeSummaryPanel` 中基于文件变更摘要的“撤销 / 重新应用”能力。文件级入口仍用于切换某个 assistant turn 的 workspace 文件状态。
+2026-12-30 起，仅在**最新一条 real-user 消息**（`row.actions.canEdit === true`）操作栏新增「回退到输入框」入口（`recallUserQuery`，规格见 [composer-edit-mode.md](ui/composer-edit-mode.md)），用于立即撤回最新一轮并将该消息原文与图片/文件等附件还原到底部输入框修改重发；不影响 `MessageChangeSummaryPanel` 中基于文件变更摘要的单 turn 文件撤销/重新应用能力。
 
 ## 背景
 

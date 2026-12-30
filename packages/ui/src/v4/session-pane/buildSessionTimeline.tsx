@@ -56,6 +56,7 @@ export interface BuildSessionTimelineArgs {
   ) => Promise<boolean>;
   editActionsEnabled: boolean;
   onEdit: Parameters<typeof ConversationTimeline>[0]["onEdit"];
+  onRecall: Parameters<typeof ConversationTimeline>[0]["onRecall"];
   state: ReturnType<typeof useConversationProjection>;
   handleLoadOlder: Parameters<typeof ConversationTimeline>[0]["onLoadOlder"];
   handleLoadAllOlder: Parameters<typeof ConversationTimeline>[0]["onLoadAllOlder"];
@@ -196,6 +197,7 @@ export function buildSessionTimeline(args: BuildSessionTimelineArgs): ReactNode 
               !readOnly && !selectionSideChat && sessionId ? handleAssistantFeedback : undefined
             }
             onEdit={editActionsEnabled ? onEdit : undefined}
+            onRecall={editActionsEnabled ? args.onRecall : undefined}
             canLoadOlder={
               !state.editPresentation && timelineSnapshot ? hasOlderRows(timelineSnapshot) : false
             }

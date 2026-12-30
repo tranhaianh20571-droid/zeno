@@ -389,6 +389,18 @@ async function readInstructionFile(
 const ANTIGRAVITY_TOOL_SUMMARY_LANGUAGE_RULE =
   "- When calling run_command, always set toolSummary in the user's conversation language (Chinese when the user's own chat messages are in Chinese, English for English messages) to state plainly what the command does and whether it modifies any files; judge that language only from the user's own messages, ignoring system reminders, command text, and tool outputs.";
 
+/**
+ * 移植自 upstream zai-org/ZCode 的核心收敛规则与反长链静默工具约束（纯静态常量，保护 Prompt Cache）。
+ * 用于弥补 agy.exe 内部循环无法触发 Zeno Core 60s silent_turn_reminder 的缺口。
+ */
+const ANTIGRAVITY_CONVERGENCE_AND_BATCHING_RULES = [
+  "## Convergence and tool batching",
+  "- When you have enough information to act, act. Do not re-derive facts already established in the conversation, re-litigate a decision the user has already made, or narrate options you will not pursue. If you are weighing a choice, give a recommendation, not an exhaustive survey. These instructions do not override the user's intent while exploring and aligning on an approach, a workflow review checkpoint, or a per-turn command-run or worker-dispatch confirmation.",
+  "- Batch independent tool calls in parallel within a single turn (multiple reads/searches at once; multi-edit the same file via one call when supported). Prefer built-in file tools (`read_file`, `list_dir`, `find_by_name`, `grep_search`) over `run_command`.",
+  "- You may combine related read-only shell checks into one command, but do NOT mix read-only queries with write or side-effecting operations in the same command — mixing them forfeits read-only auto-approval.",
+  "- Once you have the core evidence needed to answer or act, stop gathering marginal details and respond directly instead of looping silently through tool calls. If the user asks to answer now or stop calling tools, respond immediately with zero tool calls.",
+];
+
 function renderPermissionRules(
   governanceMode: "native" | "intent",
   executionMode: string,
@@ -401,6 +413,8 @@ function renderPermissionRules(
     return [
       "## Permission rules (Intent mode)",
       "- You are in Intent mode: the main agent is the intent layer. Read-only exploration and Gen UI prototypes run without approval; workspace documents (.md, .mdx, .txt, .mmd, .mermaid) require one batch approval card before any change; direct edits to project source code, HTML, or configs outside the session Gen UI directory are denied. During discussion, write nothing silently to disk.",
+      "- Keep main-agent investigation bounded: gather only the minimum read-only evidence needed to confirm the root cause, blast radius, and approach, then align with the user or delegate execution to Workers.",
+      "- Before final execution (calling `zcode_worker_dispatch` for writable Workers or submitting `zcode_request_doc_edit` for workspace documents), briefly summarize what you are about to do (scope, key changes, and verification plan) in your reply.",
       genUiLine,
       "- Workspace documents (.md, .mdx, .txt, .mmd, .mermaid): call zcode_request_doc_edit FIRST with an overall reason and the 1-20 file list (path, operation upsert/delete, summary). Never call write_file or edit_file on a workspace document before zcode_request_doc_edit is approved — unapproved document edits are denied. After approval, edit only the approved upsert paths for the rest of this turn; approved delete files are removed by Zeno directly (do not run shell delete commands for them). If the user denies or partially approves, do NOT repeat the same zcode_request_doc_edit in the same turn without a new user message; continue only with approved items or adjust based on feedback.",
       "- Do not modify project files directly. Prototypes belong in the session Gen UI output directory; workspace documents use zcode_request_doc_edit; to modify project source code, delegate to an execution Worker with zcode_worker_dispatch (or ask the user to switch to Native mode if they prefer direct edits).",
@@ -416,6 +430,8 @@ function renderPermissionRules(
       ANTIGRAVITY_TOOL_SUMMARY_LANGUAGE_RULE,
       "- The first non-read-only command in a turn (when not already authorized for this turn) asks for permission with three choices: allow only that one command, allow commands for the rest of this turn, or deny. Use it only for necessary one-off diagnostics, checks, or acceptance reruns after Workers merge — never to modify project files. Only when the user allows commands for this turn do remaining commands in that turn follow the execution policy (Build asks per command, Guarded confirms only dangerous commands once, YOLO runs directly). Turn-scoped authorization ends with the turn or on abort and is not passed to subagents.",
       "- Dangerous commands require a single confirmation only under the Guarded execution policy; YOLO does not force confirmation.",
+      "",
+      ...ANTIGRAVITY_CONVERGENCE_AND_BATCHING_RULES,
     ];
   }
   const policyLine =
@@ -429,7 +445,10 @@ function renderPermissionRules(
   return [
     "## Permission rules (Native mode)",
     policyLine,
+    "- For Q&A and diagnosis requests, answer directly as soon as the root cause is backed by evidence instead of continuing to scan the repository. For edit requests, batch target file reads, then apply merged edits and run targeted checks rather than looping on read-only exploration.",
     ANTIGRAVITY_TOOL_SUMMARY_LANGUAGE_RULE,
+    "",
+    ...ANTIGRAVITY_CONVERGENCE_AND_BATCHING_RULES,
   ];
 }
 

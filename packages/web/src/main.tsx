@@ -630,6 +630,12 @@ export function createHomeOnlyWebRemoteControlServices(): RootServices {
       writeWorkspaceFileSearchIgnore: unsupported("fileService.writeWorkspaceFileSearchIgnore"),
       readDesignSourceFile: unsupported("fileService.readDesignSourceFile"),
       writeDesignSourceFile: unsupported("fileService.writeDesignSourceFile"),
+      createFile: unsupported("fileService.createFile"),
+      createDirectory: unsupported("fileService.createDirectory"),
+      renamePath: unsupported("fileService.renamePath"),
+      copyPathsIntoDirectory: unsupported("fileService.copyPathsIntoDirectory"),
+      compressToZip: unsupported("fileService.compressToZip"),
+      extractArchive: unsupported("fileService.extractArchive"),
     },
     mediaPreviewService:
       createUnsupportedHomeOnlyService<NonNullable<RootServices["mediaPreviewService"]>>(

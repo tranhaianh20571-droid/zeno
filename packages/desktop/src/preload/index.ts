@@ -823,6 +823,14 @@ contextBridge.exposeInMainWorld("zcode", {
     ipcRenderer.invoke(PlatformChannels.CanOpenCommunity, locale),
   /** 在系统文件管理器中打开指定路径 */
   openInFileManager: (path: string) => ipcRenderer.invoke(PlatformChannels.OpenInFileManager, path),
+  /** 将真实文件/文件夹写入系统文件剪贴板 */
+  copyFilesToClipboard: (paths: string[]) =>
+    ipcRenderer.invoke(PlatformChannels.CopyFilesToClipboard, paths),
+  /** 读取系统文件剪贴板中的真实文件/文件夹路径列表 */
+  readFilePathsFromClipboard: () =>
+    ipcRenderer.invoke(PlatformChannels.ReadFilePathsFromClipboard),
+  /** 将文件或文件夹移入系统回收站/废纸篓 */
+  trashFile: (path: string) => ipcRenderer.invoke(PlatformChannels.TrashFile, path),
   /** 使用系统默认应用打开本地文件 */
   openExternalFile: (path: string) => ipcRenderer.invoke(PlatformChannels.OpenExternalFile, path),
   /** 打开 ZCode Computer Use 完整权限引导 */

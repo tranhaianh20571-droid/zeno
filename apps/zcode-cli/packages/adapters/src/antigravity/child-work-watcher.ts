@@ -7,6 +7,9 @@ const MAX_CHILD_RECORD_FILES = 512;
 const MAX_INBOX_MESSAGE_FILES = 2_048;
 const MAX_JSON_BYTES = 1024 * 1024;
 const O_NOFOLLOW = fsConstants.O_NOFOLLOW ?? 0;
+const GLOBAL_SUBAGENT_STOP_NOTICE_PATTERN =
+  /all\s+(?:your\s+)?subagents\b.*\b(?:stopped|cancelled|canceled|terminated)|due to user force cancellation/i;
+const GLOBAL_STOP_MTIME_TOLERANCE_MS = 2_000;
 
 import {
   asRecord,
@@ -100,18 +103,22 @@ export interface AntigravityChildWorkWatcherOptions {
   readonly transcriptByteBudget?: number;
   /** 当前 turn 内所有 child transcript 临时数据的聚合预算。 */
   readonly turnTranscriptByteBudget?: number;
+  /** 当前 agy.exe 进程启动时间戳；早于该时间且无新指示的历史 ALIVE 残留文件视为已停止僵尸记录。 */
+  readonly processStartedAtMs?: number;
 }
 
 interface ChildRecord {
   childId: string;
   role: string;
   recordState?: string;
+  fileMtimeMs?: number;
   parentToolCallId?: string;
   prompt?: string;
   description?: string;
   swarm?: AntigravitySwarmMemberState;
   report?: string;
   reportAt?: number;
+  instructedAt?: number;
   instructedAfterReport?: boolean;
 }
 
@@ -133,6 +140,7 @@ export class AntigravityChildWorkWatcher {
   readonly rootConversationId: string;
   readonly transcriptByteBudget: number;
   readonly turnTranscriptByteBudget: number;
+  readonly #processStartedAtMs: number | undefined;
   readonly #rejectedSymlinks = new Set<string>();
   readonly #transcripts: AntigravityChildTranscriptTailStore;
   #pollStartedAt = 0;
@@ -156,6 +164,7 @@ export class AntigravityChildWorkWatcher {
       options.turnTranscriptByteBudget && options.turnTranscriptByteBudget > 0
         ? options.turnTranscriptByteBudget
         : ANTIGRAVITY_CHILD_TRANSCRIPT_TURN_BYTE_BUDGET;
+    this.#processStartedAtMs = options.processStartedAtMs;
     this.#transcripts = new AntigravityChildTranscriptTailStore({
       countOperation: () => {
         this.#pollOperationCount += 1;
@@ -207,7 +216,7 @@ export class AntigravityChildWorkWatcher {
     const childResults: AntigravityChildWorkChild[] = [];
     const statuses = new Map<string, AntigravityChildWorkChild["status"]>();
     for (const child of children.values()) {
-      const status = this.#resolveChildStatus(child);
+      const status = this.#resolveChildStatus(child, parentInbox.latestGlobalStopAtMs);
       statuses.set(child.childId, status);
       // 重新指示会让 child 回到 running；先恢复读取资格，避免被预算分配排除。
       if (status === "running") this.#transcripts.markRunning(child.childId);
@@ -222,7 +231,9 @@ export class AntigravityChildWorkWatcher {
         pollBudget: transcriptBudgets.get(child.childId) ?? 0,
         rootReal,
       });
-      const status = statuses.get(child.childId) ?? this.#resolveChildStatus(child);
+      const status =
+        statuses.get(child.childId) ??
+        this.#resolveChildStatus(child, parentInbox.latestGlobalStopAtMs);
       if (status !== "running") this.#transcripts.release(child.childId);
       // release 可能刚刚标记截断，必须读取变更后的 state，而不是 read 返回的快照。
       const finalState = this.#transcripts.getState(child.childId);
@@ -357,6 +368,7 @@ export class AntigravityChildWorkWatcher {
         readonly handle: FileHandle;
         readonly path: string;
         readonly size: number;
+        readonly mtimeMs: number;
       }
     | { readonly status: "missing" }
     | { readonly status: "rejected" }
@@ -376,7 +388,13 @@ export class AntigravityChildWorkWatcher {
         await handle.close();
         return { status: "rejected" };
       }
-      return { handle, path: walked.path, size: stat.size, status: "ok" };
+      return {
+        handle,
+        mtimeMs: stat.mtimeMs,
+        path: walked.path,
+        size: stat.size,
+        status: "ok",
+      };
     } catch {
       await handle.close().catch(() => undefined);
       return { status: "missing" };
@@ -387,7 +405,7 @@ export class AntigravityChildWorkWatcher {
     segments: readonly string[],
     root?: string,
     maxBytes = MAX_JSON_BYTES,
-  ): Promise<{ raw: unknown; missing?: boolean; rejected?: boolean } | undefined> {
+  ): Promise<{ raw: unknown; mtimeMs?: number; missing?: boolean; rejected?: boolean } | undefined> {
     const opened = await this.#openSafeFile(segments, root);
     if (opened.status === "missing") return undefined;
     if (opened.status === "rejected") return { raw: undefined, rejected: true };
@@ -398,7 +416,10 @@ export class AntigravityChildWorkWatcher {
         this.#pollOperationCount += 1;
         await opened.handle.read(buffer, 0, opened.size, 0);
       }
-      return { raw: JSON.parse(buffer.toString("utf8")) as unknown };
+      return {
+        mtimeMs: opened.mtimeMs,
+        raw: JSON.parse(buffer.toString("utf8")) as unknown,
+      };
     } catch {
       return undefined;
     } finally {
@@ -470,6 +491,9 @@ export class AntigravityChildWorkWatcher {
         existing.role;
       existing.recordState =
         stringValue(record.state) ?? stringValue(record.status) ?? existing.recordState;
+      if (parsed?.mtimeMs !== undefined) {
+        existing.fileMtimeMs = Math.max(existing.fileMtimeMs ?? 0, parsed.mtimeMs);
+      }
       existing.parentToolCallId =
         stringValue(record.parentToolCallId) ??
         stringValue(record.parentToolUseId) ??
@@ -529,7 +553,10 @@ export class AntigravityChildWorkWatcher {
     systemGenerated: readonly string[],
     children: Map<string, ChildRecord>,
     rootReal: string,
-  ): Promise<{ messages: readonly AntigravityInboxMessage[] }> {
+  ): Promise<{
+    messages: readonly AntigravityInboxMessage[];
+    latestGlobalStopAtMs?: number;
+  }> {
     const listed = await this.#listDirectorySafe([...systemGenerated, "messages"], rootReal);
     if (!listed) return { messages: [] };
     let readReceipts: Record<string, boolean> = {};
@@ -551,6 +578,7 @@ export class AntigravityChildWorkWatcher {
       .filter((entry) => entry.isFile && entry.name.endsWith(".json") && entry.name !== "read.json")
       .slice(0, MAX_INBOX_MESSAGE_FILES);
     const messages: AntigravityInboxMessage[] = [];
+    let latestGlobalStopAtMs: number | undefined;
     for (const file of files) {
       const parsed = await this.#readJsonFile(
         [...systemGenerated, "messages", file.name],
@@ -559,6 +587,17 @@ export class AntigravityChildWorkWatcher {
       const message = parseInboxMessage(parsed?.raw, file.name, readReceipts);
       if (!message) continue;
       messages.push(message);
+      if (
+        message.sender === "system" &&
+        message.content &&
+        GLOBAL_SUBAGENT_STOP_NOTICE_PATTERN.test(message.content)
+      ) {
+        const stopAt = parseTimestamp(message.timestamp) ?? parsed?.mtimeMs;
+        if (stopAt !== undefined) {
+          latestGlobalStopAtMs =
+            latestGlobalStopAtMs === undefined ? stopAt : Math.max(latestGlobalStopAtMs, stopAt);
+        }
+      }
       const senderChildId =
         message.sender &&
         message.sender !== this.rootConversationId &&
@@ -600,7 +639,10 @@ export class AntigravityChildWorkWatcher {
         }
       }
     }
-    return { messages };
+    return {
+      messages,
+      ...(latestGlobalStopAtMs !== undefined ? { latestGlobalStopAtMs } : {}),
+    };
   }
 
   #applyReports(
@@ -646,14 +688,20 @@ export class AntigravityChildWorkWatcher {
       }
       if (message.sender === this.rootConversationId) {
         const at = parseTimestamp(message.timestamp);
-        if (at !== undefined && child.reportAt !== undefined && at > child.reportAt) {
-          child.instructedAfterReport = true;
+        if (at !== undefined) {
+          child.instructedAt = Math.max(child.instructedAt ?? 0, at);
+          if (child.reportAt !== undefined && at > child.reportAt) {
+            child.instructedAfterReport = true;
+          }
         }
       }
     }
   }
 
-  #resolveChildStatus(child: ChildRecord): AntigravityChildWorkChild["status"] {
+  #resolveChildStatus(
+    child: ChildRecord,
+    latestGlobalStopAtMs?: number,
+  ): AntigravityChildWorkChild["status"] {
     const state = child.recordState?.toUpperCase() ?? "";
     if (state.includes("KILLED") || state.includes("STOPPED") || state.includes("CANCEL")) {
       return "stopped";
@@ -675,6 +723,25 @@ export class AntigravityChildWorkWatcher {
       return "completed";
     }
     if (child.report && !child.instructedAfterReport) return "completed";
+    // Bugfix：agy.exe 在强停/取消时不会改写 subagents/*.json 中的 SUBAGENT_STATE_ALIVE，
+    // 仅在父收件箱写入 system 全体停止通知；或进程重启后残留上个进程的旧 ALIVE 文件。
+    // 早于全体停止通知或早于当前进程启动时间且未被重新指示的记录必须收敛为 stopped，防止 end_turn 永久挂起。
+    if (
+      latestGlobalStopAtMs !== undefined &&
+      (child.instructedAt ?? 0) <= latestGlobalStopAtMs &&
+      (child.reportAt ?? 0) <= latestGlobalStopAtMs &&
+      (child.fileMtimeMs ?? 0) <= latestGlobalStopAtMs + GLOBAL_STOP_MTIME_TOLERANCE_MS
+    ) {
+      return "stopped";
+    }
+    if (
+      this.#processStartedAtMs !== undefined &&
+      child.fileMtimeMs !== undefined &&
+      child.fileMtimeMs < this.#processStartedAtMs &&
+      (child.instructedAt ?? 0) < this.#processStartedAtMs
+    ) {
+      return "stopped";
+    }
     if (
       state.includes("ALIVE") ||
       state.includes("RUNNING") ||

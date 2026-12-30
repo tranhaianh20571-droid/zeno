@@ -352,6 +352,12 @@ export interface ExternalTurnHost {
   requestUserInput(request: ExternalTurnUserInputRequest): Promise<ExternalTurnUserInputResult>;
   recordFileCheckpoint(request: ExternalTurnFileCheckpointRequest): Promise<void>;
   completeAssistantMessage(update?: ExternalTurnAssistantMessageCompletion): Promise<void>;
+  /** 外部执行器回合中收到实时 usage_update 时增量上报上下文水位（不改写账单累计）。 */
+  reportContextUsage?(update: {
+    readonly contextWindowSize?: number;
+    readonly contextUsed?: number;
+    readonly usage?: ModelUsage;
+  }): Promise<void>;
   /** 读取当前会话规范活动分支消息，供外部执行器按受控预算构建 Handoff。 */
   readCanonicalMessages?(): Promise<MessageWithParts[]>;
   /** 读写会话级持久条目（例如 Antigravity 的 profileId 绑定与 Handoff 索引）。 */

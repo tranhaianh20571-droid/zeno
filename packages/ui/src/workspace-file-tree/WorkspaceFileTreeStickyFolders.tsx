@@ -11,6 +11,7 @@ import type {
   WorkspaceFileGitStatusLabels,
   WorkspaceFileTreeContextMenuLabels,
   WorkspaceFileTreeEditorState,
+  WorkspaceFileTreeFileMutations,
   WorkspaceFileTreeStickyFolderItem,
 } from "@/workspace-file-tree/types.js";
 
@@ -30,6 +31,7 @@ export function WorkspaceFileTreeStickyFolders({
   onOpenPreview,
   onOpenBrowserUrl,
   onKeyDown,
+  fileMutations,
 }: {
   items: WorkspaceFileTreeStickyFolderItem[];
   selectedPath: string | null;
@@ -46,6 +48,7 @@ export function WorkspaceFileTreeStickyFolders({
   onOpenPreview: (row: WorkspaceFileTreeRow) => void;
   onOpenBrowserUrl?: (url: string) => void;
   onKeyDown: (event: KeyboardEvent<HTMLDivElement>, row: WorkspaceFileTreeRow) => void;
+  fileMutations?: WorkspaceFileTreeFileMutations;
 }) {
   if (items.length === 0) {
     return null;
@@ -89,6 +92,7 @@ export function WorkspaceFileTreeStickyFolders({
               onOpenPreview={onOpenPreview}
               onOpenBrowserUrl={onOpenBrowserUrl}
               onKeyDown={onKeyDown}
+              fileMutations={fileMutations}
             />
           );
         })}

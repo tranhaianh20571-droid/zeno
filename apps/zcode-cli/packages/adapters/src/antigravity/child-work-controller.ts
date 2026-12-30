@@ -15,6 +15,7 @@ export function createAntigravityChildWorkController(input: {
   request: ExternalTurnExecutionRequest;
   profileDir: string;
   acpSessionId: string;
+  processStartedAtMs?: number;
 }): {
   getPollIntervalMs: () => number;
   projector: AntigravityChildWorkProjector;
@@ -52,6 +53,9 @@ export function createAntigravityChildWorkController(input: {
   const watcher = new AntigravityChildWorkWatcher({
     profileDir: input.profileDir,
     rootConversationId: input.acpSessionId,
+    ...(input.processStartedAtMs !== undefined
+      ? { processStartedAtMs: input.processStartedAtMs }
+      : {}),
     ...(input.options.childTranscriptByteBudget !== undefined
       ? { transcriptByteBudget: input.options.childTranscriptByteBudget }
       : {}),

@@ -185,6 +185,36 @@ describe("PowerShell read-only pure classifier (fail-closed, no process spawned)
       command: "Get-Process | ft",
       kind: "unknown_command",
     },
+    {
+      label: "env assignment is rejected",
+      command: "$env:FOO = 'bar'",
+      kind: "script",
+    },
+    {
+      label: "env member access is rejected",
+      command: 'Get-ChildItem "$env:APPDATA.Length"',
+      kind: "script",
+    },
+    {
+      label: "env indexing is rejected",
+      command: 'Get-ChildItem "$env:APPDATA[0]"',
+      kind: "script",
+    },
+    {
+      label: "Where-Object method invocation inside script block is rejected",
+      command: "Get-ChildItem | Where-Object { $_.Delete() }",
+      kind: "script",
+    },
+    {
+      label: "Where-Object non-literal variable inside script block is rejected",
+      command: "Get-ChildItem | Where-Object { $_.Name -eq $HOME }",
+      kind: "script",
+    },
+    {
+      label: "ForEach-Object after safe Where-Object is still rejected",
+      command: "Get-ChildItem | Where-Object { $_.Name -eq 'a' } | ForEach-Object { $_.FullName }",
+      kind: "script",
+    },
   ];
 
   it.each(nonReadOnlyCases)("$label → non-read-only with confirmReason", ({ command, kind }) => {
@@ -266,6 +296,24 @@ describe("PowerShell read-only pure classifier (fail-closed, no process spawned)
     { label: "external rg search", command: "rg -n foo src" },
     { label: "external node -v", command: "node -v" },
     { label: "external node --version", command: "node --version" },
+    { label: "safe env var read inside double quotes", command: 'Get-ChildItem "$env:APPDATA"' },
+    {
+      label: "safe env var read with path suffix",
+      command: 'Get-ChildItem "$env:LOCALAPPDATA\\Zeno"',
+    },
+    { label: "safe bare env var argument", command: "Test-Path $env:TEMP" },
+    {
+      label: "safe literal Where-Object script block",
+      command: "Get-ChildItem | Where-Object { $_.Name -notmatch 'node_modules' }",
+    },
+    {
+      label: "safe multi-clause Where-Object script block with PSItem",
+      command: "Get-ChildItem | Where-Object { $PSItem.Length -gt 0 -and $PSItem.Name -like '*.ts' }",
+    },
+    {
+      label: "safe ? alias literal Where-Object script block",
+      command: "gci | ? { $_.Extension -eq '.md' }",
+    },
   ];
 
   it.each(readOnlyCases)("$label → read-only", ({ command }) => {

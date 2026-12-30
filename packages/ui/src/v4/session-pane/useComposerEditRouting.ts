@@ -46,6 +46,9 @@ export interface UseComposerEditRoutingOptions {
   composerTextRef: MutableRefObject<string>;
   draftConfigRef: ReturnType<typeof useDraftConfigControl>["draftConfigRef"];
   keepEditConfigOnExit: ReturnType<typeof useDraftConfigControl>["keepEditConfigOnExit"];
+  restoreRecalledComposerDraft: ReturnType<
+    typeof useDraftConfigControl
+  >["restoreRecalledComposerDraft"];
   runtimeReady: boolean;
   attachmentRead: ReturnType<typeof useV4Conversation>["attachmentRead"];
   dispatchCommand: SessionPaneCommandDispatch;
@@ -93,6 +96,7 @@ export function useComposerEditRouting({
   composerTextRef,
   draftConfigRef,
   keepEditConfigOnExit,
+  restoreRecalledComposerDraft,
   runtimeReady,
   attachmentRead,
   dispatchCommand,
@@ -114,10 +118,11 @@ export function useComposerEditRouting({
   );
   const dispatchComposerEditCommand = useCallback(
     (
-      type: "lockQueueItemEdit" | "releaseQueueItemEdit",
+      type: "lockQueueItemEdit" | "releaseQueueItemEdit" | "recallUserQuery",
       payload: Record<string, unknown>,
       targetSessionId: string,
-    ) => dispatchCommand(type, payload, targetSessionId),
+      options?: { baseRevision?: number },
+    ) => dispatchCommand(type, payload, targetSessionId, options?.baseRevision),
     [dispatchCommand],
   );
   const composerEdit = useComposerEditMode({
@@ -131,6 +136,7 @@ export function useComposerEditRouting({
     composerDraftStateRef,
     composerTextRef,
     readCurrentDraftConfig: readComposerDraftConfig,
+    restoreRecalledComposerDraft,
     readAttachment: runtimeReady ? attachmentRead : undefined,
     dispatchCommand: dispatchComposerEditCommand,
     intl,

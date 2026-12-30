@@ -1,16 +1,24 @@
 /* eslint-disable max-lines */
 import type { Dirent } from "node:fs";
+import { createReadStream, createWriteStream } from "node:fs";
 import {
+  cp,
+  lstat,
   mkdir,
   open,
   readFile,
   readdir,
   realpath,
+  rename,
   stat,
   writeFile,
 } from "node:fs/promises";
 import { homedir } from "node:os";
-import { extname, join, relative, sep } from "node:path";
+import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { pipeline } from "node:stream/promises";
+import { createGunzip } from "node:zlib";
+import yazl from "yazl";
+import yauzl from "yauzl";
 import type {
   FileBinaryPreview,
   FileEntry,
@@ -740,6 +748,503 @@ export function createFileService(options: CreateFileServiceOptions = {}): IFile
     }): Promise<void> {
       await writeWorkspaceFileSearchIgnore(params.rootPath, params.content);
     },
+    async createFile(params) {
+      const name = validateEntryName(params.name);
+      const { rootReal, targetReal: parentReal } = await resolveWorkspaceContainedPath(
+        params.workspaceRoot,
+        params.parentDir,
+      );
+      const parentStat = await stat(parentReal);
+      if (!parentStat.isDirectory()) {
+        throw new Error(`Parent path is not a directory: ${params.parentDir}`);
+      }
+      const targetPath = join(parentReal, name);
+      assertPathInsideRoot(rootReal, targetPath);
+      const handle = await open(targetPath, "wx");
+      await handle.close();
+      return { path: targetPath };
+    },
+    async createDirectory(params) {
+      const name = validateEntryName(params.name);
+      const { rootReal, targetReal: parentReal } = await resolveWorkspaceContainedPath(
+        params.workspaceRoot,
+        params.parentDir,
+      );
+      const parentStat = await stat(parentReal);
+      if (!parentStat.isDirectory()) {
+        throw new Error(`Parent path is not a directory: ${params.parentDir}`);
+      }
+      const targetPath = join(parentReal, name);
+      assertPathInsideRoot(rootReal, targetPath);
+      await mkdir(targetPath, { recursive: false });
+      return { path: targetPath };
+    },
+    async renamePath(params) {
+      const newName = validateEntryName(params.newName);
+      const { rootReal, targetReal } = await resolveWorkspaceContainedPath(
+        params.workspaceRoot,
+        params.targetPath,
+      );
+      if (areFsPathsEqual(rootReal, targetReal)) {
+        throw new Error("Cannot rename workspace root directory.");
+      }
+      const nextPath = join(dirname(targetReal), newName);
+      assertPathInsideRoot(rootReal, nextPath);
+      if (areFsPathsEqual(targetReal, nextPath)) {
+        return { path: targetReal };
+      }
+      // 仅大小写变更（Windows/macOS 不区分大小写文件系统）直接执行 rename。
+      if (targetReal.toLowerCase() !== nextPath.toLowerCase()) {
+        try {
+          await lstat(nextPath);
+          throw new Error(`Target already exists: ${newName}`);
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException | undefined)?.code !== "ENOENT") {
+            throw error;
+          }
+        }
+      }
+      await rename(targetReal, nextPath);
+      return { path: nextPath };
+    },
+    async copyPathsIntoDirectory(params) {
+      const { rootReal, targetReal: destDir } = await resolveWorkspaceContainedPath(
+        params.workspaceRoot,
+        params.targetDir,
+      );
+      const destStat = await stat(destDir);
+      if (!destStat.isDirectory()) {
+        throw new Error(`Target path is not a directory: ${params.targetDir}`);
+      }
+      const copiedPaths: string[] = [];
+      for (const rawSource of params.sourcePaths) {
+        if (!rawSource || !isAbsolute(rawSource)) continue;
+        const sourceReal = await realpath(rawSource);
+        const sourceStat = await stat(sourceReal);
+        if (sourceStat.isDirectory() && isFsPathInside(sourceReal, destDir)) {
+          throw new Error(`Cannot copy folder into itself: ${basename(sourceReal)}`);
+        }
+        const destPath = await resolveUniqueCopyPath(destDir, basename(sourceReal), sourceStat.isDirectory());
+        assertPathInsideRoot(rootReal, destPath);
+        await cp(sourceReal, destPath, {
+          recursive: sourceStat.isDirectory(),
+          dereference: false,
+          errorOnExist: true,
+          force: false,
+        });
+        copiedPaths.push(destPath);
+      }
+      return { copiedPaths };
+    },
+    async compressToZip(params) {
+      const { rootReal, targetReal: sourceReal } = await resolveWorkspaceContainedPath(
+        params.workspaceRoot,
+        params.sourcePath,
+      );
+      if (areFsPathsEqual(rootReal, sourceReal)) {
+        throw new Error("Cannot compress workspace root into itself.");
+      }
+      const sourceStat = await lstat(sourceReal);
+      if (sourceStat.isSymbolicLink()) {
+        throw new Error("Cannot compress a symbolic link directly.");
+      }
+      const parentDir = dirname(sourceReal);
+      const sourceName = basename(sourceReal);
+      const zipBaseName = sourceStat.isDirectory()
+        ? sourceName
+        : stripSingleExtension(sourceName) || sourceName;
+      const archivePath = await resolveUniqueArchivePath(parentDir, zipBaseName, ".zip");
+      assertPathInsideRoot(rootReal, archivePath);
+      await writeZipArchive({ rootReal, sourceReal, sourceName, archivePath, isDir: sourceStat.isDirectory() });
+      return { archivePath };
+    },
+    async extractArchive(params) {
+      const { rootReal, targetReal: archiveReal } = await resolveWorkspaceContainedPath(
+        params.workspaceRoot,
+        params.archivePath,
+      );
+      const archiveStat = await stat(archiveReal);
+      if (!archiveStat.isFile()) {
+        throw new Error(`Archive path is not a file: ${params.archivePath}`);
+      }
+      const parentDir = dirname(archiveReal);
+      const archiveName = basename(archiveReal);
+      const lower = archiveName.toLowerCase();
+      const targetDir =
+        params.mode === "folder"
+          ? await resolveUniqueFolderPath(parentDir, stripArchiveExtension(archiveName))
+          : parentDir;
+      assertPathInsideRoot(rootReal, targetDir);
+      if (params.mode === "folder") {
+        await mkdir(targetDir, { recursive: true });
+      }
+      let extractedCount = 0;
+      if (lower.endsWith(".zip")) {
+        extractedCount = await extractZipArchive(archiveReal, targetDir, rootReal);
+      } else if (lower.endsWith(".tar.gz") || lower.endsWith(".tgz")) {
+        extractedCount = await extractTarGzArchive(archiveReal, targetDir, rootReal);
+      } else {
+        throw new Error(`Unsupported archive format: ${archiveName}`);
+      }
+      return { targetDir, extractedCount };
+    },
   };
   return service;
+}
+
+const ARCHIVE_MAX_ENTRIES = 10_000;
+const ARCHIVE_MAX_TOTAL_BYTES = 512 * 1024 * 1024;
+const WINDOWS_RESERVED_CHARS_RE = /[<>:"|?*]/;
+
+function hasControlChar(text: string): boolean {
+  for (let i = 0; i < text.length; i += 1) {
+    if (text.charCodeAt(i) <= 0x1f) return true;
+  }
+  return false;
+}
+
+function areFsPathsEqual(left: string, right: string): boolean {
+  const normLeft = resolve(left);
+  const normRight = resolve(right);
+  return process.platform === "win32"
+    ? normLeft.toLowerCase() === normRight.toLowerCase()
+    : normLeft === normRight;
+}
+
+function isFsPathInside(parent: string, child: string): boolean {
+  const rel = relative(resolve(parent), resolve(child));
+  return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
+}
+
+function assertPathInsideRoot(rootReal: string, candidate: string): void {
+  if (!isFsPathInside(rootReal, candidate)) {
+    throw new Error(`Path escapes workspace root: ${candidate}`);
+  }
+}
+
+function validateEntryName(rawName: string): string {
+  const name = rawName.trim();
+  if (!name || name === "." || name === "..") {
+    throw new Error("Invalid file or folder name.");
+  }
+  if (/[\\/]/.test(name) || WINDOWS_RESERVED_CHARS_RE.test(name) || hasControlChar(name)) {
+    throw new Error("Name contains invalid path or reserved characters.");
+  }
+  if (/[. ]$/.test(name) && process.platform === "win32") {
+    throw new Error("Name cannot end with a dot or space on Windows.");
+  }
+  return name;
+}
+
+async function resolveWorkspaceContainedPath(
+  workspaceRoot: string,
+  targetPath: string,
+): Promise<{ rootReal: string; targetReal: string }> {
+  const rootReal = await realpath(resolve(workspaceRoot));
+  const targetReal = await realpath(resolve(targetPath));
+  assertPathInsideRoot(rootReal, targetReal);
+  return { rootReal, targetReal };
+}
+
+async function pathExists(filePath: string): Promise<boolean> {
+  try {
+    await lstat(filePath);
+    return true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException | undefined)?.code === "ENOENT") return false;
+    throw error;
+  }
+}
+
+function stripSingleExtension(fileName: string): string {
+  const ext = extname(fileName);
+  return ext ? fileName.slice(0, -ext.length) : fileName;
+}
+
+function stripArchiveExtension(fileName: string): string {
+  const lower = fileName.toLowerCase();
+  if (lower.endsWith(".tar.gz")) return fileName.slice(0, -".tar.gz".length) || "extracted";
+  if (lower.endsWith(".tgz")) return fileName.slice(0, -".tgz".length) || "extracted";
+  if (lower.endsWith(".zip")) return fileName.slice(0, -".zip".length) || "extracted";
+  return `${fileName}-extracted`;
+}
+
+async function resolveUniqueCopyPath(
+  destDir: string,
+  baseName: string,
+  isDir: boolean,
+): Promise<string> {
+  const first = join(destDir, baseName);
+  if (!(await pathExists(first))) return first;
+  const ext = isDir ? "" : extname(baseName);
+  const stem = isDir ? baseName : baseName.slice(0, baseName.length - ext.length);
+  for (let index = 1; index <= 999; index += 1) {
+    const suffix = index === 1 ? " - 副本" : ` - 副本 (${index})`;
+    const candidate = join(destDir, `${stem}${suffix}${ext}`);
+    if (!(await pathExists(candidate))) return candidate;
+  }
+  return join(destDir, `${stem}-${Date.now()}${ext}`);
+}
+
+async function resolveUniqueArchivePath(
+  parentDir: string,
+  baseName: string,
+  ext: string,
+): Promise<string> {
+  const first = join(parentDir, `${baseName}${ext}`);
+  if (!(await pathExists(first))) return first;
+  for (let index = 1; index <= 999; index += 1) {
+    const candidate = join(parentDir, `${baseName} (${index})${ext}`);
+    if (!(await pathExists(candidate))) return candidate;
+  }
+  return join(parentDir, `${baseName}-${Date.now()}${ext}`);
+}
+
+async function resolveUniqueFolderPath(parentDir: string, baseName: string): Promise<string> {
+  const first = join(parentDir, baseName);
+  if (!(await pathExists(first))) return first;
+  for (let index = 1; index <= 999; index += 1) {
+    const candidate = join(parentDir, `${baseName} (${index})`);
+    if (!(await pathExists(candidate))) return candidate;
+  }
+  return join(parentDir, `${baseName}-${Date.now()}`);
+}
+
+function normalizeArchiveEntryPath(rawEntry: string): string {
+  const normalized = rawEntry.replaceAll("\\", "/").replace(/^\.\//, "");
+  if (!normalized || normalized.startsWith("/") || /^[A-Za-z]:/.test(normalized)) {
+    throw new Error(`Unsafe archive entry path: ${rawEntry}`);
+  }
+  const parts = normalized.split("/").filter((part) => part.length > 0);
+  if (parts.some((part) => part === "..")) {
+    throw new Error(`Archive entry escapes target directory: ${rawEntry}`);
+  }
+  return parts.join("/");
+}
+
+async function writeZipArchive(input: {
+  rootReal: string;
+  sourceReal: string;
+  sourceName: string;
+  archivePath: string;
+  isDir: boolean;
+}): Promise<void> {
+  const zipfile = new yazl.ZipFile();
+  const outputStream = createWriteStream(input.archivePath);
+  const done = pipeline(zipfile.outputStream, outputStream);
+  const archiveRealAbs = resolve(input.archivePath);
+
+  const appendEntry = async (absPath: string, zipRelPath: string): Promise<void> => {
+    if (areFsPathsEqual(absPath, archiveRealAbs)) return;
+    const entryStat = await lstat(absPath);
+    if (entryStat.isSymbolicLink()) {
+      // 跳过软链接，防止打包工作区外敏感文件或形成循环递归。
+      return;
+    }
+    const realEntry = await realpath(absPath);
+    if (!isFsPathInside(input.rootReal, realEntry)) return;
+    if (entryStat.isDirectory()) {
+      const children = await readdir(absPath, { withFileTypes: true });
+      if (children.length === 0) {
+        // @types/yazl 声明漏掉了 addEmptyDirectory，但 yazl 运行时原生提供该方法。
+        (zipfile as unknown as { addEmptyDirectory(metadataPath: string): void }).addEmptyDirectory(
+          zipRelPath.endsWith("/") ? zipRelPath : `${zipRelPath}/`,
+        );
+        return;
+      }
+      for (const child of children) {
+        await appendEntry(join(absPath, child.name), `${zipRelPath}/${child.name}`);
+      }
+      return;
+    }
+    if (entryStat.isFile()) {
+      zipfile.addFile(absPath, zipRelPath);
+    }
+  };
+
+  try {
+    await appendEntry(input.sourceReal, input.sourceName);
+    zipfile.end();
+    await done;
+  } catch (error) {
+    outputStream.destroy();
+    throw error;
+  }
+}
+
+async function extractZipArchive(
+  archivePath: string,
+  targetDir: string,
+  rootReal: string,
+): Promise<number> {
+  return await new Promise<number>((resolvePromise, rejectPromise) => {
+    yauzl.open(archivePath, { lazyEntries: true, autoClose: true }, (openErr, zipfile) => {
+      if (openErr || !zipfile) {
+        rejectPromise(openErr ?? new Error("Failed to open ZIP archive."));
+        return;
+      }
+      let extractedCount = 0;
+      let totalBytes = 0;
+      let settled = false;
+      const fail = (err: unknown) => {
+        if (settled) return;
+        settled = true;
+        zipfile.close();
+        rejectPromise(err instanceof Error ? err : new Error(String(err)));
+      };
+
+      zipfile.on("error", fail);
+      zipfile.on("end", () => {
+        if (!settled) {
+          settled = true;
+          resolvePromise(extractedCount);
+        }
+      });
+      zipfile.on("entry", (entry) => {
+        void (async () => {
+          try {
+            extractedCount += 1;
+            if (extractedCount > ARCHIVE_MAX_ENTRIES) {
+              throw new Error(`Archive exceeds maximum entry limit (${ARCHIVE_MAX_ENTRIES}).`);
+            }
+            const safeRel = normalizeArchiveEntryPath(entry.fileName);
+            const isDir = entry.fileName.endsWith("/") || entry.fileName.endsWith("\\");
+            // 拒绝 POSIX symlink 条目（externalFileAttributes 高 16 位 S_IFLNK = 0o120000）。
+            const unixMode = (entry.externalFileAttributes >>> 16) & 0o170000;
+            if (unixMode === 0o120000) {
+              throw new Error(`Refusing to extract symlink entry: ${entry.fileName}`);
+            }
+            const destPath = resolve(targetDir, safeRel);
+            assertPathInsideRoot(targetDir, destPath);
+            assertPathInsideRoot(rootReal, destPath);
+            if (isDir) {
+              await mkdir(destPath, { recursive: true });
+              zipfile.readEntry();
+              return;
+            }
+            totalBytes += entry.uncompressedSize ?? 0;
+            if (totalBytes > ARCHIVE_MAX_TOTAL_BYTES) {
+              throw new Error("Archive exceeds maximum extracted size limit (512 MB).");
+            }
+            await mkdir(dirname(destPath), { recursive: true });
+            zipfile.openReadStream(entry, (streamErr, readStream) => {
+              if (streamErr || !readStream) {
+                fail(streamErr ?? new Error(`Failed to read ZIP entry: ${entry.fileName}`));
+                return;
+              }
+              let entryBytes = 0;
+              readStream.on("data", (chunk: Buffer) => {
+                entryBytes += chunk.byteLength;
+                if (entryBytes > ARCHIVE_MAX_TOTAL_BYTES) {
+                  readStream.destroy(new Error("Archive entry exceeds size limit."));
+                }
+              });
+              pipeline(readStream, createWriteStream(destPath))
+                .then(() => zipfile.readEntry())
+                .catch(fail);
+            });
+          } catch (error) {
+            fail(error);
+          }
+        })();
+      });
+      zipfile.readEntry();
+    });
+  });
+}
+
+function readTarString(header: Buffer, start: number, length: number): string {
+  const end = header.indexOf(0, start);
+  const sliceEnd = end >= start && end < start + length ? end : start + length;
+  return header.subarray(start, sliceEnd).toString("utf8").trim();
+}
+
+function readTarOctal(header: Buffer, start: number, length: number): number {
+  const raw = readTarString(header, start, length).replace(/\s+/g, "");
+  if (!raw) return 0;
+  const parsed = Number.parseInt(raw, 8);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
+}
+
+async function extractTarGzArchive(
+  archivePath: string,
+  targetDir: string,
+  rootReal: string,
+): Promise<number> {
+  const gunzip = createGunzip();
+  const source = createReadStream(archivePath);
+  const chunks: Buffer[] = [];
+  let compressedReadBytes = 0;
+  gunzip.on("data", (chunk: Buffer) => {
+    compressedReadBytes += chunk.byteLength;
+    if (compressedReadBytes > ARCHIVE_MAX_TOTAL_BYTES) {
+      gunzip.destroy(new Error("Archive exceeds maximum extracted size limit (512 MB)."));
+      return;
+    }
+    chunks.push(chunk);
+  });
+  await pipeline(source, gunzip);
+  const buffer = Buffer.concat(chunks);
+
+  let offset = 0;
+  let extractedCount = 0;
+  let totalBytes = 0;
+  let longNameOverride: string | undefined;
+
+  while (offset + 512 <= buffer.byteLength) {
+    const header = buffer.subarray(offset, offset + 512);
+    offset += 512;
+    if (header.every((byte) => byte === 0)) break;
+
+    const namePart = readTarString(header, 0, 100);
+    const prefixPart = readTarString(header, 345, 155);
+    const rawSize = readTarOctal(header, 124, 12);
+    const typeFlag = header[156] ? String.fromCharCode(header[156]) : "0";
+    const paddedSize = Math.ceil(rawSize / 512) * 512;
+    if (offset + paddedSize > buffer.byteLength) {
+      throw new Error("Truncated tar.gz archive.");
+    }
+    const content = buffer.subarray(offset, offset + rawSize);
+    offset += paddedSize;
+
+    // GNU LongLink 扩展文件名（././@LongLink）。
+    if (typeFlag === "L") {
+      longNameOverride = content.toString("utf8").split("\u0000")[0] ?? "";
+      continue;
+    }
+    // 跳过 PAX 扩展头。
+    if (typeFlag === "x" || typeFlag === "g") continue;
+    // 拒绝符号链接与硬链接条目。
+    if (typeFlag === "2" || typeFlag === "1") {
+      throw new Error(`Refusing to extract link entry from archive: ${namePart}`);
+    }
+
+    const combinedName =
+      longNameOverride ?? (prefixPart ? `${prefixPart}/${namePart}` : namePart);
+    longNameOverride = undefined;
+    if (!combinedName || combinedName === "." || combinedName === "./") continue;
+
+    extractedCount += 1;
+    if (extractedCount > ARCHIVE_MAX_ENTRIES) {
+      throw new Error(`Archive exceeds maximum entry limit (${ARCHIVE_MAX_ENTRIES}).`);
+    }
+    const safeRel = normalizeArchiveEntryPath(combinedName);
+    const destPath = resolve(targetDir, safeRel);
+    assertPathInsideRoot(targetDir, destPath);
+    assertPathInsideRoot(rootReal, destPath);
+
+    if (typeFlag === "5" || combinedName.endsWith("/")) {
+      await mkdir(destPath, { recursive: true });
+      continue;
+    }
+    if (typeFlag === "0" || typeFlag === "\0") {
+      totalBytes += rawSize;
+      if (totalBytes > ARCHIVE_MAX_TOTAL_BYTES) {
+        throw new Error("Archive exceeds maximum extracted size limit (512 MB).");
+      }
+      await mkdir(dirname(destPath), { recursive: true });
+      await writeFile(destPath, content);
+    }
+  }
+  return extractedCount;
 }

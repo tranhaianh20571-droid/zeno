@@ -22,6 +22,7 @@ import {
   isTerminalStatus,
   isUpdateStepsTool,
   mergeFiles,
+  normalizeAntigravityBuiltinTool,
   normalizeAntigravityMcpToolName,
   normalizeToolStatus,
   parseUsageUpdate,
@@ -398,20 +399,25 @@ export function createAntigravityAcpEventTranslator(
       !isTodo &&
       !mcpToolName &&
       isAntigravityRunCommandTool(update, rawInput);
+    const builtinTool =
+      !subagentProjection && !isTodo && !mcpToolName && !isRunCommand
+        ? normalizeAntigravityBuiltinTool(update, rawInput, title)
+        : undefined;
     const toolName = subagentProjection
       ? subagentProjection.toolName
       : isTodo
         ? TODO_TOOL_NAME
         : isRunCommand
           ? BASH_TOOL_NAME
-          : requestedToolName;
+          : (builtinTool?.toolName ?? requestedToolName);
     const input = subagentProjection
       ? subagentProjection.input
       : isTodo
         ? buildTodoWriteInput(rawInput, update)
         : isRunCommand
           ? buildRunCommandToolInput(rawInput)
-          : rawInput;
+          : (builtinTool?.input ?? rawInput);
+    const effectiveKind = builtinTool?.kind ?? kind;
     const blockIndex = nextBlockIndex++;
     const record: ToolCallRecord = {
       blockIndex,
@@ -424,7 +430,7 @@ export function createAntigravityAcpEventTranslator(
       input,
       isSubagent: Boolean(subagentProjection),
       isTodo,
-      kind,
+      kind: effectiveKind,
       outputText: "",
       partId: `acp-tool-${callId}`,
       ...(subagentProjection ? { partMetadata: subagentProjection.metadata } : {}),
@@ -641,6 +647,15 @@ export function createAntigravityAcpEventTranslator(
         if (parsed.usage) usage = parsed.usage;
         if (parsed.contextWindowSize !== undefined) contextWindowSize = parsed.contextWindowSize;
         if (parsed.contextUsed !== undefined) contextUsed = parsed.contextUsed;
+        // Bugfix：此前仅保存在本地变量，回合未正常结束时小圆环永远看不到实时上下文占用；
+        // 收到有效水位或窗口时立即通过 host.reportContextUsage 上报实时投影。
+        if (contextWindowSize !== undefined || contextUsed !== undefined) {
+          await host.reportContextUsage?.({
+            ...(contextWindowSize !== undefined ? { contextWindowSize } : {}),
+            ...(contextUsed !== undefined ? { contextUsed } : {}),
+            ...(parsed.usage ? { usage: parsed.usage } : {}),
+          });
+        }
         return;
       }
       case "plan": {

@@ -399,6 +399,7 @@ export interface ConversationEditTarget {
 export type ConversationRowTargetAction =
   | "forkAssistant"
   | "editUserQuery"
+  | "recallUserQuery"
   | "retryTurn"
   | "applyFileRewind"
   | "fileChanges"
@@ -1275,7 +1276,7 @@ export class ProductProjection {
     if (!row || this.entityIdByRowId.get(target.rowId) !== target.entityId) {
       return { ok: false, status: "stale", reasonCode: "proto.staleTarget" };
     }
-    if (action === "editUserQuery") {
+    if (action === "editUserQuery" || action === "recallUserQuery") {
       const editTarget = this.resolveEditTargetByEntityId(target.entityId);
       if (row.actions?.canEdit !== true || !row.actions.editDisposition || !editTarget) {
         return {
@@ -2240,6 +2241,8 @@ export class ProductProjection {
         return this.onModelSelected(event);
       case SessionEventType.ModelComplete:
         return this.onModelComplete(event);
+      case SessionEventType.ContextUsageUpdated:
+        return this.onContextUsageUpdated(event);
       case SessionEventType.ToolCallScheduled:
         return this.onToolCallScheduled(event);
       case SessionEventType.StreamingToolLedgerUpdated:
@@ -6304,6 +6307,59 @@ export class ProductProjection {
     // ModelComplete 是缺少 network completed 事件时的成功兜底，不能让重试提示悬挂。
     deltas.push(...retryClearDeltas);
     return deltas;
+  }
+
+  /**
+   * 外部执行器回合中实时推送的单步上下文占用更新（如 Antigravity usage_update）。
+   * 仅更新 contextWindowState 与 snapshot.usage.contextWindow，不修改 cumulative 账单计数。
+   */
+  private onContextUsageUpdated(event: SessionEvent): ConversationDelta[] {
+    const payload = event.payload as {
+      contextWindow?: number;
+      contextUsed?: number;
+      cacheHit?: SessionUsageState["contextWindow"] extends { cache?: infer C } ? C : never;
+    };
+    const nextMaxTokens =
+      typeof payload.contextWindow === "number" &&
+      Number.isFinite(payload.contextWindow) &&
+      payload.contextWindow > 0
+        ? Math.floor(payload.contextWindow)
+        : this.contextWindowState.maxTokens;
+    const nextUsedTokens =
+      typeof payload.contextUsed === "number" &&
+      Number.isFinite(payload.contextUsed) &&
+      payload.contextUsed > 0
+        ? Math.floor(payload.contextUsed)
+        : this.contextWindowState.usedTokens;
+    if (nextMaxTokens !== null) {
+      this.contextWindowState.maxTokens = nextMaxTokens;
+    }
+    if (nextUsedTokens > 0) {
+      this.contextWindowState.usedTokens = nextUsedTokens;
+    }
+    if (payload.cacheHit) {
+      this.contextWindowState.cache = payload.cacheHit;
+    }
+    if (nextMaxTokens === null) return [];
+    const effectiveCache =
+      payload.cacheHit ?? this.contextWindowState.cache ?? this.snapshot.usage.contextWindow?.cache;
+    return [
+      {
+        op: "state.updated",
+        patch: {
+          usage: {
+            ...this.snapshot.usage,
+            contextWindow: {
+              usedTokens: this.contextWindowState.usedTokens,
+              maxTokens: nextMaxTokens,
+              autoCompactThresholdTokens:
+                this.snapshot.usage.contextWindow?.autoCompactThresholdTokens ?? null,
+              ...(effectiveCache ? { cache: effectiveCache } : {}),
+            },
+          },
+        },
+      },
+    ];
   }
 
   // ── compact marker（compact 命令效果）──

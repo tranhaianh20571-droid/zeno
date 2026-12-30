@@ -22,6 +22,13 @@ import {
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { cn } from "@/components/lib/utils.js";
 import { Button } from "@/components/ui/button.js";
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog.js";
 import { Input } from "@/components/ui/input.js";
 import {
   DropdownMenu,
@@ -32,7 +39,8 @@ import {
 import { toast } from "@/components/ui/toast.js";
 import { usePlatform } from "@/hooks/usePlatform.js";
 import { useSettings } from "@/hooks/useSettingService.js";
-import { useBaseWorkspaceServices } from "@/hooks/useWorkspaceServices.js";
+import { useBaseWorkspaceServices, useWorkspaceServices } from "@/hooks/useWorkspaceServices.js";
+import { useConfirmDialogStore } from "@/store/confirmDialogStore.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import {
   TID_WORKSPACE_FILE_TREE_PANEL,
@@ -73,6 +81,7 @@ import {
   getWorkspaceFileSearchDirectoryRevealPaths,
 } from "@/workspace-file-tree/searchRows.js";
 import type {
+  WorkspaceFileTreeFileMutations,
   WorkspaceFileTreeProps,
   WorkspaceFileTreeStickyFolderItem,
 } from "@/workspace-file-tree/types.js";
@@ -100,7 +109,20 @@ export function WorkspaceFileTree({
   const { intl } = useZCodeIntl();
   // HTML 单击打开方式是本机界面偏好；远端 workspace 下也读本机设置。
   const { settings: localSettings } = useSettings({ services: useBaseWorkspaceServices() });
+  const { fileService } = useWorkspaceServices(
+    workspacePath,
+    workspaceRemoteSessionId,
+    workspaceIdentity,
+  );
   const platform = usePlatform();
+  const [nameDialog, setNameDialog] = useState<{
+    kind: "newFile" | "newFolder" | "rename";
+    parentDir: string;
+    targetPath?: string;
+    value: string;
+    error: string | null;
+    submitting: boolean;
+  } | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const pendingActivePreviewRevealPathRef = useRef<string | null>(null);
   const pendingSearchDirectoryRevealPathRef = useRef<string | null>(null);
@@ -250,6 +272,16 @@ export function WorkspaceFileTree({
       openFailed: intl.formatMessage({ id: "workspaceFileTree.openFailed" }),
       openWith: intl.formatMessage({ id: "workspaceFileTree.openWith" }),
       reveal: fileManagerLabel,
+      newFile: intl.formatMessage({ id: "workspaceFileTree.action.newFile" }),
+      newFolder: intl.formatMessage({ id: "workspaceFileTree.action.newFolder" }),
+      rename: intl.formatMessage({ id: "workspaceFileTree.action.rename" }),
+      copyFile: intl.formatMessage({ id: "workspaceFileTree.action.copyFile" }),
+      paste: intl.formatMessage({ id: "workspaceFileTree.action.paste" }),
+      compressZip: intl.formatMessage({ id: "workspaceFileTree.action.compressZip" }),
+      extract: intl.formatMessage({ id: "workspaceFileTree.action.extract" }),
+      extractHere: intl.formatMessage({ id: "workspaceFileTree.action.extractHere" }),
+      extractToFolder: intl.formatMessage({ id: "workspaceFileTree.action.extractToFolder" }),
+      moveToTrash: intl.formatMessage({ id: "workspaceFileTree.action.moveToTrash" }),
     }),
     [fileManagerLabel, intl],
   );
@@ -396,6 +428,258 @@ export function WorkspaceFileTree({
       refreshSearchIndex();
     }
   }, [hasFileSearchQuery, refreshSearchIndex, treeData]);
+  const resolveParentDir = useCallback(
+    (row: WorkspaceFileTreeRow): string => {
+      if (row.type === "directory") return row.path;
+      const lastSlash = Math.max(row.path.lastIndexOf("/"), row.path.lastIndexOf("\\"));
+      return lastSlash > 0 ? row.path.slice(0, lastSlash) : workspacePath;
+    },
+    [workspacePath],
+  );
+  const reportMutationError = useCallback(
+    (error: unknown) => {
+      const message = error instanceof Error ? error.message : String(error);
+      logger.warn("[WorkspaceFileTree] 文件操作失败", { error: message });
+      toast(intl.formatMessage({ id: "workspaceFileTree.toast.actionFailed" }, { error: message }));
+    },
+    [intl],
+  );
+  const handleSubmitNameDialog = useCallback(async () => {
+    if (!nameDialog || nameDialog.submitting) return;
+    const trimmed = nameDialog.value.trim();
+    const hasControlChar = Array.from(trimmed).some((ch) => ch.charCodeAt(0) <= 0x1f);
+    if (
+      !trimmed ||
+      trimmed === "." ||
+      trimmed === ".." ||
+      /[\\/<>:"|?*]/.test(trimmed) ||
+      hasControlChar
+    ) {
+      setNameDialog((current) =>
+        current
+          ? { ...current, error: intl.formatMessage({ id: "workspaceFileTree.dialog.invalidName" }) }
+          : null,
+      );
+      return;
+    }
+    setNameDialog((current) => (current ? { ...current, submitting: true, error: null } : null));
+    try {
+      let nextPath: string;
+      if (nameDialog.kind === "newFile") {
+        const result = await fileService.createFile({
+          workspaceRoot: workspacePath,
+          parentDir: nameDialog.parentDir,
+          name: trimmed,
+        });
+        nextPath = result.path;
+        treeData.setExpandedPaths((current) => {
+          const next = new Set(current);
+          next.add(nameDialog.parentDir);
+          return next;
+        });
+      } else if (nameDialog.kind === "newFolder") {
+        const result = await fileService.createDirectory({
+          workspaceRoot: workspacePath,
+          parentDir: nameDialog.parentDir,
+          name: trimmed,
+        });
+        nextPath = result.path;
+        treeData.setExpandedPaths((current) => {
+          const next = new Set(current);
+          next.add(nameDialog.parentDir);
+          return next;
+        });
+      } else {
+        const targetPath = nameDialog.targetPath!;
+        const result = await fileService.renamePath({
+          workspaceRoot: workspacePath,
+          targetPath,
+          newName: trimmed,
+        });
+        nextPath = result.path;
+        if (selectedPath && areWorkspaceFilePathsEqual(selectedPath, targetPath)) {
+          setSelectedPath(nextPath);
+        }
+      }
+      setNameDialog(null);
+      setSelectedPath(nextPath);
+      handleRefresh();
+    } catch (error) {
+      setNameDialog((current) =>
+        current
+          ? {
+              ...current,
+              submitting: false,
+              error: error instanceof Error ? error.message : String(error),
+            }
+          : null,
+      );
+    }
+  }, [fileService, handleRefresh, intl, nameDialog, selectedPath, treeData, workspacePath]);
+  const fileMutations = useMemo<WorkspaceFileTreeFileMutations>(
+    () => ({
+      onNewFile: (row) => {
+        setNameDialog({
+          kind: "newFile",
+          parentDir: resolveParentDir(row),
+          value: "",
+          error: null,
+          submitting: false,
+        });
+      },
+      onNewFolder: (row) => {
+        setNameDialog({
+          kind: "newFolder",
+          parentDir: resolveParentDir(row),
+          value: "",
+          error: null,
+          submitting: false,
+        });
+      },
+      onRename: (row) => {
+        setNameDialog({
+          kind: "rename",
+          parentDir: resolveParentDir(row),
+          targetPath: row.path,
+          value: row.name,
+          error: null,
+          submitting: false,
+        });
+      },
+      onCopyFile: (row) => {
+        if (!platform.copyFilesToClipboard) return;
+        void platform
+          .copyFilesToClipboard([row.path])
+          .then((result) => {
+            if (result.success) {
+              toast(intl.formatMessage({ id: "workspaceFileTree.toast.copiedFile" }));
+            } else {
+              reportMutationError(result.error ?? "clipboard-error");
+            }
+          })
+          .catch(reportMutationError);
+      },
+      onPasteInto: (row) => {
+        if (!platform.readFilePathsFromClipboard) return;
+        const targetDir = resolveParentDir(row);
+        void (async () => {
+          try {
+            const sourcePaths = await platform.readFilePathsFromClipboard!();
+            if (sourcePaths.length === 0) {
+              toast(intl.formatMessage({ id: "workspaceFileTree.toast.clipboardEmpty" }));
+              return;
+            }
+            const result = await fileService.copyPathsIntoDirectory({
+              workspaceRoot: workspacePath,
+              sourcePaths,
+              targetDir,
+            });
+            treeData.setExpandedPaths((current) => {
+              const next = new Set(current);
+              next.add(targetDir);
+              return next;
+            });
+            toast(
+              intl.formatMessage(
+                { id: "workspaceFileTree.toast.pasted" },
+                { count: result.copiedPaths.length },
+              ),
+            );
+            handleRefresh();
+          } catch (error) {
+            reportMutationError(error);
+          }
+        })();
+      },
+      onCompressZip: (row) => {
+        void (async () => {
+          try {
+            const result = await fileService.compressToZip({
+              workspaceRoot: workspacePath,
+              sourcePath: row.path,
+            });
+            toast(
+              intl.formatMessage(
+                { id: "workspaceFileTree.toast.compressed" },
+                { name: getPathLeaf(result.archivePath) },
+              ),
+            );
+            handleRefresh();
+          } catch (error) {
+            reportMutationError(error);
+          }
+        })();
+      },
+      onExtractArchive: (row, mode) => {
+        void (async () => {
+          try {
+            const result = await fileService.extractArchive({
+              workspaceRoot: workspacePath,
+              archivePath: row.path,
+              mode,
+            });
+            toast(
+              intl.formatMessage(
+                { id: "workspaceFileTree.toast.extracted" },
+                { name: getPathLeaf(result.targetDir) },
+              ),
+            );
+            handleRefresh();
+          } catch (error) {
+            reportMutationError(error);
+          }
+        })();
+      },
+      onMoveToTrash: (row) => {
+        if (!platform.trashFile) return;
+        if (areWorkspaceFilePathsEqual(row.path, workspacePath)) return;
+        void useConfirmDialogStore
+          .getState()
+          .requestConfirmation({
+            intent: "workspace-file-trash",
+            title: intl.formatMessage({ id: "workspaceFileTree.dialog.trashTitle" }),
+            description: intl.formatMessage(
+              { id: "workspaceFileTree.dialog.trashDescription" },
+              { name: row.name },
+            ),
+            confirmLabel: intl.formatMessage({ id: "workspaceFileTree.action.moveToTrash" }),
+            confirmVariant: "destructive",
+          })
+          .then(async (confirmed) => {
+            if (!confirmed) return;
+            try {
+              const result = await platform.trashFile!(row.path);
+              if (!result.success) {
+                reportMutationError(result.error ?? "trash-failed");
+                return;
+              }
+              if (
+                selectedPath &&
+                (areWorkspaceFilePathsEqual(selectedPath, row.path) ||
+                  isWorkspaceFilePathInside(row.path, selectedPath))
+              ) {
+                setSelectedPath(null);
+              }
+              toast(intl.formatMessage({ id: "workspaceFileTree.toast.trashed" }));
+              handleRefresh();
+            } catch (error) {
+              reportMutationError(error);
+            }
+          });
+      },
+    }),
+    [
+      fileService,
+      handleRefresh,
+      intl,
+      platform,
+      reportMutationError,
+      resolveParentDir,
+      selectedPath,
+      treeData,
+      workspacePath,
+    ],
+  );
   const refreshInProgress =
     rootLoading || treeData.refreshingLoadedDirectories || searchIndexLoading;
 
@@ -753,6 +1037,7 @@ export function WorkspaceFileTree({
             onOpenPreview={handleOpenPreview}
             onOpenBrowserUrl={onOpenBrowserUrl}
             onKeyDown={handleRowKeyDown}
+            fileMutations={fileMutations}
           />
           <WorkspaceFileTreeList
             rootError={hasFileSearchQuery ? searchIndexError : blockingRootError}
@@ -781,9 +1066,61 @@ export function WorkspaceFileTree({
             onOpenPreview={handleOpenPreview}
             onOpenBrowserUrl={onOpenBrowserUrl}
             onKeyDown={handleRowKeyDown}
+            fileMutations={fileMutations}
           />
         </div>
       </div>
+      <Dialog open={nameDialog !== null} onOpenChange={(open) => !open && setNameDialog(null)}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>
+              {nameDialog
+                ? intl.formatMessage({
+                    id:
+                      nameDialog.kind === "newFile"
+                        ? "workspaceFileTree.dialog.newFileTitle"
+                        : nameDialog.kind === "newFolder"
+                          ? "workspaceFileTree.dialog.newFolderTitle"
+                          : "workspaceFileTree.dialog.renameTitle",
+                  })
+                : null}
+            </DialogTitle>
+          </DialogHeader>
+          <form
+            className="flex flex-col gap-3"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void handleSubmitNameDialog();
+            }}
+          >
+            <Input
+              autoFocus
+              value={nameDialog?.value ?? ""}
+              placeholder={intl.formatMessage({ id: "workspaceFileTree.dialog.namePlaceholder" })}
+              onChange={(event) => {
+                const value = event.currentTarget.value;
+                setNameDialog((current) => (current ? { ...current, value, error: null } : null));
+              }}
+            />
+            {nameDialog?.error ? (
+              <p className="text-ui-sm text-destructive">{nameDialog.error}</p>
+            ) : null}
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={nameDialog?.submitting}
+                onClick={() => setNameDialog(null)}
+              >
+                {intl.formatMessage({ id: "common.cancel" })}
+              </Button>
+              <Button type="submit" disabled={nameDialog?.submitting}>
+                {intl.formatMessage({ id: "common.confirm" })}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
     </section>
   );
 }

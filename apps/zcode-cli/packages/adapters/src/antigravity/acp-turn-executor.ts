@@ -138,6 +138,7 @@ interface AntigravitySessionState {
   profileId: string;
   profileDir: string;
   manager?: AntigravityAcpProcessManager;
+  processStartedAtMs?: number;
   acpSessionId?: string;
   /** 该 ZCode 会话是否有任一回合通过统一记忆门控（关闭时决定是否发送 session-end）。 */
   claudeMemGated?: boolean;
@@ -263,6 +264,9 @@ export class AntigravityAcpTurnExecutor implements ExternalTurnExecutorPort {
     if (claudeMem) state.claudeMemGated = true;
     const reusedLiveProcess = state.manager?.alive === true;
     const manager = await this.#ensureProcess(state, request, resolved.authMethod);
+    if (!reusedLiveProcess || state.processStartedAtMs === undefined) {
+      state.processStartedAtMs = Date.now();
+    }
     if (reusedLiveProcess) {
       await this.#syncSessionResources(state, request, true);
     }
@@ -370,6 +374,9 @@ export class AntigravityAcpTurnExecutor implements ExternalTurnExecutorPort {
       acpSessionId,
       options: this.options,
       profileDir: resolved.profileDir,
+      ...(state.processStartedAtMs !== undefined
+        ? { processStartedAtMs: state.processStartedAtMs }
+        : {}),
       request,
     });
 

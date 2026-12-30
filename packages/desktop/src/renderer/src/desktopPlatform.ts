@@ -94,6 +94,13 @@ export function createDesktopPlatform(options: {
     openCommunity: () => window.zcode.executeDesktopCommand(DesktopCommandIds.OpenCommunity),
     canOpenCommunity: (locale) => window.zcode.canOpenCommunity(locale),
     openInFileManager: (path) => window.zcode.openInFileManager(path),
+    copyFilesToClipboard: window.zcode.copyFilesToClipboard
+      ? (paths) => window.zcode.copyFilesToClipboard!(paths)
+      : undefined,
+    readFilePathsFromClipboard: window.zcode.readFilePathsFromClipboard
+      ? () => window.zcode.readFilePathsFromClipboard!()
+      : undefined,
+    trashFile: window.zcode.trashFile ? (path) => window.zcode.trashFile!(path) : undefined,
     openExternalFile: (path) => window.zcode.openExternalFile(path),
     openCuaPermissionOnboarding: window.zcode.openCuaPermissionOnboarding
       ? (permissionOptions) =>

@@ -53,7 +53,8 @@ import { shouldHideInvalidToolCallFromProduct } from "../tool-call-product-visib
 import { ProductProjection } from "./product-projection.js";
 import { HYDRATION_TRACE_ID } from "./projection-state.js";
 
-const SUBAGENT_TOOL_NAMES = new Set(["Agent", "Task", "subagent"]);
+// Bugfix：防御性兼容未归一化为 Agent 的 Antigravity 原始 invoke_subagent 工具分片。
+const SUBAGENT_TOOL_NAMES = new Set(["Agent", "Task", "subagent", "invoke_subagent"]);
 const LEGACY_MODEL_REQUEST_CANCELLED_MESSAGE = "Model request was cancelled.";
 const LEGACY_PROTOCOL_SESSION_STOPPED_MESSAGE = "ZCode Protocol session stopped";
 const PERSISTED_CANCELLATION_CODES = new Set<string>([

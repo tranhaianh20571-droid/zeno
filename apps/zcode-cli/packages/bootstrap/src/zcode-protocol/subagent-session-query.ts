@@ -19,7 +19,8 @@ import {
 } from "@zcode/core";
 import type { ZCodeSessionEndedSubagent, ZCodeSessionRunningSubagent } from "@zcode/shared";
 
-const SUBAGENT_TOOL_NAMES = new Set(["Agent", "Task", "subagent"]);
+// Bugfix：防御性兼容未归一化为 Agent 的 Antigravity 原始 invoke_subagent 工具分片。
+const SUBAGENT_TOOL_NAMES = new Set(["Agent", "Task", "subagent", "invoke_subagent"]);
 const CANCELLATION_PATTERN = /abort|cancel|interrupt|stop/i;
 const BACKGROUND_LAUNCH_ACK_PREFIX = "Async agent launched successfully.";
 
@@ -29,6 +30,8 @@ interface SubagentCandidate {
   childSessionId: string;
   /** 父 tool part 记录的是后台启动（part.metadata.background；旧 part 是 launch ACK 前缀）：它的 completed 只表示「已启动」，不是 child 的终态。 */
   launchAcknowledged: boolean;
+  /** Antigravity 后台子代理：父工具完成仅表示派发返回，不含原生 outputFile/登记表记录，终态与结束时间以子会话为准。 */
+  antigravityBackground?: boolean;
   /** 父 tool part 没有本次新增的结构化事实（升级前写下），按原来的方式读 launch ACK 文本。 */
   legacyReceipt: boolean;
   /** 后台启动时定下的输出文件（part.metadata.outputFile；旧 part 取 launch ACK 的 output_file；metadata.json 在同一目录）。 */
@@ -228,6 +231,8 @@ function candidateFromToolPart(
     relation?.description ??
     stringField(input, "prompt") ??
     "Subagent";
+  const antigravityBackground =
+    metadata.source === "antigravity-acp" && metadata.background === true;
   const launchAcknowledged = legacyReceipt
     ? completedOutput?.startsWith(BACKGROUND_LAUNCH_ACK_PREFIX) === true
     : part.state.status === "completed" && metadata.background === true;
@@ -240,6 +245,7 @@ function candidateFromToolPart(
   return {
     childSessionId,
     launchAcknowledged,
+    ...(antigravityBackground ? { antigravityBackground: true } : {}),
     legacyReceipt,
     ...(outputFile ? { outputFile } : {}),
     part,
@@ -335,17 +341,39 @@ function lastChildOutcome(messages: readonly MessageWithParts[] | undefined): {
     ? (stringField(last.info.error.data ?? {}, "message", "error", "detail") ?? errorName)
     : undefined;
   const hasToolRound = last.parts.some((part) => part.type === "tool");
+  const lastMetadata = "metadata" in last.info ? asRecord(last.info.metadata) : {};
+  const isAntigravitySingleMessage =
+    lastMetadata.antigravitySubagent !== undefined ||
+    last.parts.some(
+      (part) => "metadata" in part && asRecord(part.metadata).providerApiType === "antigravity-acp",
+    );
+  // Bugfix：Antigravity 子代理将整轮思考、工具调用与最终回复落盘在同一条 assistant 消息中，
+  // 且仅在 #finalizeLaunch 时写入 finish 与 time.completed。此前 hasToolRound 一刀切屏蔽所有带
+  // tool part 的 assistant 消息，导致冷启动查询把已完成的 Antigravity 子代理全部判为 lost，
+  // 进而被 V4 subagentsSeed.ended 过滤掉。对 Antigravity 单消息子代理按 finish / completed 识别终态。
+  const antigravityOutcomeStatus: "success" | "failed" | "cancelled" | undefined =
+    !isAntigravitySingleMessage
+      ? undefined
+      : last.info.finish === "cancelled"
+        ? "cancelled"
+        : last.info.finish === "error"
+          ? "failed"
+          : last.info.finish === "stop" || last.info.time.completed !== undefined
+            ? "success"
+            : undefined;
   return {
     ...(last.info.time.completed ? { endedAt: last.info.time.completed } : {}),
     ...(text || errorSummary ? { summary: text || errorSummary } : {}),
     ...(errorName
       ? { status: CANCELLATION_PATTERN.test(errorName) ? "cancelled" : "failed" }
-      : // Bug 根因：assistant 发出 tool call 后，该 model step 也会写 completed/finish；
-        // 但 child session 仍在执行 Bash 等工具，不能把“本轮结束”当成“子会话终态”。
-        // 只有不含 tool part 的最终 assistant message 才能提供成功 outcome。
-        !hasToolRound && (last.info.time.completed || last.info.finish)
-        ? { status: "success" }
-        : {}),
+      : antigravityOutcomeStatus !== undefined
+        ? { status: antigravityOutcomeStatus }
+        : // Bug 根因：assistant 发出 tool call 后，该 model step 也会写 completed/finish；
+          // 但 child session 仍在执行 Bash 等工具，不能把“本轮结束”当成“子会话终态”。
+          // 只有不含 tool part 的最终 assistant message 才能提供成功 outcome。
+          !hasToolRound && (last.info.time.completed || last.info.finish)
+          ? { status: "success" }
+          : {}),
   };
 }
 
@@ -522,8 +550,13 @@ function endedStatus(input: {
   if (outputStatus === "cancelled" || outputStatus === "stopped") return "cancelled";
   if (outputStatus === "failed" || outputStatus === "error") return "failed";
   // 后台启动记录（part.metadata.background；旧 part 是纯文本 launch ACK）与结构化的 async_launched 同义：completed 只表示已启动，终态看 child。
+  // Antigravity 后台子代理（source="antigravity-acp" && background=true）同理：父工具完成仅表示派发返回，真实终态以子会话为准。
   // 修复原因：之前按 tool part 的 completed 判 success，冷查询里 child 已失败的后台 Agent 显示为成功。
-  if (outputStatus === "async_launched" || input.candidate.launchAcknowledged) {
+  if (
+    outputStatus === "async_launched" ||
+    input.candidate.launchAcknowledged ||
+    input.candidate.antigravityBackground
+  ) {
     return input.childOutcome.status ?? "lost";
   }
   if (input.candidate.part.state.status === "completed") return "success";
@@ -705,6 +738,7 @@ export function projectSessionSubagents(
         resumedOutcome?.endedAt ??
         background?.completedAt?.getTime() ??
         candidate.stoppedAt ??
+        (candidate.antigravityBackground ? childOutcome.endedAt : undefined) ??
         stateEndedAt ??
         childOutcome.endedAt ??
         childSession.time.updated,
