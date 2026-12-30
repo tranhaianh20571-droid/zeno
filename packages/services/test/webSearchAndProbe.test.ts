@@ -321,6 +321,79 @@ describe("webSearchService (Tavily + AnySearch priority & cooldown)", () => {
     expect(cleared.jobCount).toBe(0);
     expect(cleared.totalBytes).toBe(0);
   });
+
+  it("uses two-level provider routing, skips AnySearch on advanced, maps DeepSeek/Firecrawl depth, and clamps AnySearch <=10", async () => {
+    const requests: Array<{ url: string; body: Record<string, unknown> }> = [];
+    const fetchMock = vi.fn(async (input: unknown, init?: RequestInit) => {
+      const url = String(input);
+      const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
+      requests.push({ url, body });
+      if (url.includes("api.anysearch.com/v1/search")) {
+        return jsonResp({ code: 0, data: { results: [{ title: "AS", url: "https://a.example", snippet: "ok" }] } });
+      }
+      if (url.includes("api.firecrawl.dev/v2/search")) {
+        return jsonResp({ data: { web: [{ title: "FC", url: "https://f.example", markdown: "# deep md" }] } });
+      }
+      if (url.includes("api.deepseek.com/v1/tools/search")) {
+        return jsonResp({ results: [{ title: "DS", url: "https://d.example", content: "deep body" }] });
+      }
+      return jsonResp({ error: "unexpected" }, 500);
+    });
+    const service = createWebSearchService({
+      settingService: makeSettings({
+        mode: "external",
+        channels: [
+          { id: "a1", provider: "anysearch", label: "AS1", apiKey: "", enabled: true },
+          { id: "f1", provider: "firecrawl", label: "FC1", apiKey: "fc-secret", enabled: true },
+          { id: "d1", provider: "deepseek", label: "DS1", apiKey: "ds-secret", enabled: true },
+        ],
+        providerRouting: {
+          textSearch: [
+            { provider: "anysearch", enabled: true },
+            { provider: "firecrawl", enabled: true },
+            { provider: "deepseek", enabled: true },
+          ],
+        },
+        defaults: { maxResults: 9, searchDepth: "basic", snippetChars: 600 },
+      }),
+      networkFetch: fetchMock as unknown as typeof fetch,
+      resolveDataBaseDir: () => dataDir,
+    });
+
+    // basic → 尊重排序先走 AnySearch，并使用默认条数 9（<= 10）
+    const basicRes = await service.search({ query: "hello" });
+    expect(basicRes.provider).toBe("anysearch");
+    expect(basicRes.searchDepthApplied).toBe("basic");
+    expect(basicRes.snippetChars).toBe(600);
+    expect(requests[0]?.body.max_results).toBe(9);
+
+    // advanced → 直接跳过 AnySearch，命中 Firecrawl 并叠加 scrapeOptions
+    requests.length = 0;
+    const advRes = await service.search({ query: "deep dive", searchDepth: "advanced" });
+    expect(advRes.provider).toBe("firecrawl");
+    expect(advRes.searchDepthApplied).toBe("advanced");
+    expect(requests[0]?.body.scrapeOptions).toEqual({ formats: ["markdown"], onlyMainContent: true });
+
+    // AnySearch 硬夹紧 <= 10（即使外部传入 maxResults: 20）
+    requests.length = 0;
+    await service.search({ query: "clamp test", maxResults: 20 });
+    expect(requests[0]?.body.max_results).toBe(10);
+
+    // Firecrawl 停用后 advanced → 跳过 AnySearch 命中 DeepSeek need_content: true
+    await service.updateConfig({
+      providerRouting: {
+        textSearch: [
+          { provider: "anysearch", enabled: true },
+          { provider: "firecrawl", enabled: false },
+          { provider: "deepseek", enabled: true },
+        ],
+      },
+    });
+    requests.length = 0;
+    const dsAdv = await service.search({ query: "ds deep", searchDepth: "advanced" });
+    expect(dsAdv.provider).toBe("deepseek");
+    expect(requests[0]?.body.need_content).toBe(true);
+  });
 });
 
 describe("modelCapabilityProbeService (3-state guard)", () => {

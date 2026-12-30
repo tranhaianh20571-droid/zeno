@@ -90,7 +90,8 @@ export async function runDeepSeekSearch(
     } else if (params.blockedDomains?.length) {
       query = `${query} ${params.blockedDomains.map((d) => `-site:${d}`).join(" ")}`;
     }
-    body.need_content = true;
+    // DeepSeek: basic 仅回摘要更省 token，advanced 开启 need_content: true 拉更深正文。
+    body.need_content = params.searchDepth === "advanced";
   }
   if (query) body.query = query;
   if (mode === "image_to_image") {
@@ -309,13 +310,19 @@ export async function runFirecrawlSearch(
     query = `${query} ${params.blockedDomains.map((d) => `-site:${d}`).join(" ")}`;
   }
   const limit = Math.min(20, Math.max(1, params.maxResults ?? 8));
+  const isAdvanced = params.searchDepth === "advanced" && params.mode !== "text_to_image";
+  const reqBody: Record<string, unknown> = { query, sources, limit };
+  if (isAdvanced) {
+    // Firecrawl advanced: 叠 scrapeOptions 拉主正文 Markdown（每页多 1 credit）；basic 不开以省额度。
+    reqBody.scrapeOptions = { formats: ["markdown"], onlyMainContent: true };
+  }
   const combined = combinedSignal(signal, WEB_SEARCH_REQUEST_TIMEOUT_MS);
   let response: Response;
   try {
     response = await fetchImpl(`${WEB_SEARCH_FIRECRAWL_BASE_URL}/v2/search`, {
       method: "POST",
       headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ query, sources, limit }),
+      body: JSON.stringify(reqBody),
       signal: combined,
     });
   } catch (error) {
@@ -357,7 +364,7 @@ export async function runFirecrawlSearch(
   const results: WebSearchResultItem[] = [];
   for (const item of webList) {
     if (!item?.url) continue;
-    const desc = item.description ?? "";
+    const desc = (item as { description?: string; markdown?: string }).markdown || item.description || "";
     results.push({
       title: item.title?.trim() || item.url,
       url: item.url,
@@ -383,7 +390,7 @@ export async function runFirecrawlSearch(
     results,
     ...(images.length > 0 ? { images } : {}),
     matchMode: params.mode === "text_to_image" ? "text_to_image" : "text",
-    creditsUsed: Math.ceil(limit / 10) * 2,
+    creditsUsed: Math.ceil(limit / 10) * 2 + (isAdvanced ? webList.length : 0),
   };
 }
 

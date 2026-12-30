@@ -19,6 +19,10 @@ export const WEB_SEARCH_ANYSEARCH_CONSOLE_URL = "https://www.anysearch.com/conso
 
 export const WEB_SEARCH_USAGE_CACHE_TTL_MS = 10 * 60_000;
 export const WEB_SEARCH_MAX_CHANNELS = 24;
+export const WEB_SEARCH_DEFAULT_MAX_RESULTS = 8;
+export const WEB_SEARCH_MAX_RESULTS = 10;
+export const WEB_SEARCH_SNIPPET_CHAR_OPTIONS = [600, 1200, 2400] as const;
+export const WEB_SEARCH_DEFAULT_SNIPPET_CHARS = 1200;
 
 export const WEB_CRAWL_DEFAULT_LIMIT = 10;
 export const WEB_CRAWL_MAX_LIMIT = 25;
@@ -45,14 +49,15 @@ export type WebSearchRoutingKey = z.infer<typeof webSearchRoutingKeySchema>;
 export type WebSearchQueryMode = z.infer<typeof webSearchQueryModeSchema>;
 export type WebCrawlAction = z.infer<typeof webCrawlActionSchema>;
 
-/** 各能力支持的供应商集合（单一真相，供路由解析与设置页过滤共用）。 */
+/** 各能力支持的供应商集合（单一真相，供路由解析与设置页过滤共用）。
+ * webCrawl 卡片最多显示 2 行（Firecrawl / Tavily，支持 map 与 crawl）；batch_extract 在服务层仍可兜底 DeepSeek / AnySearch。 */
 export const WEB_SEARCH_CAPABILITY_PROVIDERS: Readonly<
   Record<WebSearchRoutingKey, readonly WebSearchProvider[]>
 > = {
   textSearch: ["tavily", "deepseek", "firecrawl", "anysearch"],
   imageSearch: ["tavily", "deepseek", "firecrawl"],
   webFetch: ["firecrawl", "tavily", "deepseek", "anysearch"],
-  webCrawl: ["firecrawl", "tavily", "deepseek", "anysearch"],
+  webCrawl: ["firecrawl", "tavily"],
 };
 
 export function providerSupportsRoutingKey(
@@ -100,11 +105,57 @@ export const webSearchRoutingSchema = z
   .strict();
 export type WebSearchRouting = z.infer<typeof webSearchRoutingSchema>;
 
+export const webSearchProviderRouteEntrySchema = z
+  .object({
+    provider: webSearchProviderSchema,
+    enabled: z.boolean().default(true),
+  })
+  .strict();
+export type WebSearchProviderRouteEntry = z.infer<typeof webSearchProviderRouteEntrySchema>;
+
+export const webSearchProviderRoutingSchema = z
+  .object({
+    textSearch: z.array(webSearchProviderRouteEntrySchema).max(4).optional(),
+    imageSearch: z.array(webSearchProviderRouteEntrySchema).max(3).optional(),
+    webFetch: z.array(webSearchProviderRouteEntrySchema).max(4).optional(),
+    webCrawl: z.array(webSearchProviderRouteEntrySchema).max(2).optional(),
+  })
+  .strict();
+export type WebSearchProviderRouting = z.infer<typeof webSearchProviderRoutingSchema>;
+
+export const webSearchDefaultsSchema = z
+  .object({
+    maxResults: z
+      .number()
+      .int()
+      .min(1)
+      .max(WEB_SEARCH_MAX_RESULTS)
+      .default(WEB_SEARCH_DEFAULT_MAX_RESULTS),
+    searchDepth: z.enum(["basic", "advanced"]).default("basic"),
+    snippetChars: z
+      .number()
+      .int()
+      .refine((v): v is (typeof WEB_SEARCH_SNIPPET_CHAR_OPTIONS)[number] =>
+        (WEB_SEARCH_SNIPPET_CHAR_OPTIONS as readonly number[]).includes(v),
+      )
+      .default(WEB_SEARCH_DEFAULT_SNIPPET_CHARS),
+  })
+  .strict();
+export type WebSearchDefaults = z.infer<typeof webSearchDefaultsSchema>;
+
+export const DEFAULT_WEB_SEARCH_DEFAULTS: WebSearchDefaults = {
+  maxResults: WEB_SEARCH_DEFAULT_MAX_RESULTS,
+  searchDepth: "basic",
+  snippetChars: WEB_SEARCH_DEFAULT_SNIPPET_CHARS,
+};
+
 export const webSearchSettingsSchema = z.object({
   mode: webSearchModeSchema.default("native"),
   fallbackToNative: z.boolean().default(true),
   channels: z.array(webSearchChannelSchema).max(WEB_SEARCH_MAX_CHANNELS).default([]),
   routing: webSearchRoutingSchema.optional(),
+  providerRouting: webSearchProviderRoutingSchema.optional(),
+  defaults: webSearchDefaultsSchema.optional(),
 });
 export type WebSearchSettings = z.infer<typeof webSearchSettingsSchema>;
 
@@ -112,7 +163,50 @@ export const DEFAULT_WEB_SEARCH_SETTINGS: WebSearchSettings = {
   mode: "native",
   fallbackToNative: true,
   channels: [],
+  defaults: DEFAULT_WEB_SEARCH_DEFAULTS,
 };
+
+/**
+ * 归一化某能力的供应商级优先级列表（两层调度上层：供应商排序；下层：展开某供应商内多把 Key 的顺序）。
+ * 若缺失 providerRouting，自动从旧版 v4.4.0 的 per-channel routing / channels 顺序迁移，不丢任何配置。
+ */
+export function resolveNormalizedProviderRoute(
+  channels: readonly Pick<WebSearchChannel, "id" | "provider">[],
+  providerRouting: WebSearchProviderRouting | undefined,
+  key: WebSearchRoutingKey,
+  legacyRouting?: WebSearchRouting,
+): WebSearchProviderRouteEntry[] {
+  const supported = WEB_SEARCH_CAPABILITY_PROVIDERS[key];
+  const configuredProviders = new Set(
+    channels.map((ch) => ch.provider).filter((p) => supported.includes(p)),
+  );
+  const seen = new Set<WebSearchProvider>();
+  const result: WebSearchProviderRouteEntry[] = [];
+
+  const raw = providerRouting?.[key];
+  if (Array.isArray(raw)) {
+    for (const entry of raw) {
+      if (!entry || seen.has(entry.provider) || !configuredProviders.has(entry.provider)) continue;
+      seen.add(entry.provider);
+      result.push({ provider: entry.provider, enabled: entry.enabled !== false });
+    }
+  } else if (Array.isArray(legacyRouting?.[key])) {
+    const byId = new Map(channels.map((ch) => [ch.id, ch]));
+    for (const entry of legacyRouting[key]!) {
+      const ch = byId.get(entry.channelId);
+      if (!ch || seen.has(ch.provider) || !configuredProviders.has(ch.provider)) continue;
+      seen.add(ch.provider);
+      result.push({ provider: ch.provider, enabled: entry.enabled !== false });
+    }
+  }
+
+  for (const provider of supported) {
+    if (!configuredProviders.has(provider) || seen.has(provider)) continue;
+    seen.add(provider);
+    result.push({ provider, enabled: true });
+  }
+  return result;
+}
 
 /**
  * 归一化某个能力的有效路由序列（兼容 v4.3.0 旧配置缺失 routing 字段，也自动补齐新增渠道）。
@@ -214,6 +308,8 @@ export const webSearchPublicConfigSchema = z
     fallbackToNative: z.boolean(),
     channels: z.array(webSearchChannelStatusSchema),
     routing: webSearchRoutingSchema.optional(),
+    providerRouting: webSearchProviderRoutingSchema.optional(),
+    defaults: webSearchDefaultsSchema.optional(),
     crawlCache: webCrawlCacheStatsSchema.optional(),
   })
   .strict();
@@ -225,6 +321,8 @@ export const webSearchConfigPatchSchema = z
     fallbackToNative: z.boolean().optional(),
     channels: z.array(webSearchChannelSchema).max(WEB_SEARCH_MAX_CHANNELS).optional(),
     routing: webSearchRoutingSchema.optional(),
+    providerRouting: webSearchProviderRoutingSchema.optional(),
+    defaults: webSearchDefaultsSchema.optional(),
   })
   .strict();
 export type WebSearchConfigPatch = z.infer<typeof webSearchConfigPatchSchema>;
@@ -314,6 +412,8 @@ export const webSearchResultSchema = z
     channelId: z.string().optional(),
     channelLabel: z.string().optional(),
     matchMode: z.enum(["text", "text_to_image", "visual_exact"]).optional(),
+    searchDepthApplied: z.enum(["basic", "advanced"]).optional(),
+    snippetChars: z.number().int().positive().optional(),
     suggestedFallback: z.enum(["vision_then_text_search"]).optional(),
     results: z.array(webSearchResultItemSchema),
     images: z.array(webSearchImageResultItemSchema).optional(),

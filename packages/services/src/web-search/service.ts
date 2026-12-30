@@ -1,16 +1,16 @@
-import { randomUUID } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import {
+  DEFAULT_WEB_SEARCH_DEFAULTS,
   DEFAULT_WEB_SEARCH_SETTINGS,
+  WEB_SEARCH_MAX_RESULTS,
   WEB_SEARCH_ROUTING_KEYS,
   WEB_SEARCH_USAGE_CACHE_TTL_MS,
-  providerSupportsCrawlAction,
-  resolveNormalizedRouteEntries,
+  resolveNormalizedProviderRoute,
   webCrawlCancelParamsSchema,
-  webCrawlParamsSchema,
   webFetchFallbackParamsSchema,
   webSearchConfigPatchSchema,
+  webSearchDefaultsSchema,
   webSearchParamsSchema,
   webSearchSettingsSchema,
   webSearchTestParamsSchema,
@@ -25,10 +25,12 @@ import {
   type WebSearchChannelQuota,
   type WebSearchChannelStatus,
   type WebSearchConfigPatch,
+  type WebSearchDefaults,
   type WebSearchParams,
+  type WebSearchProvider,
+  type WebSearchProviderRouting,
   type WebSearchPublicConfig,
   type WebSearchResult,
-  type WebSearchRouting,
   type WebSearchRoutingKey,
   type WebSearchSettings,
   type WebSearchTestParams,
@@ -37,12 +39,11 @@ import {
 import type { ISettingService } from "../setting/setting.js";
 import { getDataBaseDir } from "../paths.js";
 import { createServiceLogger } from "../logger/serviceLogger.js";
+import { executeCrawlOperation } from "./crawlRunner.js";
 import type { IWebSearchService } from "./contract.js";
 import {
   clearAllCrawlArtifacts,
   getCrawlArtifactStats,
-  persistCrawlPages,
-  type RawCrawlPage,
 } from "./crawlArtifacts.js";
 import {
   fetchDeepSeekBalance,
@@ -53,13 +54,9 @@ import {
   runAnySearchExtract,
   runDeepSeekFetch,
   runDeepSeekSearch,
-  runFirecrawlCrawl,
-  runFirecrawlMap,
   runFirecrawlScrape,
   runFirecrawlSearch,
-  runTavilyCrawl,
   runTavilyExtract,
-  runTavilyMap,
   runTavilySearch,
   sanitizeSecret,
   type ProviderFailure,
@@ -139,13 +136,28 @@ export function createWebSearchService(
   async function readSettings(): Promise<WebSearchSettings> {
     const appSettings = await options.settingService.get();
     const parsed = webSearchSettingsSchema.safeParse(appSettings.webSearch ?? {});
-    return parsed.success ? parsed.data : { ...DEFAULT_WEB_SEARCH_SETTINGS, channels: [] };
+    return parsed.success
+      ? {
+          ...parsed.data,
+          defaults: resolveDefaults(parsed.data.defaults),
+        }
+      : { ...DEFAULT_WEB_SEARCH_SETTINGS, channels: [], defaults: { ...DEFAULT_WEB_SEARCH_DEFAULTS } };
   }
 
-  function buildNormalizedRouting(settings: WebSearchSettings): WebSearchRouting {
-    const routing: WebSearchRouting = {};
+  function resolveDefaults(raw?: Partial<WebSearchDefaults>): WebSearchDefaults {
+    const parsed = webSearchDefaultsSchema.safeParse({ ...DEFAULT_WEB_SEARCH_DEFAULTS, ...raw });
+    return parsed.success ? parsed.data : { ...DEFAULT_WEB_SEARCH_DEFAULTS };
+  }
+
+  function buildNormalizedProviderRouting(settings: WebSearchSettings): WebSearchProviderRouting {
+    const routing: WebSearchProviderRouting = {};
     for (const key of WEB_SEARCH_ROUTING_KEYS) {
-      routing[key] = resolveNormalizedRouteEntries(settings.channels, settings.routing, key);
+      routing[key] = resolveNormalizedProviderRoute(
+        settings.channels,
+        settings.providerRouting,
+        key,
+        settings.routing,
+      );
     }
     return routing;
   }
@@ -167,22 +179,41 @@ export function createWebSearchService(
     });
   }
 
+  /**
+   * 两层候选展开：按能力供应商优先级顺序 → 展开各供应商内部启用的健康 Key 顺序。
+   * 跳过已停用供应商、已关闭 Key 与冷却中 Key。
+   */
   function resolveCandidates(
     settings: WebSearchSettings,
     key: WebSearchRoutingKey,
-    predicate?: (ch: WebSearchChannel) => boolean,
+    options?: {
+      predicate?: (ch: WebSearchChannel) => boolean;
+      extraProviders?: readonly WebSearchProvider[];
+    },
   ): WebSearchChannel[] {
-    const byId = new Map(settings.channels.map((ch) => [ch.id, ch]));
-    const entries = resolveNormalizedRouteEntries(settings.channels, settings.routing, key);
+    const route = resolveNormalizedProviderRoute(
+      settings.channels,
+      settings.providerRouting,
+      key,
+      settings.routing,
+    );
+    const providerOrder: WebSearchProvider[] = route
+      .filter((entry) => entry.enabled)
+      .map((entry) => entry.provider);
+    if (options?.extraProviders) {
+      for (const extra of options.extraProviders) {
+        if (!providerOrder.includes(extra)) providerOrder.push(extra);
+      }
+    }
     const out: WebSearchChannel[] = [];
-    for (const entry of entries) {
-      if (!entry.enabled) continue;
-      const ch = byId.get(entry.channelId);
-      if (!ch || !ch.enabled) continue;
-      if (predicate && !predicate(ch)) continue;
-      const cs = getChannelState(ch.id);
-      if (cs.cooldown && cs.cooldown.until > now()) continue;
-      out.push(ch);
+    for (const provider of providerOrder) {
+      for (const ch of settings.channels) {
+        if (ch.provider !== provider || !ch.enabled) continue;
+        if (options?.predicate && !options.predicate(ch)) continue;
+        const cs = getChannelState(ch.id);
+        if (cs.cooldown && cs.cooldown.until > now()) continue;
+        out.push(ch);
+      }
     }
     return out;
   }
@@ -334,7 +365,8 @@ export function createWebSearchService(
         mode: settings.mode,
         fallbackToNative: settings.fallbackToNative,
         channels: buildChannelStatuses(settings),
-        routing: buildNormalizedRouting(settings),
+        providerRouting: buildNormalizedProviderRouting(settings),
+        defaults: resolveDefaults(settings.defaults),
         crawlCache,
       };
     },
@@ -348,9 +380,11 @@ export function createWebSearchService(
         mode: parsed.mode ?? current.mode,
         fallbackToNative: parsed.fallbackToNative ?? current.fallbackToNative,
         channels: nextChannels,
-        routing: parsed.routing ?? current.routing,
+        ...(current.routing ? { routing: current.routing } : {}),
+        providerRouting: parsed.providerRouting ?? current.providerRouting,
+        defaults: parsed.defaults ? resolveDefaults(parsed.defaults) : resolveDefaults(current.defaults),
       };
-      next.routing = buildNormalizedRouting(next);
+      next.providerRouting = buildNormalizedProviderRouting(next);
 
       if (parsed.channels) {
         const oldById = new Map(current.channels.map((ch) => [ch.id, ch]));
@@ -375,7 +409,8 @@ export function createWebSearchService(
         mode: next.mode,
         fallbackToNative: next.fallbackToNative,
         channels: buildChannelStatuses(next),
-        routing: next.routing,
+        providerRouting: next.providerRouting,
+        defaults: next.defaults,
         crawlCache,
       };
     },
@@ -399,14 +434,34 @@ export function createWebSearchService(
         return { handled: false, fallbackToNative: true, results: [] };
       }
 
+      const defaults = resolveDefaults(settings.defaults);
       const mode = parsed.data.mode ?? "text";
-      const routingKey: WebSearchRoutingKey =
-        mode === "text" ? "textSearch" : "imageSearch";
-      const candidates = resolveCandidates(
-        settings,
-        routingKey,
-        mode === "image_to_image" ? (ch) => ch.provider === "deepseek" : undefined,
-      );
+      const requestedDepth = parsed.data.searchDepth ?? defaults.searchDepth;
+      const effectiveParams: WebSearchParams = {
+        ...parsed.data,
+        maxResults: Math.min(WEB_SEARCH_MAX_RESULTS, Math.max(1, parsed.data.maxResults ?? defaults.maxResults)),
+        searchDepth: requestedDepth,
+      };
+
+      const routingKey: WebSearchRoutingKey = mode === "text" ? "textSearch" : "imageSearch";
+      let candidates: WebSearchChannel[];
+      if (mode === "image_to_image") {
+        candidates = resolveCandidates(settings, routingKey, {
+          predicate: (ch) => ch.provider === "deepseek",
+        });
+      } else if (mode === "text" && requestedDepth === "advanced") {
+        // advanced 能力优先路由：先跳过不支持深度档位的 AnySearch，优先试 Tavily / DeepSeek / Firecrawl；
+        // 若三家均未配置或全冷却，再允许兜底健康 AnySearch 并标注 searchDepthApplied: "basic"。
+        const deepCandidates = resolveCandidates(settings, routingKey, {
+          predicate: (ch) => ch.provider !== "anysearch",
+        });
+        const anysearchFallback = resolveCandidates(settings, routingKey, {
+          predicate: (ch) => ch.provider === "anysearch",
+        });
+        candidates = [...deepCandidates, ...anysearchFallback];
+      } else {
+        candidates = resolveCandidates(settings, routingKey);
+      }
 
       if (candidates.length === 0) {
         if (mode === "image_to_image") {
@@ -439,16 +494,22 @@ export function createWebSearchService(
             errorCode: "web_search_aborted",
           };
         }
-        const outcome = await executeChannelSearch(channel, parsed.data, callOptions?.signal);
+        const outcome = await executeChannelSearch(channel, effectiveParams, callOptions?.signal);
         if (outcome.ok) {
           recordSuccess(channel, outcome.creditsUsed);
           await persistState();
+          const appliedDepth: "basic" | "advanced" =
+            mode === "text" && requestedDepth === "advanced" && channel.provider !== "anysearch"
+              ? "advanced"
+              : "basic";
           return {
             handled: true,
             provider: channel.provider,
             channelId: channel.id,
             channelLabel: channel.label,
             matchMode: outcome.matchMode,
+            searchDepthApplied: appliedDepth,
+            snippetChars: defaults.snippetChars,
             results: outcome.results,
             ...(outcome.images ? { images: outcome.images } : {}),
             ...(outcome.summary ? { summary: outcome.summary } : {}),
@@ -543,218 +604,22 @@ export function createWebSearchService(
       callOptions?: { signal?: AbortSignal },
     ): Promise<WebCrawlResult> {
       await ensureStateLoaded();
-      const parsed = webCrawlParamsSchema.safeParse(rawParams);
-      if (!parsed.success) {
-        return {
-          handled: true,
-          action: rawParams.action,
-          error: "Invalid WebCrawl request",
-          errorCode: "web_crawl_invalid_request",
-        };
-      }
-      const settings = await readSettings();
-      if (settings.mode !== "external") {
-        return {
-          handled: true,
-          action: parsed.data.action,
-          error: "WebCrawl requires External search mode (Settings → Agent Capabilities → Web Search) with a Firecrawl or Tavily channel.",
-          errorCode: "web_crawl_external_disabled",
-        };
-      }
-
-      const candidates = resolveCandidates(settings, "webCrawl", (ch) =>
-        providerSupportsCrawlAction(ch.provider, parsed.data.action),
+      return executeCrawlOperation(
+        {
+          fetchImpl,
+          now,
+          resolveBase,
+          activeCrawls,
+          readSettings,
+          resolveCandidates,
+          executeSingleFetch,
+          recordSuccess,
+          recordFailure,
+          persistState,
+        },
+        rawParams,
+        callOptions,
       );
-      if (candidates.length === 0) {
-        return {
-          handled: true,
-          action: parsed.data.action,
-          error:
-            parsed.data.action === "batch_extract"
-              ? "No available extraction channels configured for WebCrawl."
-              : "WebCrawl map/crawl requires an enabled Firecrawl or Tavily channel in Settings → Web Search.",
-          errorCode: "web_crawl_no_channel",
-        };
-      }
-
-      const requestId = parsed.data.requestId ?? randomUUID();
-      const controller = new AbortController();
-      activeCrawls.set(requestId, controller);
-      const signal = callOptions?.signal
-        ? AbortSignal.any([callOptions.signal, controller.signal])
-        : controller.signal;
-
-      const errors: string[] = [];
-      try {
-        for (const channel of candidates) {
-          if (signal.aborted) {
-            return {
-              handled: true,
-              action: parsed.data.action,
-              cancelled: true,
-              error: "WebCrawl cancelled",
-              errorCode: "web_search_aborted",
-            };
-          }
-
-          if (parsed.data.action === "map") {
-            const outcome =
-              channel.provider === "firecrawl"
-                ? await runFirecrawlMap(channel, parsed.data, fetchImpl, signal)
-                : await runTavilyMap(channel, parsed.data, fetchImpl, signal);
-            if (outcome.ok) {
-              recordSuccess(channel, outcome.creditsUsed);
-              await persistState();
-              return {
-                handled: true,
-                action: "map",
-                provider: channel.provider,
-                channelId: channel.id,
-                channelLabel: channel.label,
-                links: outcome.links,
-                ...(outcome.creditsUsed !== undefined ? { creditsUsed: outcome.creditsUsed } : {}),
-              };
-            }
-            const safeError = recordFailure(channel, outcome);
-            await persistState();
-            if (outcome.abortOrTimeout) {
-              return {
-                handled: true,
-                action: "map",
-                cancelled: signal.aborted,
-                error: safeError,
-                errorCode: outcome.errorCode,
-              };
-            }
-            errors.push(`${channel.label}: ${safeError}`);
-            continue;
-          }
-
-          if (parsed.data.action === "batch_extract") {
-            const urls = parsed.data.urls ?? [];
-            let pages: RawCrawlPage[] = [];
-            let failedCount = 0;
-            let creditsUsed = 0;
-            let batchError: ProviderFailure | undefined;
-
-            if (channel.provider === "tavily") {
-              const ext = await runTavilyExtract(channel, urls, fetchImpl, signal);
-              if (!ext.ok) batchError = ext;
-              else {
-                pages = ext.pages;
-                failedCount = ext.failedCount ?? 0;
-                creditsUsed = ext.creditsUsed ?? 0;
-              }
-            } else {
-              const settled = await Promise.all(
-                urls.map((u) => executeSingleFetch(channel, u, parsed.data.onlyMainContent, signal)),
-              );
-              for (const item of settled) {
-                if (item.ok) {
-                  pages.push({
-                    url: item.finalUrl,
-                    ...(item.title ? { title: item.title } : {}),
-                    markdown: item.markdown,
-                  });
-                  creditsUsed += item.creditsUsed ?? 0;
-                } else {
-                  failedCount += 1;
-                  batchError = item;
-                }
-              }
-            }
-
-            if (pages.length > 0) {
-              recordSuccess(channel, creditsUsed || undefined);
-              await persistState();
-              const persisted = await persistCrawlPages({
-                dataBaseDir: resolveBase(),
-                sessionId: parsed.data.sessionId,
-                jobId: requestId,
-                pages,
-                nowMs: now(),
-              });
-              return {
-                handled: true,
-                action: "batch_extract",
-                provider: channel.provider,
-                channelId: channel.id,
-                channelLabel: channel.label,
-                artifactDir: persisted.artifactDir,
-                pages: persisted.pages,
-                ...(failedCount > 0 ? { failedCount } : {}),
-                ...(creditsUsed > 0 ? { creditsUsed } : {}),
-              };
-            }
-            if (batchError) {
-              const safeError = recordFailure(channel, batchError);
-              await persistState();
-              if (batchError.abortOrTimeout) {
-                return {
-                  handled: true,
-                  action: "batch_extract",
-                  cancelled: signal.aborted,
-                  error: safeError,
-                  errorCode: batchError.errorCode,
-                };
-              }
-              errors.push(`${channel.label}: ${safeError}`);
-            }
-            continue;
-          }
-
-          // action === "crawl"
-          const outcome =
-            channel.provider === "firecrawl"
-              ? await runFirecrawlCrawl(channel, parsed.data, fetchImpl, signal)
-              : await runTavilyCrawl(channel, parsed.data, fetchImpl, signal);
-          if (outcome.ok) {
-            recordSuccess(channel, outcome.creditsUsed);
-            await persistState();
-            const persisted = await persistCrawlPages({
-              dataBaseDir: resolveBase(),
-              sessionId: parsed.data.sessionId,
-              jobId: requestId,
-              pages: outcome.pages,
-              nowMs: now(),
-            });
-            return {
-              handled: true,
-              action: "crawl",
-              provider: channel.provider,
-              channelId: channel.id,
-              channelLabel: channel.label,
-              artifactDir: persisted.artifactDir,
-              pages: persisted.pages,
-              ...(outcome.failedCount ? { failedCount: outcome.failedCount } : {}),
-              ...(outcome.partial ? { partial: true } : {}),
-              ...(outcome.cancelled ? { cancelled: true } : {}),
-              ...(outcome.creditsUsed !== undefined ? { creditsUsed: outcome.creditsUsed } : {}),
-            };
-          }
-          const safeError = recordFailure(channel, outcome);
-          await persistState();
-          if (outcome.abortOrTimeout) {
-            return {
-              handled: true,
-              action: "crawl",
-              cancelled: signal.aborted,
-              error: safeError,
-              errorCode: outcome.errorCode,
-            };
-          }
-          errors.push(`${channel.label}: ${safeError}`);
-        }
-      } finally {
-        activeCrawls.delete(requestId);
-      }
-
-      return {
-        handled: true,
-        action: parsed.data.action,
-        error: errors.join(" | ") || "WebCrawl failed on all channels",
-        errorCode: "web_crawl_all_failed",
-      };
     },
 
     async cancelCrawl(rawInput: WebCrawlCancelParams): Promise<{ cancelled: boolean }> {

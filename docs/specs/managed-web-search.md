@@ -11,25 +11,31 @@ Status: in-progress
 - **零新常驻进程 / 零后台轮询**：全部走 Host 侧 Node `fetch`（复用 Zeno 代理优先级 `Zeno > env > OS`），不开 `setInterval` 轮询额度。
 - **密钥安全**：API Key 复用 `ApiKeyInput`，仅保存于 Host 设置并在桌面本机内存编辑；绝不写 `localStorage`、绝不落日志、绝不把本地图片 base64 写入历史或日志。
 
-## 2. 共享密钥池 + 四组独立优先级路由
+## 2. 供应商折叠密钥池 + 两层优先级路由（v4.4.1）
 
-### 2.1 供应商（共享 Key 池，Key 只填一次）
+### 2.1 供应商（共享 Key 池，每家一张折叠卡）
 
-| 供应商 | 基础地址（官方固定） | 搜索能力 | 抓取/爬虫能力 | 额度查询（10 分钟缓存） |
-| --- | --- | --- | --- | --- |
-| **Tavily** | `https://api.tavily.com` | 文本 + 文搜图（`include_images: true`, `include_image_descriptions: true`, `include_usage: true`） | `/extract`、`/map`、`/crawl` | `GET /usage` + 响应 `usage.credits` 本地扣减 |
-| **DeepSeek** | `https://api.deepseek.com` | 文本 + 文搜图（`text_to_image`）+ **精确图搜图**（`image_to_image` + `region` 框选） | `/v1/tools/fetch` | `GET /user/balance`（CNY/USD） |
-| **Firecrawl** | `https://api.firecrawl.dev` | 文本 + 文搜图（`sources: ["images"]`） | `/v2/scrape`（JS 渲染/去噪）、`/v2/map`、`/v2/crawl`（异步轮询 + 中止取消） | `GET /v2/team/credit-usage` |
-| **AnySearch** | `https://api.anysearch.com` | 文本（Key 选填，留空走匿名 IP 额度） | `/v1/extract`（静态 HTML / 文本 PDF） | 无公开 API（本机计数 + 控制台链接） |
+| 供应商 | 基础地址（官方固定） | 搜索能力 | `advanced` 深度行为 | 条数上限 | 额度查询（10 分钟缓存） |
+| --- | --- | --- | --- | --- | --- |
+| **Tavily** | `https://api.tavily.com` | 文本 + 文搜图（`include_images` + `include_usage`） | `search_depth: "advanced"`（2 credits） | `1–20` | `GET /usage` + 本地扣减 |
+| **DeepSeek** | `https://api.deepseek.com` | 文本 + 文搜图 + **精确图搜图**（`region`） | `need_content: true`（`basic` 为 `false`） | `1–50` | `GET /user/balance`（CNY/USD） |
+| **Firecrawl** | `https://api.firecrawl.dev` | 文本 + 文搜图（`sources: ["images"]`） | 叠加 `scrapeOptions`（`markdown` + `onlyMainContent: true`） | `1–100`（每 10 条 2 credits） | `GET /v2/team/credit-usage` |
+| **AnySearch** | `https://api.anysearch.com` | 文本（Key 选填，匿名 IP 免费额度） | 不支持（`advanced` 时跳过，仅在三家全不可用时兜底） | **`1–10`**（适配器硬夹紧） | 本机计数 + 控制台链接 |
 
-### 2.2 四组独立优先级（引用共享 Key 池）
-用户在下半区可分别为四类能力单独排序（`↑`/`↓`）与启停单渠道：
-1. **`textSearch`**（`WebSearch: text`）：Tavily / DeepSeek / Firecrawl / AnySearch
-2. **`imageSearch`**（`text_to_image` / `image_to_image`）：Tavily / DeepSeek / Firecrawl（排除 AnySearch；DeepSeek 独占精确 `image_to_image`）
-3. **`webFetch`**（`WebFetch` 云端兜底）：Firecrawl / Tavily / DeepSeek / AnySearch
-4. **`webCrawl`**（`WebCrawl` 多页爬虫）：`map` / `crawl` 仅 Firecrawl / Tavily；`batch_extract` 复用该顺序并可兜底 DeepSeek / AnySearch
+### 2.2 两层优先级（供应商排序 + 供应商内多 Key 排序）
+1. **供应商内 Key 排序**：展开某供应商折叠卡后，列表从上到下即为该供应商内 Key 的尝试顺序；支持 `↑`/`↓` 排序、单 Key 余额、冷却状态/「恢复」、测试、编辑、启用开关与删除；折叠头行汇总总余额与可用 Key 数。
+2. **四组能力优先级（按供应商排序，每组最多 2–4 行）**：
+   - **`textSearch`**（最多 4 行）：AnySearch / Tavily / DeepSeek / Firecrawl
+   - **`imageSearch`**（最多 3 行）：Tavily / DeepSeek / Firecrawl
+   - **`webFetch`**（最多 4 行）：Firecrawl / Tavily / DeepSeek / AnySearch
+   - **`webCrawl`**（最多 2 行，`map`/`crawl` 仅 Firecrawl / Tavily；`batch_extract` 仍可兜底 DeepSeek / AnySearch）
+3. **`search_depth: "advanced"` 能力优先路由**：优先跳过 AnySearch，依次尝试 Tavily / DeepSeek / Firecrawl（按 `textSearch` 供应商顺序）；仅当三家全未配置或全冷却时，允许回退健康 AnySearch 并标注 `searchDepthApplied: "basic"`。
+4. **旧版兼容**：`v4.4.0` 的平铺 `channels` 与 `routing` 自动迁移为供应商内顺序 + `providerRouting`，不丢任何 Key 与开关。
 
-旧版 `v4.3.0` 配置缺失 `routing` 字段时，按原 `channels` 顺序自动推导默认四组路由（零破坏迁移）。
+### 2.3 默认参数设置（User-configurable）
+- `maxResults`：`1–10`（默认 `8`，适配 AnySearch 上限与 Firecrawl 2-credit 档位）。
+- `searchDepth`：`"basic" | "advanced"`（默认 `"basic"`）。
+- `snippetChars`：`600 | 1200 | 2400`（默认 **`1,200`** 字符，兼顾中文细节与防噪音）。
 
 ### 2.3 图搜图两档分工（绝不静默偷换）
 1. **精确像素级图搜图**（存在可用 DeepSeek 渠道时）：调用 `POST /v1/tools/search`（`type: "image_to_image"`，`image: { url }` 或无 data-URI 前缀 `{ base64 }`，可选 `region` 0–1 裁剪框与辅助 `query`），返回 `matchMode: "visual_exact"`。
@@ -48,7 +54,7 @@ Status: in-progress
 - UI 渲染使用 `referrerPolicy="no-referrer"`、`loading="lazy"`、`decoding="async"`，加载顺序 `previewUrl` → `imageUrl` → 标题与源站链接兜底卡，不展示碎图图标。
 
 ## 4. 预算、记忆与提示词兼容
-- `WebSearch` 输出预算：`maxInlineBytes = 24_000`、`maxModelBytes / maxOutputBytes = 32_000`、单条摘要 `2,400` 字符、可选 `search_depth`（默认 `basic`，按需 `advanced`）；`include_raw_content` 保持 `false`（整页正文交由 `WebFetch` / `WebCrawl` 落盘）。
+- `WebSearch` 输出预算：`maxInlineBytes = 24_000`、`maxModelBytes / maxOutputBytes = 32_000`、单条摘要默认 `1,200` 字符（设置页可选 `600 / 1200 / 2400`）、默认条数 `8`（`1–10`）、默认 `search_depth: "basic"`（`advanced` 跳过 AnySearch 并开启 Tavily/DeepSeek/Firecrawl 深度正文）；`include_raw_content` 保持 `false`（整页正文交由 `WebFetch` / `WebCrawl` 落盘）。
 - `CLAUDE_MEM_MEMORY_PROMPT`（原生 ZCode 与 Antigravity 共用）保持逐字节静态，同时兼容仅启动时间线注入与 `semanticInjectEnabled` 每轮 `<system-reminder>` 注入；不随开关切换文本，保住 Prompt Cache。
 - 工具描述与 `system-prompt-append.ts` 保持静态短句风格（不拼入 Key / 优先级 / 冷却状态）。
 

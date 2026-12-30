@@ -35,7 +35,7 @@ Status: in-progress
 
 ## 4. 验收标准
 
-1. `WebFetch` 与 `WebCrawl` 均设为 `needsApproval: false`、`riskLevel: "low"`；公网出站防护与显式 deny 规则保留。
+1. `WebFetch` 与 `WebCrawl` 均设为 `readOnly: true`、`needsApproval: false`、`riskLevel: "low"`（解决 `permission/service.ts` 因 `readOnly: false && sideEffectScope !== "none"` 误弹审批确认框）；公网出站防护与显式 deny 规则保留，严格只读 `/side` 白名单仍排除 `WebCrawl`。
 2. SPA 空壳 / 403 / 本地直抓失败时 `WebFetch` 按 `webFetch` 优先级回退云端。
 3. `WebCrawl` 参数超限被硬夹紧；全文写盘至 `cli/artifacts/<sessionId>/web-crawl/<jobId>/`，返回模型摘要 ≤ 24 KB。
 4. Firecrawl `crawl` 支持内部轮询及超时/取消主动 `DELETE`；7 天懒清理与「立即清理」按钮均生效。

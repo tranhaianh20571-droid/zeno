@@ -79,7 +79,9 @@ export const webCrawlToolEntry: ToolEntry = {
     name: WEBCRAWL_TOOL_NAME,
     searchHint: "map a site or crawl/batch-extract multiple URLs",
     description: WEBCRAWL_DESCRIPTION,
-    readOnly: false,
+    // 修复 v4.4.0 误弹审批：permission/service.ts 仅对 readOnly:true && !destructive && !needsApproval 自动放行；
+    // WebCrawl 不改动用户工作区（仅写应用数据目录 cli/artifacts 缓存），严格只读 /side 白名单仍排除 WebCrawl。
+    readOnly: true,
     destructive: false,
     concurrentSafe: true,
     timeoutMs: 120_000,

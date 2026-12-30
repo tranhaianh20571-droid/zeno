@@ -427,7 +427,8 @@ export async function runAnySearch(
       headers,
       body: JSON.stringify({
         query,
-        max_results: Math.min(20, Math.max(1, params.maxResults ?? 8)),
+        // AnySearch 官方上限 1–10，适配器层硬夹紧防止 400。
+        max_results: Math.min(10, Math.max(1, params.maxResults ?? 8)),
       }),
       signal: combined,
     });

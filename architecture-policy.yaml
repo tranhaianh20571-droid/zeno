@@ -3206,6 +3206,7 @@ exceptions:
       - packages/services/src/model-provider/modelCapabilityProbeService.ts
       - packages/services/src/web-search/contract.ts
       - packages/services/src/web-search/crawlArtifacts.ts
+      - packages/services/src/web-search/crawlRunner.ts
       - packages/services/src/web-search/deepseekFirecrawlProviders.ts
       - packages/services/src/web-search/providerShared.ts
       - packages/services/src/web-search/providers.ts
@@ -3214,6 +3215,7 @@ exceptions:
       - packages/shared/src/webSearch.ts
       - packages/ui/src/settings/model-provider-section/ModelCapabilityProbeBar.tsx
       - packages/ui/src/settings/model-provider-section/ModelEditorAdvanced.tsx
+      - packages/ui/src/settings/web-search/ProviderKeyGroupCard.tsx
       - packages/ui/src/settings/web-search/WebSearchSettingsSection.tsx
       - packages/ui/src/ToolCallBlocks/renderers/WebSearchImagesStrip.tsx
       - packages/ui/src/chat-input-toolbar/sessionOutputSpeed.ts
