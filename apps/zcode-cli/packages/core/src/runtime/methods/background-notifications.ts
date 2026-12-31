@@ -46,7 +46,7 @@ export function enqueueBackgroundTaskNotification(
   const task = notification.taskId ? this.runtimeTaskRegistry.get(notification.taskId) : undefined;
   const branchGeneration = task?.branchGeneration ?? this.branchGeneration;
   if (branchGeneration !== this.branchGeneration) {
-    this.logger?.debug("Dropped stale-branch background task notification", {
+    this.logger?.warn("Dropped stale-branch background task notification", {
       ...traceContextToLogContext(notification.traceContext),
       branchGeneration,
       currentBranchGeneration: this.branchGeneration,

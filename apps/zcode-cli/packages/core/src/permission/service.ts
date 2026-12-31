@@ -37,6 +37,7 @@ import {
 } from "./decision-helpers.js";
 import {
   classifyIntentAllowedWrite,
+  extractFileMutationTargets,
   isIntentFileMutationToolName,
   isIntentGovernanceContext,
   resolveReadOnlyVerifyDenial,
@@ -47,7 +48,13 @@ import {
   matchesPermissionRuleToolName,
   permissionRuleSubjects,
 } from "./rule-matching.js";
-import { classifyIntentDocMutation } from "./doc-edit-policy.js";
+import {
+  classifyIntentDocMutation,
+  collectFileMutationDenySubjects,
+  matchesFileMutationDenyContent,
+  INTENT_FILE_EDIT_APPROVAL_REQUIRED_MESSAGE,
+  INTENT_DIRECT_FILE_MUTATION_DENIED_MESSAGE,
+} from "./doc-edit-policy.js";
 import { isPreapprovedWorkflowDraftWrite } from "./workflow-draft-path.js";
 import { applyPermissionUpdates } from "../tool/executor/permission-rules.js";
 import { isWebFetchPreapprovedUrl } from "../tool/webfetch-preapproved.js";
@@ -100,6 +107,13 @@ const WORKFLOW_DRAFT_PREAPPROVED_RULE_ID = "tool.workflowDraft.preapproved";
  */
 function toolDeniedMessage(toolName: string): string {
   return `Permission to use ${toolName} has been denied.`;
+}
+
+function projectDeniedMessage(toolName: string): string {
+  const reason = `Tool ${toolName} is denied by project permission rules`;
+  return isIntentFileMutationToolName(toolName) || toolName === REQUEST_DOC_EDIT_TOOL_NAME
+    ? `${reason}. Change or remove the deny rule before editing this file.`
+    : reason;
 }
 
 export interface PermissionContext {
@@ -284,10 +298,19 @@ export class PermissionService {
         context,
         capability,
         "rule.project.deny",
-        `Tool ${context.toolName} is denied by project permission rules`,
+        projectDeniedMessage(context.toolName),
       );
     }
     if (this.matchesProjectRules(projectRules, "ask", context, capability, rulePolicy)) {
+      // 项目 ask 不能把主会话未获批直写降级为单文件弹窗；已获总卡授权的项目 ask 仍生效。
+      if (
+        intentMode &&
+        context.runtimeScope !== "subagent" &&
+        isIntentFileMutationToolName(context.toolName)
+      ) {
+        const decision = this.checkIntentMode(context, capability, projectRules, rulePolicy);
+        if (decision.decision === "deny") return decision;
+      }
       return {
         ...this.ask(
           context,
@@ -496,10 +519,30 @@ export class PermissionService {
   ): boolean {
     const rules = ruleset?.[behavior];
     if (!Array.isArray(rules)) return false;
-    const toolRules = rules.filter((rule) =>
-      this.matchesRuleScope(rule, context.toolName, capability),
+    const useFileDenySubjects =
+      behavior === "deny" && isIntentFileMutationToolName(context.toolName);
+    const toolRules = rules.filter(
+      (rule) =>
+        (useFileDenySubjects && rule.toolName === "*") ||
+        this.matchesRuleScope(rule, context.toolName, capability),
     );
     if (toolRules.length === 0) return false;
+    if (useFileDenySubjects) {
+      if (toolRules.some((rule) => !rule.ruleContent)) return true;
+      const workingDirectory = context.workingDirectory ?? "";
+      const workspaceRoot = context.workspaceRoot ?? workingDirectory;
+      // 自定义 rulePolicy 仍可额外拒绝，但不能跳过文件声明及真实落点的项目 deny。
+      const targets = extractFileMutationTargets(context.toolName, context.input) ?? [];
+      const subjects = targets.flatMap((path) =>
+        collectFileMutationDenySubjects(path, workingDirectory, workspaceRoot),
+      );
+      if (
+        toolRules.some((rule) =>
+          subjects.some((subject) => matchesFileMutationDenyContent(subject, rule.ruleContent!)),
+        )
+      )
+        return true;
+    }
     if (rulePolicy) return rulePolicy.evaluateRules(behavior, toolRules);
     return toolRules.some((rule) => this.matchesRule(rule, context, capability));
   }
@@ -577,7 +620,7 @@ export class PermissionService {
         context,
         capability,
         "rule.project.deny",
-        `Tool ${context.toolName} is denied by project permission rules`,
+        projectDeniedMessage(context.toolName),
       );
     }
     // 会话免确认：阻断分支之后、ask 之前。命中即放行，不发 permission 事件、不弹窗；
@@ -740,7 +783,7 @@ export class PermissionService {
       );
     }
 
-    // RequestDocEdit：Intent 主会话的纯文档修改总卡入口，自身无副作用（预检 + 弹唯一总卡由 handler 完成）。
+    // RequestDocEdit：Intent 主会话的文件修改总卡入口，自身无副作用（预检 + 弹唯一总卡由 handler 完成）。
     if (context.toolName === REQUEST_DOC_EDIT_TOOL_NAME) {
       if (context.runtimeScope === "subagent") {
         return withIntentDirectExecutionDenied(
@@ -862,7 +905,7 @@ export class PermissionService {
       return this.checkBuildMode(context, capability);
     }
 
-    // 写/改/删文件类工具：先按纯文档精确白名单分流（项目 deny/ask 已在 checkPermission 顶部先行判定）。
+    // 项目 deny 已优先判定；本轮授权按真实落点匹配，旧文档扩展名仅用于拒绝码分流。
     if (isIntentFileMutationToolName(context.toolName)) {
       const docMutation = classifyIntentDocMutation({
         toolName: context.toolName,
@@ -877,7 +920,7 @@ export class PermissionService {
           context,
           capability,
           "mode.intent.docEditApproved",
-          "Intent mode allows this document edit because the batch was approved for the current turn",
+          "Intent mode allows this file edit because the batch was approved for the current turn",
         );
       }
       if (docMutation === "approval_required") {
@@ -886,7 +929,7 @@ export class PermissionService {
             context,
             capability,
             "mode.intent.docEditApprovalRequired",
-            "Intent mode requires batch approval before editing workspace documents. Call RequestDocEdit (native) or zcode_request_doc_edit (Antigravity) with the overall reason and file list first, then edit only the approved files.",
+            INTENT_FILE_EDIT_APPROVAL_REQUIRED_MESSAGE,
           ),
         );
       }
@@ -895,7 +938,7 @@ export class PermissionService {
           context,
           capability,
           "mode.intent.directProjectMutationDenied",
-          "Intent mode does not allow modifying or deleting project files directly. Write prototypes inside the session Gen UI directory, or delegate project changes to an execution Worker through the Agent tool so the user can confirm.",
+          INTENT_DIRECT_FILE_MUTATION_DENIED_MESSAGE,
         ),
       );
     }
@@ -1006,7 +1049,7 @@ export class PermissionService {
         context,
         capability,
         "rule.project.deny",
-        `Tool ${context.toolName} is denied by project permission rules`,
+        projectDeniedMessage(context.toolName),
       );
     }
     if (this.matchesProjectRules(projectRules, "ask", context, capability)) {

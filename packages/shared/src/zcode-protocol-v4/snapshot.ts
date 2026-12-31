@@ -356,16 +356,16 @@ export type PermissionIntentCommandRunContext = z.infer<
   typeof permissionIntentCommandRunContextSchema
 >;
 
-// Intent 纯文档修改总卡（docs/specs/intent-doc-edit-gate-and-remove-experiments.md §4.2）：
+// Intent 文件编辑授权总卡（docs/specs/intent-doc-edit-gate-and-remove-experiments.md §4.2）：
 // 后端查磁盘算出的客观动作（绝不轻信模型口述）。
 export const DOC_EDIT_ACTUAL_ACTIONS = ["create", "modify", "delete"] as const;
 export const docEditActualActionSchema = z.enum(DOC_EDIT_ACTUAL_ACTIONS);
 export type DocEditActualAction = z.infer<typeof docEditActualActionSchema>;
 
 export const permissionDocEditItemSchema = z.object({
-  /** 规范化绝对路径（供点击预览与勾选回传精确匹配）。 */
+  /** 规范化绝对声明路径（供勾选精确回传，缺少真实落点时用于预览）。 */
   path: z.string(),
-  /** 相对 workspaceRoot 的展示路径（正斜杠）。 */
+  /** 正斜杠展示路径（工作区内为相对路径，工作区外为绝对路径）。 */
   displayPath: z.string(),
   /** 后端查磁盘算出的客观动作，不轻信模型口述。 */
   action: docEditActualActionSchema,
@@ -373,6 +373,16 @@ export const permissionDocEditItemSchema = z.object({
   summary: z.string(),
   /** 可选长改动提纲（UI 默认折叠）。 */
   details: z.string().optional(),
+  /** additive：真实落点位于 workspaceRoot 之外（含符号链接指向工作区外）。 */
+  outsideWorkspace: z.boolean().optional(),
+  /** additive：路径本身或祖先目录包含符号链接 / Windows 联接点。 */
+  isSymbolicLink: z.boolean().optional(),
+  /** additive：规范化正斜杠真实落点绝对路径。 */
+  realTargetPath: z.string().optional(),
+  /** additive：删除目标自身为叶子符号链接，仅解除链接，不删除目标文件。 */
+  symlinkUnlinkOnly: z.boolean().optional(),
+  /** additive：目标或其真实落点命中权限/Hook/MCP/Git 核心规则配置。 */
+  isSecurityConfig: z.boolean().optional(),
 });
 export type PermissionDocEditItem = z.infer<typeof permissionDocEditItemSchema>;
 

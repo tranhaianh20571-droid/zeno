@@ -48,9 +48,22 @@ describe("子智能体右侧 tabs manual review", () => {
     await clickRunningSubagentTrigger();
     expect(await countVisibleSubagentTabs()).toBe(1);
 
+    const footer = await $('[data-testid="v4-subagent-side-pane-footer"]');
+    await footer.waitForDisplayed({ timeout: 30_000 });
+    await (await footer.$("textarea")).waitForDisplayed({ timeout: 30_000 });
+    await (await footer.$('[data-action="stop-worker"]')).waitForDisplayed();
+    await (await footer.$('[data-testid="chat-context-usage-trigger"]')).waitForDisplayed();
+
     // 先观察运行中 tab 的去重，再释放上游流，避免依赖固定 sleep 的抢时序。
     await releaseControlledReplay("side-tab-child-background");
     await waitForV4AssistantMessageContaining(BACKGROUND_PARENT_DONE);
+    await browser.waitUntil(
+      async () => (await footer.getAttribute("data-worker-status")) === "ended",
+    );
+    expect(await (await footer.$("textarea")).isExisting()).toBe(false);
+    expect(await (await footer.$('[data-testid="chat-context-usage-trigger"]')).isDisplayed()).toBe(
+      true,
+    );
   });
 
   it("SAT01-SAT03: 6 个 running child 使用右侧 tabs 且打开后持续更新", async function () {

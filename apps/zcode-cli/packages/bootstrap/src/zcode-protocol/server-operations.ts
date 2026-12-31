@@ -2125,6 +2125,7 @@ export async function getUsageStats(context: ZCodeProtocolAgentServerContext, ra
     since,
     until,
     ...(params.cacheBucketMs !== undefined ? { cacheBucketMs: params.cacheBucketMs } : {}),
+    ...(params.speedBucketMs !== undefined ? { speedBucketMs: params.speedBucketMs } : {}),
     resolveProviderName: (providerId: string) =>
       context.deps.providerRegistry?.getProvider(providerId)?.providerName?.trim() || undefined,
   };
@@ -2168,6 +2169,7 @@ export async function getUsageStats(context: ZCodeProtocolAgentServerContext, ra
     until,
     tzOffsetMs,
     ...(params.cacheBucketMs !== undefined ? { cacheBucketMs: params.cacheBucketMs } : {}),
+    ...(params.speedBucketMs !== undefined ? { speedBucketMs: params.speedBucketMs } : {}),
   });
   return buildAppUsageSnapshot(result, buildOptions);
 }

@@ -558,6 +558,11 @@ export function ScreenInkOverlayWindowApp(props: {
     void bridge?.requestClose({ sessionId: sessionIdRef.current, reason: "user_close" });
   }, [bridge]);
 
+  const showSentNotice = useCallback(() => {
+    if (ctx.settings.cuaInkAutoClearAfterSend !== false) setVoiceCaption(null);
+    showStatusNotice(intl.formatMessage({ id: "screenInk.status.sent" }));
+  }, [ctx.settings.cuaInkAutoClearAfterSend, intl, showStatusNotice]);
+
   const submitInkPayload = useCallback(
     async (
       payload: ScreenInkSendPayload,
@@ -625,12 +630,7 @@ export function ScreenInkOverlayWindowApp(props: {
           );
           return false;
         }
-        if (deliveryAction === "send") {
-          if (ctx.settings.cuaInkAutoClearAfterSend !== false) {
-            setVoiceCaption(null);
-          }
-          showStatusNotice(locale.toLowerCase().startsWith("zh") ? "已发送" : "Sent");
-        }
+        if (deliveryAction === "send") showSentNotice();
         return true;
       } catch (error) {
         logger.warn("[screen-ink] send failed", error);
@@ -655,10 +655,8 @@ export function ScreenInkOverlayWindowApp(props: {
       ctx.screenDip.width,
       ctx.screenPhysical,
       ctx.sessionId,
-      ctx.settings.cuaInkAutoClearAfterSend,
       intl,
-      locale,
-      showStatusNotice,
+      showSentNotice,
     ],
   );
 
@@ -666,6 +664,42 @@ export function ScreenInkOverlayWindowApp(props: {
     (payload: ScreenInkSendPayload) => submitInkPayload(payload, "send"),
     [submitInkPayload],
   );
+
+  const handleStage = useCallback(
+    async (payload: ScreenInkSendPayload, options: { commandId: string }) => {
+      const staged = await submitInkPayload(payload, "stage", options.commandId);
+      if (staged) showStatusNotice(intl.formatMessage({ id: "screenInk.status.staged" }));
+      return staged;
+    },
+    [intl, showStatusNotice, submitInkPayload],
+  );
+
+  const handleRequestSendStaged = useCallback(async (): Promise<boolean> => {
+    if (!bridge?.sendStagedRequest || sendingRef.current) return false;
+    sendingRef.current = true;
+    setSending(true);
+    setErrorMessage(null);
+    try {
+      const result = await bridge.sendStagedRequest({
+        targetSession: selectedTargetRef.current ?? undefined,
+      });
+      if (!result.ok) throw new Error(result.error ?? result.status);
+      showSentNotice();
+      return true;
+    } catch (error) {
+      logger.warn("[screen-ink] staged send failed", error);
+      setErrorMessage(
+        intl.formatMessage(
+          { id: "screenInk.error.sendFailed" },
+          { error: error instanceof Error ? error.message : String(error) },
+        ),
+      );
+      return false;
+    } finally {
+      sendingRef.current = false;
+      setSending(false);
+    }
+  }, [bridge, intl, showSentNotice]);
 
   const screenDipSize = useMemo(
     () => ({ width: ctx.screenDip.width, height: ctx.screenDip.height }),
@@ -737,6 +771,8 @@ export function ScreenInkOverlayWindowApp(props: {
         labels={labels}
         externalInstruction={externalInstruction}
         onSend={handleSend}
+        onStage={handleStage}
+        onRequestSendStaged={handleRequestSendStaged}
         onClose={handleClose}
         footerLeading={
           <ScreenInkTargetPicker

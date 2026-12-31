@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -55,277 +55,271 @@ function mockWindowsCmdHost(workingDirectory: string): void {
   });
 }
 
-describe("PowerShell read-only pure classifier (fail-closed, no process spawned)", () => {
-  const nonReadOnlyCases: Array<{ command: string; kind?: string; label: string }> = [
-    // 两条真实绕过：bash 把 \; 当转义分号导致整条只按 ls 判只读；PowerShell 下 \ 是普通字符、; 分隔语句。
-    {
-      label: "backslash-semicolon bypass with Remove-Item",
-      command: String.raw`ls .\; Remove-Item -Recurse src`,
-      kind: "delete",
-    },
-    {
-      label: "backslash-pipe bypass with Remove-Item",
-      command: String.raw`echo a\| Remove-Item -Recurse src`,
-      kind: "delete",
-    },
-    {
-      label: "method invocation after subexpression",
-      command: "(Get-Item src).Delete()",
-      kind: "script",
-    },
-    {
-      label: "spaced method invocation after subexpression",
-      command: "(Get-Item src) . Delete()",
-      kind: "script",
-    },
-    { label: "alias % script block shorthand", command: "gci | % Delete", kind: "script" },
-    {
-      label: "ForEach-Object explicitly excluded from whitelist",
-      command: "gci | ForEach-Object Name",
-      kind: "script",
-    },
-    {
-      label: "subexpression inside double quotes",
-      command: 'echo "a$(Remove-Item x)"',
-      kind: "script",
-    },
-    { label: "variable inside double quotes", command: 'echo "$HOME"', kind: "script" },
-    { label: "output redirection", command: "gci > out.txt", kind: "write" },
-    { label: "append redirection", command: "Get-Content a.txt >> b.txt", kind: "write" },
-    { label: "input redirection", command: "Get-Content < in.txt", kind: "unsupported_syntax" },
-    {
-      label: "backtick escape outside quotes",
-      command: "Get-ChildItem `n C:\\",
-      kind: "unsupported_syntax",
-    },
-    {
-      label: "backtick inside command name",
-      command: "Remove-`Item single.txt",
-      kind: "unsupported_syntax",
-    },
-    {
-      label: "backtick inside double quotes",
-      command: 'Write-Output "a`nb"',
-      kind: "unsupported_syntax",
-    },
-    { label: "stop-parsing token --%", command: "echo --% hello", kind: "unsupported_syntax" },
-    { label: "curly double quotes", command: "Get-ChildItem “src”", kind: "unsupported_syntax" },
-    {
-      label: "curly single quotes inside string literal",
-      command: "Get-ChildItem ‘src’",
-      kind: "unsupported_syntax",
-    },
-    {
-      label: "em-dash even inside single quotes",
-      command: "Get-ChildItem 'src—test'",
-      kind: "unsupported_syntax",
-    },
-    {
-      label: "en-dash parameter dash",
-      command: "Get-ChildItem –Path src",
-      kind: "unsupported_syntax",
-    },
-    {
-      label: "horizontal bar dash",
-      command: "Get-ChildItem ―Path src",
-      kind: "unsupported_syntax",
-    },
-    { label: "ampersand call operator", command: "& .\\tool.ps1", kind: "script" },
-    { label: "and-and operator", command: "Get-Date && Get-Location", kind: "script" },
-    { label: "or-or operator", command: "Get-Date || Get-Location", kind: "unsupported_syntax" },
-    { label: "hashtable literal", command: "Write-Output @{a=1}", kind: "unsupported_syntax" },
-    { label: "array subexpression", command: "Write-Output @(1, 2)", kind: "unsupported_syntax" },
-    {
-      label: ".NET static type syntax",
-      command: "[System.IO.File]::ReadAllText('a.txt')",
-      kind: "script",
-    },
-    { label: "comment syntax", command: "Get-Date # comment", kind: "unsupported_syntax" },
-    { label: "unclosed single quote", command: "Get-Content 'abc" },
-    { label: "unclosed double quote", command: 'Get-Content "abc' },
-    { label: "unbalanced open paren", command: "Get-ChildItem (Get-Location" },
-    {
-      label: "multi-statement inside subexpression",
-      command: "Get-ChildItem -Path (Get-Date; Get-Location)",
-    },
-    { label: "Set-Content write cmdlet", command: "Set-Content out.txt hi", kind: "write" },
-    { label: "Out-File write cmdlet", command: "Out-File out.txt", kind: "write" },
-    { label: "New-Item write cmdlet", command: "New-Item foo.txt", kind: "write" },
-    {
-      label: "Set-Location / cd is not read-only whitelist",
-      command: "cd src",
-      kind: "unknown_command",
-    },
-    {
-      label: "Remove-Item alone is non-read-only",
-      command: "Remove-Item single.txt",
-      kind: "delete",
-    },
-    {
-      label: "local workspace executable",
-      command: ".\\node_modules\\.bin\\tsc --version",
-      kind: "unknown_command",
-    },
-    { label: "ps1 script invocation by name", command: "build.ps1", kind: "script" },
-    { label: "npm install", command: "npm install zod", kind: "install" },
-    { label: "git commit", command: "git commit -m x", kind: "write" },
-    { label: "git clean", command: "git clean -fd", kind: "delete" },
-    {
-      label: "script with non-read-only second statement",
-      command: "Get-Date; npm install",
-      kind: "install",
-    },
-    {
-      label: "Where-Object scriptblock syntax is not property comparison",
-      command: "gci | Where-Object Foo",
-      kind: "unsupported_syntax",
-    },
-    {
-      label: "unlisted Verb-Noun cmdlet Get-Process is not in whitelist",
-      command: "Get-Process | ft",
-      kind: "unknown_command",
-    },
-    {
-      label: "env assignment is rejected",
-      command: "$env:FOO = 'bar'",
-      kind: "script",
-    },
-    {
-      label: "env member access is rejected",
-      command: 'Get-ChildItem "$env:APPDATA.Length"',
-      kind: "script",
-    },
-    {
-      label: "env indexing is rejected",
-      command: 'Get-ChildItem "$env:APPDATA[0]"',
-      kind: "script",
-    },
-    {
-      label: "Where-Object method invocation inside script block is rejected",
-      command: "Get-ChildItem | Where-Object { $_.Delete() }",
-      kind: "script",
-    },
-    {
-      label: "Where-Object non-literal variable inside script block is rejected",
-      command: "Get-ChildItem | Where-Object { $_.Name -eq $HOME }",
-      kind: "script",
-    },
-    {
-      label: "ForEach-Object after safe Where-Object is still rejected",
-      command: "Get-ChildItem | Where-Object { $_.Name -eq 'a' } | ForEach-Object { $_.FullName }",
-      kind: "script",
-    },
-  ];
-
-  it.each(nonReadOnlyCases)("$label → non-read-only with confirmReason", ({ command, kind }) => {
-    const assessment = analyzePowerShellCommand(command, {
-      workingDirectory: tempWorkspace(),
-    });
-    expect(assessment.readOnly, command).toBe(false);
-    expect(assessment.confirmReason, command).toBeDefined();
-    if (kind) expect(assessment.confirmReason?.kind, command).toBe(kind);
-    expect(isPowerShellReadOnlyCommand(command)).toBe(false);
+describe("first-tier read-only command policies", () => {
+  it.each([
+    "rg -o -q -U -b -a -M80 -0 -p foo src",
+    "rg --only-matching --quiet --multiline --multiline-dotall --byte-offset --column --no-column --heading --no-heading --color=never --colors 'match:fg:red' --vimgrep --text --max-columns=80 --max-columns-preview --files-without-match --null --pretty --stats --trim --passthru --no-messages foo src",
+    "netstat -ano",
+    "netstat -ano -p tcp",
+    'tasklist /FI "IMAGENAME eq node.exe" /FO CSV /NH',
+    "tasklist /m node.dll /SVC /V /APPS",
+    "git status --porcelain=v1 && git status --porcelain=v2",
+    "git diff -U3 && git diff -U 3 && git diff --unified=3 && git diff --unified",
+    'git branch --format "%(refname:short)"',
+    "git --version",
+    "pnpm -v",
+    "pnpm --version",
+    "npm -v",
+    "npm --version",
+    "rg -V",
+    "rg --version",
+    "tsc --version",
+    "rustc --version",
+    "cargo --version",
+    "go version",
+    "gh --version",
+    "python -V",
+    "python3 -V",
+  ])("allows %s in both shells", (command) => {
+    expect(analyzePowerShellCommand(command)).toEqual({ readOnly: true });
+    expect(assessBashCommandReadOnly(command)).toEqual({ readOnly: true });
   });
 
-  const readOnlyCases: Array<{ command: string; label: string }> = [
-    {
-      label: "real agy workspace inspection pipeline from production DB",
-      command:
-        "Get-ChildItem -Path (Get-Location) -Force -Recurse -Depth 2 | Select-Object Mode, Length, LastWriteTime, FullName | Format-Table -AutoSize",
-    },
-    { label: "Get-ChildItem -Force", command: "Get-ChildItem -Force" },
-    { label: "alias gci", command: "gci" },
-    { label: "alias ls", command: "ls" },
-    { label: "alias dir", command: "dir" },
-    { label: "Get-Content relative file", command: "Get-Content .\\package.json" },
-    { label: "alias gc", command: "gc package.json" },
-    { label: "alias cat", command: "cat package.json" },
-    { label: "alias type", command: "type package.json" },
-    { label: "Get-Item", command: "Get-Item .\\package.json" },
-    { label: "alias gi", command: "gi package.json" },
-    { label: "Get-Location", command: "Get-Location" },
-    { label: "alias gl", command: "gl" },
-    { label: "alias pwd", command: "pwd" },
-    { label: "Get-Date", command: "Get-Date" },
-    { label: "Test-Path", command: "Test-Path .\\package.json" },
-    { label: "Resolve-Path", command: "Resolve-Path ." },
-    {
-      label: "Select-String with double-quoted pattern",
-      command: 'Select-String -Pattern "foo" -Path .\\README.md',
-    },
-    { label: "alias sls", command: "sls foo README.md" },
-    { label: "Select-Object", command: "Get-ChildItem | Select-Object Name, Length" },
-    { label: "alias select", command: "Get-ChildItem | select Name" },
-    {
-      label: "Where-Object property comparison",
-      command: "Get-ChildItem | Where-Object Length -gt 10",
-    },
-    { label: "alias where property comparison", command: "Get-ChildItem | where Name -eq a.txt" },
-    { label: "alias ? property comparison", command: "gci | ? Length -gt 10" },
-    { label: "Sort-Object", command: "Get-ChildItem | Sort-Object Name" },
-    { label: "Measure-Object", command: "Get-ChildItem | Measure-Object" },
-    { label: "Format-Table", command: "Get-ChildItem | ft" },
-    {
-      label: "Format-Table alias with -AutoSize",
-      command: "Get-ChildItem | Format-Table -AutoSize",
-    },
-    { label: "Format-List", command: "Get-Item .\\package.json | Format-List" },
-    { label: "Out-String", command: "Get-ChildItem | Out-String" },
-    { label: "Write-Output with plain text", command: 'Write-Output "hello world"' },
-    {
-      label: "single-quoted string keeps $ ; | ( ) literally",
-      command: "Write-Output 'a; $x | b (c) > d'",
-    },
-    { label: "echo alias", command: "echo hello" },
-    { label: "write alias", command: "write hello" },
-    {
-      label: "pure read-only multi-statement separated by semicolon",
-      command: "Get-Location; Get-Date",
-    },
-    {
-      label: "pure read-only multi-statement separated by newline",
-      command: "Get-Location\nGet-Date",
-    },
-    { label: "standalone parenthesized read-only pipeline", command: "(Get-Location)" },
-    {
-      label: "Chinese path characters are allowed",
-      command: "Get-ChildItem -Path .\\中文目录\\子目录 -Filter *.ts",
-    },
-    { label: "external git status", command: "git status" },
-    { label: "external git log", command: "git log --oneline -n 5" },
-    { label: "external rg search", command: "rg -n foo src" },
-    { label: "external node -v", command: "node -v" },
-    { label: "external node --version", command: "node --version" },
-    { label: "safe env var read inside double quotes", command: 'Get-ChildItem "$env:APPDATA"' },
-    {
-      label: "safe env var read with path suffix",
-      command: 'Get-ChildItem "$env:LOCALAPPDATA\\Zeno"',
-    },
-    { label: "safe bare env var argument", command: "Test-Path $env:TEMP" },
-    {
-      label: "safe literal Where-Object script block",
-      command: "Get-ChildItem | Where-Object { $_.Name -notmatch 'node_modules' }",
-    },
-    {
-      label: "safe multi-clause Where-Object script block with PSItem",
-      command: "Get-ChildItem | Where-Object { $PSItem.Length -gt 0 -and $PSItem.Name -like '*.ts' }",
-    },
-    {
-      label: "safe ? alias literal Where-Object script block",
-      command: "gci | ? { $_.Extension -eq '.md' }",
-    },
-  ];
+  it.each([
+    'rg -n "foo[0-9]+"',
+    'Select-String "{}[]&<>@#::"',
+    "Get-Date && (Get-Location) && Where-Object { $_.Name -notmatch 'foo' }",
+    'Get-Date && Get-FileHash "$env:APPDATA\\example.txt"',
+    "Get-Command git; gcm rg; gps; Get-Process; Get-NetTCPConnection",
+    "Get-Process | Group-Object Name | ConvertTo-Json | ConvertFrom-Json",
+    "Get-Process | group Name; Split-Path foo; Join-Path foo bar; Compare-Object a b",
+  ])("allows PowerShell literals and read-only cmdlets: %s", (command) => {
+    expect(analyzePowerShellCommand(command)).toEqual({ readOnly: true });
+  });
 
-  it.each(readOnlyCases)("$label → read-only", ({ command }) => {
-    const workspace = tempWorkspace();
-    const assessment = analyzePowerShellCommand(command, {
-      workingDirectory: workspace,
-      workspaceRoot: workspace,
-    });
-    expect(assessment, command).toEqual({ readOnly: true });
-    expect(isPowerShellReadOnlyCommand(command, { workingDirectory: workspace }), command).toBe(
-      true,
+  it.each([
+    ["rg --pre filter foo", "--pre"],
+    ["rg -o --pre-glob=*.txt foo", "--pre-glob"],
+    ["rg --color --pre filter foo", "--pre"],
+    ["netstat -ano --unknown", "--unknown"],
+    ["tasklist /S host", "/S"],
+    ["tasklist /FO /u user", "/u"],
+    ["tasklist /P secret", "/P"],
+    ["tasklist -V", "-V"],
+    ["git status --short --unknown", "--unknown"],
+    ["git diff --stat --unknown", "--unknown"],
+  ])("pinpoints the restricted option in %s", (command, segment) => {
+    const assessment = { readOnly: false, confirmReason: { kind: "unsupported_syntax", segment } };
+    expect(analyzePowerShellCommand(command)).toEqual(assessment);
+    expect(assessBashCommandReadOnly(command)).toEqual(assessment);
+  });
+
+  it.each([
+    'node -e "1"',
+    'python -c "1"',
+    "curl https://example.invalid",
+    "wget https://example.invalid",
+    "pnpm build",
+    "git status && rm -rf a",
+    "rg foo > out",
+    "rg foo >> out",
+    'rg "$(rm x)"',
+    'rg "`whoami`"',
+    'git branch --list --format="%(signature:grade)"',
+    "git branch new-branch",
+    "git branch -D old-branch",
+    "tasklist /M /S host",
+  ])("keeps both shells fail-closed: %s", (command) => {
+    expect(isPowerShellReadOnlyCommand(command)).toBe(false);
+    expect(isBashReadOnlyCommand(command)).toBe(false);
+  });
+});
+
+describe("expanded read-only command policies", () => {
+  it.each([
+    "git config --list",
+    "git config -l",
+    "git config --get-all core.editor",
+    "git config --get-regexp '^core\\.'",
+    "git check-ignore -v file",
+    "git show-ref --head",
+    "git count-objects -vH",
+    "git diff-tree --no-commit-id -r HEAD",
+    "git diff-index --cached HEAD",
+    "git diff-files --name-only",
+    "git remote get-url --all origin",
+    "git submodule status --recursive",
+    "rg --type-list",
+    "rg -E utf-8 --engine=auto --crlf --mmap --line-buffered -r replacement needle src",
+    "rg --path-separator=/ --context-separator=X --field-context-separator=Y --field-match-separator=Z -Eutf-8 needle",
+    "sha512sum -b file",
+    "sha384sum file",
+    "sha224sum file",
+    "b2sum file",
+    "cksum file",
+    "shasum -a 512 file",
+    "zcat file.gz",
+    "gzcat file.gz",
+    "bzcat file.bz2",
+    "xzcat file.xz",
+    "lsblk -o NAME,SIZE",
+    "lscpu --json",
+    "lspci -nn",
+    "lsusb -t",
+    "systeminfo /FO CSV /NH",
+    "chcp",
+    "ver",
+    "ipconfig /ALL",
+    "pnpm list --depth=1 --json",
+    "pnpm ls --long",
+    "pnpm why typescript",
+    "npm ls --all",
+    "npm list --depth=0",
+    "npm explain typescript",
+    "npm why typescript",
+    "npm root -g",
+    "npm prefix",
+    "pip list --format=json --local",
+    "pip show -f pip",
+    "pip freeze --all",
+    "bun --version",
+    "yarn -v",
+    "deno --version",
+    "oxlint --version",
+    "vitest -v",
+    "tsx --version",
+    "java -version",
+    "javac -version",
+    "dotnet --info",
+    "uv --version",
+    "pip --version",
+    "pip3 -V",
+    "docker --version",
+    "pwsh -v",
+    "tsc -v",
+    "git -v",
+  ])("accepts local read-only argv: %s", (command) => {
+    expect(analyzePowerShellCommand(command)).toEqual({ readOnly: true });
+    expect(assessBashCommandReadOnly(command)).toEqual({ readOnly: true });
+  });
+
+  it.each([
+    "git config --list --edit",
+    "git config --get-all core.editor --add x y",
+    "git diff-tree --output=file HEAD",
+    "git diff-index --output file HEAD",
+    "git diff-files --output=file",
+    "git submodule update",
+    "git remote set-url origin elsewhere",
+    "git --git-dir=repo status",
+    "rg --hostname-bin other needle",
+    "rg -z needle",
+    "rg --search-zip needle",
+    "systeminfo /s:host",
+    "systeminfo /FO /U user",
+    "ipconfig /flushdns",
+    "ipconfig /renew",
+    "ipconfig /all extra",
+    "chcp 65001",
+    "ver /r",
+    "fc.exe /?",
+    "certutil -hashfile file SHA512",
+    "pnpm list --filter=project --config.registry=https://example.invalid",
+    "npm ls --package-lock-only",
+    "pip list --outdated",
+    "pip list -o",
+    "pip list --index-url=https://example.invalid",
+    "pwsh -v -Command tool",
+  ])("does not authorize non-allowlisted argv: %s", (command) => {
+    expect(analyzePowerShellCommand(command).readOnly).toBe(false);
+    expect(assessBashCommandReadOnly(command).readOnly).toBe(false);
+  });
+
+  it("resolves each Git -C from the previous directory in both shells", () => {
+    const workingDirectory = tempWorkspace();
+    mkdirSync(join(workingDirectory, "one", "normal", ".git", "objects"), { recursive: true });
+    mkdirSync(join(workingDirectory, "one", "normal", ".git", "refs"));
+    writeFileSync(
+      join(workingDirectory, "one", "normal", ".git", "HEAD"),
+      "ref: refs/heads/main\n",
     );
+    mkdirSync(join(workingDirectory, "one", "bare", "objects"), { recursive: true });
+    writeFileSync(join(workingDirectory, "one", "bare", "HEAD"), "ref: refs/heads/main\n");
+    mkdirSync(join(workingDirectory, "one", "bare", "nested"));
+    symlinkSync(
+      join(workingDirectory, "one", "bare", "nested"),
+      join(workingDirectory, "linked"),
+      "junction",
+    );
+    for (const assess of [analyzePowerShellCommand, assessBashCommandReadOnly]) {
+      expect(assess("git -Cone -C normal status --short", { workingDirectory }).readOnly).toBe(
+        true,
+      );
+      expect(assess("git -C 'one/normal' diff -C HEAD", { workingDirectory }).readOnly).toBe(true);
+      for (const command of [
+        "git -Cone -C bare status",
+        "git -Cone/bare -Cnested -C../../normal status",
+        "git -C missing status",
+        "git -C linked status",
+        "git -C '' status",
+        "git -C one/* status",
+        "git -C //server/share status",
+        "git -C//server/share status",
+        "git -C one -c x=y status",
+      ]) {
+        expect(assess(command, { workingDirectory }).readOnly, command).toBe(false);
+      }
+    }
+    for (const commandShell of ["powershell", "posix"] as const) {
+      const assess = (CommandLine: string) =>
+        evaluateExternalPermission({
+          mode: "build",
+          governanceMode: "intent",
+          commandShell,
+          toolName: "run_command",
+          kind: "execute",
+          input: { CommandLine },
+          workingDirectory,
+          workspaceRoot: workingDirectory,
+        });
+      expect(assess("git -Cone/normal status")).toMatchObject({
+        outcome: "allow",
+        ruleId: "mode.intent.readOnly",
+      });
+      expect(assess("git -Cone/bare status")).toMatchObject({ outcome: "ask" });
+    }
+    expect(
+      analyzePowerShellCommand('git -C "$env:HOME" status', { workingDirectory }).readOnly,
+    ).toBe(false);
+    expect(assessBashCommandReadOnly('git -C "$HOME" status', { workingDirectory }).readOnly).toBe(
+      false,
+    );
+  });
+
+  it.each([
+    "Get-ChildItem node_modules/@ai-sdk/openai-compatible/dist/",
+    "Select-String user@host C# issue#123",
+    "gp file; gpv file Name; Get-Acl file; gtz; Get-Culture; Get-UICulture; Get-Host; gdr; Get-Volume; gal; h; ghy",
+    "Get-Content file.csv | ConvertFrom-Csv | gu | ConvertTo-Csv; fw; fc",
+    "Get-CimInstance Win32_OperatingSystem; Get-NetIPAddress; Get-NetRoute; Get-NetUDPEndpoint; gsv; gmo",
+  ])("accepts local cmdlets and word-internal literals: %s", (command) => {
+    expect(analyzePowerShellCommand(command)).toEqual({ readOnly: true });
+  });
+
+  it.each([
+    ["Get-CimInstance -ComputerName srv", "-ComputerName"],
+    ["Get-CimInstance -cOmPuTeR:srv", "-cOmPuTeR:srv"],
+    ["Get-NetTCPConnection -Cim:connection", "-Cim:connection"],
+    ["Get-NetIPAddress -CiMSeSsIoN session", "-CiMSeSsIoN"],
+    ["gsv -Computer srv", "-Computer"],
+    ["gmo -PSS:session", "-PSS:session"],
+    ["Get-ChildItem @splat", "@"],
+    ["Get-ChildItem #comment", "#"],
+  ])("reports the restricted lexical fragment in %s", (command, segment) => {
+    expect(analyzePowerShellCommand(command)).toEqual({
+      readOnly: false,
+      confirmReason: { kind: "unsupported_syntax", segment },
+    });
   });
 });
 

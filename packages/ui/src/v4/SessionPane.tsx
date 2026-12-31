@@ -101,6 +101,8 @@ export interface SessionPaneProps {
   rootSessionId?: string;
   /** subagent 右侧详情等观察视图：不显示 composer/input，也不发送行内编辑类命令。 */
   readOnly?: boolean;
+  /** 子代理详情只观察子会话；底栏命令仅投递至父会话。 */
+  subagentSidePane?: boolean;
   /** 工作区只读原因；普通 subagent 观察视图不传，避免误报目录失效。 */
   readOnlyReason?: string;
   /** 观察视图的显式例外：允许文件摘要恢复 workspace，但不开放会话编辑能力。 */
@@ -201,7 +203,7 @@ export function useSessionPaneLease(sessionId: string | null, layer: object) {
 export function SessionPane(props: SessionPaneProps) {
   const {
     paneId, sessionId, openTrigger, rootSessionId, readOnly: workspaceReadOnly = false,
-    readOnlyReason: workspaceReadOnlyReason, allowWorkspaceFileRewind = false,
+    readOnlyReason: workspaceReadOnlyReason, subagentSidePane = false, allowWorkspaceFileRewind = false,
     selectionSideChat = false, activeSelectionSideChatSessionId = null, workspacePath,
     workspaceIdentity, remoteSessionId, isDesktop = false, compactForRemoteControl = false,
     provider, onSessionCreated, onSelectionSideChatUnavailable, focused = true,
@@ -228,7 +230,7 @@ export function SessionPane(props: SessionPaneProps) {
   const draftWorktreeEnabled = useZCodeSessionStore((store) => Boolean(store.getWorkspaceState(workspacePath, workspaceIdentity).draftWorktree));
   const viewWorktreeCreation = useZCodeSessionStore((state) => state.viewWorktreeCreation);
   const { cwd: sessionCwd, worktreeRoot: sessionWorktreeRoot, worktreeAvailable } = useTaskWorktreePlacement({ workspacePath, workspaceIdentity, remoteSessionId, sessionId });
-  const readOnly = workspaceReadOnly || !worktreeAvailable;
+  const readOnly = subagentSidePane || workspaceReadOnly || !worktreeAvailable;
   const readOnlyReason = workspaceReadOnlyReason ?? (worktreeAvailable ? undefined : intl.formatMessage({ id: "workspaceSidebar.unavailableLocalDirectory" }));
   const newTaskComposerScope = useMemo(() => resolveComposerScope(composerProjectId, workspaceIdentity, composerClientNamespace), [composerProjectId, workspaceIdentity, composerClientNamespace]);
   const composerDraftGeneration = useZCodeSessionStore((store) => store.getWorkspaceState(workspacePath, workspaceIdentity).draftFocusVersion);
@@ -422,7 +424,7 @@ export function SessionPane(props: SessionPaneProps) {
   return buildSessionPaneView({
     paneId, paneRef, sessionId, effectiveSessionId, rootSessionId, workspacePath, workspaceIdentity,
     workspaceKey, remoteSessionId, isDesktop, compactForRemoteControl, provider, focused, readOnly,
-    readOnlyReason, selectionSideChat, telemetryVisible, conversationTelemetryForegroundEnabled,
+    readOnlyReason, subagentSidePane, selectionSideChat, telemetryVisible, conversationTelemetryForegroundEnabled,
     isDraft, isOfficeMode, proactiveSuggestionsEnabled: sharedSettings?.proactiveSuggestionsEnabled === true,
     connecting, errored, runtimeReady, runtimeOffline, remoteAvailable, draftRuntimeRebuilding,
     draftProjectReady, composerSubmissionReady, recoveringDraft, sessionCwd, sessionWorktreeRoot,

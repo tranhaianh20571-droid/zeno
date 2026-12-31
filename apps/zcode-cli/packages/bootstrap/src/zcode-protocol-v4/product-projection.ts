@@ -85,7 +85,6 @@ import {
   ZCODE_FILE_STREAMING_TOOL_INPUT_PREVIEW_MIN_INTERVAL_MS,
   extractPlanStepsFromToolInput,
   extractPlanStepsFromToolOutput,
-  isHighspeedProviderId,
   isZCodeFileStreamingToolInputPreviewTool,
   isZCodeModelRetryRecoveryProgressPayload,
   parseZCodeBackgroundTaskNotifications,
@@ -480,7 +479,14 @@ interface FileToolInputPreviewState {
   pendingAppend: string;
 }
 
-interface HighspeedToolInterval {
+type TurnModelTiming = Pick<
+  TurnHeaderRow,
+  "modelDurationMs" | "modelStepCount" | "ttftMs" | "ttftSamplesMs"
+>;
+type TurnExecutionTiming = TurnModelTiming &
+  Pick<TurnHeaderRow, "toolDurationMs" | "otherDurationMs">;
+
+interface TurnToolInterval {
   startedAt: number;
   endedAt?: number;
 }
@@ -711,6 +717,8 @@ export class ProductProjection {
   /** 仅在 output-token Continue 重开既有行时非零，保证 text_end.finalText 只覆盖本段续写。 */
   private streamingTextPrefixLength = 0;
   private streamingReasoningRowId: number | null = null;
+  private reasoningSegmentStartedAt: number | null = null;
+  private reasoningSegmentNeedsSeparator = false;
   // output-token Continue 是同一 product turn 内的请求级恢复，不应泄漏成新的正文行。
   // 这里只保留上一条满足 length/zero-tool/视觉紧邻条件的 text row，任何真实边界都会清空。
   private outputContinuationTextRowId: number | null = null;
@@ -783,9 +791,10 @@ export class ProductProjection {
   >();
   private productTurnSplitOrdinalByRuntimeTurnId = new Map<string, number>();
   private currentProductTurnStartedAtMs: number | null = null;
-  // Highspeed 分享需要的真实耗时由 CLI 事件聚合，避免 renderer 离场后丢失拆分数据。
-  private highspeedModelDurationByTurnId = new Map<string, number>();
-  private highspeedToolIntervalsByTurnId = new Map<string, Map<string, HighspeedToolInterval>>();
+  // 所有模型按同一事实归约；网络窗口仅作旧生产者的兜底，优先使用已扣除阻塞的 ModelComplete。
+  private modelTimingByTurnId = new Map<string, TurnModelTiming>();
+  private pendingModelTimingByTurnId = new Map<string, TurnModelTiming[]>();
+  private toolIntervalsByTurnId = new Map<string, Map<string, TurnToolInterval>>();
   // 投递语义侧表：TurnSteerQueued 时按事件 payload（或 followupMode 兜底）记录，
   // drain 时决定切轮 vs 内联；账本落地后以账本为准。
   private deliveryByPendingInputId = new Map<string, "guide" | "queue">();
@@ -879,7 +888,7 @@ export class ProductProjection {
     const payload = event.payload as ModelStreamingPayload;
     if (payload.kind === "text_delta" && this.streamingTextRowId !== null) return payload.delta;
     if (payload.kind === "reasoning_delta" && this.streamingReasoningRowId !== null) {
-      return payload.delta;
+      return this.reasoningAppend(payload.delta);
     }
     if (
       payload.kind === "tool_input_delta" &&
@@ -1882,6 +1891,8 @@ export class ProductProjection {
     clone.streamingTextRowId = this.streamingTextRowId;
     clone.streamingTextPrefixLength = this.streamingTextPrefixLength;
     clone.streamingReasoningRowId = this.streamingReasoningRowId;
+    clone.reasoningSegmentStartedAt = this.reasoningSegmentStartedAt;
+    clone.reasoningSegmentNeedsSeparator = this.reasoningSegmentNeedsSeparator;
     clone.outputContinuationTextRowId = this.outputContinuationTextRowId;
     clone.guideDrainOpen = this.guideDrainOpen;
     clone.toolRowIdByCallId = share(this.toolRowIdByCallId);
@@ -1930,9 +1941,10 @@ export class ProductProjection {
       this.productTurnSplitOrdinalByRuntimeTurnId,
     );
     clone.currentProductTurnStartedAtMs = this.currentProductTurnStartedAtMs;
-    clone.highspeedModelDurationByTurnId = new Map(this.highspeedModelDurationByTurnId);
-    clone.highspeedToolIntervalsByTurnId = new Map(
-      [...this.highspeedToolIntervalsByTurnId].map(([turnId, intervals]) => [
+    clone.modelTimingByTurnId = new Map(this.modelTimingByTurnId);
+    clone.pendingModelTimingByTurnId = new Map(this.pendingModelTimingByTurnId);
+    clone.toolIntervalsByTurnId = new Map(
+      [...this.toolIntervalsByTurnId].map(([turnId, intervals]) => [
         turnId,
         new Map([...intervals].map(([toolCallId, interval]) => [toolCallId, { ...interval }])),
       ]),
@@ -1959,6 +1971,8 @@ export class ProductProjection {
     this.streamingTextRowId = candidate.streamingTextRowId;
     this.streamingTextPrefixLength = candidate.streamingTextPrefixLength;
     this.streamingReasoningRowId = candidate.streamingReasoningRowId;
+    this.reasoningSegmentStartedAt = candidate.reasoningSegmentStartedAt;
+    this.reasoningSegmentNeedsSeparator = candidate.reasoningSegmentNeedsSeparator;
     this.outputContinuationTextRowId = candidate.outputContinuationTextRowId;
     this.guideDrainOpen = candidate.guideDrainOpen;
     this.toolRowIdByCallId = candidate.toolRowIdByCallId;
@@ -1988,8 +2002,9 @@ export class ProductProjection {
     this.runtimeTurnIdByProductTurnId = candidate.runtimeTurnIdByProductTurnId;
     this.productTurnSplitOrdinalByRuntimeTurnId = candidate.productTurnSplitOrdinalByRuntimeTurnId;
     this.currentProductTurnStartedAtMs = candidate.currentProductTurnStartedAtMs;
-    this.highspeedModelDurationByTurnId = candidate.highspeedModelDurationByTurnId;
-    this.highspeedToolIntervalsByTurnId = candidate.highspeedToolIntervalsByTurnId;
+    this.modelTimingByTurnId = candidate.modelTimingByTurnId;
+    this.pendingModelTimingByTurnId = candidate.pendingModelTimingByTurnId;
+    this.toolIntervalsByTurnId = candidate.toolIntervalsByTurnId;
     this.deliveryByPendingInputId = candidate.deliveryByPendingInputId;
     this.currentTurnId = candidate.currentTurnId;
     this.currentTurnStartedModelOnly = candidate.currentTurnStartedModelOnly;
@@ -2881,6 +2896,8 @@ export class ProductProjection {
     this.streamingTextRowId = null;
     this.streamingTextPrefixLength = 0;
     this.streamingReasoningRowId = null;
+    this.reasoningSegmentStartedAt = null;
+    this.reasoningSegmentNeedsSeparator = false;
     this.outputContinuationTextRowId = null;
     this.guideDrainOpen = false;
 
@@ -3207,7 +3224,7 @@ export class ProductProjection {
         headerState,
         activeMs,
         payload.historyRoundCount,
-        this.highspeedTimingForTurn(this.turnIdOf(event), activeMs),
+        this.finishTurnTiming(this.turnIdOf(event), activeMs),
       ),
       ...(payload.resultType === "success" ? this.markStableForkAssistant(event) : []),
       {
@@ -3296,7 +3313,7 @@ export class ProductProjection {
         "failed",
         undefined,
         undefined,
-        this.highspeedTimingForTurn(this.turnIdOf(event)),
+        this.finishTurnTiming(this.turnIdOf(event)),
       ),
       {
         op: "state.updated",
@@ -3342,20 +3359,22 @@ export class ProductProjection {
     if (!this.acceptsActiveModelEvent(event)) return [];
     const payload = event.payload as ModelNetworkStatusPayload;
     if (
-      (payload.querySource === undefined || payload.querySource === "main_turn") &&
-      (payload.type === "model_request_completed" || payload.type === "model_request_failed") &&
-      // 加速卡按 family 拆成了多个隐藏 Provider（zai/bigmodel），不能再和单个常量比较，
-      // 否则 BigModel 账号的加速轮会被判成普通轮、节省时间恒为 0。
-      isHighspeedProviderId(payload.providerId) &&
-      payload.durationMs !== undefined
+      payload.type === "model_request_completed" &&
+      (payload.querySource === undefined ||
+        payload.querySource === "main_turn" ||
+        payload.querySource === "subagent")
     ) {
-      // Bug 根因：混合 Turn 卡过期后会切到普通 provider，旧逻辑把普通模型的重试/超时
-      // 也累计进 Highspeed modelDurationMs，导致节省时间按高速倍率放大数小时。
       const turnId = this.turnIdOf(event);
-      this.highspeedModelDurationByTurnId.set(
-        turnId,
-        (this.highspeedModelDurationByTurnId.get(turnId) ?? 0) + Math.max(0, payload.durationMs),
-      );
+      const timing = this.modelTimingFields({
+        modelDurationMs: payload.durationMs,
+        modelStepCount: 1,
+        ttftSamplesMs:
+          payload.timeToFirstContentMs === undefined ? undefined : [payload.timeToFirstContentMs],
+      });
+      this.pendingModelTimingByTurnId.set(turnId, [
+        ...(this.pendingModelTimingByTurnId.get(turnId) ?? []),
+        timing,
+      ]);
     }
     switch (payload.type) {
       case "model_retry_scheduled": {
@@ -3534,20 +3553,23 @@ export class ProductProjection {
       case "reasoning_start":
         return this.openReasoningRow(event, fact);
       case "reasoning_delta": {
+        if (!payload.delta) return [];
         const open =
           this.streamingReasoningRowId === null ? this.openReasoningRow(event, fact) : [];
+        const append = this.reasoningAppend(payload.delta);
+        this.reasoningSegmentNeedsSeparator = false;
         return [
           ...open,
           {
             op: "row.delta",
             rowId: this.streamingReasoningRowId as number,
             path: "text",
-            append: payload.delta,
+            append,
           },
         ];
       }
       case "reasoning_end":
-        return this.closeReasoningRow();
+        return this.closeReasoningRow("complete", this.ms(event));
       case "tool_input_start":
         return this.openToolRow(event, payload, fact.entityId);
       case "tool_input_delta": {
@@ -3726,29 +3748,66 @@ export class ProductProjection {
     event: SessionEvent,
     fact: CanonicalAssistantSegmentFact,
   ): ConversationDelta[] {
-    const close = this.closeReasoningRow();
+    const startedAt = this.ms(event);
+    const close = this.closeReasoningRow("complete", startedAt);
+    const turnId = this.turnIdOf(event);
+    const assistantResponseId = fact.stream.assistantResponseId;
+    const tail = this.snapshot.rows.window.at(-1);
+    const closed = close[0];
+    const preceding =
+      closed?.op === "row.upserted" && closed.row.rowId === tail?.rowId ? closed.row : tail;
+    this.reasoningSegmentStartedAt = startedAt;
+    // 供应商分段不等于产品行边界；只续接末尾同轮同 response 的已完成行，不能复活中断行。
+    if (
+      preceding?.kind === "reasoning" &&
+      preceding.state === "complete" &&
+      preceding.turnId === turnId &&
+      preceding.assistantResponseId === assistantResponseId
+    ) {
+      this.streamingReasoningRowId = preceding.rowId;
+      this.reasoningSegmentNeedsSeparator = preceding.text.length > 0;
+      return [{ op: "row.upserted", row: { ...preceding, state: "streaming" } }];
+    }
     const row: ReasoningRow = {
-      ...this.rowBase(event, this.turnIdOf(event), fact.entityId),
+      ...this.rowBase(event, turnId, fact.entityId),
       kind: "reasoning",
-      // Bug 原因：canonical stream 已携带 assistant response 身份，但旧投影只在正文与工具行
-      // 保存它，UI 因而无法把同 response 的 reasoning 确定性归入 CUA Group。
-      ...(fact.stream.assistantResponseId
-        ? { assistantResponseId: fact.stream.assistantResponseId }
-        : {}),
+      ...(assistantResponseId ? { assistantResponseId } : {}),
       text: "",
       state: "streaming",
     };
     this.streamingReasoningRowId = row.rowId;
-    this.entityIdByRowId.set(row.rowId, fact.entityId);
+    if (fact.transcriptMessageId) {
+      this.messageIdByRowId.set(row.rowId, fact.transcriptMessageId);
+    }
     return [...close, { op: "row.appended", row }];
   }
 
-  private closeReasoningRow(state: "complete" | "interrupted" = "complete"): ConversationDelta[] {
+  private reasoningAppend(delta: string): string {
+    // 延迟到新段第一条非空增量，空段仍计时但不会留下多余分隔符。
+    return delta && this.reasoningSegmentNeedsSeparator ? `\n\n${delta}` : delta;
+  }
+
+  private closeReasoningRow(
+    state: "complete" | "interrupted",
+    endedAt?: number,
+  ): ConversationDelta[] {
     if (this.streamingReasoningRowId === null) return [];
     const row = this.findRow(this.streamingReasoningRowId);
+    const startedAt = this.reasoningSegmentStartedAt;
     this.streamingReasoningRowId = null;
+    this.reasoningSegmentStartedAt = null;
+    this.reasoningSegmentNeedsSeparator = false;
     if (row?.kind !== "reasoning") return [];
-    return [{ op: "row.upserted", row: { ...row, state } }];
+    const durationMs =
+      endedAt === undefined || startedAt === null
+        ? row.durationMs
+        : (row.durationMs ?? 0) + Math.max(0, endedAt - startedAt);
+    return [
+      {
+        op: "row.upserted",
+        row: { ...row, state, ...(durationMs !== undefined ? { durationMs } : {}) },
+      },
+    ];
   }
 
   private closeStreamingRows(state: "complete" | "interrupted"): ConversationDelta[] {
@@ -4067,11 +4126,7 @@ export class ProductProjection {
   private onToolCallActivity(event: SessionEvent): ConversationDelta[] {
     if (this.isMirroredSubagentToolEvent(event) || !this.isRunning()) return [];
     const payload = event.payload as ToolCallStartedPayload;
-    this.recordHighspeedToolStarted(
-      this.turnIdOf(event),
-      String(payload.toolCallId),
-      this.ms(event),
-    );
+    this.recordToolTimingStarted(this.turnIdOf(event), String(payload.toolCallId), this.ms(event));
     const row = this.findToolRow(String(payload.toolCallId));
     if (!row) return [];
     return projectToolActivity(event, row);
@@ -4102,8 +4157,11 @@ export class ProductProjection {
       typeof payload.message === "string" && payload.message.trim().length > 0
         ? payload.message.trim().slice(0, 200)
         : undefined;
-    const imageSlots = Array.isArray(payload.imageSlots) ? payload.imageSlots.slice(0, 16) : undefined;
-    if (fraction === undefined && message === undefined && total === undefined && !imageSlots) return [];
+    const imageSlots = Array.isArray(payload.imageSlots)
+      ? payload.imageSlots.slice(0, 16)
+      : undefined;
+    if (fraction === undefined && message === undefined && total === undefined && !imageSlots)
+      return [];
     return [
       {
         op: "row.upserted",
@@ -4125,12 +4183,7 @@ export class ProductProjection {
     if (this.isMirroredSubagentToolEvent(event) || !this.isRunning()) return [];
     const payload = event.payload as ToolCallResultPayload;
     const toolCallId = String(payload.toolCallId);
-    this.recordHighspeedToolEnded(
-      this.turnIdOf(event),
-      toolCallId,
-      this.ms(event),
-      payload.duration,
-    );
+    this.recordToolTimingEnded(this.turnIdOf(event), toolCallId, this.ms(event), payload.duration);
     const row = this.findToolRow(toolCallId);
     if (!row) return [];
     const success = payload.result.success;
@@ -4216,7 +4269,7 @@ export class ProductProjection {
   private onToolCallError(event: SessionEvent): ConversationDelta[] {
     if (this.isMirroredSubagentToolEvent(event) || !this.isRunning()) return [];
     const payload = event.payload as ToolCallErrorPayload;
-    this.recordHighspeedToolEnded(this.turnIdOf(event), String(payload.toolCallId), this.ms(event));
+    this.recordToolTimingEnded(this.turnIdOf(event), String(payload.toolCallId), this.ms(event));
     const row = this.findToolRow(String(payload.toolCallId));
     if (!row) return [];
     const cancelled =
@@ -6185,6 +6238,21 @@ export class ProductProjection {
 
   private onModelComplete(event: SessionEvent): ConversationDelta[] {
     const payload = event.payload as ModelCompletePayload;
+    const turnId = this.turnIdOf(event);
+    const isModelStep =
+      payload.querySource === "main_turn" ||
+      payload.querySource === "subagent" ||
+      (payload.querySource === undefined && payload.stopReason !== "tool_internal");
+    if (isModelStep && this.acceptsActiveModelEvent(event)) {
+      const pending = this.pendingModelTimingByTurnId.get(turnId) ?? [];
+      const timing = payload.modelTiming
+        ? this.modelTimingFields(payload.modelTiming)
+        : pending.at(-1);
+      this.pendingModelTimingByTurnId.delete(turnId);
+      for (const earlier of pending.slice(0, -1)) this.addTurnModelTiming(turnId, earlier);
+      if (timing) this.addTurnModelTiming(turnId, timing);
+    }
+    if (payload.timingOnly) return [];
     const retryClearDeltas = this.acceptsActiveModelEvent(event) ? this.setApiRetry(null) : [];
     // 与旧 reducer 同一裁决：只有主会话往返才能覆盖 context 水位。
     const isMainTurn =
@@ -6214,7 +6282,6 @@ export class ProductProjection {
     const supportsFileChangeSummary = isMainTurn || payload.querySource === "subagent";
     const usage = payload.usage as ModelUsage | undefined;
     const deltas: ConversationDelta[] = [];
-    const turnId = this.turnIdOf(event);
     const headerRowId = this.turnHeaderRowIdByTurnId.get(turnId);
     const headerRow = headerRowId !== undefined ? this.findRow(headerRowId) : undefined;
     if (headerRow?.kind === "turnHeader") {
@@ -6268,12 +6335,11 @@ export class ProductProjection {
       this.contextWindowState.cache = payload.cacheHit;
     }
     const usedTokens = this.contextWindowState.usedTokens;
-    const effectiveCache =
-      hasReportedCache
-        ? payload.cacheHit
-        : !hasRealInputOrCache
-          ? (this.contextWindowState.cache ?? this.snapshot.usage.contextWindow?.cache)
-          : undefined;
+    const effectiveCache = hasReportedCache
+      ? payload.cacheHit
+      : !hasRealInputOrCache
+        ? (this.contextWindowState.cache ?? this.snapshot.usage.contextWindow?.cache)
+        : undefined;
     const maxTokens = payload.contextWindow ?? this.contextWindowState.maxTokens;
     const cumulative = this.snapshot.usage.cumulative;
     deltas.push({
@@ -6918,11 +6984,7 @@ export class ProductProjection {
     state: "completedSuccess" | "completedInterrupted" | "failed",
     activeMs?: number,
     historyRoundCount?: number,
-    highspeedTiming?: {
-      modelDurationMs: number;
-      toolDurationMs: number;
-      otherDurationMs: number;
-    },
+    timing?: TurnExecutionTiming,
   ): ConversationDelta[] {
     const row = this.turnHeaderForEvent(event);
     if (!row) return [];
@@ -6935,7 +6997,7 @@ export class ProductProjection {
           state,
           endedAt,
           ...(activeMs !== undefined ? { activeMs } : {}),
-          ...highspeedTiming,
+          ...timing,
           ...(historyRoundCount !== undefined ? { historyRoundCount } : {}),
           ...(row.workSegments
             ? {
@@ -6947,19 +7009,19 @@ export class ProductProjection {
     ];
   }
 
-  private recordHighspeedToolStarted(turnId: string, toolCallId: string, startedAt: number): void {
-    const intervals = this.highspeedToolIntervalsByTurnId.get(turnId) ?? new Map();
+  private recordToolTimingStarted(turnId: string, toolCallId: string, startedAt: number): void {
+    const intervals = this.toolIntervalsByTurnId.get(turnId) ?? new Map();
     intervals.set(toolCallId, { startedAt });
-    this.highspeedToolIntervalsByTurnId.set(turnId, intervals);
+    this.toolIntervalsByTurnId.set(turnId, intervals);
   }
 
-  private recordHighspeedToolEnded(
+  private recordToolTimingEnded(
     turnId: string,
     toolCallId: string,
     endedAt: number,
     durationMs?: number,
   ): void {
-    const intervals = this.highspeedToolIntervalsByTurnId.get(turnId) ?? new Map();
+    const intervals = this.toolIntervalsByTurnId.get(turnId) ?? new Map();
     const existing = intervals.get(toolCallId);
     const startedAt = existing?.startedAt ?? Math.max(0, endedAt - Math.max(0, durationMs ?? 0));
     intervals.set(toolCallId, {
@@ -6969,16 +7031,50 @@ export class ProductProjection {
         existing && durationMs !== undefined ? startedAt + durationMs : endedAt,
       ),
     });
-    this.highspeedToolIntervalsByTurnId.set(turnId, intervals);
+    this.toolIntervalsByTurnId.set(turnId, intervals);
   }
 
-  private highspeedTimingForTurn(
-    turnId: string,
-    activeMs?: number,
-  ): { modelDurationMs: number; toolDurationMs: number; otherDurationMs: number } | undefined {
-    const modelDurationMs = this.highspeedModelDurationByTurnId.get(turnId);
-    const intervals = this.highspeedToolIntervalsByTurnId.get(turnId);
-    if (modelDurationMs === undefined && intervals === undefined) return undefined;
+  private modelTimingFields(
+    timing: import("@zcode/contracts").ModelExecutionTiming,
+  ): TurnModelTiming {
+    const { modelDurationMs, modelStepCount } = timing;
+    const samples = Array.isArray(timing.ttftSamplesMs)
+      ? timing.ttftSamplesMs.filter((value) => Number.isFinite(value) && value >= 0)
+      : undefined;
+    return {
+      ...(modelDurationMs !== undefined && Number.isFinite(modelDurationMs) && modelDurationMs >= 0
+        ? { modelDurationMs }
+        : {}),
+      ...(modelStepCount !== undefined && Number.isSafeInteger(modelStepCount) && modelStepCount > 0
+        ? { modelStepCount }
+        : {}),
+      ...(samples?.length ? { ttftMs: samples[0], ttftSamplesMs: samples } : {}),
+    };
+  }
+
+  private addTurnModelTiming(turnId: string, step: TurnModelTiming): void {
+    const previous = this.modelTimingByTurnId.get(turnId) ?? {};
+    const samples = [...(previous.ttftSamplesMs ?? []), ...(step.ttftSamplesMs ?? [])];
+    this.modelTimingByTurnId.set(turnId, {
+      ...(previous.modelDurationMs !== undefined || step.modelDurationMs !== undefined
+        ? { modelDurationMs: (previous.modelDurationMs ?? 0) + (step.modelDurationMs ?? 0) }
+        : {}),
+      ...(previous.modelStepCount !== undefined || step.modelStepCount !== undefined
+        ? { modelStepCount: (previous.modelStepCount ?? 0) + (step.modelStepCount ?? 0) }
+        : {}),
+      ...(samples.length ? { ttftMs: samples[0], ttftSamplesMs: samples } : {}),
+    });
+  }
+
+  private finishTurnTiming(turnId: string, activeMs?: number): TurnExecutionTiming | undefined {
+    for (const pending of this.pendingModelTimingByTurnId.get(turnId) ?? [])
+      this.addTurnModelTiming(turnId, pending);
+    this.pendingModelTimingByTurnId.delete(turnId);
+    const timing = this.modelTimingByTurnId.get(turnId);
+    this.modelTimingByTurnId.delete(turnId);
+    const intervals = this.toolIntervalsByTurnId.get(turnId);
+    this.toolIntervalsByTurnId.delete(turnId);
+    if (!timing && !intervals) return undefined;
     const sorted = [...(intervals?.values() ?? [])]
       .filter((interval) => interval.endedAt !== undefined)
       .sort((left, right) => left.startedAt - right.startedAt);
@@ -6991,14 +7087,14 @@ export class ProductProjection {
       else if (end > unionEnd) toolDurationMs += end - unionEnd;
       unionEnd = Math.max(unionEnd, end);
     }
-    const model = Math.max(0, modelDurationMs ?? 0);
-    const otherDurationMs = Math.max(
-      0,
-      (activeMs ?? model + toolDurationMs) - model - toolDurationMs,
-    );
-    this.highspeedModelDurationByTurnId.delete(turnId);
-    this.highspeedToolIntervalsByTurnId.delete(turnId);
-    return { modelDurationMs: model, toolDurationMs, otherDurationMs };
+    // 没有模型样本（旧 transcript 或只见工具结果）时，留空让 UI 扣除工具后估算。
+    return {
+      ...timing,
+      toolDurationMs,
+      ...(activeMs !== undefined && timing?.modelDurationMs !== undefined
+        ? { otherDurationMs: Math.max(0, activeMs - timing.modelDurationMs - toolDurationMs) }
+        : {}),
+    };
   }
 
   private openGuidedWorkSegment(event: SessionEvent, triggerEntityId: string): ConversationDelta[] {

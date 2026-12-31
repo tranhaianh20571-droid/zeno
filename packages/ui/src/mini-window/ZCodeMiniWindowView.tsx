@@ -212,6 +212,7 @@ export function ZCodeMiniWindowView(props: ZCodeMiniWindowViewProps) {
       <MiniWindowTopBar
         sessions={props.sessions}
         activeSessionId={activeSessionId}
+        draftProjectName={props.draftProjectName}
         projects={props.projects}
         taskGroups={props.taskGroups}
         sessionViewMode={props.sessionViewMode}
@@ -244,6 +245,8 @@ export function ZCodeMiniWindowView(props: ZCodeMiniWindowViewProps) {
 
       <MiniWindowComposer
         draft={props.draft}
+        taskUsage={props.taskUsage}
+        isConnected={props.isConnected ?? true}
         onDraftChange={props.onDraftChange}
         stagedInkSlot={props.stagedInkSlot}
         hasStagedInk={props.hasStagedInk}

@@ -313,6 +313,7 @@ export interface ZCodeAgentAppUsageParams {
   since?: number;
   until?: number;
   cacheBucketMs?: number;
+  speedBucketMs?: number;
 }
 
 export interface ZCodeAgentTaskTokenUsageParams extends ZCodeAgentSessionTarget {}

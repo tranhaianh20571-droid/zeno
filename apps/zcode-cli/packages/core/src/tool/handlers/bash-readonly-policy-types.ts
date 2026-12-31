@@ -4,7 +4,7 @@ export interface BashReadonlyCommandPolicy {
   additionalCommandIsDangerousCallback?: (
     commandText: string,
     argsAfterPrefix: readonly string[],
-  ) => boolean;
+  ) => boolean | string;
   allowAnyArgs?: boolean;
   allowCompactNumericCountFlag?: boolean;
   commandOnly?: boolean;

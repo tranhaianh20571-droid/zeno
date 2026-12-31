@@ -69,6 +69,8 @@ class MiniWindowControllerImpl implements ZCodeMiniWindowController {
   private pinned: boolean;
   private enabled = true;
   private elevatedForScreenInk = false;
+  private fullViewAutoReveal: { mainChatOccludedByFullView: boolean; hasRunningSessions: boolean } | null = null;
+  private dismissedInFullView = false;
 
   private persistTimer: ReturnType<typeof setTimeout> | null = null;
   private persistQueue: Promise<void> = Promise.resolve();
@@ -385,10 +387,11 @@ class MiniWindowControllerImpl implements ZCodeMiniWindowController {
     // 显示前先夹紧到 workArea，再 show/focus；绝不触碰主窗口的 show/focus。
     this.clampWindowToWorkArea(win);
     this.applyWindowTopLevel(win);
+    const wasVisible = win.isVisible() && !win.isMinimized?.();
     if (win.isMinimized?.()) win.restore?.();
     win.show();
     win.focus();
-    this.notifyVisibility(true);
+    if (!wasVisible) this.notifyVisibility(true);
     await this.ensureHostAttachment();
   }
 
@@ -417,10 +420,11 @@ class MiniWindowControllerImpl implements ZCodeMiniWindowController {
     if (!win) return;
     this.clampWindowToWorkArea(win);
     this.applyWindowTopLevel(win);
+    const wasVisible = win.isVisible() && !win.isMinimized?.();
     if (win.isMinimized?.()) win.restore?.();
     // showInactive 不抢焦点：后台画笔提问回复时只把回复展示在记忆位置。
     win.showInactive();
-    this.notifyVisibility(true);
+    if (!wasVisible) this.notifyVisibility(true);
     void this.ensureHostAttachment();
   }
 
@@ -448,10 +452,14 @@ class MiniWindowControllerImpl implements ZCodeMiniWindowController {
     if (elevated && win.isVisible()) win.moveTop?.();
   }
 
-  hide(): void {
+  hide(options?: { automatic?: boolean }): void {
     this.dragAnchor = null;
     const win = this.getWindow();
     if (!win || !win.isVisible()) return;
+    // 同一次全视图遮挡内，手动收回后不能被 Host 计数刷新再次唤出。
+    if (!options?.automatic && this.fullViewAutoReveal?.mainChatOccludedByFullView) {
+      this.dismissedInFullView = true;
+    }
     win.hide();
     this.notifyVisibility(false);
   }
@@ -549,8 +557,10 @@ class MiniWindowControllerImpl implements ZCodeMiniWindowController {
   setEnabled(enabled: boolean): void {
     if (this.enabled === enabled) return;
     this.enabled = enabled;
-    if (enabled) this.shortcut.enable();
-    else this.shortcut.disable();
+    if (enabled) {
+      this.shortcut.enable();
+      this.maybeRevealForFullView();
+    } else this.shortcut.disable();
   }
 
   async expandToMain(input?: {
@@ -577,13 +587,35 @@ class MiniWindowControllerImpl implements ZCodeMiniWindowController {
     }
   }
 
+  updateFullViewAutoReveal(input: { mainChatOccludedByFullView: boolean; hasRunningSessions: boolean }): void {
+    if (!input.mainChatOccludedByFullView) this.dismissedInFullView = false;
+    this.fullViewAutoReveal = input;
+    this.maybeRevealForFullView();
+  }
+
+  private maybeRevealForFullView(): void {
+    if (
+      !this.enabled || this.disposed || this.mainWindowClosed || this.dismissedInFullView ||
+      !this.fullViewAutoReveal?.mainChatOccludedByFullView || !this.fullViewAutoReveal.hasRunningSessions ||
+      this.getState().visible
+    ) return;
+    // 异步读取几何和开关后重新核对条件；期间离开全视图不能迟到唤出。
+    if (!this.initialized) {
+      void this.initialize().then(() => this.maybeRevealForFullView());
+      return;
+    }
+    this.showInactive();
+  }
+
   revealForBackgroundReply(context?: {
     mainWindowVisible?: boolean;
     mainWindowMinimized?: boolean;
+    mainChatOccludedByFullView?: boolean;
   }): void {
     if (this.disposed || this.mainWindowClosed || !this.enabled) return;
     let mainWindowVisible: boolean;
     let mainWindowMinimized: boolean | undefined;
+    let mainChatOccludedByFullView = context?.mainChatOccludedByFullView;
     if (context && typeof context.mainWindowVisible === "boolean") {
       mainWindowVisible = context.mainWindowVisible;
       mainWindowMinimized = context.mainWindowMinimized;
@@ -591,11 +623,13 @@ class MiniWindowControllerImpl implements ZCodeMiniWindowController {
       const probed = this.options.getMainWindowState?.();
       mainWindowVisible = probed?.visible ?? false;
       mainWindowMinimized = probed?.minimized;
+      mainChatOccludedByFullView ??= probed?.mainChatOccludedByFullView;
     }
     if (
       !shouldRevealMiniWindowForBackgroundReply({
         mainWindowVisible,
         mainWindowMinimized,
+        mainChatOccludedByFullView,
       })
     ) {
       return;

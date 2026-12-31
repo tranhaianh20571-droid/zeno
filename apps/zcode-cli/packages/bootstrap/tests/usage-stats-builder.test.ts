@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AppUsageQueryResult } from "@zcode/contracts";
-import { resolveAutoCacheBucketMs } from "@zcode/shared";
+import { appUsageSnapshotSchema, resolveAutoCacheBucketMs } from "@zcode/shared";
 import {
   buildAppUsageSnapshot,
   resolveTzOffsetMs,
@@ -285,6 +285,55 @@ describe("buildAppUsageSnapshot", () => {
     expect(resolveAutoCacheBucketMs(5 * DAY)).toBe(4 * 3_600_000);
     expect(resolveAutoCacheBucketMs(30 * DAY)).toBe(DAY);
     expect(resolveAutoCacheBucketMs(120 * DAY)).toBe(7 * DAY);
+  });
+
+  it("projects sparse speed buckets with weighted TPS and mean valid TTFT", () => {
+    const speedBucketMs = 60_000;
+    const tzOffsetMs = 3_600_000;
+    const until = DAY;
+    const opts = { range: "custom", timeZone: "UTC", tzOffsetMs, generatedAt: until, since: 0, until } as const;
+    const result = emptyResult();
+    const row = {
+      bucketIndex: 70,
+      providerId: "relay-1",
+      modelId: "example",
+      requestCount: 5,
+      outputTokens: 360,
+      decodeDurationMs: 5000,
+      ttftSumMs: 500,
+      ttftSampleCount: 2,
+    };
+    result.speedBucketModels = [
+      { ...row, bucketIndex: 72, ttftSumMs: 0, ttftSampleCount: 0 },
+      row,
+      { ...row, providerId: "relay-2", decodeDurationMs: 0 },
+    ];
+
+    expect(buildAppUsageSnapshot(result, opts).outputSpeedTrendBuckets).toBeUndefined();
+    expect(buildAppUsageSnapshot(emptyResult(), { ...opts, speedBucketMs }).outputSpeedTrendBuckets)
+      .toBeUndefined();
+    expect(buildAppUsageSnapshot({ ...result, speedBucketModels: [] }, { ...opts, speedBucketMs })
+      .outputSpeedTrendBuckets).toEqual([]);
+    const snapshot = buildAppUsageSnapshot(result, { ...opts, speedBucketMs });
+    const { outputSpeedTrendBuckets } = appUsageSnapshotSchema.parse(snapshot);
+    expect(outputSpeedTrendBuckets).toEqual([
+      {
+        bucketStart: 70 * speedBucketMs - tzOffsetMs,
+        bucketMs: speedBucketMs,
+        models: [
+          { providerId: "relay-1", modelId: "example", requestCount: 5,
+            outputTokens: 360, decodeDurationMs: 5000, outputTps: 72, avgTtftMs: 250 },
+          { providerId: "relay-2", modelId: "example", requestCount: 5,
+            outputTokens: 360, decodeDurationMs: 0, outputTps: null, avgTtftMs: 250 },
+        ],
+      },
+      {
+        bucketStart: 72 * speedBucketMs - tzOffsetMs,
+        bucketMs: speedBucketMs,
+        models: [{ providerId: "relay-1", modelId: "example", requestCount: 5,
+          outputTokens: 360, decodeDurationMs: 5000, outputTps: 72, avgTtftMs: null }],
+      },
+    ]);
   });
 
   it("aggregates cacheTrendBuckets with weighted hit rate and requestCount when cacheBucketMs is supplied", () => {

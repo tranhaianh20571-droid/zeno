@@ -93,15 +93,30 @@ sequenceDiagram
 
 - **实现位置**：`core/src/tool/handlers/powershell/` 下独立纯函数模块（tokenizer + read-only 语义 + dangerous 规则共享同一词法切分，不拉起任何 `powershell` 进程）；外部命令统一从该模块导出 `analyzePowerShellCommand` / `isPowerShellReadOnlyCommand` / `matchPowerShellDangerousCommand`（`matchDangerousCommand(command, "powershell")` 亦路由至此）。原则：**认不出的一律非只读（fail-closed）**。
 - **词法与语句边界**：`\` 是普通字符（词内字符，不作转义）；`;` 与换行（`\r`/`\n`）分隔语句，`|` 是管道分隔符。空语句忽略，但至少需有一条非空语句。
-- **单/双引号与禁用字符**：单引号字符串 `'...'`（`''` 为字面单引号）内按字面量处理；此外**任何位置（含双引号 `"..."` 内）**出现反引号 `` ` ``、`$`、`{`、`}`、`[`、`]`、`&`、`<`、`>`、`@`、`#`、`::`、`--%` 任一即非只读（其中 `>` 重定向归入 `write` 原因，`{`/`}`/`[`/`]` 等脚本或成员构造归入 `script`/`unsupported_syntax`）。未闭合引号、超长（>10,000 字符）一律非只读。
-- **注释、多行字符串与停止解析（决定危险扫描能看到哪些语句）**：`#` 和 `<#` 只在**词首**开始行注释 / 块注释（`#>` 结束），词内的 `#`（如 `C#`、`a#b`）是普通字符；here-string（`@'…'@` / `@"…"@`，开头标记后换行、结束标记在行首）整体是一个参数值，内部引号不与后续语句配对；`--%` 只作为独立参数时生效，作用到下一个换行**或 `|`** 为止。这些写法仍一律判非只读，规则只保证不会因为它们丢掉后续语句。
+- **单/双引号、精确 stderr 丢弃/合并与顶层串联（2026-12-31 更新）**：单引号字符串 `'...'`（`''` 为字面单引号）内按字面量处理；双引号 `"..."` 内仅拦截会触发动态求值或转义的反引号 `` ` ``、`$`（受控放行的纯 `$env:<IDENT>` 环境变量读取除外）与 `--%`，放行普通字面正则/标点字符（`{`、`}`、`[`、`]`、`&`、`<`、`>`、`@`、`#`、`::`）；引号外上述动态/重定向/调用运算符继续 fail-closed 拦截，**但处于词中（`sawTokenPart === true`）的普通字面 `@`（如 `node_modules/@ai-sdk/...`、`user@host`）与词中字面 `#`（如 `C#`、`issue#123`）按 PowerShell 词法作为普通字符放行**（仅在词首触发 splatting / here-string / 行注释时继续拦截）。精确放行独立 token 形式的 stream-2 错误流丢弃/合并 **`2>$null`**（含 `2> $null`，`$null` 大小写不敏感）与 **`2>&1`**（不污染命令 `argv` 与危险删除目标计数，不能作为语句首词；继续严格拦截 `> file`、`>>`、`1>$null`、`>$null`、`2>err.txt`、`2>$nullFile`、`2>&11`、`foo2>$null` 等所有写文件或非精确重定向）。支持顶层 **`&&` 与 `||`** 语句串联（仅在括号深度 0 切分且每段非空并独立通过只读判定时放行；括号内嵌套 `&&`/`||` 与空段继续拒绝）。未闭合引号、超长（>10,000 字符）一律非只读。
+- **注释、多行字符串与停止解析（决定危险扫描能看到哪些语句）**：`#` 和 `<#` 只在**词首**开始行注释 / 块注释（`#>` 结束），词内的 `#`（如 `C#`、`a#b`）是普通字面字符；here-string（`@'…'@` / `@"…"@`，开头标记后换行、结束标记在行首）整体是一个参数值，内部引号不与后续语句配对；`--%` 只作为独立参数时生效，作用到下一个换行**或 `|`** 为止。词首 `#`、`<#`、here-string 与 `--%` 仍一律判非只读，规则保证不会因为它们丢掉后续语句。
 - **Unicode 弯引号与长短横线**：原始字符串**任何位置**（包括单引号内）出现 U+2013–U+2015（`–`、`—`、`―`）或 U+2018–U+201F（弯单/双引号等）即非只读——PowerShell 会把它们当引号或参数前缀。中文路径与常规汉字不在上述码点区间，正常通过。
 - **括号规则**：`(...)` 只允许包一个本身只读的管道（如 `(Get-Location)`、`Get-ChildItem -Path (Get-Location)`），括号内不得含 `;` 多语句；右括号 `)` 后（允许空白）不得接 `.` 成员访问或方法调用（如 `(Get-Item src).Delete()` 必为非只读）。括号不配对/嵌套子管道非只读也一律非只读。
-- **cmdlet 白名单（含别名，大小写不敏感）**：
-  - `Get-ChildItem`（`gci`/`ls`/`dir`）、`Get-Content`（`gc`/`cat`/`type`）、`Get-Item`（`gi`）、`Get-Location`（`gl`/`pwd`）、`Get-Date`、`Test-Path`、`Resolve-Path`、`Select-String`（`sls`）、`Select-Object`（`select`）、`Sort-Object`（`sort`）、`Measure-Object`（`measure`）、`Format-Table`（`ft`）、`Format-List`（`fl`）、`Out-String`、`Write-Output`（`echo`/`write`）。
-  - `Where-Object`（`where`/`?`）：**仅属性比较写法**放行（参数非空且含比较运算符如 `-eq`/`-like`/`-gt` 等或显式 `-Property`，脚本块因 `{`/`}` 全局禁用天然非只读）。
-  - **不放行** `ForEach-Object` / `%`（如 `gci | % Delete` 会删文件，原因标 `script`）、`Set-Location`/`cd` 等改目录命令，以及一切不在白名单内的 cmdlet。
-- **外部程序（`git`、`rg`、`node -v` 等）**：必须是裸程序名（不含 `\`/`/` 路径分隔符、非 `.ps1`/`.psm1`/`.bat`/`.cmd` 脚本，`.exe` 后缀归一），按 PowerShell 规则分词得到 `argv` 后复用现有 argv 级只读策略 `evaluateBashReadonlyPolicy` 与 `hasKnownBashWriteOption`，`git` 额外执行 `isGitRuntimeContextUnsafe` 运行环境检查；拒绝未识别的子命令/写入选项（如 `git push`）。
+- **cmdlet 白名单（含别名，大小写不敏感，2026-12-31 补全）**：
+  - 基础与高频只读 cmdlet：`Get-ChildItem`（`gci`/`ls`/`dir`）、`Get-Content`（`gc`/`cat`/`type`）、`Get-Item`（`gi`）、`Get-ItemProperty`（`gp`）、`Get-ItemPropertyValue`（`gpv`）、`Get-Acl`、`Get-Location`（`gl`/`pwd`）、`Get-Date`、`Get-TimeZone`（`gtz`）、`Get-Culture`、`Get-UICulture`、`Get-Host`、`Test-Path`、`Resolve-Path`、`Select-String`（`sls`）、`Select-Object`（`select`）、`Sort-Object`（`sort`）、`Measure-Object`（`measure`）、`Group-Object`（`group`）、`Get-Unique`（`gu`）、`Format-Table`（`ft`）、`Format-List`（`fl`）、`Format-Wide`（`fw`）、`Format-Custom`（`fc`）、`Out-String`、`Write-Output`（`echo`/`write`）、`Get-Command`（`gcm`）、`Get-FileHash`、`Get-Process`（`gps`）、`Get-PSDrive`（`gdr`）、`Get-Volume`、`Get-Alias`（`gal`）、`Get-History`（`h`/`ghy`）、`Get-Member`（`gm`）、`Test-Json`、`ConvertTo-Json`、`ConvertFrom-Json`、`ConvertFrom-Csv`、`ConvertTo-Csv`、`Split-Path`、`Join-Path`、`Compare-Object`。
+  - **本地受限只读 cmdlet**：
+    - 仅限本地的系统/网络 cmdlet（出现 `-ComputerName`、`-CimSession`、`-PSSession`、`-Credential` 及其前缀缩写时一律拒绝）：`Get-NetTCPConnection`、`Get-NetIPAddress`、`Get-NetRoute`、`Get-NetUDPEndpoint`、`Get-Service`（`gsv`）、`Get-Module`（`gmo`）、`Get-CimInstance`、`Get-Process`、`Get-Volume`。
+    - `Get-Help`：仅限本地终端只读查帮助，出现 `-Online`、`-ShowWindow` 及其前缀缩写时一律拒绝（防拉起浏览器或 GUI 窗口）。
+  - `Where-Object`（`where`/`?`）：放行属性比较写法与受控纯只读脚本块（1–4 条以 `-and`/`-or` 连接的子句）：支持裸 `$_`/`$PSItem` 及属性路径（如 `$_ -match 'err'`）、显式大小写比较运算符（`-i*`/`-c*` 变体，如 `-imatch`/`-cmatch`/`-ieq`/`-ceq`/`-ilike`/`-clike` 等）、布尔属性与 `-not`/`!` 取反（如 `{ $_.PSIsContainer }`、`{ -not $_.PSIsContainer }`、`{ !$_.PSIsContainer }`）；继续严禁方法调用、括号、管道、分号、嵌套块、赋值与动态求值（详见 [antigravity-stability-and-prompt-governance.md](specs/antigravity-stability-and-prompt-governance.md) §2.4）。
+  - **明确不放行**：`ForEach-Object` / `%`（如 `gci | % Delete` 会删文件，原因标 `script`）、`Set-Location`/`cd` 等改目录命令、`Get-Variable`/`gv`（防环境变量/凭据批量泄露）、`Invoke-WebRequest`/`Invoke-RestMethod`、`Start-Process`、`Get-WmiObject`，以及一切不在白名单内的 cmdlet。
+- **外部程序（`git`、`rg`、`netstat`、`tasklist`、`reg query`、`pnpm list`、`npm ls`、`pip`/`pip3`、`node -v` 等，2026-12-31 补全）**：
+  - 必须是裸程序名（不含 `\`/`/` 路径分隔符、非 `.ps1`/`.psm1`/`.bat`/`.cmd` 脚本，`.exe` 后缀归一），按 PowerShell 规则分词得到 `argv` 后复用现有 argv 级只读策略 `evaluateBashReadonlyPolicy` 与 `hasKnownBashWriteOption`；对 `git`/`rg`/`systeminfo`/`ipconfig`/`tasklist`/`npm`/`pnpm`/`pip`/`pip3`/`reg` 继续拦截动态展开与参数内双引号 `"` / `""`（防 Windows PowerShell 5.1 `CommandLineToArgvW` 参数分裂注入），**放行参数值内的字面单引号 `'`**（如 `rg "don't" src`、`git log --grep="it's"`，Windows `CommandLineToArgvW` 绝不把单引号当作分隔符），且上述命令纳入 `GLOB_SENSITIVE_READONLY_COMMANDS`。
+  - **`git` 只读扩展**：
+    - 支持 `git -C <dir> <只读子命令>`（及 `-C<dir>` 贴合写法）：Bash 与 PowerShell 两条路径均先解析目标目录（相对 `context.cwd`，拒绝 UNC 路径与动态变量词）并对该目录执行 `isGitRuntimeContextUnsafe({ ...context, cwd: targetDir })`，不可信仓库一律拒绝；
+    - 补齐只读子命令与参数：`git config --list`/`-l`/`--get-all`/`--get-regexp`（仅允许只读查询参数，严禁写入/编辑）、`git check-ignore`、`git show-ref`、`git count-objects`、`git diff-tree`/`git diff-index`/`git diff-files`（严禁 `--output`）、`git remote get-url`、`git submodule status`、`git rev-parse -q`/`--quiet`、`git show -U`/`--unified`/`-w`/`--ignore-space-change`/`--ignore-all-space`/`--check`、`git log -w`/`--ignore-all-space`/`--ignore-space-change`/`--max-parents`/`--min-parents`、`git status --ignored`（`optionalString`，支持 `--ignored[=<mode>]`）、`git branch --merged`/`--no-merged`（`optionalString`，并收紧仅允许单个可选 commit 参数，防 `--merged=main newbranch` 或 `--merged main newbranch` 误建分支）；保留 `git status --porcelain=<fmt>`、`git diff -U`、`git branch --format` 等既有规则。
+  - **`rg` 与 POSIX 文本/校验只读补全**：
+    - `rg` 补齐剩余纯只读参数：`--type-list`、`-E`/`--encoding`、`--crlf`/`--no-crlf`、`--engine`、`--mmap`/`--no-mmap`、`--one-file-system`、`--sort-files`、`--block-buffered`、`--line-buffered`、`--path-separator`、`--no-pcre2-unicode`、`--pcre2-version`、`--include-zero`、`--null-data`、`--no-config`、`--no-ignore-dot`/`--no-ignore-exclude`/`--no-ignore-files`/`--no-ignore-global`、`--no-text`、`--binary`、`--no-follow`、`--context-separator`、`--field-context-separator`、`--field-match-separator`、`-r`/`--replace`；**继续严禁 `--pre`、`--pre-glob`、`--hostname-bin` 与 `-z`/`--search-zip`**；
+    - POSIX 补齐 `sha512sum`/`sha384sum`/`sha224sum`/`b2sum`/`cksum`/`shasum`（复用 `SHA_SUM_SAFE_FLAGS`）、`zcat`/`gzcat`/`bzcat`/`xzcat`、`lsblk`/`lscpu`/`lspci`/`lsusb`。
+  - **Windows 本地查询与工具链只读查询**：
+    - `systeminfo`（仅本地，拒绝 `/S`、`/U`、`/P`）、无参 `chcp` / `ver`、`ipconfig`（仅允许无参或 `/all`，严禁 `/flushdns`/`/release`/`/renew`/`/registerdns`）、**本地 `reg query <本地 Hive>`**（子命令严格仅限 `query`，根键必须为 `HKLM`/`HKEY_LOCAL_MACHINE`/`HKCU`/`HKEY_CURRENT_USER`/`HKCR`/`HKEY_CLASSES_ROOT`/`HKU`/`HKEY_USERS`/`HKCC`/`HKEY_CURRENT_CONFIG` 及其子键，严格拒绝远程 `\\HOST\...` UNC、任何写/导入/导出子命令 `add`/`delete`/`copy`/`save`/`restore`/`load`/`unload`/`compare`/`export`/`import`/`flags` 及未知开关，仅白名单 `/v <name>`、`/ve`、`/s`、`/f <data>`、`/k`、`/d`、`/c`、`/e`、`/t <type>`、`/z`、`/se <sep>`、`/reg:32`、`/reg:64`）；继续严禁 `fc`（Bash 内置编辑命令）与 `certutil`；
+    - `pnpm list`/`pnpm ls`/`pnpm why`（补 `-F`、`--only-projects`）、`npm ls`/`npm list`/`npm explain`/`npm why`/`npm root`/`npm prefix`、`pip`/`pip3` 的 `list`/`show`/`freeze`（仅放行纯本地只读参数，严禁 `pip list --outdated` 等联网参数）；
+    - 精确版本查询（`READONLY_EXACT_ARGV_COMMANDS`）补齐：`bun`/`yarn`/`deno`/`oxlint`/`vitest`/`tsx`/`java`/`javac`/`dotnet`/`uv`/`pip`/`pip3`/`docker`/`pwsh` 的 `--version`/`-v`/`-version`/`--info`，以及 `tsc -v`、`git -v`。
+  - 当白名单内的只读命令仅因某个参数不在只读参数白名单中被拒时，明确带出具体受限片段供审批卡展示，不再笼统归因。
 
 ### 3. PowerShell 危险命令规则（Guarded 只确认命中项）
 
@@ -152,13 +167,68 @@ sequenceDiagram
 ## 系统提示同步（`system-prompt-append.ts`）
 
 - 严格遵循 ZCode 精简英文提示风格，在 `apps/zcode-cli/packages/adapters/src/antigravity/system-prompt-append.ts` 同步当前 `Native`（`Build` / `Guarded` 仅危险命令单次确认 / `YOLO` 全放行）与 `Intent`（严格只读 + 免审 Gen UI；讨论期 0 静默写盘，修改/新建/删除仓库内 `.md`/`.mdx`/`.txt`/`.mmd`/`.mermaid` 文档前必须先调 `zcode_request_doc_edit` 报总卡获批、不得试探直写；修改项目业务代码/HTML/配置用 `zcode_worker_dispatch` 派发执行层 Worker 或请用户切回 `Native`；需要一次派发多个不同角色/模型的独立 Worker 时优先用单次 `zcode_worker_dispatch` 的 `workers: [...]` 批量派发以合并为一张确认卡并行启动；可用自带只读子代理如 `research` 调研；仅当用户点名模型时才调 `zcode_list_worker_models` 并传 `model`；Worker 完成后由主模型按「Worker 自证 + 主模型只读审 diff/交叉审阅 + 必要时经命令确认卡复跑」闭环验收，不要轮询 `zcode_worker_status`）规则；`system-prompt-append` 绝不嵌入模型列表、不再注入已移除的实验目录路径。
-- **内置文件工具优先与 `toolSummary` 说明**：Intent 段规则——列目录、读文件、搜内容优先使用 agy 自带内建文件工具（`read_file`、`list_dir`、`find_by_name`、`grep_search`，名称与 agy 内建工具集核对一致）而非 `run_command` 跑 PowerShell（内建文件工具优先仍仅 Intent 段）。**`toolSummary` 语言规则全模式生效（2026-12-24 调整，Native 与 Intent 共享同一常量 `ANTIGRAVITY_TOOL_SUMMARY_LANGUAGE_RULE`）**：调用 `run_command` 时必须用用户本人聊天消息的自然语言填写 `toolSummary`（中文对话写中文），写清做什么、会不会修改文件，且**忽略系统提醒、命令文本与工具输出的语言**。同步把非只读命令确认说明更新为三选项口径（用户可只放行单条，或授予本轮后续命令按执行策略运行）。
+- **文件工具优先、完整用途说明与子代理语言一致（2026-12-30 更新）**：Intent 段优先使用 `read_file` 及当前会话实际声明的内置文件工具，需仓库搜索时使用只读 `rg` / `Get-ChildItem`（移除对 Antigravity 当前不存在的 `list_dir`/`find_by_name`/`grep_search` 的硬编码列举）。**`toolSummary` 语言与完整度规则全模式生效（Native 与 Intent 共享 `ANTIGRAVITY_TOOL_SUMMARY_LANGUAGE_RULE`）**：明确覆盖内置 schema 的 2–5 词英文示例，要求使用用户本人对话语言写一句完整清晰的用途说明（讲明目的、作用对象及是否修改文件），且忽略系统提醒、命令文本与工具输出语言；同时要求 `invoke_subagent` / `zcode_worker_dispatch` 的 `Role` / 摘要 / `Prompt` 以及子代理汇报与命令说明均跟随用户语言。同步把非只读命令确认说明更新为三选项口径（用户可只放行单条，或授予本轮后续命令按执行策略运行）。
 - **新会话生效、resume 字节不变**：`session/resume` 通过 `systemPromptAppendOverride` 原样复用 `session/new` 持久化的 `systemPrompt.append` 文本（`acp-turn-executor-zcode-host.ts` / `acp-turn-executor-helpers.ts`），因此模板更新只对新建会话生效，resume 的前缀字节与缓存保持不变。
+
+## Antigravity `zcode-host` 审批去僵尸卡与两段式永不过时（2026-12-31）
+
+### 1. 根因：外部 Go MCP 3 分钟硬超时 + 桥接漏传 HTTP 取消信号
+
+- **现象与日志证据**：`agy.exe` 内置 Go MCP 客户端对单次 MCP `tools/call` 存在 `3m0s: context deadline exceeded` 硬超时。`zcode_request_doc_edit`、`zcode_worker_dispatch`（单条/批量）与 `zcode_worker_message` 经 `zcode-host` HTTP MCP 调用并阻塞等待用户点审批时，一旦超过 3 分钟即被 `agy.exe` 强断；同时 `zcode-host-doc-edit-tools.ts` / `zcode-host-worker-tools.ts` 此前丢弃了 `zcode-host-mcp-server.ts` 传入的 HTTP 断连 `signal`，且该轮随后以普通报错结束未触发整轮 `abortSignal`，导致已失联的审批卡继续留在界面变成**僵尸审批卡**（用户几分钟后点批准无任何反应）。
+
+### 2. 状态所有者与两段式状态机（不改 `tools/list` schema 与系统提示缓存前缀）
+
+- **唯一状态所有者**：
+  - **HTTP 取消信号传播**：`zcode-host-mcp-server.ts` 捕获 `request.aborted` / `response.close` 产生的 `signal`，经 `zcode-host-doc-edit-tools.ts` / `zcode-host-worker-tools.ts` / `acp-turn-executor.ts` 透传至 `ExternalTurnDocEditHost` / `ExternalTurnWorkerHost`（additive 可选 `options?: { readonly signal?: AbortSignal }`）。
+  - **会话级延迟审批登记与续跑文档白名单**：由 Core `execution-state.ts` 独占持有（纯内存，不落盘、不传子代理），受 `branchGeneration`、`governanceMode` 与 `shuttingDown` 保护。
+  - **UI 审批卡生命周期**：仍由 `V4InteractionRegistry` + `PermissionRequested` / `PermissionResolved` 唯一驱动；`V4InteractionRegistry.hasPendingForSession(sessionId)` 自动保活 CLI 会话驻留（不需长期钉住空闲 `agy.exe` 进程，恢复走 `session/resume` 保持缓存前缀）。
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant U as 用户 (Desktop / Mobile)
+  participant AGY as agy.exe (3m0s MCP 硬超时)
+  participant HOST as zcode-host MCP (adapters)
+  participant CORE as Zeno Core (execution-state + permissionBroker)
+
+  AGY->>HOST: POST /mcp tools/call (doc_edit / worker_dispatch / worker_message)
+  HOST->>CORE: host.*(input, { signal: httpAbortSignal })
+  CORE->>U: PermissionRequested（弹出审批卡，启动 150s 同步交接计时器）
+
+  alt 0 ~ 150s 内用户点击批准或拒绝（绝大多数场景）
+    U->>CORE: resolveInteraction
+    CORE->>U: PermissionResolved（关闭卡片）
+    CORE-->>HOST: 同步执行并返回结果（零额外回合）
+    HOST-->>AGY: HTTP 200 工具结果
+  else 150s 前收到停止信号或意外 HTTP 断连（未交接）
+    AGY--xHOST: abort / disconnect
+    HOST->>CORE: httpAbortSignal.abort()
+    CORE->>U: PermissionResolved(deny)（立即清掉卡片，零僵尸卡）
+  else 满 150s 仍待审阅（抢在 agy.exe 3m0s 前 30s 主动交接）
+    Note over CORE: 解绑 httpSignal / 单轮 turnAbortSignal<br/>登记到 deferredExternalApprovals（记录 branchGeneration）<br/>卡片保持打开不超时
+    CORE-->>HOST: { status: "awaiting_user_approval", requestId, message }
+    HOST-->>AGY: HTTP 200（agy 优雅结束本轮，无 3m0s 报错）
+    Note over U,CORE: 任意时间后（10 分钟 / 数小时）用户回来点击
+    alt 用户批准（且 branchGeneration 未回退、仍在 Intent、未关闭）
+      U->>CORE: resolveInteraction(allow)
+      CORE->>U: PermissionResolved(allow)
+      Note over CORE: doc_edit：复核删除 + 登记单次续跑白名单 + enqueueBackgroundTaskNotification 唤醒<br/>worker_dispatch：直接启动 Worker + 落 Agent part（完工自动唤醒；启动失败立即通知）<br/>worker_message：直接投递 sendMessage（失败立即通知）
+    else 用户拒绝 / 发新消息 / 切模式 / 回退 / 会话关闭
+      Note over CORE: 立即 abort broker 并发出 PermissionResolved(deny) 关闭卡片；<br/>仅在用户手写拒绝反馈时唤醒，纯取消/发新消息静默收口
+    end
+  end
+```
+
+- **常量与关键约束**：
+  - 同步交接窗口常量 `EXTERNAL_MCP_APPROVAL_SYNC_HANDOFF_MS = 150_000`（2 分 30 秒，支持测试注入毫秒级值做确定性回归）；
+  - **单次续跑文档白名单不跨轮泄漏**：延迟 `zcode_request_doc_edit` 获批后的 `approvedUpsertKeys` 写入 `pendingContinuationDocEditGrants`（绑定 `branchGeneration`）；仅当后续 `background_task` 续跑轮在 `runExternalTurn` 执行完 `clearRuntimeIntentTurnGrants` 后一次性消费并加载进该续跑轮的 `intentApprovedDocPaths`（续跑轮结束/中止/切模式再次清零）；若用户未等续跑而是发起了普通新消息（`inputSource !== "background_task"`），`runExternalTurn` 立即取消所有挂起延迟审批卡并清空未消费的 `pendingContinuationDocEditGrants`；
+  - **不跨模式 / 不跨分支 / 不泄漏**：切 `Native ↔ Intent`（`applyRuntimeExecutionState` / `config.ts`）、会话回退（`rewind-message.ts`）与运行时关闭（`agent-runtime.ts` `shuttingDown = true`）均统一调用 `cancelRuntimeDeferredApprovals` 立即取消挂起卡并发出 `PermissionResolved(deny)`；
+  - **不触发空白续写误判**：`acp-turn-executor.ts` 对返回 `status === "awaiting_user_approval"` 的调用同样标记 `translator.markInteractionOutput()`。
 
 ## 交互复用与已知边界
 
 - **「需要确认的原因」（`intentCommandRun.confirmReason`）**：`permissionIntentCommandRunContextSchema` additive 增加可选 `confirmReason: { kind, segment? }`，`kind` 为闭集 `"delete" | "write" | "install" | "script" | "unknown_command" | "unsupported_syntax"`。该原因**由判定只读的同一次解析产出**（Bash 走 `assessBashCommandReadOnly`、CMD 走 `assessCmdShellReadOnly`、PowerShell 走 `analyzePowerShellCommand`，通过 `ToolRuntimePermissionCapability` / `PermissionToolCapability` 的 `intentCommandConfirmReason` 传递，外部由 `evaluateExternalPermission` 直接复用同一次评估结果），原生 `buildIntentCommandRunContext` 与外部 `evaluateExternalPermission` 两条路径都填写。卡面上非危险时按 `kind` 在 10 套语言包中本地化以**一行中性色原因**展示（与危险/`riskNote` 警示行互斥，不用灰底大框）；`segment` 等宽片段与原因详情收进标题右侧 `?` 浮层呈现；文案只说明为什么没判为只读，绝不暗示命令其余部分安全。
-- **卡面精简与 `?` 浮层（2026-12-24 实机验收）**：`IntentCommandRunPermissionBlock` 只显示用途（含 `tool_summary` 时的「模型说明」标注）+ 单行风险或原因 + 命令代码块（保留 `wrapLongLines` 与 `max-h-40` 纵向滚动；不渲染 `CodeBlockHeader` 的 `bash` 标签行，仅在代码块内部右上角放 `CodeBlockCopyButton` 悬浮复制）。标题「允许本轮运行命令」右侧放单个 `?`（`Popover`），集中放批准后 `effect.*` 策略长说明、完整 `cwd` 工作目录和 `confirmReason`/`segment` 详情，避免说明书平铺干扰重点（与原生 Bash 权限卡完全同一组件同一渲染，保证两个模型观感一致）。
+- **卡面信息充分度与 `?` 浮层（2026-12-30 更新）**：面向不清楚前因后果的审批人，`IntentCommandRunPermissionBlock` / `PermissionDialog` 在主卡面直接呈现可读决策上下文：① 发起方归属（当由子代理发起时标明子代理角色/来源，避免用户疑惑为何主对话没提却突然弹命令）；② 完整用户语言用途说明（含 `tool_summary` 时的「模型说明」标注）；③ 精简工作目录（相对工作区或末尾目录名）+ 单行风险或非只读原因（若存在 `confirmReason.segment` 直接内联标出触发拦截的具体命令/参数片段，例如 `-o`、`node`、`>`）；④ 默认换行可滚动命令代码块（`wrapLongLines` + `max-h-40`，代码块内部右上角悬浮复制）。标题「允许本轮运行命令」右侧保留单个 `?`（`Popover`），收纳批准后 `effect.*` 策略长说明、完整绝对 `cwd` 与详细规则解释（与原生 Bash 权限卡同一组件同一渲染，兼顾桌面与手机 Web 及深浅主题）。
 - Antigravity 发起的 `requestPermission` / `requestUserInput` 完整复用 Ticket 02 的收起胶囊、草稿保留、拆分「收起 / 拒绝」、`optionsPolicy`（隐藏始终允许）与收起态只读核对，并接入 T4 的并发审批排队，且权限提示全量本地化。
 - 受外部 Antigravity ACP 进程本身协议限制，不对其强行接管原生 `steerWorker`、单 Bash `registrationId` 精准取消或 `entryDecider`。
 
@@ -172,6 +242,12 @@ sequenceDiagram
   - 必须只读：`Get-ChildItem -Path (Get-Location) -Force -Recurse -Depth 2 | Select-Object Mode, Length, LastWriteTime, FullName | Format-Table -AutoSize`、`Get-ChildItem -Force`、`Get-Content .\package.json`、`git status`、`node -v`、带中文路径的 `Get-ChildItem`。
   - 危险规则：递归/多目标/通配/管道 `Remove-Item` 命中、单文件 `Remove-Item foo.txt` 不命中、`robocopy a b /MIR` 与 `/PURGE` 命中、`git reset --hard` 命中；`Intent` 下两条绕过命令返回 `ask`（非只读），`Guarded` 下递归删除返回 `ask`、单文件删除放行。
   - 原生 CMD：`isBashInputReadOnly` 在显式 `context` 声明 `cmd`（含真实 `System32\cmd.exe`）时不把 `dir .\& del /q important.txt` 判为只读；权限入口 `resolveBashPermissionCapability` 在 `cmd` 与 Windows `bashShellSelection` 缺失下同样不授予 `readOnly`。
+  - PowerShell 2026-12-31 补全回归：`Get-Item foo 2>$null`、`Get-Item foo 2> $null`、`rg foo src 2>&1 | Select-Object -First 20`、`git status || git diff`、`Get-Content app.log | Where-Object { $_ -imatch 'err' }`、`gci | Where-Object { -not $_.PSIsContainer }`、`gci | Where-Object { !$_.PSIsContainer }`、`rg "don't" src`、`git log --grep="it's"`、`Get-Member`、`Test-Json`、`Get-Help Select-String`、`reg query HKCU\Software\Zeno /v Version`、`pip3 list`、`pnpm list -F @zcode/core --only-projects`、`git rev-parse -q --verify HEAD`、`git show -U3 -w --check HEAD`、`git log -w --max-parents=1`、`git status --ignored=matching`、`git branch --merged=main` 均判只读；反例 `git status 2>err.txt`、`git status 2>$nullFile`、`git status 2>&11`、`git status 1>$null`、`echo foo2>$null`、`git status || Remove-Item x`、`rg 'foo" --pre=calc' src`、`Get-Help Select-String -Online`、`Get-Help Select-String -ShowWindow`、`reg add HKCU\Software\X`、`reg export HKCU\Software\X out.reg`、`reg query \\REMOTE\HKLM\Software`、`git branch --merged=main evil-new-branch`、`gci | Where-Object { $_.Delete() }` 均判非只读。
+- Antigravity `zcode-host` 审批去僵尸卡与两段式永不过时回归（`core` + `adapters`）：
+  - 交接前 HTTP `signal` 断开或停止 → 立即 abort `permissionBroker` 并发出 `PermissionResolved(deny)`，不留僵尸卡；
+  - 交接窗口内（< 150s）用户批准/拒绝 → 同步原样返回结果，不产生额外续跑通知；
+  - 满交接窗口（测试注入短毫秒）自动交接 → MCP 返回 `status: "awaiting_user_approval"` 且挂起卡保持打开；随后即使 HTTP 连接关闭、首轮结束，用户延迟点击批准仍能：① 文档总卡执行删除、将 `approvedUpsertKeys` 仅解锁给下一条 `background_task` 续跑轮并自动唤醒（普通用户新轮不消费且立即清空）；② Worker 单条/批量派发直接启动后台 Worker 并持久化 `Agent` part（启动失败时发通知）；③ `zcode_worker_message` 直接投递消息；
+  - 延迟挂起期间触发模式切换、会话回退（`branchGeneration` 递增）、普通新消息或关闭运行时 → 自动取消挂起卡并发出 `PermissionResolved(deny)`，陈旧批准零副作用。
 - 弹窗与三选项回归：
   - `adapters`：`acp-interaction-bridge` 按平台传出 `commandShell`（win32=`powershell`、darwin/linux=`posix`）；`toolSummary`（`rawInput` 直带或按 `toolCallId` 从 `tool_call` 缓存补齐）进入 `intentCommandRun.description` 并标 `descriptionSource: "tool_summary"`；`system-prompt-append` Intent 段包含内建文件工具与 `toolSummary` 规则且 resume 不重复拼接。
   - `core` + `bootstrap`：`allowOnce` 不授予整轮（后续非只读命令仍 ask / 弹 broker）、`allowTurn` 授予且轮末清零；命令 `allowTurn` 不置 `grantTurnWorkerDispatch`、Worker `allowTurn` 不置 `grantTurnCommandRun`；选项顺序为 `[allowOnce, allowTurn, deny]`（首项默认选中）且 v3 降级 `no-always-allow`（`allow_once`/`deny`）；原生与外部 `intentCommandRun.confirmReason` 均非空且 `segment` 可展示，`conversationSnapshotSchema` 校验通过。

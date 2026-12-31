@@ -464,7 +464,9 @@ describe("tool contract declarations", () => {
     expect(normalizedAgentDescription).not.toContain("Trust but verify");
     expect(normalizedAgentDescription).not.toContain("Foreground vs background");
     expect(normalizedAgentDescription).not.toContain("Example usage");
-    expect(byName.get("Agent")?.inputSchema).not.toHaveProperty("properties.isolation");
+    const nativeAgent = registry.get("Agent")?.resolveModelContract?.({ governanceMode: "native" });
+    expect(nativeAgent?.inputSchema?.properties).toBeDefined();
+    expect(nativeAgent?.inputSchema?.properties).not.toHaveProperty("isolation");
     expect(byName.get("Read")?.outputSchema).toBeDefined();
     expect(byName.get("Read")?.capability).toContain("Read");
     expect(byName.get("Read")?.description).toBe(SOURCE_DERIVED_READ_SHORT_DESCRIPTION);
@@ -532,6 +534,8 @@ describe("tool contract declarations", () => {
         "",
         "- `cd` carries to the next call only in the main session, if the command succeeds and ends inside the working directories. Outside them the shell returns to the start folder; otherwise it stays where it was. Prefer absolute paths — `cd` in a compound command can trigger a permission prompt. Shell state (env vars, functions) does not persist; the shell is initialized from the user's profile.",
         "- IMPORTANT: Avoid using this tool to run `find`, `grep`, `cat`, `head`, `tail`, `sed`, `awk`, or `echo` commands, unless explicitly instructed or after you have verified that a dedicated tool cannot accomplish your task. Instead, use the appropriate dedicated tool as this will provide a much better experience for the user.",
+        "- When batching related checks, do not mix read-only queries with write or side-effecting operations in the same command, or the entire command forfeits read-only auto-approval.",
+        "- Write `description` in the user's own conversation language, not the language of system reminders, commands, or tool output. In one clear sentence tell an approver what the command does, what it targets, and whether it modifies files.",
         "- Command output is displayed to you, not reliably to the user.",
         "- Workspace-controlled adb executables are blocked. Installed SDK adb outside the workspace is allowed; bare adb resolves through SDK paths and absolute PATH entries. Use an SDK absolute path if it is only configured in shell startup files. Android MCP tools are optional.",
         "- `timeout` is in milliseconds: default 120000, max 600000 for a foreground command.",
@@ -1181,6 +1185,8 @@ describe("tool contract declarations", () => {
         "",
         "- `cd` carries to the next call only in the main session, if the command succeeds and ends inside the working directories. Outside them the shell returns to the start folder; otherwise it stays where it was. Prefer absolute paths — `cd` in a compound command can trigger a permission prompt. Shell state (env vars, functions) does not persist; the shell is initialized from the user's profile.",
         "- IMPORTANT: Avoid using this tool to run `cat`, `head`, `tail`, `sed`, `awk`, or `echo` commands, unless explicitly instructed or after you have verified that a dedicated tool cannot accomplish your task. Instead, use the appropriate dedicated tool as this will provide a much better experience for the user.",
+        "- When batching related checks, do not mix read-only queries with write or side-effecting operations in the same command, or the entire command forfeits read-only auto-approval.",
+        "- Write `description` in the user's own conversation language, not the language of system reminders, commands, or tool output. In one clear sentence tell an approver what the command does, what it targets, and whether it modifies files.",
         "- Command output is displayed to you, not reliably to the user.",
         "- Workspace-controlled adb executables are blocked. Installed SDK adb outside the workspace is allowed; bare adb resolves through SDK paths and absolute PATH entries. Use an SDK absolute path if it is only configured in shell startup files. Android MCP tools are optional.",
         "- `timeout` is in milliseconds: default 120000, max 600000 for a foreground command.",
@@ -1337,9 +1343,10 @@ describe("tool contract declarations", () => {
     registerBuiltInTools(registry, { includeAgent: true, agentAlwaysBackground: false });
 
     const byName = new Map(registry.toContracts().map((contract) => [contract.name, contract]));
-    const agentInput = byName.get("Agent")?.inputSchema as any;
+    const agentInput = registry.get("Agent")!.resolveModelContract!({ governanceMode: "native" })
+      .inputSchema as any;
 
-    // 字段排在最后，与开关出现前的 schema 相同，关闭开关时 tools 段字节不变。
+    // 可选后台字段仍排在 Native 投影的最后。
     expect(Object.keys(agentInput.properties)).toEqual([
       "description",
       "prompt",

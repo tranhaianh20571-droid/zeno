@@ -357,7 +357,13 @@ function isUserInputInteraction(
 ): boolean {
   if (toolCallId.startsWith("interaction_")) return true;
   const title = stringValue(toolCall?.title)?.toLowerCase() ?? "";
-  return title === "ask_question" || title.startsWith("interaction_") || title === "question";
+  const name = stringValue(toolCall?.name)?.toLowerCase() ?? "";
+  return (
+    name === "ask_question" ||
+    title === "ask_question" ||
+    title.startsWith("interaction_") ||
+    title === "question"
+  );
 }
 
 async function bridgeInteractionChoice(input: {

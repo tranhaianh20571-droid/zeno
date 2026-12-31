@@ -109,6 +109,8 @@ import {
   OUTPUT_TOKEN_LIMIT_ERROR_MESSAGE,
 } from "./turn-output-token-continuation.js";
 
+import { isModelTimingBlockerEvent, measureModelTiming } from "./usage-observability.js";
+
 type ModelStepResult = "continue" | "output_continuation" | "break";
 
 export async function runModelBackedTurnStep(
@@ -259,6 +261,21 @@ async function runModelBackedTurnStepImpl(
   const repetitionGuard = createModelStepRepetitionGuard(this, state);
   const anomalyGuardMarkers = takePendingAnomalyGuardMarkers(state);
   let result: RuntimeModelTextResult;
+  const blockerEvents: import("@zcode/contracts").SessionEvent[] = [];
+  // during_stream 工具的批量结果可能在模型完成后才进 state.events；从相同事件总线观测实际阻塞。
+  const stopTimingObservation = this.subscribeEvents({
+    onSessionEvent(event) {
+      if (event.turnId === modelTraceContext.turnId && isModelTimingBlockerEvent(event))
+        blockerEvents.push(event);
+    },
+  });
+  const stepTiming = () =>
+    measureModelTiming([
+      ...state.events
+        .slice(networkEventStartIndex)
+        .filter((event) => !isModelTimingBlockerEvent(event)),
+      ...blockerEvents,
+    ]);
   try {
     const baselineMaxOutputTokens = resolveNormalRequestMaxOutputTokens({
       modelMaxOutputTokens: executionMaxOutputTokens,
@@ -308,9 +325,12 @@ async function runModelBackedTurnStepImpl(
       toolSearchEnabled: options.toolSearch?.mode === "native",
       traceContext: modelTraceContext,
     });
+    stopTimingObservation();
+    result.modelTiming = stepTiming();
     throwIfTurnAborted(state.turnAbortSignal);
     completeRepetitionGuardStep(state);
   } catch (error) {
+    stopTimingObservation();
     let finalError = error;
     const repetitionLoop = await recordRepetitionLoopFailure(this, state, error, modelTraceContext);
     await recordMainTurnModelUsage(this, state, {
@@ -320,6 +340,7 @@ async function runModelBackedTurnStepImpl(
       modelTraceContext,
       networkEventStartIndex,
       startedAt: modelStartedAt,
+      timing: stepTiming(),
       status: state.turnAbortSignal.aborted ? "cancelled" : "error",
     });
     const failedRequestId = latestFailedModelRequestId ?? latestModelRequestId;
@@ -495,9 +516,7 @@ async function runModelBackedTurnStepImpl(
       latestStreamSnapshot = {
         ...latestStreamSnapshot,
         text: normalizedCancelled.text,
-        ...(normalizedCancelled.textBlocks
-          ? { textBlocks: normalizedCancelled.textBlocks }
-          : {}),
+        ...(normalizedCancelled.textBlocks ? { textBlocks: normalizedCancelled.textBlocks } : {}),
       };
       await persistCancelledStreamSnapshot(this, {
         assistantCreatedAt,
@@ -809,6 +828,7 @@ async function runModelBackedTurnStepImpl(
       querySource,
       stopReason: result.finishReason,
       usage: result.usage,
+      ...(result.modelTiming ? { modelTiming: result.modelTiming } : {}),
       ...(cacheHit ? { cacheHit } : {}),
       ...(fileChanges ? { fileChanges } : {}),
       ...(querySource === "main_turn" && result.contextUsageBreakdown
@@ -828,6 +848,7 @@ async function runModelBackedTurnStepImpl(
     networkEventStartIndex,
     result,
     startedAt: modelStartedAt,
+    timing: result.modelTiming,
     status: "completed",
     toolCallCount: toolCalls.length,
   });

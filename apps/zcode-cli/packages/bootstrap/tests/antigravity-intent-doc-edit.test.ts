@@ -23,7 +23,11 @@ import type {
 import { createSessionId } from "@zcode/contracts";
 import { createZCodeApp } from "../src/app/create-app.js";
 import type { ZCodeApp, ZCodeAppOptions } from "../src/app/types.js";
-import { createMockAcpAgent, type MockAcpAgent, type MockAcpAgentConfig } from "./helpers/mock-acp-agent.js";
+import {
+  createMockAcpAgent,
+  type MockAcpAgent,
+  type MockAcpAgentConfig,
+} from "./helpers/mock-acp-agent.js";
 
 const MODEL_ID = "gemini-3-pro";
 const PROFILE_ID = "acct-doc-edit";
@@ -218,7 +222,7 @@ describe("Antigravity Intent doc-edit bridge end-to-end", () => {
       governanceMode: "intent",
       mode: "yolo",
       workspaceFiles: {
-        "docs/existing.md": "# Existing\n",
+        "docs/existing.json": '{"existing": true}\n',
         "docs/old.md": "# Old\n",
         "docs/keep.md": "# Keep\n",
       },
@@ -228,8 +232,8 @@ describe("Antigravity Intent doc-edit bridge end-to-end", () => {
           return {
             decision: "allow",
             approvedDocPaths: [
-              join(fixture.workspace, "docs", "new.md"),
-              join(fixture.workspace, "docs", "existing.md"),
+              join(fixture.workspace, "docs", "lesson.html"),
+              join(fixture.workspace, "docs", "existing.json"),
               join(fixture.workspace, "docs", "old.md"),
               "/outside/forged.md",
             ],
@@ -241,6 +245,15 @@ describe("Antigravity Intent doc-edit bridge end-to-end", () => {
         turns: [
           {
             steps: [
+              {
+                type: "request_permission",
+                toolCallId: "before-batch",
+                title: "Write HTML",
+                kind: "edit",
+                rawInput: { path: "docs/lesson.html" },
+                name: "write_file",
+                options: PERMISSION_OPTIONS,
+              },
               {
                 type: "request_permission",
                 toolCallId: "doc-edit-perm",
@@ -257,8 +270,8 @@ describe("Antigravity Intent doc-edit bridge end-to-end", () => {
                 arguments: {
                   reason: "整理文档",
                   files: [
-                    { path: "docs/new.md", operation: "upsert", summary: "新增文档" },
-                    { path: "docs/existing.md", operation: "upsert", summary: "修改文档" },
+                    { path: "docs/lesson.html", operation: "upsert", summary: "新增文档" },
+                    { path: "docs/existing.json", operation: "upsert", summary: "修改文档" },
                     { path: "docs/old.md", operation: "delete", summary: "删除过期文档" },
                     { path: "docs/keep.md", operation: "upsert", summary: "未勾选文档" },
                   ],
@@ -270,7 +283,7 @@ describe("Antigravity Intent doc-edit bridge end-to-end", () => {
                 toolCallId: "doc-write-approved",
                 title: "Edit file",
                 kind: "edit",
-                rawInput: { path: "docs/new.md" },
+                rawInput: { path: "docs/lesson.html" },
                 name: "write_file",
                 options: PERMISSION_OPTIONS,
               },
@@ -279,7 +292,7 @@ describe("Antigravity Intent doc-edit bridge end-to-end", () => {
                 toolCallId: "doc-edit-approved",
                 title: "Edit file",
                 kind: "edit",
-                rawInput: { path: "docs/existing.md" },
+                rawInput: { path: "docs/existing.json" },
                 name: "edit_file",
                 options: PERMISSION_OPTIONS,
               },
@@ -316,7 +329,9 @@ describe("Antigravity Intent doc-edit bridge end-to-end", () => {
 
     // 1) Core card is the ONLY broker request for the doc edit flow; zcode_request_doc_edit itself
     // was passed straight through by the ACP bridge (no second MCP permission prompt).
-    const docEditRequests = brokerRequests.filter((request) => request.ruleId === "mode.intent.docEdit");
+    const docEditRequests = brokerRequests.filter(
+      (request) => request.ruleId === "mode.intent.docEdit",
+    );
     expect(docEditRequests).toHaveLength(1);
     expect(docEditRequests[0]).toMatchObject({
       approvalMode: "user-once",
@@ -332,12 +347,17 @@ describe("Antigravity Intent doc-edit bridge end-to-end", () => {
       "modify",
     ]);
     expect(docEditRequests[0]?.docEdit?.items.map((item) => item.displayPath)).toEqual([
-      "docs/new.md",
-      "docs/existing.md",
+      "docs/lesson.html",
+      "docs/existing.json",
       "docs/old.md",
       "docs/keep.md",
     ]);
-    expect(brokerRequests.some((request) => request.toolName === "zcode_request_doc_edit" && request.ruleId !== "mode.intent.docEdit")).toBe(false);
+    expect(
+      brokerRequests.some(
+        (request) =>
+          request.toolName === "zcode_request_doc_edit" && request.ruleId !== "mode.intent.docEdit",
+      ),
+    ).toBe(false);
 
     const log = await fixture.mock.readLog();
     // 2) zcode_request_doc_edit permission request was auto-allowed with allow_once (never allow_always).
@@ -357,7 +377,7 @@ describe("Antigravity Intent doc-edit bridge end-to-end", () => {
       });
     }
     // 4) Unapproved document and source code are rejected at the ACP level.
-    for (const toolCallId of ["doc-write-unapproved", "doc-write-code"]) {
+    for (const toolCallId of ["before-batch", "doc-write-unapproved", "doc-write-code"]) {
       const response = log.find(
         (entry) => entry.type === "permission_response" && entry.toolCallId === toolCallId,
       );
@@ -369,17 +389,23 @@ describe("Antigravity Intent doc-edit bridge end-to-end", () => {
     const allResponses = log.filter((entry) => entry.type === "permission_response");
     expect(
       allResponses.some(
-        (entry) => (entry.response as { outcome?: { optionId?: string } })?.outcome?.optionId === "allow_always",
+        (entry) =>
+          (entry.response as { outcome?: { optionId?: string } })?.outcome?.optionId ===
+          "allow_always",
       ),
     ).toBe(false);
     // 6) The mcp_tool_call result reports the approved batch outcome and Core physically deleted old.md.
-    const mcpLog = log.find((entry) => entry.type === "mcp_tool_call" && entry.toolName === "zcode_request_doc_edit");
+    const mcpLog = log.find(
+      (entry) => entry.type === "mcp_tool_call" && entry.toolName === "zcode_request_doc_edit",
+    );
     expect(mcpLog).toBeDefined();
     const mcpText = JSON.stringify(mcpLog?.response ?? {});
     expect(mcpText).toContain("docs/old.md");
-    expect(mcpText).toContain("docs/new.md");
+    expect(mcpText).toContain("docs/lesson.html");
     expect(mcpText).toContain("docs/keep.md");
-    await expect(readFile(join(fixture.workspace, "docs", "old.md"), "utf8")).rejects.toMatchObject({ code: "ENOENT" });
+    await expect(readFile(join(fixture.workspace, "docs", "old.md"), "utf8")).rejects.toMatchObject(
+      { code: "ENOENT" },
+    );
     expect(await readFile(join(fixture.workspace, "docs", "keep.md"), "utf8")).toBe("# Keep\n");
     // Turn end clears the in-memory doc whitelist.
     expect(fixture.app.runtime.getIntentApprovedDocPaths?.()).toEqual([]);
@@ -401,11 +427,19 @@ describe("Antigravity Intent doc-edit bridge end-to-end", () => {
     const log = await fixture.mock.readLog();
     const sessionNew = log.find((entry) => entry.type === "session_new");
     const resumes = log.filter((entry) => entry.type === "session_resume");
-    const firstAppend = (sessionNew?.params as { _meta?: { antigravity?: { systemPrompt?: { append?: string } } } } | undefined)?._meta?.antigravity?.systemPrompt?.append;
+    const firstAppend = (
+      sessionNew?.params as
+        | { _meta?: { antigravity?: { systemPrompt?: { append?: string } } } }
+        | undefined
+    )?._meta?.antigravity?.systemPrompt?.append;
     expect(typeof firstAppend).toBe("string");
     expect(firstAppend).toContain("zcode_request_doc_edit");
     for (const resume of resumes) {
-      const append = (resume.params as { _meta?: { antigravity?: { systemPrompt?: { append?: string } } } } | undefined)?._meta?.antigravity?.systemPrompt?.append;
+      const append = (
+        resume.params as
+          | { _meta?: { antigravity?: { systemPrompt?: { append?: string } } } }
+          | undefined
+      )?._meta?.antigravity?.systemPrompt?.append;
       expect(append).toBe(firstAppend);
     }
   });

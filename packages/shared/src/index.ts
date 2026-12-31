@@ -170,6 +170,7 @@ export {
   LOCAL_MEDIA_PREVIEW_SCHEME,
   BROWSER_VIEW_DRAFT_SESSION_ID,
   BROWSER_LOCAL_PREVIEW_SCHEME,
+  isAbortedNavigationError,
   browserPreviewSourceUrl,
   DesktopCommandIds,
   buildLocalMediaPreviewUrl,

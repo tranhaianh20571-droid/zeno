@@ -70,11 +70,12 @@ const FIND_VALUE_OPTIONS = new Set([
 ]);
 
 export function evaluateDirectReadonlyArgv(argv: readonly string[]): boolean | undefined {
-  if (argvMatchesAny(argv, READONLY_EXACT_ARGV_COMMANDS)) return true;
+  if (isExactReadonlyArgv(argv)) return true;
   if (argv[0] === "docker" && argvMatchesAnyPrefix(argv, READONLY_ALLOW_ANY_ARG_COMMAND_PREFIXES))
     return !hasDangerousDockerOption(argv);
   if (argv[0] === "printf") return isSafePrintfArgv(argv);
   if (argv[0] === "find") return isSafeFindArgv(argv);
+  if (argv[0] === "reg") return isSafeRegQueryArgv(argv);
   if (argv[0] === "tar") return !tarCommandIsDangerous("", argv.slice(1));
   // `command <程序>` 已由 stripSafeCommandWrappers 剥成 <程序> 本身判定；走到这里的只有带选项的形态。
   if (argv[0] === "command") return isCommandLookupArgv(argv);
@@ -87,19 +88,89 @@ export function evaluateDirectReadonlyArgv(argv: readonly string[]): boolean | u
   return undefined;
 }
 
+const REG_LOCAL_HIVE_RE =
+  /^(?:HKLM|HKEY_LOCAL_MACHINE|HKCU|HKEY_CURRENT_USER|HKCR|HKEY_CLASSES_ROOT|HKU|HKEY_USERS|HKCC|HKEY_CURRENT_CONFIG)(?:\\|$)/i;
+const REG_QUERY_SWITCHES = new Set([
+  "/ve",
+  "/s",
+  "/k",
+  "/d",
+  "/c",
+  "/e",
+  "/z",
+  "/reg:32",
+  "/reg:64",
+]);
+const REG_QUERY_VALUE_SWITCHES = new Set(["/v", "/f", "/t", "/se"]);
+
+function isSafeRegQueryArgv(argv: readonly string[]): boolean {
+  // 仅 query 和本地 hive；远程 UNC、其他子命令及伪装成键名的开关都不授权。
+  if (argv[1]?.toLowerCase() !== "query" || !REG_LOCAL_HIVE_RE.test(argv[2] ?? "")) return false;
+  for (let index = 3; index < argv.length; index++) {
+    const option = argv[index]!.toLowerCase();
+    if (REG_QUERY_SWITCHES.has(option)) continue;
+    if (!REG_QUERY_VALUE_SWITCHES.has(option)) return false;
+    const value = argv[++index];
+    // 值必须独立且非空，不能吞掉下一个开关、变量标记或 UNC 地址。
+    if (!value?.trim() || /^[/-]|\$|[\\/]{2}/.test(value)) return false;
+  }
+  return true;
+}
+
 const READONLY_EXACT_ARGV_COMMANDS = [
   ["ip", "addr"],
+  ["cargo", "--version"],
+  ["gh", "--version"],
+  ["git", "--version"],
+  ["git", "-v"],
+  ["bun", "--version"],
+  ["bun", "-v"],
+  ["yarn", "--version"],
+  ["yarn", "-v"],
+  ["deno", "--version"],
+  ["deno", "-V"],
+  ["oxlint", "--version"],
+  ["oxlint", "-V"],
+  ["vitest", "--version"],
+  ["vitest", "-v"],
+  ["tsx", "--version"],
+  ["tsx", "-v"],
+  ["java", "--version"],
+  ["java", "-version"],
+  ["javac", "--version"],
+  ["javac", "-version"],
+  ["dotnet", "--version"],
+  ["dotnet", "--info"],
+  ["uv", "--version"],
+  ["uv", "-V"],
+  ["pip", "--version"],
+  ["pip", "-V"],
+  ["pip3", "--version"],
+  ["pip3", "-V"],
+  ["docker", "--version"],
+  ["docker", "-v"],
+  ["pwsh", "--version"],
+  ["pwsh", "-v"],
+  ["tsc", "-v"],
+  ["go", "version"],
+  ["npm", "-v"],
+  ["npm", "--version"],
+  ["pnpm", "-v"],
+  ["pnpm", "--version"],
+  ["python", "-V"],
+  ["python3", "-V"],
+  ["rg", "-V"],
+  ["rg", "--version"],
+  ["rustc", "--version"],
+  ["tsc", "--version"],
   ["node", "-v"],
   ["node", "--version"],
   ["python", "--version"],
   ["python3", "--version"],
 ] as const;
 
-function argvMatchesAny(
-  argv: readonly string[],
-  expectedCommands: readonly (readonly string[])[],
-): boolean {
-  return expectedCommands.some((expected) => {
+export function isExactReadonlyArgv(argv: readonly string[]): boolean {
+  return READONLY_EXACT_ARGV_COMMANDS.some((expected) => {
     return argv.length === expected.length && expected.every((word, index) => argv[index] === word);
   });
 }

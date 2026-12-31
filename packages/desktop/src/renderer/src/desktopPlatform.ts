@@ -376,6 +376,8 @@ export function createDesktopPlatform(options: {
       window.zcode.setMiniWindowPinned?.(pinned) ?? Promise.resolve(),
     expandMiniWindowToMain: (options) =>
       window.zcode.expandMiniWindowToMain?.(options) ?? Promise.resolve(),
+    onMiniWindowTargetSync: (handler) =>
+      window.zcode.onMiniWindowTargetSync?.(handler) ?? (() => {}),
     onMiniWindowSelectSession: (handler) =>
       window.zcode.onMiniWindowSelectSession?.(handler) ?? (() => {}),
     onFocusTask: (handler) => window.zcode.onFocusTask?.(handler) ?? (() => {}),

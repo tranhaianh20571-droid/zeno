@@ -24,7 +24,32 @@ describe("Usage Stats App Usage E2E", () => {
     await assertBodyIncludes(["e2e-model-alpha", "e2e-model-beta"]);
     await assertBodyIncludesAny(["Token Activity", "Token 活动"]);
     await assertBodyIncludesAny(["Daily Token Trend", "每日 Token 趋势图"]);
-    await assertBodyIncludesAny(["Daily cache hit trend", "每日缓存命中趋势图"]);
+    await assertBodyIncludesAny(["Cache hit trend", "缓存命中趋势图"]);
+    await assertBodyIncludesAny(["Output speed trend", "输出速度趋势图"]);
+    const speedChart = await $('[data-testid="app-usage-output-speed-trend"]');
+    const model = await speedChart.$('button[aria-pressed="true"][title*="e2e-model-alpha"]');
+    await model.waitForDisplayed({ timeout: 20_000 });
+    await model.click();
+    expect(await model.getAttribute("aria-pressed")).toBe("false");
+    await model.click();
+    const rangePickerSelector =
+      'button[aria-label="选择统计时间范围"], button[aria-label="Select usage time range"]';
+    const readOtherRanges = () =>
+      browser.execute((selector) => {
+        const chart = document.querySelector('[data-testid="app-usage-output-speed-trend"]');
+        return Array.from(document.querySelectorAll(selector))
+          .filter((button) => !chart?.contains(button))
+          .map((button) => button.textContent);
+      }, rangePickerSelector);
+    const otherRanges = await readOtherRanges();
+    expect(otherRanges).toHaveLength(2);
+    const picker = await speedChart.$(rangePickerSelector);
+    await picker.click();
+    await clickButtonByText(["Last 30 days", "近 30 天"]);
+    await (
+      await speedChart.$('button[title*="e2e-model-gamma"]')
+    ).waitForDisplayed({ timeout: 20_000 });
+    expect(await readOtherRanges()).toEqual(otherRanges);
     await assertBodyIncludesAny(["Model Usage", "模型用量"]);
     // tokenNumberFormat 按 locale compact：英文为 9.5K，中文在 1 万以下保留 9510。
     await assertBodyIncludesAny(["9.5K", "9,510", "9510"]);
@@ -82,7 +107,9 @@ async function openAppUsage(): Promise<void> {
 }
 
 async function openDateRangePicker(): Promise<void> {
-  const trigger = await $('button[aria-label="选择统计时间范围"], button[aria-label="Select usage time range"]');
+  const trigger = await $(
+    'button[aria-label="选择统计时间范围"], button[aria-label="Select usage time range"]',
+  );
   await trigger.waitForDisplayed({ timeout: 10_000 });
   await trigger.click();
 }

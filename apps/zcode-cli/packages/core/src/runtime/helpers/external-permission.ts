@@ -24,7 +24,11 @@ import {
   isIntentFileMutationToolName,
   type PlanArtifactRuntimeScope,
 } from "../../permission/plan-mode-policy.js";
-import { classifyIntentDocMutation } from "../../permission/doc-edit-policy.js";
+import {
+  classifyIntentDocMutation,
+  INTENT_FILE_EDIT_APPROVAL_REQUIRED_MESSAGE,
+  INTENT_DIRECT_FILE_MUTATION_DENIED_MESSAGE,
+} from "../../permission/doc-edit-policy.js";
 import {
   assessBashCommandReadOnly,
   type BashReadOnlyAssessment,
@@ -48,7 +52,10 @@ const EXTERNAL_TOOL_NAME_MAP: Readonly<Record<string, string>> = {
 export function resolveZcodeHostCuaToolName(toolName: string | undefined): string | undefined {
   if (!toolName) return undefined;
   const trimmed = toolName.trim();
-  const match = /^(?:Run\s+)?(?:mcp__zcode-host__|mcp_zcode-host_)?(zcode_cua_(?:apps|overlay|task))\??$/u.exec(trimmed);
+  const match =
+    /^(?:Run\s+)?(?:mcp__zcode-host__|mcp_zcode-host_)?(zcode_cua_(?:apps|overlay|task))\??$/u.exec(
+      trimmed,
+    );
   if (!match?.[1]) return undefined;
   if (match[1] === "zcode_cua_apps") return "CuaApps";
   if (match[1] === "zcode_cua_overlay") return "CuaOverlay";
@@ -171,9 +178,13 @@ export function normalizeExternalToolInput(
     const command = readStringKey(record, COMMAND_KEYS);
     return command !== undefined ? { command } : { ...record };
   }
-  const filePath = readStringKey(record, FILE_PATH_KEYS);
-  if (filePath !== undefined && isIntentFileMutationToolName(zcodeToolName)) {
-    return { ...record, file_path: filePath };
+  if (isIntentFileMutationToolName(zcodeToolName)) {
+    // 权限必须按执行器将实际使用的文件名判断，不能裁掉文件名首尾的合法空白。
+    for (const key of FILE_PATH_KEYS) {
+      const filePath = record[key];
+      if (typeof filePath === "string" && filePath.trim())
+        return { ...record, file_path: filePath };
+    }
   }
   return { ...record };
 }
@@ -245,7 +256,7 @@ export function evaluateExternalPermission(
           item &&
           typeof item === "object" &&
           typeof (item as { save_to?: unknown }).save_to === "string" &&
-          ((item as { save_to: string }).save_to).trim().length > 0,
+          (item as { save_to: string }).save_to.trim().length > 0,
       );
     if (governanceMode === "intent" && wantsWorkspaceSave) {
       return {
@@ -263,8 +274,7 @@ export function evaluateExternalPermission(
           governanceMode === "intent"
             ? "mode.intent.imageGeneration"
             : "tool.imageGeneration.preapproved",
-        reason:
-          "Image generation writes only to the managed image gallery, not the workspace",
+        reason: "Image generation writes only to the managed image gallery, not the workspace",
       };
     }
     // 原生模式下显式 save_to 会写工作区文件：即使工具声明 needsApproval:false 也必须走工作区写确认。
@@ -283,14 +293,16 @@ export function evaluateExternalPermission(
   // PowerShell 执行（`\` 非转义、`;` 分语句），导致 `ls .\; Remove-Item -Recurse src` 被判只读直接放行。
   // 修复：执行器声明的 commandShell 优先（powershell 走独立 PowerShell 纯函数模块，绝不回退 bash 解析器）；
   // 只读布尔与 confirmReason 由同一次分析给出，不另写第二套解析。
+  // ACP 的 POSIX 命令也运行于会话 cwd，不能按 CLI 进程目录验证 git -C。
+  const commandContext = {
+    workingDirectory: input.workingDirectory,
+    workspaceRoot: input.workspaceRoot,
+  };
   const bashReadOnly =
     zcodeToolName === "Bash" && command
       ? input.commandShell === "powershell"
-        ? analyzePowerShellCommand(command, {
-            workingDirectory: input.workingDirectory,
-            workspaceRoot: input.workspaceRoot,
-          })
-        : assessBashCommandReadOnly(command)
+        ? analyzePowerShellCommand(command, commandContext)
+        : assessBashCommandReadOnly(command, commandContext)
       : undefined;
   const dangerDialect =
     input.commandShell === "powershell"
@@ -304,7 +316,10 @@ export function evaluateExternalPermission(
 
   if (governanceMode === "intent") {
     // 意图层免审批：只读操作与只读子代理。
-    if (isReadOnlyExternalCall(input, zcodeToolName, bashReadOnly)) {
+    if (
+      !isIntentFileMutationToolName(zcodeToolName) &&
+      isReadOnlyExternalCall(input, zcodeToolName, bashReadOnly)
+    ) {
       return {
         outcome: "allow",
         ruleId: "mode.intent.readOnly",
@@ -341,7 +356,7 @@ export function evaluateExternalPermission(
           outcome: "allow",
           ruleId: "mode.intent.docEditApproved",
           reason:
-            "Intent mode allows this document edit because the batch was approved for the current turn",
+            "Intent mode allows this file edit because the batch was approved for the current turn",
         };
       }
       if (docMutation === "approval_required") {
@@ -349,16 +364,14 @@ export function evaluateExternalPermission(
           outcome: "deny",
           ruleId: "mode.intent.docEditApprovalRequired",
           reasonCode: "intentDocEditApprovalRequired",
-          reason:
-            "Intent mode requires batch approval before editing workspace documents. Call zcode_request_doc_edit (Antigravity) or RequestDocEdit (native) with the overall reason and file list first, then edit only the approved files.",
+          reason: INTENT_FILE_EDIT_APPROVAL_REQUIRED_MESSAGE,
         };
       }
       return {
         outcome: "deny",
         ruleId: "mode.intent.directProjectMutationDenied",
         reasonCode: "intentDirectProjectMutationDenied",
-        reason:
-          "Intent mode is active: write prototypes inside the session Gen UI output directory, or switch back to Native mode to modify project files directly.",
+        reason: INTENT_DIRECT_FILE_MUTATION_DENIED_MESSAGE,
       };
     }
     if (zcodeToolName === "Bash") {
@@ -377,7 +390,8 @@ export function evaluateExternalPermission(
         return {
           outcome: "allow",
           ruleId: "mode.intent.genUiShellWrite",
-          reason: "Intent mode allows pure file commands inside the session Gen UI output directory",
+          reason:
+            "Intent mode allows pure file commands inside the session Gen UI output directory",
         };
       }
       if (!input.intentCommandRunAuthorized) {
@@ -460,7 +474,8 @@ export function evaluateExternalPermission(
         return {
           outcome: "allow",
           ruleId: "mode.intent.cuaTaskWorker",
-          reason: "Intent mode allows Computer Use directly inside approved execution Workers and subagents",
+          reason:
+            "Intent mode allows Computer Use directly inside approved execution Workers and subagents",
         };
       }
       return {
@@ -643,6 +658,7 @@ export async function runExternalPermissionRequestHooks(input: {
 
 export async function loadExternalProjectRules(
   runtime: AgentRuntimeInternal,
+  options?: { failClosed?: boolean },
 ): Promise<PermissionRuleset | null> {
   const store = runtime.sessionStore;
   if (!store) return null;
@@ -652,7 +668,8 @@ export async function loadExternalProjectRules(
     const projectId = session?.projectID ?? runtime.getProjectId();
     if (!projectId) return null;
     return await store.getProjectPermission(projectId);
-  } catch {
+  } catch (error) {
+    if (options?.failClosed) throw error;
     return null;
   }
 }

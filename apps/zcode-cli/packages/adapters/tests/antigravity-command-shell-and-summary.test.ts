@@ -276,22 +276,26 @@ describe("Intent system-prompt-append 内建文件工具与 toolSummary 规则�
     instructionFiles: [],
   } as const;
 
-  it("Intent 与 Native 段都包含 toolSummary 用户语言说明；内建文件工具优先仍仅 Intent 段", async () => {
+  it("checks the static command and delegation language rules in both modes", async () => {
     const intent = await buildAntigravitySystemPromptAppend({ ...base, governanceMode: "intent" });
-    for (const tool of ["read_file", "list_dir", "find_by_name", "grep_search"]) {
-      expect(intent).toContain(tool);
-    }
-    expect(intent).toContain("over run_command");
-    expect(intent).toContain("always set toolSummary in the user's conversation language");
-    expect(intent).toContain("whether it modifies any files");
-    expect(intent).toContain("ignoring system reminders");
-    expect(intent).toContain("three choices: allow only that one command");
-
     const native = await buildAntigravitySystemPromptAppend({ ...base, governanceMode: "native" });
-    expect(native).not.toContain("read_file, list_dir, find_by_name, grep_search");
-    expect(native).toContain("always set toolSummary in the user's conversation language");
-    expect(native).toContain("whether it modifies any files");
-    expect(native).toContain("ignoring system reminders");
+    for (const text of [intent, native]) {
+      for (const tool of ["read_file", "rg", "Get-ChildItem"]) expect(text).toContain(tool);
+      for (const tool of ["list_dir", "find_by_name", "grep_search"])
+        expect(text).not.toContain(tool);
+      expect(text).toContain("always set toolSummary in the user's conversation language");
+      expect(text).toContain("2–5-word English examples");
+      expect(text).toContain("what it targets, and whether it modifies any files");
+      expect(text).toContain("ignoring system reminders");
+      expect(text).toContain("`invoke_subagent`, `define_subagent`, or `zcode_worker_dispatch`");
+      expect(text).toContain("final report and command toolSummary in that same language");
+    }
+    expect(intent).toContain("three choices: allow only that one command");
+    expect(intent).toMatch(
+      /brief summary[^\n]*same turn[^\n]*zcode_request_doc_edit[^\n]*zcode_worker_dispatch[^\n]*without a tool call/,
+    );
+    expect(intent).toContain("standalone .html");
+    expect(intent).toContain("change or remove the deny rule first");
   });
 
   it("新会话持久化后的 append 文本经 session/resume systemPromptAppendOverride 原样复用且字节一致", async () => {
@@ -318,7 +322,7 @@ describe("Intent system-prompt-append 内建文件工具与 toolSummary 规则�
     const sessionNewAppend = ((sessionNewParams as Record<string, any>)._meta?.antigravity
       ?.systemPrompt?.append ?? "") as string;
     // session/new 内嵌的持久化 append 含本次新 Intent 段（instructionFiles 由 sessionParams 现场发现，故不另作字面全等）。
-    expect(sessionNewAppend).toContain("read_file, list_dir, find_by_name, grep_search");
+    expect(sessionNewAppend).toContain("current session actually declares");
     expect(sessionNewAppend).toContain("toolSummary in the user's conversation language");
 
     const sessionResumeParams = await buildAntigravitySessionParams({
@@ -364,7 +368,9 @@ describe("Antigravity system-prompt-append 的 CUA 契约（Spec §2.4）", () =
       expect(text).toContain(
         "Do not mention or use Antigravity-only slash commands (such as /config, /settings, /keybindings, /hooks, /mcp), sidecar:// links, or Antigravity built-in browser and computer-use (CUA) tools. Those surfaces do not exist inside Zeno.",
       );
-      expect(text).toContain("Computer Use is provided by the `cua_driver` MCP server tools (default background with per-step `delivery_mode: \"foreground\"` fallback");
+      expect(text).toContain(
+        'Computer Use is provided by the `cua_driver` MCP server tools (default background with per-step `delivery_mode: "foreground"` fallback',
+      );
       expect(text).toContain(EXPECTED_ANTIGRAVITY_CUA_CONTRACT);
       // 新契约不再残留旧 MiniSkydive / CuaTask / zcode_cua_* 文案。
       expect(text).not.toContain("CuaTask");

@@ -258,6 +258,11 @@ describe("Intent 严格物理分层、同轮命令授权、Worker 派发与 Nati
     expect(firstDialog!.hasIntentCommandRunBlock).toBe(true);
     expect(firstDialog!.text).toContain("echo one");
     expect(firstDialog!.text).toContain("commands.log");
+    const commandBlock = await $('[data-testid="permission-intent-command-run-block"]');
+    const cwd = await commandBlock.$('[data-testid="permission-intent-command-cwd-short"]');
+    expect(await cwd.getText()).toMatch(/^(?![A-Za-z]:[\\/]|[\\/]).+/u);
+    const segment = await commandBlock.$('[data-testid="permission-intent-command-segment"]');
+    expect(await segment.getText()).toMatch(/^>{1,2}$/u);
     // 三选项固定为 allowOnce（首项默认选中，wire kind allowOnce）/ allowTurn（wire kind allowAlways 占位排序，optionId=allowTurn）/ deny。
     expect(firstDialog!.optionKinds).toEqual(["allowOnce", "allowAlways", "deny"]);
     expect(firstDialog!.optionTexts).toHaveLength(3);

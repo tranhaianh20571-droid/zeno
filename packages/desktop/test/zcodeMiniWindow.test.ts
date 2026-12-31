@@ -934,6 +934,33 @@ describe("后台画笔提问回复联动 revealForBackgroundReply", () => {
     ).toBe(false);
   });
 
+  it("全视图有运行会话时自动唤出；手动收回后到下一段遮挡前只接受显式唤出", async () => {
+    const onVisibilityChanged = vi.fn();
+    const h = createHarness({ onVisibilityChanged });
+    await h.controller.initialize();
+    const update = (mainChatOccludedByFullView: boolean, hasRunningSessions: boolean) =>
+      h.controller.updateFullViewAutoReveal({ mainChatOccludedByFullView, hasRunningSessions });
+    update(false, true);
+    update(true, false);
+    expect(h.windows).toHaveLength(0);
+    update(true, true);
+    const win = h.windows[0]!;
+    expect(win.callCount("showInactive")).toBe(1);
+    expect(win.callCount("focus")).toBe(0);
+    update(true, true);
+    h.controller.hide();
+    update(true, true);
+    expect(win.callCount("showInactive")).toBe(1);
+    expect(win.isVisible()).toBe(false);
+    h.controller.revealForBackgroundReply({ mainWindowVisible: true, mainChatOccludedByFullView: true });
+    expect(win.callCount("showInactive")).toBe(2);
+    h.controller.hide();
+    update(false, true);
+    update(true, true);
+    expect(win.callCount("showInactive")).toBe(3);
+    expect(onVisibilityChanged.mock.calls).toEqual([[true], [false], [true], [false], [true]]);
+  });
+
   it("主窗隐藏/最小化时用 showInactive 唤出小浮窗（不 focus、不 show、不拉主窗），位置在记忆几何处", async () => {
     const onVisibilityChanged = vi.fn();
     const h = createHarness({

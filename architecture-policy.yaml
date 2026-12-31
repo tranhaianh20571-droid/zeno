@@ -3356,6 +3356,12 @@ exceptions:
       - packages/services/src/zcode-agent/task-adapter/usageProjection.ts
       - packages/services/src/zcode-agent/task-adapter/valueHelpers.ts
     reason: 纯结构拆分存量超大文件 packages/services/src/zcode-agent/zcodeTaskServiceAdapter.ts（5,932 行 → 180 行 + 18 个无环子模块，全部 ≤800 行，单一可变状态所有者 TaskAdapterState 与公开导出 createZCodeTaskServiceAdapter 保持不变）；新增文件均位于既有未受管 services 根目录，接管整个 legacy 根不在本次范围。
+  - id: usage-output-speed-trend-and-subagent-side-pane
+    rule: unmanaged-new-file
+    paths:
+      - packages/ui/src/settings/usage-stats/AppUsageOutputSpeedTrendChart.tsx
+      - packages/ui/src/v4/session-pane/SubagentSidePaneFooter.tsx
+    reason: 输出速度趋势扩展与子代理观察侧栏底栏旁置于既有未受管 UI 目录，复用已有统计和 V4 投影命令链路，不改变模块分层边界。
   - id: usage-stats-cache-trend-and-range-picker
     rule: unmanaged-new-file
     paths:

@@ -49,6 +49,7 @@ export interface MiniWindowTopBarProps {
   readonly sessions: readonly MiniWindowSessionOption[];
   readonly activeSessionId?: string | null;
   readonly projects?: readonly MiniWindowProjectOption[];
+  readonly draftProjectName?: string;
   readonly taskGroups?: readonly MiniWindowTaskGroupOption[];
   readonly sessionViewMode?: MiniWindowSessionViewMode;
   readonly pinned: boolean;
@@ -111,6 +112,7 @@ export function MiniWindowTopBar({
   sessions,
   activeSessionId,
   projects,
+  draftProjectName,
   taskGroups,
   sessionViewMode,
   pinned,
@@ -195,9 +197,9 @@ export function MiniWindowTopBar({
 
   const activeProject =
     activeSession?.projectId ? projectById.get(activeSession.projectId) : undefined;
-  const activeProjectLabel = hasProjectUi
+  const activeProjectLabel = draftProjectName ?? (hasProjectUi
     ? activeProject?.name ?? (activeSession ? labels.projectUngroupedLabel : undefined)
-    : undefined;
+    : undefined);
 
   const handleMoveToProject = async (targetProject: MiniWindowProjectOption) => {
     if (!activeSession || !onMoveSessionToProject) return;
@@ -228,7 +230,7 @@ export function MiniWindowTopBar({
 
   const triggerTitle = [
     activeProjectLabel,
-    activeSession?.title ?? labels.sessionPlaceholder,
+    activeSession?.title ?? (draftProjectName ? labels.projectNewSessionLabel : labels.sessionPlaceholder),
     activeSession?.workspacePath,
   ]
     .filter(Boolean)
@@ -321,7 +323,7 @@ export function MiniWindowTopBar({
                 <MessageSquare className="size-3.5 shrink-0 text-foreground-subtle" aria-hidden="true" />
               )}
               <span className="min-w-0 truncate">
-                {activeSession ? activeSession.title : labels.sessionPlaceholder}
+                {activeSession?.title ?? (draftProjectName ? labels.projectNewSessionLabel : labels.sessionPlaceholder)}
               </span>
               <ChevronDown className="size-3 shrink-0 text-foreground-subtle" aria-hidden="true" />
             </button>

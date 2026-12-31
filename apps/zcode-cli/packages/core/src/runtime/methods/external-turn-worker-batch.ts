@@ -2,6 +2,7 @@
 // 弹卡前全量预检 → 单张合并确认卡（workerDispatch.items）→ Promise.allSettled 真正并行启动。
 // 规则与生命周期见 docs/specs/intent-worker-separation-and-antigravity-orchestration.md §2.3.3。
 import type {
+  ExternalTurnApprovalOptions,
   ExternalTurnWorkerBatchDispatchInput,
   ExternalTurnWorkerBatchDispatchItemResult,
   ExternalTurnWorkerBatchDispatchResult,
@@ -18,6 +19,7 @@ import {
   AGENT_TOOL_NAME,
   WORKER_TYPE,
   createExternalWorkerToolCallId,
+  deferWorkerAction,
   extractWorkerModelRef,
   persistLaunchedWorkerToolPart,
   requestWorkerPermission,
@@ -93,12 +95,16 @@ export function createExternalWorkerBatchDispatch(
   runtime: AgentRuntimeInternal,
   options: ExternalTurnWorkerHostOptions,
   emitEvent: EmitExternalWorkerEvent,
-): (input: ExternalTurnWorkerBatchDispatchInput) => Promise<ExternalTurnWorkerBatchDispatchResult> {
+): (
+  input: ExternalTurnWorkerBatchDispatchInput,
+  approvalOptions?: ExternalTurnApprovalOptions,
+) => Promise<ExternalTurnWorkerBatchDispatchResult> {
   const traceContext = options.traceContext;
   const tracked = trackedWorkersFor(runtime);
 
   return async (
     input: ExternalTurnWorkerBatchDispatchInput,
+    approvalOptions?: ExternalTurnApprovalOptions,
   ): Promise<ExternalTurnWorkerBatchDispatchResult> => {
     if (runtime.getGovernanceMode() !== "intent") {
       return {
@@ -220,6 +226,109 @@ export function createExternalWorkerBatchDispatch(
       });
     }
 
+    let finishedSynchronously = false;
+    const execute = async (): Promise<ExternalTurnWorkerBatchDispatchResult> => {
+      // 同批隔离 Worker 必须共享同一个 acquire batchId，让 Host 采集一次一致脏基线；
+      // 混合批次中显式隔离条目与自动隔离条目也共享同一快照，避免逐项独立取样产生撕裂基线。
+      const isolationBatchId = prepared.some((entry) => entry.isolation === "worktree")
+        ? createExternalWorkerToolCallId()
+        : undefined;
+      const launchOne = async (
+        entry: PreparedBatchWorker,
+      ): Promise<ExternalTurnWorkerBatchDispatchItemResult> => {
+        // 审批后、启动前一次性生成该批隔离快照 ID；同批项共享，重试该批时由调用方另起新批次。
+        const effectiveIsolationBatchId = isolationBatchId ?? createExternalWorkerToolCallId();
+        const toolCallId = createExternalWorkerToolCallId();
+        const startedAt = Date.now();
+        const item = entry.input;
+        // 与单条 dispatch 一致：不把外部 turn 的 abortSignal 绑给后台 Worker，ACP 主轮结束后 Worker 继续独立运行。
+        const output = await subagentPort.launch({
+          sessionId: runtime.sessionId,
+          ...(traceContext.turnId ? { turnId: traceContext.turnId } : {}),
+          parentToolCallId: toolCallId,
+          agentType: WORKER_TYPE,
+          description: entry.description,
+          prompt: entry.prompt,
+          role: entry.role,
+          ...(item.rolePrompt?.trim() ? { rolePrompt: item.rolePrompt.trim() } : {}),
+          ...(item.acceptanceCriteria?.trim()
+            ? { acceptanceCriteria: item.acceptanceCriteria.trim() }
+            : {}),
+          ...(item.model?.trim() ? { requestedModel: item.model.trim() } : {}),
+          ...(item.reasoningEffort?.trim()
+            ? { requestedReasoningEffort: item.reasoningEffort.trim() }
+            : {}),
+          ...(entry.readOnly ? { readOnly: true } : {}),
+          ...(entry.isolation === "worktree"
+            ? {
+                isolation: "worktree" as const,
+                isolationBatchId: entry.isolationBatchId ?? effectiveIsolationBatchId,
+              }
+            : {}),
+          callerCanReadOutputFile: false,
+          workingDirectory: runtime.workingDirectory,
+          workspaceRoot: runtime.workspaceRoot,
+          trace: traceContext,
+          alwaysBackground: true,
+        });
+
+        if (output.status === "async_launched") {
+          tracked.set(output.agentId, {
+            agentId: output.agentId,
+            description: output.description,
+            role: entry.role,
+            childSessionId: output.childSessionId,
+          });
+          await persistLaunchedWorkerToolPart(runtime, options, {
+            toolCallId,
+            agentInput: entry.agentInput,
+            description: entry.description,
+            agentType: WORKER_TYPE,
+            output,
+            startedAt,
+            traceContext,
+          });
+          return {
+            agentId: output.agentId,
+            role: entry.role,
+            model: extractWorkerModelRef(
+              runtime,
+              {
+                ...(profile ? { profile } : {}),
+                ...(parentSelection ? { parentSelection } : {}),
+                ...(item.model ? { model: item.model } : {}),
+                ...(item.reasoningEffort ? { reasoningEffort: item.reasoningEffort } : {}),
+              },
+              entry.modelLabel,
+            ),
+            status: "launched",
+          };
+        }
+
+        // 同步完成不会再有后台完工通知。
+        finishedSynchronously = true;
+        return {
+          agentId: output.agentId,
+          role: entry.role,
+          model: entry.modelLabel,
+          status: "launched",
+        };
+      };
+
+      const settled = await Promise.allSettled(prepared.map((entry) => launchOne(entry)));
+      const workers: ExternalTurnWorkerBatchDispatchItemResult[] = settled.map((outcome, index) =>
+        outcome.status === "fulfilled"
+          ? outcome.value
+          : {
+              role: prepared[index]!.role,
+              status: "failed",
+              message:
+                outcome.reason instanceof Error ? outcome.reason.message : String(outcome.reason),
+            },
+      );
+      return { status: "launched", workers };
+    };
+
     // 只读 Worker 免审批且不进确认卡；混合批量时确认卡只列可写条目，整批保持原子（可写被拒则全部不启动）。
     const writable = prepared.filter((entry) => !entry.readOnly);
     if (writable.length > 0) {
@@ -246,8 +355,20 @@ export function createExternalWorkerBatchDispatch(
         traceContext,
         events: options.events,
         ...(options.abortSignal ? { abortSignal: options.abortSignal } : {}),
+        requestSignal: approvalOptions?.signal,
+        onHandoff: options.ensureAssistantMessage,
+        onDeferred: deferWorkerAction(
+          runtime,
+          traceContext,
+          "zcode_worker_dispatch",
+          execute,
+          (output) =>
+            finishedSynchronously ||
+            output.workers?.some((worker) => worker.status === "failed") === true,
+        ),
         emitEvent,
       });
+      if (approval.pending) return approval.pending;
       if (!approval.allowed) {
         return {
           status: "denied",
@@ -255,104 +376,9 @@ export function createExternalWorkerBatchDispatch(
         };
       }
     }
-
-    // 同批隔离 Worker 必须共享同一个 acquire batchId，让 Host 采集一次一致脏基线；
-    // 混合批次中显式隔离条目与自动隔离条目也共享同一快照，避免逐项独立取样产生撕裂基线。
-    const isolationBatchId = prepared.some((entry) => entry.isolation === "worktree")
-      ? createExternalWorkerToolCallId()
-      : undefined;
-    const launchOne = async (
-      entry: PreparedBatchWorker,
-    ): Promise<ExternalTurnWorkerBatchDispatchItemResult> => {
-      // 审批后、启动前一次性生成该批隔离快照 ID；同批项共享，重试该批时由调用方另起新批次。
-      const effectiveIsolationBatchId = isolationBatchId ?? createExternalWorkerToolCallId();
-      const toolCallId = createExternalWorkerToolCallId();
-      const startedAt = Date.now();
-      const item = entry.input;
-      // 与单条 dispatch 一致：不把外部 turn 的 abortSignal 绑给后台 Worker，ACP 主轮结束后 Worker 继续独立运行。
-      const output = await subagentPort.launch({
-        sessionId: runtime.sessionId,
-        ...(traceContext.turnId ? { turnId: traceContext.turnId } : {}),
-        parentToolCallId: toolCallId,
-        agentType: WORKER_TYPE,
-        description: entry.description,
-        prompt: entry.prompt,
-        role: entry.role,
-        ...(item.rolePrompt?.trim() ? { rolePrompt: item.rolePrompt.trim() } : {}),
-        ...(item.acceptanceCriteria?.trim()
-          ? { acceptanceCriteria: item.acceptanceCriteria.trim() }
-          : {}),
-        ...(item.model?.trim() ? { requestedModel: item.model.trim() } : {}),
-        ...(item.reasoningEffort?.trim()
-          ? { requestedReasoningEffort: item.reasoningEffort.trim() }
-          : {}),
-        ...(entry.readOnly ? { readOnly: true } : {}),
-        ...(entry.isolation === "worktree"
-          ? {
-              isolation: "worktree" as const,
-              isolationBatchId: entry.isolationBatchId ?? effectiveIsolationBatchId,
-            }
-          : {}),
-        callerCanReadOutputFile: false,
-        workingDirectory: runtime.workingDirectory,
-        workspaceRoot: runtime.workspaceRoot,
-        trace: traceContext,
-        alwaysBackground: true,
-      });
-
-      if (output.status === "async_launched") {
-        tracked.set(output.agentId, {
-          agentId: output.agentId,
-          description: output.description,
-          role: entry.role,
-          childSessionId: output.childSessionId,
-        });
-        await persistLaunchedWorkerToolPart(runtime, options, {
-          toolCallId,
-          agentInput: entry.agentInput,
-          description: entry.description,
-          agentType: WORKER_TYPE,
-          output,
-          startedAt,
-          traceContext,
-        });
-        return {
-          agentId: output.agentId,
-          role: entry.role,
-          model: extractWorkerModelRef(
-            runtime,
-            {
-              ...(profile ? { profile } : {}),
-              ...(parentSelection ? { parentSelection } : {}),
-              ...(item.model ? { model: item.model } : {}),
-              ...(item.reasoningEffort ? { reasoningEffort: item.reasoningEffort } : {}),
-            },
-            entry.modelLabel,
-          ),
-          status: "launched",
-        };
-      }
-
-      // 防御：未走后台形态时同样返回 agentId。
-      return {
-        agentId: output.agentId,
-        role: entry.role,
-        model: entry.modelLabel,
-        status: "launched",
-      };
-    };
-
-    const settled = await Promise.allSettled(prepared.map((entry) => launchOne(entry)));
-    const workers: ExternalTurnWorkerBatchDispatchItemResult[] = settled.map((outcome, index) =>
-      outcome.status === "fulfilled"
-        ? outcome.value
-        : {
-            role: prepared[index]!.role,
-            status: "failed",
-            message:
-              outcome.reason instanceof Error ? outcome.reason.message : String(outcome.reason),
-          },
-    );
-    return { status: "launched", workers };
+    if (options.abortSignal?.aborted || approvalOptions?.signal?.aborted) {
+      return { status: "denied", message: "Worker dispatch was cancelled." };
+    }
+    return execute();
   };
 }

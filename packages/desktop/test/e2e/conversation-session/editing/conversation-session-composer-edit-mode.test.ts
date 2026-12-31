@@ -224,6 +224,31 @@ describe("D21–D28 composer 编辑态：编辑 latest user query", () => {
     const [next] = await getUpstreamRequestEvidence({ includes: ["E2E_CEM_NEXT"] });
     expect(next?.requestJson).toMatchObject({ model: submittedConfig.model });
     await waitForV4TimelineContaining("CEM_NEXT_REPLY", 45000);
+    await waitForV4Pane((s) => !s.canStop, "下一轮没有收口", 45000);
+
+    // 从已有后续回复的历史消息回填，直接退出正在编辑的另一条消息。
+    const historyBefore = (await getV4PaneSnapshot()).timelineText;
+    await openLatestV4UserQueryEditInComposer();
+    await setV4ComposerText("这份编辑内容不应进入普通草稿");
+    const copyBackTestId = await browser.execute(() => {
+      const button = Array.from(document.querySelectorAll<HTMLElement>('[data-testid^="v4-copy-back-"]'))
+        .find((item) => item.closest("[data-row-id]")?.textContent?.includes("E2E_CEM_EDITED"));
+      return button?.dataset.testid;
+    });
+    expect(copyBackTestId).toBeDefined();
+    await clickTestIdByDom(copyBackTestId!);
+    await waitForV4ComposerEditClosed("回填历史消息没有退出编辑态");
+    await waitForV4ComposerText("E2E_CEM_EDITED 编辑后的问题", "未回填历史消息正文");
+    await browser.waitUntil(() => isV4ComposerFocused(), {
+      timeout: 5000,
+      timeoutMsg: "回填后 composer 没有获得焦点",
+    });
+    expect(await getV4ComposerAttachments()).toEqual([
+      expect.objectContaining({ text: expect.stringContaining(ADDED_FILE), uploadStatus: "ready" }),
+    ]);
+    expect((await getV4PaneSnapshot()).timelineText).toBe(historyBefore);
+    expect(await hasV4ComposerEditSwitchDialog()).toBe(false);
+    expect((await getV4ModelConfig()).model).toBe(submittedConfig.model);
   });
 
   it("D23：编辑中队列续跑使原消息不再是最后一条 → 失效态发送作为普通新消息", async () => {

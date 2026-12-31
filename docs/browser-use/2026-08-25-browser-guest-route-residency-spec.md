@@ -202,3 +202,12 @@ Side Pane 时触发后台 Browser Use。实现前把该已确认关系补到 `zc
 - BCP-229/230 明确标记 deferred，不阻塞当前迭代。
 - 自动化主视图没有 Side Pane 可见回归，chat 返回后可恢复原展开意图。
 - Desktop continuous、mobile replayable、workspace identity、32-tab residency 与 CDP teardown 合同不变。
+
+## 10. 本地预览切回恢复 `ERR_ABORTED (-3)` 误报治理（2026-12-31 增补）
+
+- **根因**：在项目间切换并切回包含本地预览页（如 `zcode-html://` / `file://` 本地 HTML 或 PDF 预览）的会话时，`<webview>` 恢复历史（`handleDidAttach` → `navigationHistory.restore`）与 `handleDomReady` 消费 `pendingUrlRef`（经 `browserViewLoadUrl` IPC 调用 Main 侧 `guest.loadURL(url)`）同拍竞争，Chromium 以 `-3 (ERR_ABORTED)` 正常中止旧导航。Electron IPC 序列化 Error 回传 Renderer 时仅保留 `message`（`Error invoking remote method 'zcode:browser-view-load-url': Error: (-3) loading 'zcode-html://...'`），丢弃了 `code` / `errno` 且文本中不含 `"ERR_ABORTED"`，绕过了 `UnifiedBrowserView.tsx` 既有 `!message.includes("ERR_ABORTED")` 过滤，导致页面误显示红色「无法打开该页面」报错页。
+- **所有权与修复合同**：
+  - **Main 边界（`packages/desktop/src/main/browser-local-preview/index.ts`）**：`browser-view-load-url` 处理器在调用 `guest.loadURL(url)` 时捕获 Chromium 正常导航打断错误（`errno === -3`、`code === "ERR_ABORTED"` 或 `message` 命中 `(-3) loading` / `ERR_ABORTED`），按无害中止正常返回而不向 Renderer 抛出失败；真实加载错误（如权限拒绝、文件不存在、协议错误）继续原样抛出。
+  - **Renderer 边界（`packages/ui/src/browser-use/UnifiedBrowserView.tsx`）**：
+    1. 抽取统一判定辅助 `isAbortedNavigationError`，同时识别 `"ERR_ABORTED"`、`(-3) loading`、`code === "ERR_ABORTED"` 与 `errno === -3`，在 `handleDomReady` 与 `navigateToUrl` 两处 `catch` 分支统一忽略（与 `handleDidFailLoad` 的 `errorCode === -3` 口径一致）；
+    2. `isResidencyRestore` 恢复已附着 guest 时，若 `handleDomReady` 读取到当前已提交/恢复中的 URL 与 `pendingUrlRef` 相同，跳过重复 `loadBrowserUrl`，从源头消除同拍竞争。

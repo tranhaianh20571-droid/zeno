@@ -319,6 +319,24 @@ export function resolveAutoCacheBucketMs(spanMs: number): number {
   return 7 * 86_400_000;
 }
 
+export const appUsageOutputSpeedTrendModelSchema = z.object({
+  providerId: z.string().nullable(),
+  modelId: z.string().nullable(),
+  requestCount: z.number().int().nonnegative(),
+  outputTokens: z.number().int().nonnegative(),
+  decodeDurationMs: z.number().nonnegative(),
+  outputTps: z.number().nonnegative().nullable(),
+  avgTtftMs: z.number().nonnegative().nullable(),
+});
+
+export const appUsageOutputSpeedTrendBucketSchema = z.object({
+  bucketStart: z.number().int(),
+  bucketMs: z.number().int().min(60_000).max(7 * 86_400_000),
+  models: z.array(appUsageOutputSpeedTrendModelSchema),
+});
+
+export type AppUsageOutputSpeedTrendBucket = z.infer<typeof appUsageOutputSpeedTrendBucketSchema>;
+
 export const appUsageSnapshotSchema = z.object({
   range: z.enum(APP_USAGE_RANGES),
   startTime: z.number().optional(),
@@ -330,6 +348,7 @@ export const appUsageSnapshotSchema = z.object({
   heatmap: appUsageHeatmapSchema,
   dailyModelUsage: z.array(appUsageDailyModelUsageSchema),
   cacheTrendBuckets: z.array(appUsageCacheTrendBucketSchema).optional(),
+  outputSpeedTrendBuckets: z.array(appUsageOutputSpeedTrendBucketSchema).optional(),
   models: z.array(appUsageModelUsageSchema),
   tools: z.array(appUsageToolUsageSchema),
 });
@@ -353,6 +372,7 @@ export interface AppUsageRequest {
   since?: number;
   until?: number;
   cacheBucketMs?: number;
+  speedBucketMs?: number;
 }
 
 export interface CodingPlanUsageSnapshot {

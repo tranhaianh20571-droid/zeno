@@ -13,7 +13,8 @@ import type {
 /** 与 `ModelSelectionProviderView` 最小结构对齐，避免强制拖入重依赖。 */
 export interface MiniWindowModelProviderSource {
   readonly providerId: string;
-  readonly providerName?: string | Readonly<Record<string, string>>;
+  // Host 在未配置展示名时返回 null，与缺省同义。
+  readonly providerName?: string | Readonly<Record<string, string>> | null;
   readonly models: ReadonlyArray<{
     readonly modelId: string;
     readonly config?: {

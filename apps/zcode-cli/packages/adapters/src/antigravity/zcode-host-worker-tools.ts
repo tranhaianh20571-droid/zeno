@@ -206,12 +206,14 @@ export function buildZcodeHostWorkerTools(context: ZcodeHostRuntimeContext): Too
       "Dispatch Zeno native execution worker(s) in Intent mode to modify project source code, or pass read_only: true for an independent cross-model read-only review/audit without approval. For ordinary codebase search, symbol lookup, or call-chain location always prefer Explore (or Antigravity built-in research); reserve read_only Worker for cross-model independent review or explicit role/acceptance criteria. Worktree isolation: omit isolation by default (shared directory) for a single routine Worker or parallel Workers editing disjoint files/modules; proactively pass isolation: 'worktree' when parallel writable Workers may touch overlapping files/shared types/entrypoints, need independent build/test runs, compare options or perform high-risk edits you may cleanly discard, or when the user explicitly requests isolation; never pass isolation for read-only tasks. Pass EITHER single-worker fields (role, description, prompt, ...) OR workers: [...] (1-16 items, same item fields). When one request needs multiple independent workers (e.g. different roles or models), prefer a single call with workers: [...] so the user approves once in one merged confirmation card and all workers launch in parallel. Runs asynchronously in the background and notifies you automatically when finished — do not poll zcode_worker_status. Only usable in Intent mode.",
     inputSchema: DISPATCH_INPUT_SCHEMA,
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
-    async execute(args): Promise<ToolCallResult> {
+    async execute(args, execOptions): Promise<ToolCallResult> {
       const parsed = parseDispatchArguments(args);
       if (!parsed.ok) {
         return { payload: { status: "invalid_request", message: parsed.message } };
       }
       const host = resolveHost();
+      // 同一 HTTP 请求的取消信号贯穿单条、合批与旧宿主逐项降级。
+      const approvalOptions = { signal: execOptions?.signal };
       if (parsed.mode === "single") {
         if (!host) {
           return {
@@ -222,7 +224,7 @@ export function buildZcodeHostWorkerTools(context: ZcodeHostRuntimeContext): Too
             },
           };
         }
-        const result = await host.dispatch(parsed.input);
+        const result = await host.dispatch(parsed.input, approvalOptions);
         return { payload: boundDispatchPayload(result) };
       }
 
@@ -235,12 +237,15 @@ export function buildZcodeHostWorkerTools(context: ZcodeHostRuntimeContext): Too
         };
       }
       if (parsed.inputs.length === 1) {
-        const singleResult = await host.dispatch(parsed.inputs[0]!);
+        const singleResult = await host.dispatch(parsed.inputs[0]!, approvalOptions);
         return { payload: boundDispatchPayload(singleResult) };
       }
       const batchResult = host.dispatchBatch
-        ? await host.dispatchBatch({ workers: parsed.inputs })
-        : await fallbackDispatchBatch(host.dispatch.bind(host), parsed.inputs);
+        ? await host.dispatchBatch({ workers: parsed.inputs }, approvalOptions)
+        : await fallbackDispatchBatch(
+            (input) => host.dispatch(input, approvalOptions),
+            parsed.inputs,
+          );
       return { payload: boundDispatchPayload(batchResult) };
     },
   };
@@ -251,7 +256,7 @@ export function buildZcodeHostWorkerTools(context: ZcodeHostRuntimeContext): Too
       "Send a follow-up message to an existing Zeno worker by agentId (resumes a completed worker or steers/queues a running one through Zeno's SendMessage channel). Writable worker resume in Intent mode asks one Zeno confirmation.",
     inputSchema: MESSAGE_INPUT_SCHEMA,
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
-    async execute(args): Promise<ToolCallResult> {
+    async execute(args, execOptions): Promise<ToolCallResult> {
       const agentId = requireString(args.agentId, "agentId");
       const message = requireString(args.message, "message");
       const summary = readTrimmedString(args.summary);
@@ -265,11 +270,14 @@ export function buildZcodeHostWorkerTools(context: ZcodeHostRuntimeContext): Too
           },
         };
       }
-      const result = await host.message({
-        agentId,
-        message,
-        ...(summary ? { summary } : {}),
-      });
+      const result = await host.message(
+        {
+          agentId,
+          message,
+          ...(summary ? { summary } : {}),
+        },
+        { signal: execOptions?.signal },
+      );
       return { payload: result };
     },
   };
@@ -304,7 +312,8 @@ export function buildZcodeHostWorkerTools(context: ZcodeHostRuntimeContext): Too
         return {
           payload: {
             status: "unavailable",
-            message: "Worker worktree management is not available in the current Zeno host session.",
+            message:
+              "Worker worktree management is not available in the current Zeno host session.",
           },
         };
       }
@@ -319,7 +328,10 @@ export function buildZcodeHostWorkerTools(context: ZcodeHostRuntimeContext): Too
       const commitMode = readTrimmedString(args.commitMode);
       if (commitMode !== undefined && commitMode !== "patch" && commitMode !== "commit") {
         return {
-          payload: { status: "invalid_request", message: "commitMode must be 'patch' or 'commit'." },
+          payload: {
+            status: "invalid_request",
+            message: "commitMode must be 'patch' or 'commit'.",
+          },
         };
       }
       const commitMessage = readTrimmedString(args.commitMessage);
@@ -448,6 +460,15 @@ async function fallbackDispatchBatch(
   inputs: ExternalTurnWorkerDispatchInput[],
 ): Promise<ExternalTurnWorkerBatchDispatchResult> {
   const settled = await Promise.all(inputs.map((item) => dispatch(item)));
+  // 旧宿主逐项挂起时也不能把未决卡归为启动失败。
+  const pending = settled.find((item) => item.status === "awaiting_user_approval");
+  if (pending) {
+    return {
+      status: "awaiting_user_approval",
+      requestId: pending.requestId,
+      message: pending.message,
+    };
+  }
   const workers = settled.map((item) => ({
     role: item.role,
     ...(item.agentId ? { agentId: item.agentId } : {}),
@@ -485,13 +506,13 @@ const WORKTREE_TEXT_MAX_BYTES = 600;
  * 把 zcode_worker_worktree 响应严格压进 8 KB 预算：先截短 patch/说明字段，再逐级缩减 files 与 conflicts 列表，
  * 极端情况只保留 status/summary 摘要，绝不把超大 diff 或文件清单塞回模型上下文。
  */
-function boundWorktreePayload(
-  result: Record<string, unknown>,
-): Record<string, unknown> {
+function boundWorktreePayload(result: Record<string, unknown>): Record<string, unknown> {
   const next: Record<string, unknown> = { ...result };
-  if (typeof next.patch === "string") next.patch = clipUtf8Bytes(next.patch, WORKTREE_PATCH_MAX_BYTES);
+  if (typeof next.patch === "string")
+    next.patch = clipUtf8Bytes(next.patch, WORKTREE_PATCH_MAX_BYTES);
   for (const key of ["summary", "message", "detail"] as const) {
-    if (typeof next[key] === "string") next[key] = clipUtf8Bytes(next[key], WORKTREE_TEXT_MAX_BYTES);
+    if (typeof next[key] === "string")
+      next[key] = clipUtf8Bytes(next[key], WORKTREE_TEXT_MAX_BYTES);
   }
   const bytes = (value: unknown) => utf8ByteLength(JSON.stringify(value));
   if (bytes(next) <= MAX_TOOL_TEXT_BYTES) return next;

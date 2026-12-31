@@ -31,7 +31,10 @@ import { cloneModelSelection } from "../model-selection.js";
 import {
   applyRuntimeExecutionState,
   addRuntimeIntentApprovedDocPaths,
+  cancelRuntimeDeferredApprovals,
   clearRuntimeIntentApprovedDocPaths,
+  clearRuntimeIntentTurnGrants,
+  clearRuntimePendingContinuationDocEditGrants,
   clearRuntimeIntentCommandRun,
   clearRuntimeIntentWorkerDispatch,
   getRuntimeGovernanceMode,
@@ -84,9 +87,9 @@ export function updateConfig(
     Object.assign(this.config, next);
     if (previous.governanceMode !== next.governanceMode) {
       this.needsPlanModeExitReminder = next.governanceMode !== "intent";
-      clearRuntimeIntentCommandRun(this);
-      clearRuntimeIntentWorkerDispatch(this);
-      clearRuntimeIntentApprovedDocPaths(this);
+      clearRuntimeIntentTurnGrants(this);
+      cancelRuntimeDeferredApprovals(this, "Governance mode changed");
+      clearRuntimePendingContinuationDocEditGrants(this);
     }
   }
   if ("outputStyle" in patch) {

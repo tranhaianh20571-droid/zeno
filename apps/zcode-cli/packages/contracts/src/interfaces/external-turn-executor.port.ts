@@ -12,7 +12,7 @@ import type {
   SuggestPluginInstallInput,
   SuggestPluginInstallOutput,
 } from "../tools/plugin-discovery.js";
-import type { ModelSelection, ModelUsage } from "../model/index.js";
+import type { ModelExecutionTiming, ModelSelection, ModelUsage } from "../model/index.js";
 import type { TodoItem } from "../tools/todo.js";
 import type { PermissionUpdate } from "./permission.port.js";
 import type { CollaborationMode, RiskLevel } from "./session.port.js";
@@ -167,6 +167,7 @@ export interface ExternalTurnAssistantMessageCompletion {
   usage?: ModelUsage;
   /** 最新单步上下文占用 token（与整轮累加 usage 解耦，供历史基线与冷恢复读取）。 */
   contextUsed?: number;
+  modelTiming?: ModelExecutionTiming;
 }
 
 export interface ExternalTurnSubagentSessionDescriptor {
@@ -237,8 +238,19 @@ export interface ExternalTurnWorkerDispatchInput {
   isolation?: "worktree";
 }
 
+export interface ExternalTurnApprovalOptions {
+  readonly signal?: AbortSignal;
+}
+
+export interface ExternalTurnApprovalPending {
+  status: "awaiting_user_approval";
+  requestId?: string;
+  message: string;
+}
+
 export interface ExternalTurnWorkerDispatchResult {
-  status: "launched" | "denied" | "unavailable" | "invalid_request";
+  status: "launched" | "denied" | "unavailable" | "invalid_request" | "awaiting_user_approval";
+  requestId?: string;
   agentId?: string;
   role: string;
   model?: string;
@@ -259,7 +271,8 @@ export interface ExternalTurnWorkerBatchDispatchItemResult {
 }
 
 export interface ExternalTurnWorkerBatchDispatchResult {
-  status: "launched" | "denied" | "unavailable" | "invalid_request";
+  status: "launched" | "denied" | "unavailable" | "invalid_request" | "awaiting_user_approval";
+  requestId?: string;
   workers?: ExternalTurnWorkerBatchDispatchItemResult[];
   message?: string;
 }
@@ -271,7 +284,8 @@ export interface ExternalTurnWorkerMessageInput {
 }
 
 export interface ExternalTurnWorkerMessageResult {
-  status: "sent" | "failed" | "denied" | "unavailable";
+  status: "sent" | "failed" | "denied" | "unavailable" | "awaiting_user_approval";
+  requestId?: string;
   agentId: string;
   delivery?: string;
   message?: string;
@@ -318,12 +332,19 @@ export interface ExternalTurnWorkerStatusResult {
  */
 export interface ExternalTurnWorkerHost {
   listModels(): Promise<ExternalTurnWorkerModelInfo[]>;
-  dispatch(input: ExternalTurnWorkerDispatchInput): Promise<ExternalTurnWorkerDispatchResult>;
+  dispatch(
+    input: ExternalTurnWorkerDispatchInput,
+    options?: ExternalTurnApprovalOptions,
+  ): Promise<ExternalTurnWorkerDispatchResult>;
   /** 批量派发：Core 弹卡前全量预检，单次合并确认卡批准后并行启动全部 Worker。 */
   dispatchBatch?(
     input: ExternalTurnWorkerBatchDispatchInput,
+    options?: ExternalTurnApprovalOptions,
   ): Promise<ExternalTurnWorkerBatchDispatchResult>;
-  message(input: ExternalTurnWorkerMessageInput): Promise<ExternalTurnWorkerMessageResult>;
+  message(
+    input: ExternalTurnWorkerMessageInput,
+    options?: ExternalTurnApprovalOptions,
+  ): Promise<ExternalTurnWorkerMessageResult>;
   status(input: ExternalTurnWorkerStatusInput): Promise<ExternalTurnWorkerStatusResult>;
   /** Inspect / merge / discard an isolated Worker's Host-managed worktree (5th fixed zcode-host tool). */
   worktree?(input: ExternalTurnWorkerWorktreeInput): Promise<Record<string, unknown>>;
@@ -360,6 +381,12 @@ export interface ExternalTurnHost {
   }): Promise<void>;
   /** 读取当前会话规范活动分支消息，供外部执行器按受控预算构建 Handoff。 */
   readCanonicalMessages?(): Promise<MessageWithParts[]>;
+  /** 只读解析当前会话的图片 artifact，或以 inline:<partId> 引用该会话已保存的内联图片。 */
+  readImageAttachment?(
+    ref: string,
+  ): Promise<
+    { readonly dataBase64: string; readonly mimeType: string; readonly bytes: number } | undefined
+  >;
   /** 读写会话级持久条目（例如 Antigravity 的 profileId 绑定与 Handoff 索引）。 */
   listSessionEntries?(input: { type?: string }): Promise<SessionEntryInfo[]>;
   saveSessionEntry?(input: SessionEntryInfo): Promise<void>;
@@ -386,8 +413,7 @@ export interface ExternalTurnTopicResourceHost {
     input: Record<string, unknown>,
     options?: { readonly signal?: AbortSignal; readonly toolCallId?: string },
   ): Promise<
-    | { readonly ok: true; readonly data: unknown }
-    | { readonly ok: false; readonly error: string }
+    { readonly ok: true; readonly data: unknown } | { readonly ok: false; readonly error: string }
   >;
 }
 
@@ -448,7 +474,10 @@ export interface ExternalTurnSessionControlHost {
  * 预检、磁盘 stat、弹唯一总卡、获批物理删除与写入本轮白名单的唯一所有者都是 Core。
  */
 export interface ExternalTurnDocEditHost {
-  requestDocEdit(input: RequestDocEditInput): Promise<RequestDocEditOutput>;
+  requestDocEdit(
+    input: RequestDocEditInput,
+    options?: ExternalTurnApprovalOptions,
+  ): Promise<RequestDocEditOutput>;
 }
 
 export interface ExternalTurnImageAttachment {
@@ -501,6 +530,8 @@ export interface ExternalTurnExecutionResult {
   /** 外部执行器上报的当前会话上下文已占用 token（例如 ACP usage_update.used）。 */
   contextUsed?: number;
   stopReason?: string;
+  /** ACP 请求边界与排除本地阻塞后的模型用时样本。 */
+  modelTiming?: ModelExecutionTiming & { startedAt: number; firstTokenAt?: number };
 }
 
 export interface ExternalTurnCompactRequest {

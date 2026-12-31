@@ -121,8 +121,9 @@ export function useComposerEditRouting({
       type: "lockQueueItemEdit" | "releaseQueueItemEdit" | "recallUserQuery",
       payload: Record<string, unknown>,
       targetSessionId: string,
-      options?: { baseRevision?: number },
-    ) => dispatchCommand(type, payload, targetSessionId, options?.baseRevision),
+      options?: { baseRevision?: number; baseLogEpoch?: string },
+    ) =>
+      dispatchCommand(type, payload, targetSessionId, options?.baseRevision, options?.baseLogEpoch),
     [dispatchCommand],
   );
   const composerEdit = useComposerEditMode({

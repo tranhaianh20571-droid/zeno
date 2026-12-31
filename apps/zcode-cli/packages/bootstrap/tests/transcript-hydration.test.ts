@@ -12,6 +12,8 @@ import {
   type SessionEvent,
 } from "@zcode/contracts";
 import {
+  applyConversationDeltas,
+  conversationDeltaSchema,
   toolCallGetWorkflowRunDisplaySchema,
   type CommandEnvelope,
 } from "@zcode/shared/zcode-protocol-v4";
@@ -137,6 +139,56 @@ function reduce(messages: MessageWithParts[]) {
 }
 
 describe("transcript→event 合成", () => {
+  it("hydrates exact model timing and never treats transcript wall time as model duration", () => {
+    const first = assistantMessageWithParts(
+      "a-first",
+      "u-timing",
+      [
+        {
+          id: "tool-part" as never,
+          sessionID: "s1" as never,
+          messageID: "a-first" as never,
+          type: "tool",
+          callID: "tool-timing",
+          tool: "Read",
+          state: {
+            status: "completed",
+            input: {},
+            output: "read",
+            title: "Read",
+            metadata: {},
+            time: { start: 1_500, end: 61_500 },
+          },
+        },
+      ],
+      1_200,
+    );
+    const last = assistantMessage("a-last", "u-timing", "done", 61_500, 62_000);
+    const user = userMessage("u-timing", "measure", 1_000);
+    if (first.info.role !== "assistant" || last.info.role !== "assistant")
+      throw new Error("expected assistant");
+    const legacy = reduce([user, first, last])
+      .projection.getSnapshot()
+      .rows.window.find((row) => row.kind === "turnHeader");
+    expect(legacy).toMatchObject({ toolDurationMs: 60_000 });
+    expect(legacy).not.toHaveProperty("modelDurationMs");
+    first.info.metadata = {
+      modelTiming: { modelDurationMs: 300, modelStepCount: 1, ttftSamplesMs: [100] },
+    };
+    last.info.metadata = {
+      modelTiming: { modelDurationMs: 500, modelStepCount: 1, ttftSamplesMs: [120] },
+    };
+    const hydrated = reduce([user, first, last])
+      .projection.getSnapshot()
+      .rows.window.find((row) => row.kind === "turnHeader");
+    expect(hydrated).toMatchObject({
+      modelDurationMs: 800,
+      toolDurationMs: 60_000,
+      modelStepCount: 2,
+      ttftMs: 100,
+      ttftSamplesMs: [100, 120],
+    });
+  });
   it.each([
     { output: "任务完成", expectedType: "frontend-demo" },
     { output: JSON.stringify({ agentType: "Explore" }), expectedType: "Explore" },
@@ -511,6 +563,133 @@ describe("transcript→event 合成", () => {
     expect(rows.find((row) => row.kind === "assistantText")?.assistantResponseId).toBe("a-cua");
     expect(rows.find((row) => row.kind === "toolCall")?.assistantResponseId).toBe("a-cua");
   });
+
+  it.each(["none", "assistantText", "toolCall", "timelineMarker", "response", "turn"] as const)(
+    "同轮相邻思考段 live 与冷恢复归并一致：%s",
+    (boundary) => {
+      const thinking = (id: string, text: string, start: number, end: number): MessagePart => ({
+        id: id as never,
+        sessionID: "s1" as never,
+        messageID: "a-thought" as never,
+        type: "reasoning",
+        text,
+        time: { start, end },
+      });
+      const parts = [
+        thinking("r-1", "先想", 1100, 1200),
+        thinking("r-empty", "", 1400, 1430),
+        thinking("r-2", "再想", 2000, 2180),
+        thinking("r-3", "完成", 3000, 3070),
+      ];
+      if (boundary === "assistantText") {
+        parts.splice(3, 0, assistantMessage("a-thought", "u-thought", "正文", 2500).parts[0]!);
+      } else if (boundary === "toolCall") {
+        parts.splice(3, 0, {
+          id: "tool-part" as never,
+          sessionID: "s1" as never,
+          messageID: "a-thought" as never,
+          type: "tool",
+          callID: "tool-thought-call",
+          tool: "Read",
+          state: { status: "pending", input: {}, raw: "{}" },
+        });
+      } else if (boundary === "timelineMarker") {
+        parts.splice(3, 0, {
+          id: "compact-part" as never,
+          sessionID: "s1" as never,
+          messageID: "a-thought" as never,
+          type: "timeline",
+          timelineType: "context_compaction",
+          display: "separator",
+          status: CompactTimelineStatus.Completed,
+          operationId: "cmp-thought",
+          trigger: CompactTrigger.Manual,
+        });
+      }
+      const splitResponse = boundary === "response" || boundary === "turn";
+      const last = splitResponse ? parts.pop() : undefined;
+      const messages = [
+        userMessage("u-thought", "请思考", 1000),
+        assistantMessageWithParts("a-thought", "u-thought", parts, 3100),
+      ];
+      if (last) {
+        const parent = boundary === "turn" ? "u-next" : "u-thought";
+        if (boundary === "turn") messages.push(userMessage(parent, "继续", 3200));
+        messages.push(assistantMessageWithParts("a-next", parent, [last], 3300));
+      }
+      const events = synthesizeEventsFromMessages(messages, { sessionId: "s1" });
+      expect(eventsCoverTranscript(events, messages)).toBe(true);
+      expect(
+        eventsCoverTranscript(
+          events.filter((event) => {
+            const stream = event.payload as { kind?: string; delta?: string };
+            return stream.kind !== "reasoning_delta" || stream.delta !== "再想";
+          }),
+          messages,
+        ),
+      ).toBe(false);
+      const live = new ProductProjection("s1", "epoch");
+      const cold = new ProductProjection("s1", "epoch");
+      let observed = live.getSnapshot();
+      const reasoningAppends: string[] = [];
+      cold.beginHydrationReplay();
+      for (const event of events) {
+        const { partId, ...payload } = event.payload as { kind?: string; partId?: string };
+        // 原生流式事件不带 transcript partId；实时投影仍须和转录回放收敛。
+        const liveEvent = payload.kind?.startsWith("reasoning_") ? { ...event, payload } : event;
+        const deltas = live.applyEvent(liveEvent);
+        for (const delta of deltas) {
+          expect(conversationDeltaSchema.safeParse(delta).success).toBe(true);
+          if (delta.op === "row.delta" && delta.path === "text") {
+            const target = observed.rows.window.find((row) => row.rowId === delta.rowId);
+            if (target?.kind === "reasoning") reasoningAppends.push(delta.append);
+          }
+          observed = applyConversationDeltas(observed, [delta]);
+        }
+        if (payload.kind === "reasoning_start" && partId === "r-2") {
+          const rows = observed.rows.window.filter((row) => row.kind === "reasoning");
+          expect(rows).toEqual([
+            expect.objectContaining({ text: "先想", state: "streaming", durationMs: 130 }),
+          ]);
+        }
+        cold.applyHydrationEvent(event);
+      }
+      cold.completeHydrationReplay();
+      const reasoningRows = live
+        .getSnapshot()
+        .rows.window.filter((row) => row.kind === "reasoning");
+      expect(observed.rows.window.filter((row) => row.kind === "reasoning")).toEqual(reasoningRows);
+      expect(cold.getSnapshot().rows.window.filter((row) => row.kind === "reasoning")).toEqual(
+        reasoningRows,
+      );
+      expect(reasoningRows).toEqual(
+        boundary === "none"
+          ? [
+              expect.objectContaining({
+                assistantResponseId: "a-thought",
+                text: "先想\n\n再想\n\n完成",
+                state: "complete",
+                durationMs: 380,
+              }),
+            ]
+          : [
+              expect.objectContaining({
+                assistantResponseId: "a-thought",
+                text: "先想\n\n再想",
+                state: "complete",
+                durationMs: 310,
+              }),
+              expect.objectContaining({
+                assistantResponseId: splitResponse ? "a-next" : "a-thought",
+                text: "完成",
+                state: "complete",
+                durationMs: 70,
+              }),
+            ],
+      );
+      expect(reasoningAppends).toContain("\n\n再想");
+    },
+  );
 
   it("legacy /compact 缺 visibility 时由 CLI hydration 归一化，不下发 visible user row", () => {
     const compactHost = assistantMessageWithParts(

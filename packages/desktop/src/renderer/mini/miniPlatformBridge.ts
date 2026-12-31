@@ -67,6 +67,7 @@ export interface MiniWindowBridgeSource {
     target: ScreenInkTargetSession | null;
     mainChatOccludedByFullView?: boolean;
   }) => void;
+  readonly onMiniWindowTargetSync?: MiniWindowIpcBridge["onMiniWindowTargetSync"];
   readonly getMiniWindowInitialTarget?: () => Promise<ScreenInkTargetSession | null>;
   readonly revealMiniWindowForBackgroundReply?: (
     options?: RevealMiniWindowForBackgroundReplyOptions,
@@ -125,6 +126,9 @@ export function createMiniWindowIpcBridge(source: MiniWindowBridgeSource): MiniW
       source.revealMiniWindowForBackgroundReply
         ? source.revealMiniWindowForBackgroundReply(options)
         : { revealed: false, reason: "unsupported" },
+    ...(source.onMiniWindowTargetSync
+      ? { onMiniWindowTargetSync: source.onMiniWindowTargetSync }
+      : {}),
     ...(source.onMiniWindowSelectSession
       ? { onMiniWindowSelectSession: source.onMiniWindowSelectSession }
       : {}),

@@ -5,6 +5,9 @@ import {
   type TraceContext,
   type SessionId,
   type SessionEntryInfo,
+  type ExternalTurnApprovalPending,
+  type PermissionBrokerRequest,
+  type PermissionBrokerResult,
 } from "@zcode/contracts";
 import type { AgentRuntimeInternal } from "./internal.js";
 import {
@@ -80,9 +83,9 @@ export async function applyRuntimeExecutionState(
   if (previous.governanceMode !== next.governanceMode) {
     runtime.needsPlanModeExitReminder = next.governanceMode !== "intent";
     // Native ↔ Intent 任意方向切换都清空本轮运行命令授权、本轮 Worker 派发授权与本轮纯文档白名单（纯内存，不跨轮）。
-    clearRuntimeIntentCommandRun(runtime);
-    clearRuntimeIntentWorkerDispatch(runtime);
-    clearRuntimeIntentApprovedDocPaths(runtime);
+    clearRuntimeIntentTurnGrants(runtime);
+    cancelRuntimeDeferredApprovals(runtime, "Governance mode changed");
+    clearRuntimePendingContinuationDocEditGrants(runtime);
   }
   const trace = cause.traceContext ?? runtime.rootTraceContext;
   await runtime.appendEvent(
@@ -168,5 +171,251 @@ export function clearRuntimeIntentTurnGrants(runtime: AgentRuntimeInternal): voi
 export function grantRuntimeIntentWorkerDispatch(runtime: AgentRuntimeInternal): void {
   if (runtime.getGovernanceMode() === "intent") {
     runtime.intentWorkerDispatchAuthorized = true;
+  }
+}
+
+export const EXTERNAL_MCP_APPROVAL_SYNC_HANDOFF_MS = 150_000;
+
+interface RuntimeDeferredApproval {
+  requestId: string;
+  controller: AbortController;
+  branchGeneration: number;
+}
+
+interface RuntimeContinuationDocEditGrant {
+  branchGeneration: number;
+  approvedUpsertKeys: readonly string[];
+}
+
+// 会话拥有交接后的卡与待续跑授权；不进入持久化配置，也不随子代理构造参数传递。
+const externalApprovalLifetimes = new WeakMap<AgentRuntimeInternal, AbortController>();
+const deferredExternalApprovals = new WeakMap<AgentRuntimeInternal, Set<RuntimeDeferredApproval>>();
+const pendingContinuationDocEditGrants = new WeakMap<
+  AgentRuntimeInternal,
+  RuntimeContinuationDocEditGrant[]
+>();
+
+export function registerRuntimeDeferredApproval(
+  runtime: AgentRuntimeInternal,
+  entry: RuntimeDeferredApproval,
+): () => void {
+  const approvals = deferredExternalApprovals.get(runtime) ?? new Set<RuntimeDeferredApproval>();
+  deferredExternalApprovals.set(runtime, approvals);
+  approvals.add(entry);
+  return () => approvals.delete(entry);
+}
+
+/** 抓住外部调用进入权限预检时的生命周期，防止异步预检结束后补发已失效的卡。 */
+export function getRuntimeExternalApprovalLifetime(runtime: AgentRuntimeInternal): AbortSignal {
+  let owner = externalApprovalLifetimes.get(runtime);
+  if (!owner) {
+    owner = new AbortController();
+    externalApprovalLifetimes.set(runtime, owner);
+  }
+  return owner.signal;
+}
+
+export function cancelRuntimeDeferredApprovals(
+  runtime: AgentRuntimeInternal,
+  reason: string,
+): void {
+  const lifetime = externalApprovalLifetimes.get(runtime);
+  const approvals = deferredExternalApprovals.get(runtime);
+  externalApprovalLifetimes.delete(runtime);
+  deferredExternalApprovals.delete(runtime);
+  const error = new Error(reason);
+  lifetime?.abort(error);
+  for (const approval of approvals ?? []) approval.controller.abort(error);
+}
+
+export function addRuntimePendingContinuationDocEditGrant(
+  runtime: AgentRuntimeInternal,
+  grant: RuntimeContinuationDocEditGrant,
+): void {
+  const grants = pendingContinuationDocEditGrants.get(runtime) ?? [];
+  grants.push(grant);
+  pendingContinuationDocEditGrants.set(runtime, grants);
+}
+
+export function clearRuntimePendingContinuationDocEditGrants(runtime: AgentRuntimeInternal): void {
+  pendingContinuationDocEditGrants.delete(runtime);
+}
+
+export function consumeRuntimePendingContinuationDocEditGrants(
+  runtime: AgentRuntimeInternal,
+): void {
+  const grants = pendingContinuationDocEditGrants.get(runtime);
+  clearRuntimePendingContinuationDocEditGrants(runtime);
+  for (const grant of grants ?? []) {
+    if (grant.branchGeneration === runtime.branchGeneration) {
+      addRuntimeIntentApprovedDocPaths(runtime, grant.approvedUpsertKeys);
+    }
+  }
+}
+
+export interface RuntimeDeferredApprovalContext {
+  requestId: string;
+  branchGeneration: number;
+  signal: AbortSignal;
+  isCurrent(): boolean;
+}
+
+type EmitApprovalEvent = (
+  type: typeof SessionEventType.PermissionRequested | typeof SessionEventType.PermissionResolved,
+  payload: Record<string, unknown>,
+) => Promise<void>;
+
+function approvalErrorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+export function readDeferredApprovalDenialFeedback(
+  result: PermissionBrokerResult,
+): string | undefined {
+  // V4 broker 仅对有手写内容的拒绝标记 preserveReasonFormatting；发新消息的自动拒绝也经过这条通路。
+  if (!result.preserveReasonFormatting) return undefined;
+  const reason = result.reason?.trim();
+  if (!reason || reason.endsWith("Cancelled because the user sent a new message."))
+    return undefined;
+  return reason;
+}
+
+/** 同步窗口由 HTTP/单轮共同拥有；交接后只有 runtime 生命周期能撤卡。 */
+export async function waitForRuntimeApproval(
+  runtime: AgentRuntimeInternal,
+  input: {
+    request: PermissionBrokerRequest;
+    requestedPayload: Record<string, unknown>;
+    emitEvent: EmitApprovalEvent;
+    turnSignal?: AbortSignal;
+    requestSignal?: AbortSignal;
+    lifetimeSignal?: AbortSignal;
+    onHandoff?: () => Promise<unknown>;
+    onDeferred?: (
+      result: PermissionBrokerResult,
+      context: RuntimeDeferredApprovalContext,
+    ) => Promise<void>;
+  },
+): Promise<PermissionBrokerResult | ExternalTurnApprovalPending> {
+  const { request, emitEvent, onDeferred } = input;
+  const signals = [input.turnSignal, input.requestSignal, input.lifetimeSignal].filter(
+    (signal) => signal !== undefined,
+  );
+  const upstream = AbortSignal.any(signals);
+  upstream.throwIfAborted();
+  if (input.lifetimeSignal && runtime.shuttingDown) throw new Error("Session runtime closed");
+  const branchGeneration = runtime.branchGeneration;
+  const { requestId, toolCallId } = request;
+  const controller = new AbortController();
+  const abort = () => controller.abort(upstream.reason);
+  upstream.addEventListener("abort", abort, { once: true });
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let announced = false;
+  let resolutionStarted = false;
+  const emitResolved = (decision: PermissionBrokerResult["decision"], reason?: string) =>
+    emitEvent(SessionEventType.PermissionResolved, {
+      requestId,
+      toolCallId,
+      decision,
+      ...(reason ? { reason } : {}),
+    });
+  const logDeferredFailure = (error: unknown) =>
+    runtime.logger?.warn("Deferred external approval failed", {
+      requestId,
+      errorMessage: approvalErrorMessage(error),
+    });
+  try {
+    // 外部卡从登记起就不用 broker 截止计时，否则交接后仍会被旧计时器误杀。
+    const pending = runtime.permissionBroker.requestPermission(request, {
+      signal: controller.signal,
+      ...(!onDeferred && runtime.config.permissionTimeoutMs !== undefined
+        ? { timeoutMs: runtime.config.permissionTimeoutMs }
+        : {}),
+    });
+    // broker 可能在登记或事件落盘期间拒绝，必须立即接管拒绝而不是等到发卡结束。
+    const outcome = pending.then(
+      (result) => ({ kind: "result" as const, result }),
+      (error: unknown) => ({ kind: "error" as const, error }),
+    );
+    if (pending.registered) await pending.registered;
+    controller.signal.throwIfAborted();
+    announced = true;
+    const published = emitEvent(SessionEventType.PermissionRequested, input.requestedPayload);
+    const settlement = onDeferred
+      ? Promise.race([
+          outcome,
+          new Promise<"handoff">((resolve) => {
+            timer = setTimeout(
+              () => resolve("handoff"),
+              runtime.config.externalApprovalSyncTimeoutMs ?? EXTERNAL_MCP_APPROVAL_SYNC_HANDOFF_MS,
+            );
+          }),
+        ])
+      : outcome;
+    await published;
+    const settled = await settlement;
+    controller.signal.throwIfAborted();
+    if (settled === "handoff" && onDeferred) {
+      const unregister = registerRuntimeDeferredApproval(runtime, {
+        requestId,
+        controller,
+        branchGeneration,
+      });
+      upstream.removeEventListener("abort", abort);
+      const context: RuntimeDeferredApprovalContext = {
+        requestId,
+        branchGeneration,
+        signal: controller.signal,
+        isCurrent: () =>
+          !controller.signal.aborted &&
+          !runtime.shuttingDown &&
+          runtime.branchGeneration === branchGeneration &&
+          runtime.getGovernanceMode() === "intent",
+      };
+      // 当调用方需要原轮父消息时，在原轮仍活跃时开始保存，不能在后台批准后改写最新消息锚点。
+      const handoffReady = input.onHandoff?.().catch(logDeferredFailure);
+      const continuation = outcome
+        .then(async (completion) => {
+          if (controller.signal.aborted || completion.kind === "error") {
+            const error = completion.kind === "error" ? completion.error : controller.signal.reason;
+            await emitResolved("deny", approvalErrorMessage(error));
+            return;
+          }
+          const { result } = completion;
+          await emitResolved(result.decision, result.reason);
+          if (!context.isCurrent()) {
+            runtime.logger?.warn("Ignored stale deferred external approval", {
+              requestId,
+              branchGeneration,
+            });
+            return;
+          }
+          await handoffReady;
+          if (context.isCurrent()) await onDeferred(result, context);
+        })
+        .finally(unregister)
+        .catch(logDeferredFailure);
+      // 关闭时等待撤卡事件完成，防止关闭 session store 后丢失终态。
+      void runtime.trackResidencyBlockingWork?.(continuation).catch(logDeferredFailure);
+      return {
+        status: "awaiting_user_approval",
+        requestId,
+        message:
+          "Waiting for the user's approval. This request remains open in Zeno; do not repeat it. Zeno will handle the decision after this turn.",
+      };
+    }
+    if (settled === "handoff") throw new Error("Invalid approval handoff");
+    if (settled.kind === "error") throw settled.error;
+    resolutionStarted = true;
+    await emitResolved(settled.result.decision, settled.result.reason);
+    return settled.result;
+  } catch (error) {
+    controller.abort(error);
+    if (announced && !resolutionStarted)
+      await emitResolved("deny", approvalErrorMessage(error)).catch(logDeferredFailure);
+    throw error;
+  } finally {
+    clearTimeout(timer);
+    upstream.removeEventListener("abort", abort);
   }
 }

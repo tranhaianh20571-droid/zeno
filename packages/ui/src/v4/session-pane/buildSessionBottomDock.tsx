@@ -22,6 +22,7 @@ export interface BuildSessionBottomDockArgs {
   sessionId: string | null;
   statusCapsules: ReactNode;
   readOnlyReason: string | undefined;
+  subagentFooter: ReactNode;
   showQuotaBanner: boolean;
   quotaBanner: ReturnType<typeof useV4SessionQuotaBanner>;
   billingDiscount: ReturnType<typeof useCodingPlanBillingDiscountFromService>;
@@ -61,6 +62,7 @@ export function buildSessionBottomDock(args: BuildSessionBottomDockArgs): ReactN
     sessionId,
     statusCapsules,
     readOnlyReason,
+    subagentFooter,
     showQuotaBanner,
     quotaBanner,
     billingDiscount,
@@ -94,6 +96,9 @@ export function buildSessionBottomDock(args: BuildSessionBottomDockArgs): ReactN
   } = args;
 
   // 目录失效仍禁止输入；将宿主已有原因放回原输入区，不在 pane 内探测或恢复目录。
+  if (subagentFooter) {
+    return <ConversationBottomDockTransition mode="chat">{subagentFooter}</ConversationBottomDockTransition>;
+  }
   const conversationBottomDockContent = readOnly ? (
     <>
       {!isFloatingPresentation ? (

@@ -91,6 +91,7 @@ export function createUsageStatsService(
         ...(request.since !== undefined ? { since: request.since } : {}),
         ...(request.until !== undefined ? { until: request.until } : {}),
         ...(request.cacheBucketMs !== undefined ? { cacheBucketMs: request.cacheBucketMs } : {}),
+        ...(request.speedBucketMs !== undefined ? { speedBucketMs: request.speedBucketMs } : {}),
       });
     },
     async getCodingPlanUsageSnapshot(

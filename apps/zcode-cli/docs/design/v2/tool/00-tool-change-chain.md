@@ -1,5 +1,47 @@
 # Tool Change Chain Spec
 
+## HTML 成品与 Gen UI 分流、Intent 统一文件编辑授权卡与同轮防呆（2026-12-31）
+
+规格见根 `docs/specs/gen-ui-native-visualize-and-shared-sandbox/01-product-rules.md` §2.2 与 `docs/specs/intent-doc-edit-gate-and-remove-experiments.md` §2.2–2.3 / §4.1–4.3。**不改 `RequestDocEdit` / `zcode_request_doc_edit` 工具名及入参属性名与顺序**，只做一次性静态文案升级、权限/预检规则扩展与 V4 additive 字段扩展：
+- **HTML 成品 vs Gen UI 分流（`core/src/context/sections/desktop.ts`）**：`buildDesktopVisualGuidance`（原生 Desktop 环境段与 Antigravity `systemPrompt.append` 共用）新增 1 条静态约束，明确 `::visualize` 仅用于对话内讲解/临时交互预览；用户要求制作/交付 `.html` 独立网页、互动课件或工作区交付物时，写入真实独立 HTML（`<!doctype html>`）到目标路径，绝不劫持进会话 Gen UI 目录。
+- **Intent 统一文件编辑授权总卡（`core/src/permission/{doc-edit-policy,service}.ts`、`core/src/runtime/methods/doc-edit.ts`、`core/src/runtime/helpers/{external-permission,runtime-reminders}.ts`、`core/src/tool/handlers/doc-edit.ts`、`contracts/src/tools/doc-edit.ts`、`adapters/src/antigravity/{zcode-host-doc-edit-tools,system-prompt-append}.ts`）**：
+  - 不拆扩展名双档：预检移除 5 种扩展名与仅限 `workspaceRoot` 内的硬拒，允许任意常规文件（含 `.html`、配置、小型定点代码修改、工作区外文件、符号链接及 `.zcode`/`.claude` 权限/Hook 配置）进入单张批量审批卡；仍预检拒绝空路径、空字节、目录、非普通文件、悬空符号链接 `upsert`、不存在的 `delete` 目标及重复目标；
+  - 未批先写 `Write`/`Edit`/`MultiEdit`/`ApplyPatch` 在 Intent 模式保持 100% 硬拒绝（`0 静默写盘`），获批后同轮内所有获批文件（无论扩展名与是否在工作区内）由 `classifyIntentDocMutation` 优先命中 `intentApprovedDocPaths` 放行（`mode.intent.docEditApproved`），子代理绝不继承；
+  - **项目 `deny` 双路径硬拦截**：新增共享辅助 `collectFileMutationDenySubjects`，在 `requestDocEditForRuntime` 弹卡前预检与 `PermissionService.matchesProjectRules(..., "deny", ...)`（覆盖原生与 Antigravity `checkExternalRulePolicy`）同时对原始/声明路径与 `realpath` 真实落点（含工作区相对路径与正反斜杠形式）匹配项目 `deny` 规则；命中直接拒绝不弹卡，并明确提示须先修改 `deny` 规则后方可编辑目标文件；
+  - **符号链接与风险元数据**：客观检测 `outsideWorkspace`（真实落点越出 `workspaceRoot`）、`isSymbolicLink`（目标本身或祖先目录为符号链接/NTFS 联接点）、`realTargetPath`（正斜杠真实绝对路径）、`symlinkUnlinkOnly`（删除目标自身为叶子符号链接）及 `isSecurityConfig`（原始路径或真实落点命中 `.zcode/`/`.claude/` 下 `settings*.json`/`hooks.json`/`mcp.json`/`.mcp.json`/`permissions*.json`、根目录 `.mcp.json` 或 `.git/` 内文件）；删除叶子符号链接时仅解除链接本身（`removeFile(declaredPath)`），不误删外部目标文件，且删除前再次复核 TOCTOU 与项目 `deny` 规则；
+  - **同轮工具调用静态防呆与提示词同步**：`runtime-reminders.ts`、`system-prompt-append.ts`、`tool/handlers/doc-edit.ts`、`zcode-host-doc-edit-tools.ts` 与 `contracts/src/tools/doc-edit.ts` 同步为统一文件编辑总卡口径（仍引导大型/多文件工程代码改动优先派发执行 Worker），并在 Intent 执行前指引补 1 句静态规则：已获授权执行时必须在简短摘要的**同一轮**直接发起审批/派发工具调用，禁止口头宣称“已弹卡/请批准下方卡片/已派发”却不发工具调用。缓存边界：Antigravity `session/resume` 继续逐字节复用持久化 `systemPromptAppendOverride`（零老会话缓存失效）；原生 `tools` 静态描述随升级刷新一次后同会话持续命中。
+- **V4 协议与 UI（`packages/shared/src/zcode-protocol-v4/snapshot.ts`、`packages/ui/src/{IntentDocEditPermissionBlock,PermissionDialog}.tsx`、`packages/ui/src/lib/permissionPresentation.ts`、10 套 `packages/ui/src/i18n/locales/*.ts`）**：`permissionDocEditItemSchema` additive 新增 5 个可选字段；卡面渲染 `工作区外`、`符号链接目标`、`权限/规则配置` 红标及 `真实修改位置 → <realTargetPath>`（叶子符号链接删除明确标注仅删除链接本身），10 语言包从「文档」统一升级为「文件」。
+
+## Native 模式 `Agent` schema 隐藏 `isolation`/`read_only`、防误导报错与 `general-purpose` 一致性（2026-12-31）
+
+规格见根 `docs/specs/worker-optional-worktree-isolation.md` §2.2 与 `docs/specs/intent-worker-separation-and-antigravity-orchestration.md` §2.1。修改 `apps/zcode-cli/packages/core/src/tool/handlers/agent.ts`、`apps/zcode-cli/packages/core/src/runtime/methods/subagent.ts` 与 `apps/zcode-cli/packages/core/src/runtime/helpers/subagent-selection.ts`：
+- `buildAgentJsonSchemaForMode` 在 Native 模式下从 `Agent`/`Task` 投影 `inputSchema.properties` 中移除 100% 必拒的 `isolation` 与 `read_only`，并将 `description`/`role`/`role_prompt`/`acceptance_criteria`/`model`/`reasoning_effort` 的 Native 描述中性化（移除 `Worker` 诱导）；Intent 模式投影逐字节不变。双模式仍走 `AGENT_CONTRACT_PROJECTION_CACHE` 静态缓存，同模式字节恒定保 Prompt Cache。
+- `validateAgentWorkerOptions` 按当前 `governanceMode` 与目标子代理类型返回明确纠偏文案（Native 提示省略 `isolation`/`read_only` 并用 `general-purpose`/`Explore` 重试；Intent 对 `Explore` 误传提示去掉 `isolation` 重试），避免诱导模型改调 `subagent_type: "worker"`。
+- `subagent.ts` 为内置 `general-purpose` 生效可选 `role`/`role_prompt`/`acceptance_criteria`（经 `buildSubagentTaskIntentSection` 追加，未传时逐字节不变）；`subagent-selection.ts` 为 `general-purpose` 显式模型/档位失败改用 `"Cannot start subagent: ..."` 文案（`worker` 保持原 `"Cannot start worker: ..."`）。`WorkerWorktree` 继续跨模式静态注册以保 Prompt Cache 与切模式存量处置。
+
+## 只读白名单 5 项终批补全与 Antigravity `zcode-host` 审批去僵尸卡/两段式永不过时（2026-12-31）
+
+规格见根 `docs/antigravity-permission-governance.md` 与 `docs/specs/intent-doc-edit-gate-and-remove-experiments.md` §2.7。**不增删任何 `tools/list` 工具名、入参字段或系统提示文本（零 Prompt Cache 影响）**：
+- **只读白名单 5 项补全（`core/src/tool/handlers/powershell/{tokenizer,readonly}.ts`、`bash-readonly-policy-*.ts`）**：PowerShell 精确放行独立 token 形式 `2>$null`（含 `2> $null`）与 `2>&1`（不污染 `argv`/危险删除计数，继续拦截所有写文件重定向）；`Where-Object { ... }` 支持裸 `$_`/`$PSItem`、`-i*`/`-c*` 比较运算符及布尔/`-not`/`!` 子句；支持顶层只读 `||`；原生程序参数放行字面单引号 `'`（继续拦截 `"`/`""`/动态展开防 PS 5.1 参数分裂）并纳入 `pip3`/`reg`；补齐 `git rev-parse -q/--quiet`、`git show -U/--unified/-w/--ignore-space-change/--ignore-all-space/--check`、`git log -w/--ignore-all-space/--ignore-space-change/--max-parents/--min-parents`、`git status --ignored`（`optionalString`）、`git branch --merged/--no-merged`（`optionalString` + 防多位置参数）、`pnpm list/ls/why -F/--only-projects`、`pip3 list/show/freeze`、PowerShell `Get-Member`/`gm`/`Test-Json`/本地 `Get-Help`（拒 `-Online`/`-ShowWindow`）以及 Windows 本地 `reg query <本地 Hive>`（严格只读白名单开关，拒远程 `\\HOST` UNC 与所有写/导出子命令）。
+- **Antigravity 审批去僵尸卡与两段式永不过时（`contracts/src/interfaces/external-turn-executor.port.ts`、`adapters/src/antigravity/{zcode-host-doc-edit-tools,zcode-host-worker-tools,acp-turn-executor}.ts`、`core/src/runtime/{execution-state,agent-runtime,methods/doc-edit,methods/external-turn-workers,methods/external-turn-worker-shared,methods/external-turn-worker-batch,methods/external-turn,methods/rewind-message,methods/config}.ts`）**：透传 `zcode-host` HTTP 断连 `signal`，在 150s 同步窗口内断连/停止立即撤卡消灭僵尸卡；满 150s 抢在 `agy.exe` 3m0s 超时前主动返回 `{ status: "awaiting_user_approval" }` 并保留 UI 审批卡永不过期，延迟批准后经 `branchGeneration`/模式/关闭复核直接执行删除+单次 `background_task` 续跑白名单唤醒（文档总卡）或直接启动后台 Worker 并落 `Agent` part / 投递续接消息（Worker 卡）；普通新消息、切模式、回退或关闭会话统一自动撤卡并清零未消费授权。
+
+## 只读白名单扩展补漏、全模型测速口径与 Antigravity 多步空白续写防护（2026-12-31）
+
+规格见根 `docs/antigravity-permission-governance.md`、`docs/specs/antigravity-stability-and-prompt-governance.md` §2.7 与 `docs/specs/session-output-tps.md`。不增删任何模型可见工具声明与 schema 字段（`tools/list` 字节不变，保 Prompt Cache）：
+- **只读白名单补漏（`core/src/tool/handlers/powershell/{tokenizer,readonly}.ts`、`bash-readonly-policy-*.ts`）**：PowerShell 词法层放行词中字面 `@`/`#`（保留词首拦截），补齐本地只读 cmdlet（拒绝 `-ComputerName`/`-CimSession`/`-PSSession`）、`git -C <dir>` 双路径目录安全校验与只读子命令、`rg` 剩余安全参数（继续严禁 `--pre`/`--pre-glob`/`--hostname-bin`/`-z`）、POSIX 校验与只读压缩查看、Windows 本地查询（`systeminfo`/`chcp`/`ver`/`ipconfig /all`）及 `pnpm list`/`npm ls`/`pip list` 与精确版本查询。
+- **Antigravity 多步空白续写漏口修复（`adapters/src/antigravity/acp-turn-executor.ts`、`acp-event-translator.ts`）**：收窄 `hasInteractionOutput` 仅覆盖真实用户交互交付，不再因前置 `toolCallCount > 0` 豁免末步纯空白 `"\n"` 的 1 次自动续写重试。
+- **全模型测速与缓存口径校准（`bootstrap/src/zcode-protocol-v4/product-projection.ts`、`core/src/runtime/methods/{usage-observability,external-turn}.ts`、`adapters/src/model/runner-normalization.ts`、`adapters/src/antigravity/acp-event-translator-utils.ts`）**：解除 `modelDurationMs` 的 `isHighspeedProviderId` 门槛、补齐纯工具步首字采集、扣除 Antigravity 工具/审批等待耗时，并补 DeepSeek `prompt_cache_hit_tokens` 与 `thoughtTokens` 兜底。
+
+## Antigravity 交接带图、空白续写初版与提示词治理（2026-12-30，Batch 1 Worker 2）
+
+规格见根 `docs/specs/antigravity-acp-image-attachments.md`、`docs/specs/antigravity-stability-and-prompt-governance.md` §2.7–2.8 与 `docs/chat/reasoning-streaming-auto-collapse.md`。不增删 `zcode-host` 工具清单与参数字段名（`tools/list` 字节不变）：
+- 交接历史图片：`handoff-builder.ts` 保留用户附件元数据与占位标记，`ExternalTurnHost` 新增窄只读 `zcode-artifact://` 解析接口（`adapters` 不依赖 `core`），`acp-turn-executor.ts` 有界内联最近 3 张 / ≤ 8 MB 图片，`zcode_handoff_read_history` 保持 8 KB 文本预算并透出附件元信息。
+- 思考首段空白过滤与系统提示静态同步：`acp-event-translator.ts` 过滤纯空白首段思考块；`system-prompt-append.ts` 同步 Intent 汇报后再动手、升级 `toolSummary` 用户语言规则、子代理语言一致规则并移除不存在工具名引用（`session/resume` 逐字节复用原 `systemPromptAppendOverride` 保持缓存）。
+
+## CLI 只读命令第 1 档与原生 Intent 提示（2026-12-30）
+
+规格见根 `docs/specs/antigravity-stability-and-prompt-governance.md` §2.8–2.9 与 `docs/antigravity-permission-governance.md`。Bash 和 PowerShell 复用 Core argv 只读策略；PowerShell 只在顶层切分 `&&`，已有 `confirmReason` 传出受限参数片段。原生 Intent 完整版与精简版使用同一静态协作规则，Bash 静态提示明确审批用途说明。不改变工具字段、执行器、权限选项、协议或卡片；回归覆盖两种 shell 的允许与拒绝，以及原生提示文本。
+
 ## CUA 2b 收口为 2 个紧凑结构化工具（`apps` + `computer` + `scroll_until`）与统一权限治理（2026-12-29，工单 08）
 
 规格：`docs/specs/cua-trycua-driver-mcp.md`（全篇修订）与 `docs/issues/cua-miniskydive-and-antigravity-cohesion/08-cua-compact-two-tool-facade-scroll-until-and-unified-governance.md`。底层仍直连纯 MIT `trycua/cua-driver` Option C 进程对（`serve --socket` 虚拟光标浮层 + `mcp --embedded --socket` 默认后台/单步前台），不引入 JS REPL 沙箱。

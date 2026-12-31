@@ -24,6 +24,7 @@ import type {
 export interface MiniWindowMainWindowState {
   readonly visible: boolean;
   readonly minimized?: boolean;
+  readonly mainChatOccludedByFullView?: boolean;
 }
 
 export interface CreateMiniWindowRevealHandlerOptions {
@@ -56,21 +57,23 @@ export function createMiniWindowRevealHandler(
     }
     const mainWindowVisible = mainState.visible;
     const mainWindowMinimized = mainState.minimized === true;
-    if (
-      !shouldRevealMiniWindowForBackgroundReply({
-        mainWindowVisible,
-        mainWindowMinimized,
-      })
-    ) {
+    const background = {
+      mainWindowVisible,
+      mainWindowMinimized,
+      ...(mainState.mainChatOccludedByFullView === undefined ? {} : {
+        mainChatOccludedByFullView: mainState.mainChatOccludedByFullView,
+      }),
+    };
+    if (!shouldRevealMiniWindowForBackgroundReply(background)) {
       return { revealed: false, reason: "main_window_foreground" };
     }
+    options.controller.revealForBackgroundReply(background);
     if (payload?.sessionId) {
       options.onSessionSelected?.({
         sessionId: payload.sessionId,
         ...(payload.workspacePath ? { workspacePath: payload.workspacePath } : {}),
       });
     }
-    options.controller.revealForBackgroundReply({ mainWindowVisible, mainWindowMinimized });
     return { revealed: true, reason: "background_reply" };
   };
 }

@@ -127,13 +127,17 @@ export function resolvePermissionReasonText(
   intl: IntlInstance,
   source: PermissionReasonSource,
 ): string | undefined {
-  // 文档修改总卡：有结构化上下文时始终按文件数与客观动作本地化标题，避免 {count} 占位符直出。
+  // 文件编辑授权总卡按项数与客观动作本地化；旧事件缺少清单时也不能直出 {count} 占位符。
   if (source.docEdit) return resolvePermissionDocEditTitle(intl, source.docEdit);
   const mappedId = reasonCodeToMessageId(source);
+  if (mappedId === "chat.permission.docEdit.title.batch")
+    return resolvePermissionDocEditTitle(intl, undefined);
   if (mappedId) return intl.formatMessage({ id: mappedId });
   const raw = source.reason?.trim() || source.description?.trim() || "";
   if (!raw) return undefined;
   const textId = reasonTextToMessageId(raw);
+  if (textId === "chat.permission.docEdit.title.batch")
+    return resolvePermissionDocEditTitle(intl, undefined);
   if (textId) return intl.formatMessage({ id: textId });
   if (isInternalPermissionDiagnostic(raw)) {
     return intl.formatMessage({ id: "chat.permission.reason.generic" });
@@ -167,8 +171,8 @@ const DOC_EDIT_SINGLE_TITLE_MESSAGE_IDS: Record<string, string> = {
 };
 
 /**
- * 文档修改总卡的本地化标题（标题栏、收起胶囊与 T4 并发排队摘要共用）：
- * 单文件按客观动作区分新建/修改/删除，多文件显示「确认变更 {count} 个文档」；
+ * 文件编辑授权总卡的本地化标题（标题栏、收起胶囊与 T4 并发排队摘要共用）：
+ * 单文件按客观动作区分新建/修改/删除，多文件显示「确认变更 {count} 个文件」；
  * 绝不回退到英文诊断句或 docEdit 代码标识。
  */
 export function resolvePermissionDocEditTitle(
@@ -176,23 +180,14 @@ export function resolvePermissionDocEditTitle(
   docEdit: PermissionDocEditTitleSource | undefined,
 ): string {
   const items = docEdit?.items ?? [];
-  if (items.length === 1) {
-    const action = items[0]?.action ?? "";
-    return intl.formatMessage({
-      id: DOC_EDIT_SINGLE_TITLE_MESSAGE_IDS[action] ?? "chat.permission.docEdit.title.batch",
-      ...(DOC_EDIT_SINGLE_TITLE_MESSAGE_IDS[action] ? {} : { count: 1 }),
-    });
-  }
-  if (items.length > 1) {
-    return intl.formatMessage(
-      { id: "chat.permission.docEdit.title.batch" },
-      { count: items.length },
-    );
-  }
-  return intl.formatMessage(
-    { id: "chat.permission.docEdit.title.batch" },
-    { count: items.length || 1 },
-  );
+  const action = items.length === 1 ? items[0]?.action : undefined;
+  const singleTitle = action ? DOC_EDIT_SINGLE_TITLE_MESSAGE_IDS[action] : undefined;
+  return singleTitle
+    ? intl.formatMessage({ id: singleTitle })
+    : intl.formatMessage(
+        { id: "chat.permission.docEdit.title.batch" },
+        { count: items.length || 1 },
+      );
 }
 
 export function resolvePermissionInteractionTitle(

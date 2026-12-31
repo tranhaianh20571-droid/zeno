@@ -9,6 +9,12 @@ export interface ZCodeUiError extends ZCodeError {
   underlyingErrorDetail?: string;
 }
 
+export function getSubagentTerminalErrorMessageId(code?: string) {
+  if (code === "SubagentStopped") return "zcode.error.SubagentStopped";
+  if (code === "SubagentFailed") return "zcode.error.SubagentFailed";
+  return undefined;
+}
+
 interface NormalizeZCodeUiErrorOptions {
   fallbackCode?: string;
   fallbackMessage?: string;

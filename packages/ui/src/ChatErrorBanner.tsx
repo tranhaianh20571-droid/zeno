@@ -39,7 +39,7 @@ import {
   resolveOffPeakTicketExpiredBusinessCode,
   resolveRequestVerificationBusinessCode,
 } from "@/lib/providerBusinessError.js";
-import type { ZCodeUiError } from "@/lib/zcodeUiError.js";
+import { getSubagentTerminalErrorMessageId, type ZCodeUiError } from "@/lib/zcodeUiError.js";
 
 const HISTORICAL_MODEL_UNAVAILABLE_MESSAGES = [
   "历史任务使用的模型已不可用",
@@ -111,6 +111,10 @@ export function resolveChatErrorBannerDisplayMessage(
   intl: IntlInstance,
   modelConfigTarget: ChatErrorBannerModelConfigTarget = "local",
 ): string {
+  // 子代理旧快照把内部错误类名写进 message；code 和旧兜底文案都只在展示层翻译。
+  const subagentErrorMessageId =
+    getSubagentTerminalErrorMessageId(error.code) ?? getSubagentTerminalErrorMessageId(error.message);
+  if (subagentErrorMessageId) return intl.formatMessage({ id: subagentErrorMessageId });
   const remoteCode = getRemoteConnectionFailureCode(error);
   if (remoteCode)
     return formatRemoteConnectionError({

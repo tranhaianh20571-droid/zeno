@@ -46,12 +46,15 @@ function encodeGenMetadataStepUsage(fields: {
   cachedRead?: number;
 }): Uint8Array {
   const usageParts: number[] = [];
-  if (fields.modelTag !== undefined) usageParts.push(...encodeVarint((1 << 3) | 0), ...encodeVarint(fields.modelTag));
+  if (fields.modelTag !== undefined)
+    usageParts.push(...encodeVarint((1 << 3) | 0), ...encodeVarint(fields.modelTag));
   if (fields.uncachedInput !== undefined) {
     usageParts.push(...encodeVarint((2 << 3) | 0), ...encodeVarint(fields.uncachedInput));
   }
-  if (fields.output !== undefined) usageParts.push(...encodeVarint((3 << 3) | 0), ...encodeVarint(fields.output));
-  if (fields.cachedRead !== undefined) usageParts.push(...encodeVarint((5 << 3) | 0), ...encodeVarint(fields.cachedRead));
+  if (fields.output !== undefined)
+    usageParts.push(...encodeVarint((3 << 3) | 0), ...encodeVarint(fields.output));
+  if (fields.cachedRead !== undefined)
+    usageParts.push(...encodeVarint((5 << 3) | 0), ...encodeVarint(fields.cachedRead));
   const field4 = encodeLengthDelimitedField(4, Uint8Array.from(usageParts));
   return encodeLengthDelimitedField(1, field4);
 }
@@ -112,6 +115,31 @@ describe("Antigravity ACP usage parsing", () => {
     });
   });
 
+  it.each([
+    [20, 100, 5, 153],
+    [125, 100, 5, 153],
+    [20, 100, 5, 135],
+  ])(
+    "normalizes explicitly separate thought tokens without double-counting cache or thought",
+    (inputTokens, cachedReadTokens, cachedWriteTokens, totalTokens) => {
+      expect(
+        parseUsage({
+          inputTokens,
+          outputTokens: 10,
+          cachedReadTokens,
+          cachedWriteTokens,
+          thoughtTokens: 18,
+          totalTokens,
+        }),
+      ).toMatchObject({
+        inputTokens: 125,
+        outputTokens: totalTokens === 153 ? 28 : 10,
+        reasoningTokens: 18,
+        totalTokens,
+      });
+    },
+  );
+
   it("keeps missing usage undefined instead of fabricating zero token usage", () => {
     const parsed = parseUsageUpdate({
       sessionUpdate: "usage_update",
@@ -158,14 +186,35 @@ describe("Antigravity ACP usage parsing", () => {
       db.exec("CREATE TABLE gen_metadata (idx INTEGER PRIMARY KEY, data BLOB)");
       const insert = db.prepare("INSERT INTO gen_metadata (idx, data) VALUES (?, ?)");
       // 上一轮记录（应被 watermark 跳过）
-      insert.run(4, encodeGenMetadataStepUsage({ modelTag: 1559, uncachedInput: 4236, cachedRead: 61818, output: 2693 }));
+      insert.run(
+        4,
+        encodeGenMetadataStepUsage({
+          modelTag: 1559,
+          uncachedInput: 4236,
+          cachedRead: 61818,
+          output: 2693,
+        }),
+      );
       const watermark = readAntigravitySessionGenMetadataWatermark(profileDir, acpSessionId);
       expect(watermark).toBe(4);
       // 当前轮新增多步记录，最后一行为中断/无 input 的占位行
-      insert.run(24, encodeGenMetadataStepUsage({ modelTag: 1559, uncachedInput: 173064, output: 1989 }));
-      insert.run(28, encodeGenMetadataStepUsage({ modelTag: 1559, uncachedInput: 2482, cachedRead: 186602, output: 1807 }));
+      insert.run(
+        24,
+        encodeGenMetadataStepUsage({ modelTag: 1559, uncachedInput: 173064, output: 1989 }),
+      );
+      insert.run(
+        28,
+        encodeGenMetadataStepUsage({
+          modelTag: 1559,
+          uncachedInput: 2482,
+          cachedRead: 186602,
+          output: 1807,
+        }),
+      );
       insert.run(29, encodeGenMetadataStepUsage({ modelTag: 1559 }));
-      expect(readAntigravityLatestStepContextUsed(profileDir, acpSessionId, watermark)).toBe(190891);
+      expect(readAntigravityLatestStepContextUsed(profileDir, acpSessionId, watermark)).toBe(
+        190891,
+      );
       // 若本轮无新增有效行，不复用旧轮水位
       expect(readAntigravityLatestStepContextUsed(profileDir, acpSessionId, 28)).toBeUndefined();
     } finally {

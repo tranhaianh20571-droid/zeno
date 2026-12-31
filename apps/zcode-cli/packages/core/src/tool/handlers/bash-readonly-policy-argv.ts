@@ -1,4 +1,5 @@
 import type { BashCommandInvocation } from "./bash-command-parser.js";
+import type { BashReadonlyRuntimeContext } from "./bash-git-runtime-safety.js";
 import {
   READONLY_ALLOW_ANY_ARG_COMMANDS,
   READONLY_COMMAND_POLICIES,
@@ -9,10 +10,10 @@ import {
   evaluateDirectReadonlyArgv,
   isFindWriteOption,
 } from "./bash-readonly-policy-argv-direct.js";
-import { isArgvAllowedByPolicy } from "./bash-readonly-policy-argv-flags.js";
+import { findDisallowedPolicyArgument } from "./bash-readonly-policy-argv-flags.js";
 import {
   hasDangerousGitGlobalOption,
-  isGitReadOnlyCommand,
+  evaluateGitReadonlyArgv,
 } from "./bash-readonly-policy-argv-git.js";
 import {
   areEnvAssignmentsAllowed,
@@ -28,23 +29,38 @@ import type { BashReadonlyCommandPolicy } from "./bash-readonly-policy-types.js"
 // 引号里的模式（如 tar/unzip 的成员名 '*.md'、uniq 的字面路径 'a*.txt'）不受影响。
 const GLOB_SENSITIVE_READONLY_COMMANDS = new Set([
   "iconv",
+  "systeminfo",
+  "ipconfig",
+  "npm",
+  "pnpm",
+  "pip",
+  "pip3",
+  "reg",
   "tar",
+  "tasklist",
   "uniq",
   "unzip",
   "xxd",
   "zipinfo",
 ]);
 
+// 字符串为已识别只读命令的首个受限参数；仍是拒绝，不把诊断信息当作授权。
 export function evaluateBashReadonlyPolicy(
   commandPart: BashCommandInvocation,
-): boolean | undefined {
+  context?: BashReadonlyRuntimeContext,
+): boolean | string | undefined {
   if (!areEnvAssignmentsAllowed(commandPart)) return false;
   if (!areRedirectsAllowed(commandPart)) return false;
 
   const argv = stripSafeCommandWrappers(commandPart.argv);
   if (argv.length === 0) return false;
   if (argv.some(isUnsafeWindowsUncPath)) return false;
-  if (argv[0] === "git") return isGitReadOnlyCommand(argv);
+  if (argv[0] === "git") {
+    const result = evaluateGitReadonlyArgv(argv, commandPart.words.slice(-argv.length), context);
+    return result === true && commandPart.words.some((word) => word.hasUnquotedGlob)
+      ? false
+      : result;
+  }
   if (
     GLOB_SENSITIVE_READONLY_COMMANDS.has(argv[0] ?? "") &&
     commandPart.words.some((word) => word.hasUnquotedGlob)
@@ -63,9 +79,15 @@ export function evaluateBashReadonlyPolicy(
   const policy = READONLY_COMMAND_POLICIES.get(argv[0] ?? "");
   if (!policy) return undefined;
   if (argv[0] === "cd" && argv.length > 2) return false;
-  if (policy.additionalCommandIsDangerousCallback?.(commandPart.commandText, argv.slice(1)))
-    return false;
-  if (!isArgvAllowedByPolicy(argv, policy, argv[0] ?? "")) return false;
+  const restriction = policy.additionalCommandIsDangerousCallback?.(
+    commandPart.commandText,
+    argv.slice(1),
+  );
+  if (restriction) return typeof restriction === "string" ? restriction : false;
+  const disallowed = findDisallowedPolicyArgument(argv, policy, argv[0] ?? "");
+  if (disallowed !== undefined) return disallowed;
+  // 未引用的 glob 可能展开为 rg 的外部执行开关，不能按展开前的字面量授权。
+  if (argv[0] === "rg" && commandPart.words.some((word) => word.hasUnquotedGlob)) return false;
   if (policy.regex && !policy.regex.test(commandPart.commandText)) return false;
   return true;
 }
@@ -88,14 +110,21 @@ export function hasKnownBashWriteOption(commandPart: BashCommandInvocation): boo
 function evaluateReadonlyPrefixPolicy(
   argv: readonly string[],
   commandText: string,
-): boolean | undefined {
+): boolean | string | undefined {
   for (const [commandPrefix, policy] of sortedReadOnlyMultiwordPolicies()) {
     const prefixWords = commandPrefix.split(" ");
     if (!prefixWords.every((word, index) => argv[index] === word)) continue;
     const args = argv.slice(prefixWords.length);
     if (argsContainUnsafeSafeFlagText(args)) return false;
-    if (policy.additionalCommandIsDangerousCallback?.(commandPrefix, args)) return false;
-    if (!isArgvAllowedByPolicy(argv, policy, argv[0] ?? "", prefixWords.length)) return false;
+    const restriction = policy.additionalCommandIsDangerousCallback?.(commandPrefix, args);
+    if (restriction) return typeof restriction === "string" ? restriction : false;
+    const disallowed = findDisallowedPolicyArgument(
+      argv,
+      policy,
+      argv[0] ?? "",
+      prefixWords.length,
+    );
+    if (disallowed !== undefined) return disallowed;
     if (policy.regex && !policy.regex.test(commandText)) return false;
     return true;
   }

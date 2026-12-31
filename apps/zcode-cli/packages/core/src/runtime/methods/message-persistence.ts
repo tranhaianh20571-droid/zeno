@@ -304,6 +304,7 @@ export async function persistAssistantMessage(
         tokens?: ReturnType<typeof toTokenUsageInfo>;
         /** 这一步来自签名修复后的重试；写进 metadata，冷恢复后投影继续去掉修复前的签名块。 */
         signedReasoningReset?: boolean;
+        modelTiming?: import("@zcode/contracts").ModelExecutionTiming;
       }
     | undefined,
   traceContext: TraceContext,
@@ -325,8 +326,17 @@ export async function persistAssistantMessage(
       id: messageID,
       sessionID: this.sessionId,
       role: "assistant",
-      ...(update?.toolSearchDelivery
-        ? { metadata: { toolSearchDelivery: update.toolSearchDelivery } }
+      // 整行保存会替换 metadata；同时写入各项独立的可选事实，冷恢复不从墙钟猜模型耗时。
+      ...(update?.toolSearchDelivery || update?.signedReasoningReset || update?.modelTiming
+        ? {
+            metadata: {
+              ...(update.toolSearchDelivery
+                ? { toolSearchDelivery: update.toolSearchDelivery }
+                : {}),
+              ...(update.signedReasoningReset ? { signedReasoningReset: true } : {}),
+              ...(update.modelTiming ? { modelTiming: update.modelTiming } : {}),
+            },
+          }
         : {}),
       time: {
         created,
@@ -357,8 +367,6 @@ export async function persistAssistantMessage(
         transcriptVisibility: "visible",
       },
       anchor: buildProjectionAnchor(traceContext),
-      // 同一条消息每次保存都是整行覆盖；完成时必须带上标记，不能只在某次中间保存里写。
-      ...(update?.signedReasoningReset ? { metadata: { signedReasoningReset: true } } : {}),
     },
     traceContext,
   );

@@ -53,6 +53,7 @@ import {
 } from "@/chat-input-toolbar/StartPlanContextBalance.js";
 import { runContextPanelActionWithClose } from "@/chat-input-toolbar/contextPanelAction.js";
 import { coordinateCodingPlanQuotaResetAutoPlay } from "@/chat-input-toolbar/codingPlanQuotaResetAutoPlay.js";
+import type { SessionOutputSpeed } from "@/chat-input-toolbar/sessionOutputSpeed.js";
 import { formatCompactTokenNumber } from "@/lib/tokenNumberFormat.js";
 import {
   CONTEXT_QUOTA_RESET_URGENT_SECONDS,
@@ -257,11 +258,54 @@ export function refreshContextUsageOnOpen(
   }
 }
 
+function SessionStats({ speed, intl, locale }: {
+  speed: SessionOutputSpeed;
+  locale: string;
+  intl: ReturnType<typeof useZCodeIntl>["intl"];
+}) {
+  const decimal = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 });
+  const tpsNumber = new Intl.NumberFormat(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  const formatDuration = (ms: number) => ms === 0 || ms >= 1000
+    ? `${decimal.format(ms / 1000)} s`
+    : `${decimal.format(Math.round(ms))} ms`;
+  const formatTps = (value: number, estimated: boolean) =>
+    `${estimated ? "~" : ""}${tpsNumber.format(value)} t/s`;
+  const stats: readonly (readonly [label: string, value: string])[] = [
+    ["chat.contextUsage.modelDuration", `${speed.modelDurationEstimated ? "~" : ""}${formatDuration(speed.modelDurationMs)}`],
+    ["chat.contextUsage.toolDuration", formatDuration(speed.toolDurationMs)],
+    ["chat.contextUsage.averageTtft", speed.avgTtftMs === null ? "—" : formatDuration(speed.avgTtftMs)],
+    ["chat.contextUsage.outputSpeed", speed.tps === null ? "—" : formatTps(speed.tps, speed.estimated)],
+  ];
+  return (
+    <div className="space-y-2" data-testid="context-usage-tps">
+      <dl className="grid grid-cols-2 gap-x-3 gap-y-2">
+        {stats.map(([label, value]) => (
+          <div key={label} className="min-w-0">
+            <dt className="text-ui-xs text-foreground-subtle">{intl.formatMessage({ id: label })}</dt>
+            <dd className="flex flex-wrap items-center gap-x-1.5 text-ui-sm font-medium tabular-nums text-foreground">
+              {label === "chat.contextUsage.outputSpeed" && speed.streaming ? (
+                <span aria-hidden="true" className="size-1.5 motion-safe:animate-pulse rounded-full bg-success" />
+              ) : null}
+              {value}
+            </dd>
+          </div>
+        ))}
+      </dl>
+      <div className="flex flex-wrap items-baseline gap-x-3 text-ui-xs tabular-nums text-foreground-subtle">
+        <span>{intl.formatMessage({ id: "chat.contextUsage.turnsAndSteps" }, { turns: decimal.format(speed.turnCount), steps: decimal.format(speed.stepCount) })}</span>
+        {speed.avgTps !== null ? (
+          <span>{intl.formatMessage({ id: "chat.contextUsage.averageOutputSpeed" })} {formatTps(speed.avgTps, speed.avgTpsEstimated)}</span>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
 export function ChatContextUsage({
   codingPlanUsageRemaining,
   startPlanBalance,
   taskUsage,
-  selectedProvider: _selectedProvider,
+  showUnavailableUsage = false,
   intl,
   locale,
 }: {
@@ -272,16 +316,11 @@ export function ChatContextUsage({
     size: number;
     cache?: { hitRate: number | null };
     breakdown?: ZCodeContextUsageBreakdownItem[];
-    speed?: {
-      tps: number;
-      estimated: boolean;
-      streaming: boolean;
-      avgTps: number | null;
-      outputTokens: number;
-      durationMs: number;
-    } | null;
+    speed?: SessionOutputSpeed | null;
   } | null;
-  selectedProvider: ZCodeProvider;
+  selectedProvider?: ZCodeProvider;
+  /** 观察侧栏始终保留圆环；无容量事实时展示未报告，而非伪造 0%。 */
+  showUnavailableUsage?: boolean;
   intl: ReturnType<typeof useZCodeIntl>["intl"];
   locale: string;
   onSendCompressionCommand?: (command: string) => void;
@@ -332,7 +371,11 @@ export function ChatContextUsage({
       setContextOpen(false);
     }
   }, []);
-  const renderableTaskUsage = getRenderableTaskUsage(taskUsage);
+  const renderableTaskUsage = showUnavailableUsage && taskUsage?.used === 0 &&
+    Number.isFinite(taskUsage.size) && taskUsage.size > 0
+    ? taskUsage
+    : getRenderableTaskUsage(taskUsage);
+  const usageDetails = showUnavailableUsage || taskUsage?.speed ? taskUsage : renderableTaskUsage;
   const codingPlanUsageRemainingWithClose = useMemo<
     ChatCodingPlanUsageRemainingConfig | undefined
   >(() => {
@@ -403,7 +446,6 @@ export function ChatContextUsage({
   );
   const resetSourceKey = resetCodingPlanState?.displayedProviderId ?? null;
   // MCP 与不足三张的主额度同排；主额度占满三列时才在下一行贯穿，浮层始终保持统一宽度。
-  const contextPanelWidthClass = "!w-80";
   const resetUi = useCodingPlanQuotaResetUi({
     sourceKey: resetSourceKey,
     preferredProviderId: resetCodingPlanState?.displayedEntitlement?.providerId,
@@ -877,16 +919,16 @@ export function ChatContextUsage({
   }, [intl, numberFormatter, renderableTaskUsage]);
   const cacheHitRateLabel = useMemo(() => {
     return formatContextCacheHitRateLabel(
-      renderableTaskUsage?.cache?.hitRate,
+      usageDetails?.cache?.hitRate,
       locale,
       {
-        showBelowThreshold: import.meta.env.DEV,
+        showBelowThreshold: showUnavailableUsage || import.meta.env.DEV,
       },
     );
-  }, [locale, renderableTaskUsage]);
+  }, [locale, showUnavailableUsage, usageDetails?.cache?.hitRate]);
   const breakdownSegments = useMemo(
-    () => buildContextUsageBreakdownSegments(renderableTaskUsage?.breakdown),
-    [renderableTaskUsage?.breakdown],
+    () => buildContextUsageBreakdownSegments(usageDetails?.breakdown),
+    [usageDetails?.breakdown],
   );
   const progressSegments = useMemo(
     () => buildContextUsageProgressSegments(breakdownSegments),
@@ -902,7 +944,9 @@ export function ChatContextUsage({
   );
 
   if (
+    !showUnavailableUsage &&
     (!renderableTaskUsage || !contextUsageLabel) &&
+    !usageDetails?.speed &&
     !hasCodingPlanUsageRemaining &&
     !hasStartPlanBalance
   ) {
@@ -925,6 +969,8 @@ export function ChatContextUsage({
     : null;
   const triggerLabel =
     contextUsageLabel ??
+    (showUnavailableUsage || usageDetails?.speed
+      ? intl.formatMessage({ id: "chat.contextUsage.title" }) : undefined) ??
     (hasCodingPlanUsageRemaining
       ? intl.formatMessage({ id: "sidebar.usage.plan.title" })
       : intl.formatMessage({
@@ -981,6 +1027,7 @@ export function ChatContextUsage({
             )}
             data-chat-toolbar-popover-trigger="true"
             data-testid={TID_CHAT_CONTEXT_USAGE_TRIGGER}
+            onClick={showUnavailableUsage ? () => handleContextOpenChange(true) : undefined}
             onPointerDown={(event) => {
               // Radix HoverCard 会在 touchstart 中阻止后续 click，手机端无法打开面板；
               // 在触摸 pointerdown 阶段先打开，桌面端继续保持原有 hover/focus 语义。
@@ -1000,7 +1047,8 @@ export function ChatContextUsage({
         </span>
       </ControlHintTooltip>
       <ContextContent
-        className={cn(contextPanelWidthClass, "!rounded-xl !shadow-md")}
+        className="!w-80 max-w-[min(calc(100vw-1rem),var(--radix-hover-card-content-available-width))] max-h-[var(--radix-hover-card-content-available-height)] !overflow-y-auto !rounded-xl !shadow-md"
+        collisionPadding={8}
         side="top"
         sideOffset={2}
       >
@@ -1025,8 +1073,14 @@ export function ChatContextUsage({
               />
             </div>
           ) : null}
-          {renderableTaskUsage &&
-          (breakdownSegments.length > 0 || cacheHitRateLabel || taskUsage?.speed) ? (
+          {showUnavailableUsage && !renderableTaskUsage ? (
+            <div>
+              <div className="text-ui-base font-medium">{intl.formatMessage({ id: "chat.contextUsage.title" })}</div>
+              <div className="text-ui-sm text-foreground-subtle">{intl.formatMessage({ id: "chat.subagentSidePane.usageUnavailable" })}</div>
+            </div>
+          ) : null}
+          {usageDetails &&
+          (breakdownSegments.length > 0 || cacheHitRateLabel || usageDetails.speed) ? (
             <>
               {breakdownSegments.length > 0 ? (
                 <div
@@ -1078,41 +1132,7 @@ export function ChatContextUsage({
                   </span>
                 </div>
               ) : null}
-              {taskUsage?.speed ? (
-                <div
-                  className={cn(
-                    "space-y-1.5 text-ui-sm",
-                    (breakdownSegments.length > 0 || Boolean(cacheHitRateLabel)) &&
-                      "border-t border-border pt-3",
-                  )}
-                  data-testid="context-usage-tps"
-                >
-                  <div className="flex items-center justify-between gap-3">
-                    <span className="text-foreground-subtle">
-                      {locale.toLowerCase().startsWith("zh") ? "输出速度" : "Output speed"}
-                    </span>
-                    <span className="inline-flex items-center gap-1.5 font-mono text-ui-sm tabular-nums text-foreground">
-                      {taskUsage.speed.streaming ? (
-                        <span
-                          aria-hidden="true"
-                          className="size-1.5 animate-pulse rounded-full bg-success"
-                        />
-                      ) : null}
-                      {`${taskUsage.speed.estimated ? "~" : ""}${taskUsage.speed.tps.toFixed(1)} t/s`}
-                    </span>
-                  </div>
-                  {taskUsage.speed.avgTps !== null ? (
-                    <div className="flex items-center justify-between gap-3 text-ui-xs">
-                      <span className="text-foreground-subtlest">
-                        {locale.toLowerCase().startsWith("zh") ? "会话均速" : "Session avg"}
-                      </span>
-                      <span className="font-mono tabular-nums text-foreground-subtle">
-                        {`${taskUsage.speed.avgTps.toFixed(1)} t/s`}
-                      </span>
-                    </div>
-                  ) : null}
-                </div>
-              ) : null}
+              {usageDetails.speed ? <SessionStats speed={usageDetails.speed} intl={intl} locale={locale} /> : null}
             </>
           ) : null}
           {codingPlanUsageRemainingWithClose && hasCodingPlanUsageRemaining ? (

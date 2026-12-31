@@ -191,7 +191,7 @@ describe("ProductProjection 黄金测试（L1）", () => {
     expect(conversationSnapshotSchema.parse(snapshot).rows.window).toEqual(snapshot.rows.window);
   });
 
-  it("Highspeed turn 终态持久化 CLI 聚合的模型/工具真实耗时", () => {
+  it("aggregates all providers and counts TTFT samples without duplicating authoritative timings", () => {
     const log = new EventLog();
     const turnId = "turn-highspeed-timing";
     log.push(SessionEventType.SessionCreated, { mode: "default", contextWindow: 200_000 });
@@ -211,6 +211,7 @@ describe("ProductProjection 黄金测试（L1）", () => {
         attempt: 1,
         maxAttempts: 1,
         durationMs: 400,
+        timeToFirstContentMs: 80,
       },
       { turnId, timestampMs: 1_700_000_000_500 },
     );
@@ -219,14 +220,26 @@ describe("ProductProjection 黄金测试（L1）", () => {
       {
         type: "model_request_completed",
         requestId: "request-fallback",
-        providerId: "account:bigmodel-individual-coding-plan",
-        modelId: "glm-5.3",
+        providerId: "deepseek-compatible",
+        modelId: "deepseek-chat",
         transport: "sse",
         attempt: 1,
         maxAttempts: 1,
-        durationMs: 10_000,
+        durationMs: 180,
+        timeToFirstContentMs: 40,
       },
       { turnId, timestampMs: 1_700_000_000_700 },
+    );
+    log.push(
+      SessionEventType.ModelComplete,
+      {
+        content: "",
+        stopReason: "tool_calls",
+        usage: {},
+        querySource: "main_turn",
+        modelTiming: { modelDurationMs: 150, modelStepCount: 1, ttftSamplesMs: [30] },
+      },
+      { turnId, timestampMs: 1_700_000_000_800 },
     );
     log.push(
       SessionEventType.ToolCallScheduled,
@@ -249,6 +262,17 @@ describe("ProductProjection 黄金测试（L1）", () => {
       { turnId, timestampMs: 1_700_000_002_000 },
     );
     log.push(
+      SessionEventType.ModelComplete,
+      {
+        content: "done",
+        stopReason: "end_turn",
+        usage: { inputTokens: 15, outputTokens: 20 },
+        querySource: "main_turn",
+        modelTiming: { modelDurationMs: 500, modelStepCount: 2, ttftSamplesMs: [75, 125] },
+      },
+      { turnId, timestampMs: 1_700_000_002_700 },
+    );
+    log.push(
       SessionEventType.TurnComplete,
       {
         response: "done",
@@ -265,9 +289,12 @@ describe("ProductProjection 黄金测试（L1）", () => {
       .rows.window.find((row) => row.kind === "turnHeader");
     expect(header).toMatchObject({
       activeMs: 3_000,
-      modelDurationMs: 400,
+      modelDurationMs: 1_050,
       toolDurationMs: 900,
-      otherDurationMs: 1_700,
+      otherDurationMs: 1_050,
+      modelStepCount: 4,
+      ttftMs: 80,
+      ttftSamplesMs: [80, 30, 75, 125],
     });
   });
 

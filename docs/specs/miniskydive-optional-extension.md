@@ -120,21 +120,22 @@ Supersedes: [miniskydive-desktop-agent-and-standalone-ink.md](./miniskydive-desk
 - **小浮屏精简与模式切换（2026-12-29 更新）**：
   - 移除小浮屏输入区画笔按钮（保留全局画笔快捷键）；
   - 新增 `Native` / `Intent` 治理模式切换按钮（复用主窗语义，活跃会话调 `zcodeTaskService.setMode`，无会话时作用于新建会话）。
-- **直接真正发送、发送后回到鼠标态与自动清屏设置（2026-12-29 裁决）**：
-  - 独立画笔窗口（`ScreenInkOverlayWindowApp`）中按 `Enter` 或点击发送按钮，均直接走 `submitComposite({ deliveryAction: "send", targetSession })` **真正发送**到目标会话（无论小浮窗还是 Zeno 主会话），不再先放入输入框等待双击 `Enter`（保留底层 `stagedDraft` IPC 与组件以兼容已有调用与测试）；
-  - `ScreenInkOverlayEvent`（`kind: "send"`）透传可选 `targetSession`：
-    - Main 在 `openedInBackground === true` 且小浮屏可见时优先路由 `ScreenInkOverlayResult` 给小浮屏（`MiniWindowSessionHost` 经 `deliverScreenInkToCurrentChat` 直接上传附件并调用 V4 `sendText`，按需切换/创建会话并刷新流式投影）；
-    - 前台或小浮屏不可见时路由给主窗（`ScreenInkResultBridge` 优先取 `event.targetSession ?? getDisplayedMainScreenInkTarget()`，缺省回退活跃工作区）；
-  - **发送成功后状态迁移**（失败时保持原工具、笔迹与指令不清空）：
-    - 无论发送前处于画笔、旁注标签还是橡皮擦状态，发送成功后统一收起调色面板、失焦输入框并切回**鼠标穿透态**（`setPassThrough(true)`）；
-    - 新增设置项 `cuaInkAutoClearAfterSend`（`boolean`，默认 `true`），在「设置 → 画笔」页面提供开关：开启时发送成功后自动清空当前画布墨迹/标签（`clearInk` 保留 `Ctrl+Z` 撤销栈）及指令文本；关闭时保留原有笔迹/旁注/指令；
-  - `ScreenInkCanvas` 仍兼容外部显式传入 `onStage` / `onRequestSendStaged` 的暂存双键语义。
+- **单按暂存多图、双击直接发送、发送后回到鼠标态与自动清屏设置（2026-12-30 裁决，取代 2026-12-29 单按直发条款）**：
+  - 独立画笔窗口（`ScreenInkOverlayWindowApp`）向 `ScreenInkCanvas` 完整接入 `onStage` 与 `onRequestSendStaged`，对主窗口与后台小浮窗统一恢复「**单按进输入框，连续两下才直接发送**」并完整启用既有多图多段暂存能力：
+    - **单按 `Enter` 或单击发送按钮** → 调用 `onStage` → 走 `submitComposite({ deliveryAction: "stage", commandId, targetSession })`，将当前合图与标注/说明幂等追加到 Main 唯一状态所有者 `stagedDraft`（自动 `#1 / #2 / ...` 重编号并实时广播给所有存活主窗口与小浮窗输入框，支持连续截多张图合并进同一输入框再发送），并提示轻量状态反馈（如「已暂存到输入框，连按两次发送」）；单按暂存不强制关闭画笔，便于继续补充下一张图或紧接按第二下发送；
+    - **400ms 内连按两次 `Enter` 或连点两次发送按钮**（`SCREEN_INK_DOUBLE_ENTER_MS`）→ 等待在途 `stage` 完成后调用 `onRequestSendStaged` → 调 `bridge.sendStagedRequest({ targetSession })` → Main 的 `dispatchSend` 按前后台路由发送 `ScreenInkSendStagedDraft`：
+      - `openedInBackground === true` 且小浮屏可见时路由给小浮屏（`MiniWindowSessionHost.onScreenInkSendStagedDraft` 合并输入框正文与全部暂存图发送 V4 `sendText`）；
+      - 前台或小浮屏不可见时路由给主窗（`ScreenInkResultBridge.onScreenInkSendStagedDraft` 优先投递给当前所见 `ConversationComposer`，批量上传全部暂存图并清理已发 `sentStageIds`）；
+  - **双击发送成功后状态迁移**（失败时保持原工具、笔迹与指令不清空）：
+    - 发送成功后统一收起调色面板、失焦输入框并切回**鼠标穿透态**（`setPassThrough(true)`），并提示「已发送」；
+    - 继续遵守设置项 `cuaInkAutoClearAfterSend`（`boolean`，默认 `true`）：开启时发送成功后自动清空当前画布墨迹/标签（`clearInk` 保留 `Ctrl+Z` 撤销栈）、语音字幕及指令文本；关闭时保留原有笔迹/旁注/指令；
+  - 保留底层直接 `send` 路由（`ScreenInkOverlayEvent` `kind: "send"`）作为兼容通道；同步更新画笔底部输入栏占位提示（`screenInk.input.instructionPlaceholder` → 明确体现「Enter 暂存，连按两次发送」）。
 - **所见即所得双端独立目标计算、辅助会话优先与实时重绘（2026-12-29 修正）**：
   - Main 进程分别维护 `lastDisplayedMainTarget`（主窗最后显示的会话，若最近在辅助会话内操作或切到辅助会话页签则指向辅助会话）与 `lastDisplayedMiniTarget`（小浮屏自身当前会话），**严格分开计算，互不覆盖**；
   - 小浮屏首次打开时默认选中主窗最小化/进后台前最后显示的会话（`lastDisplayedMainTarget`）；后续主窗点击切换绝不影响小浮屏；
   - 画笔在前台打开期间，临时对主窗关闭 `backgroundThrottling` 并在 `ScreenInkStagedDraftChanged` 广播后调用 `invalidate()`。
-- **独立快捷键设置页目录（2026-12-29 更新）**：
-  - `设置 → 快捷键` 的「全局与画笔快捷键」区移除已废弃的「调色小浮窗快捷键（`B`/`Ctrl+B`）」，保留全局可改快捷键（小浮窗、单屏画笔、唤出桌面控制、显隐反馈横栏）并补齐画笔内置快捷键只读条目（其中 `Enter` 更新为「直接发送截图标注并切回鼠标态」）。
+- **独立快捷键设置页目录（2026-12-30 更新）**：
+  - `设置 → 快捷键` 的「全局与画笔快捷键」区移除已废弃的「调色小浮窗快捷键（`B`/`Ctrl+B`）」，保留全局可改快捷键（小浮窗、单屏画笔、唤出桌面控制、显隐反馈横栏）并补齐画笔内置快捷键只读条目（其中 `Enter` 说明同步更新为「按一次暂存到输入框，连按两次直接发送并切回鼠标态」）。
 - **Win32 全遮挡检测、侧边栏全视图路由与笔宽稳定性（2026-12-30 v4.2.1 更新）**：
   - `onVisibilityChanged(true)` 不再无条件唤出小浮窗；仅在判定为后台打开画笔（`onOpenInBackground`）时才联动唤出。
   - Windows 主进程通过 `koffi` 懒加载调用 `user32` / `dwmapi`（`EnumWindows`、`IsWindowVisible`、`IsIconic`、`GetWindowRect`、`GetWindowLongW`、`DwmGetWindowAttribute(DWMWA_CLOAKED=14)`），结合精确坐标压缩矩形覆盖检查判定主窗是否被其它可见窗口**完全遮挡**（跳过自身、画笔、小浮窗、cloaked 与透明穿透窗）：部分遮挡算前台不弹小浮窗；隐藏、最小化或完全遮挡算后台弹小浮窗。非 Windows 或 `koffi` 加载失败时优雅回退 `focused === false`。
@@ -144,6 +145,21 @@ Supersedes: [miniskydive-desktop-agent-and-standalone-ink.md](./miniskydive-desk
     - 侧边栏全视图展示辅助会话时，默认目标为该辅助会话（不弹小浮窗）；
     - 侧边栏半开（主会话与辅助会话同时可见）时，以 `lastActiveSurface: "main" | "side"`（由用户 `pointerDown` / `focus` / 发送 / 页签切换更新）决定目标，关闭侧边栏或切离辅助会话时复位为 `"main"`。
   - **笔迹宽度稳定性**：`strokeOptionsFor` 仅在点序列携带真实压感值时启用 `thinning`，鼠标与橡皮擦重采样段强制 `thinning: 0, simulatePressure: false`，消除慢画与擦除时笔画变粗膨胀。
+- **全视图方案 A 自动唤出、草稿/新会话首屏同步与底部上下文圆圈（2026-12-31 裁决）**：
+  - **修复主窗遮挡态被焦点捕获覆盖**：[WorkspaceShellLayout.tsx](../../packages/ui/src/app-shell/WorkspaceShellLayout.tsx) 单实例对话容器的 `onPointerDownCapture` / `onFocusCapture` 不再硬编码回传 `mainChatOccludedByFullView: false`，改用与主上报 `useEffect` 同源计算的实时 `mainChatOccludedByFullView`，避免全视图切项目/新建草稿自动聚焦时将 `true` 冲成 `false`。
+  - **方案 A：全视图遮挡主聊天自动唤出小浮窗（普通分屏绝不弹）**：
+    - 当且仅当主窗进入右侧完整视图且当前激活非对话/非辅助会话 tab 遮住主聊天（`mainChatOccludedByFullView === true`；普通左右分屏时为 `false`，绝不自动弹），且满足以下任一条件时，通过 `showInactive()` 自动唤出小浮窗（尊重 `cuaMiniWindowEnabled`）：
+      1. 当前存在正在运行中的后台会话/任务（例如用户在 `zeno` 跑着任务时，切到另一个项目新建对话并展开右侧完整视图看文档）；
+      2. 在该全视图遮挡态下触发画笔或收到后台回复联动（`revealMiniWindowForBackgroundReply` 同步识别 `mainChatOccludedByFullView`）。
+    - **防重复打扰**：同一段连续 `mainChatOccludedByFullView === true` 期间，若用户手动关闭/隐藏了小浮窗，不再因列表刷新或运行态心跳反复自动弹出，直到退出全视图再重新进入、或用户主动按快捷键/后台回复再触发。
+  - **小浮窗首屏（含自动唤出与手动重开）优先同步主窗当前会话或新建草稿（绝不误落到运行中旧会话）**：
+    - Main 追踪器 `displayedTargets` 与 `GetMiniWindowInitialTarget` / 显示同步通道完整保留主窗当前显示的**新建草稿**（`{ sessionId: null, workspacePath, workspaceIdentity?, title? }`）与已落库会话；
+    - 取消 `miniAttachmentReader.ts` 中 `if (target?.sessionId)` 丢弃草稿的限制，并修复 `loadMiniWindowInitialState` 与 `refreshProjectsAndSessions` 的并发 `listLoadedOnceRef` 竞态（初始/同步目标未就绪前，列表刷新不得抢先把 `activeSession` 落成 `loaded.sessions[0]`）；
+    - 小浮窗关闭走 `hide()` 保活：每次从**隐藏变为显示**（无论方案 A 自动唤出还是用户按 `Alt+Space` 手动唤出），主进程向小浮窗推送最新主窗目标（`lastDisplayedMainTarget`，支持指定已存在会话或指定 `workspacePath` 的全新草稿态）；用户已在小浮窗展开并主动在浮窗内切换/操作会话后，主窗后台变化不强行打断；
+    - 当同步目标为主窗的新建草稿（`sessionId === null, workspacePath` 非空）时，小浮窗**首屏即进入该 `workspacePath` 对应项目的空白新会话/草稿视图**（顶部显示该项目与新会话态，发送首条消息时直接在该项目创建并发送），而不是显示另一个正在运行的会话（如 `zeno`）。
+  - **小浮窗底部工具栏补齐 `<ChatContextUsage>` 上下文圆圈**：
+    - `MiniWindowSessionHost` / `subscribeMiniWindowSession` 从当前活跃会话的权威 V4 快照同步 `contextWindow`、用量与 `sessionOutputSpeed` 四项统计；草稿/无历史消息态按空上下文处理；
+    - `MiniWindowComposer` 底部工具栏接入共用 `<ChatContextUsage>` 组件（窄浮窗下自动约束悬浮卡片最大宽度与位置，避免撑破或裁切 400px 浮窗）。
 
 ```text
 Main: ScreenInkOverlayController
@@ -157,11 +173,13 @@ Main: ScreenInkOverlayController
   │                    → revealPendingColdOpen() → show()/focus() 或 showInactive()+passThrough(true)
   ├── 热重开: open() → 刷新 settings → 仅 host 变化或无 renderer 槽时新建 port → 展示窗口
   ├── 后台穿透态快捷键唤回: show()/focus()/moveTop() → mousePassThroughManager.setEnabled(false)
-  ├── 直接发送: Enter / 发送按钮 → submitComposite(deliveryAction="send", targetSession)
-  │              ├── 后台且小浮屏可见 → MiniWindowSessionHost.onScreenInkResult ─┐
-  │              └── 前台 / 兜底主窗  → ScreenInkResultBridge.onScreenInkResult  ─┴─► deliverScreenInkToCurrentChat → V4 sendText
+  ├── 单按暂存: Enter / 发送按钮 → onStage → submitComposite(deliveryAction="stage", commandId, targetSession)
+  │              → stagedDraft.stage()（幂等追加多图 #1/#2/... 并广播 ScreenInkStagedDraftChanged 给主窗与小浮屏输入框）
+  ├── 双击发送: 400ms 内连按两次 Enter / 发送按钮 → 等待在途 stage → onRequestSendStaged → sendStagedRequest(targetSession)
+  │              ├── 后台且小浮屏可见 → MiniWindowSessionHost.onScreenInkSendStagedDraft ─┐
+  │              └── 前台 / 兜底主窗  → ScreenInkResultBridge.onScreenInkSendStagedDraft  ─┴─► deliverStagedScreenInkToCurrentChat → V4 sendText + clear(sentStageIds)
   │              → ok === true → 切回鼠标穿透态(setPassThrough(true))
-  │                           → cuaInkAutoClearAfterSend === true 时 clearInk + 清空 instruction
+  │                           → cuaInkAutoClearAfterSend === true 时 clearInk + 清空 instruction/caption
   └── 关闭/销毁/切换 Host: detachHostAttachment() 同时 DetachServicePort main 与 renderer
 ```
 

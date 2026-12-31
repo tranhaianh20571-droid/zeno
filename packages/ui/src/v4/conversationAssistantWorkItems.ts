@@ -104,11 +104,38 @@ function pairSubagentRows(rows: readonly AssistantWorkRow[]): {
   return { subagentByAgentToolRowId, claimedSubagentRowIds };
 }
 
+function mergeLegacyReasoningRows(rows: readonly AssistantWorkRow[]): AssistantWorkRow[] {
+  const merged: AssistantWorkRow[] = [];
+  for (const row of rows) {
+    const previous = merged.at(-1);
+    if (
+      row.kind !== "reasoning" ||
+      previous?.kind !== "reasoning" ||
+      row.turnId !== previous.turnId ||
+      row.assistantResponseId !== previous.assistantResponseId
+    ) {
+      merged.push(row);
+      continue;
+    }
+    // 老快照在同一 response 的相邻段落曾逐段成行。先合并再过滤，避免跨越隐藏的工具行。
+    merged[merged.length - 1] = {
+      ...previous,
+      text: previous.text && row.text ? `${previous.text}\n\n${row.text}` : previous.text || row.text,
+      state: row.state,
+      durationMs:
+        previous.durationMs === undefined && row.durationMs === undefined
+          ? undefined
+          : (previous.durationMs ?? 0) + (row.durationMs ?? 0),
+    };
+  }
+  return merged;
+}
+
 export function buildAssistantWorkRenderItems(
   rows: readonly AssistantWorkRow[],
   reasoningVisibility: ConversationReasoningVisibility & { messageStreamShowTodos?: boolean },
 ): ConversationAssistantWorkRenderItem[] {
-  const visibleRows = rows.filter(
+  const visibleRows = mergeLegacyReasoningRows(rows).filter(
     (row) =>
       (row.kind !== "reasoning" ||
         ((row.state !== "streaming" || row.text.length > 0) &&

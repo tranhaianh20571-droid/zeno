@@ -18,6 +18,7 @@ import {
   type ExternalTurnTopicResourceHost,
   type ExternalTurnWorkerHost,
   type ModelSelection,
+  type ModelUsage,
   type SessionId,
 } from "@zcode/contracts";
 import type { AntigravityProfileAuthMethod } from "@zcode/provider";
@@ -37,7 +38,10 @@ import {
   ANTIGRAVITY_CANCEL_SETTLE_TIMEOUT_MS,
   runAntigravityPromptWithCancel,
 } from "./acp-cancel-recovery.js";
-import { createAntigravityAcpEventTranslator } from "./acp-event-translator.js";
+import {
+  createAntigravityAcpEventTranslator,
+  type AntigravityAcpTranslationResult,
+} from "./acp-event-translator.js";
 import { parseUsage, parseUsageUpdate } from "./acp-event-translator-utils.js";
 import {
   inspectAntigravityTurnSteps,
@@ -90,9 +94,11 @@ import {
   dispatchAntigravityUiPluginPanelEvent,
   ensureAntigravityAcpSession,
   hostSessionEntryStorage,
+  mergeAntigravityPromptUsage,
   nodeLogWarn,
   persistAntigravityHandoffIndex,
   persistSyncedAntigravityBinding,
+  readAntigravityHandoffPromptImages,
   resolveAntigravityManagedEnv,
   resolveHandoffMode,
   type AntigravityAcpTurnExecutorHooks,
@@ -110,6 +116,24 @@ export type {
   AntigravityProviderLike,
   AntigravityProviderRegistrySource,
 };
+
+const EMPTY_REPLY_NUDGE =
+  "Continue from the previous request. Use any completed tool results to provide a complete final response in the user's conversation language.";
+
+function mergeAntigravityPromptTiming(
+  before: ExternalTurnExecutionResult["modelTiming"],
+  next: NonNullable<ExternalTurnExecutionResult["modelTiming"]>,
+): NonNullable<ExternalTurnExecutionResult["modelTiming"]> {
+  if (!before) return next;
+  const samples = [...(before.ttftSamplesMs ?? []), ...(next.ttftSamplesMs ?? [])];
+  const firstTokenAt = before.firstTokenAt ?? next.firstTokenAt;
+  return {
+    startedAt: before.startedAt,
+    modelDurationMs: (before.modelDurationMs ?? 0) + (next.modelDurationMs ?? 0),
+    ...(firstTokenAt !== undefined ? { firstTokenAt } : {}),
+    ...(samples.length ? { modelStepCount: samples.length, ttftSamplesMs: samples } : {}),
+  };
+}
 
 interface ActiveTurnTranslator {
   readonly translator: ReturnType<typeof createAntigravityAcpEventTranslator>;
@@ -250,10 +274,10 @@ export class AntigravityAcpTurnExecutor implements ExternalTurnExecutorPort {
     }
     state.lastUsedAt = this.#processPool.now();
     const requestGovernanceMode: "native" | "intent" =
-      request.governanceMode ?? (request.planEnabled || request.mode === "plan" ? "intent" : "native");
+      request.governanceMode ??
+      (request.planEnabled || request.mode === "plan" ? "intent" : "native");
     const requestExecutionMode = request.mode === "plan" ? "build" : request.mode;
     state.governanceMode = requestGovernanceMode;
-    state.workerHost = request.host.workers;
     state.docEditHost = request.host.docEdit;
     state.pluginDiscoveryHost = request.host.pluginDiscovery;
     state.automationHost = request.host.automation;
@@ -278,12 +302,17 @@ export class AntigravityAcpTurnExecutor implements ExternalTurnExecutorPort {
       state,
       governanceMode: requestGovernanceMode,
       getGovernanceMode: () => state.governanceMode ?? requestGovernanceMode,
-      getWorkerHost: () => state.workerHost,
+      getWorkerHost: () => (state.activeHost ? state.workerHost : undefined),
       getDocEditHost: () => state.docEditHost,
       getPluginDiscoveryHost: () => state.pluginDiscoveryHost,
       getAutomationHost: () => state.automationHost,
       getSessionControlHost: () => state.sessionControlHost,
       getTopicResourceHost: () => state.topicResourceHost,
+      readImageAttachment: async (ref) => {
+        const host = state.activeHost;
+        const image = await host?.readImageAttachment?.(ref);
+        return host === state.activeHost ? image : undefined;
+      },
       getCuaHost: () => state.cuaHost ?? this.options.getCuaHost?.(),
       getCuaOrigin: () => state.cuaOrigin ?? this.options.getCuaOrigin?.(),
       ...(sessionEntryStorage ? { sessionEntryStorage } : {}),
@@ -356,7 +385,9 @@ export class AntigravityAcpTurnExecutor implements ExternalTurnExecutorPort {
       const blocks = [baseText];
       if (deltaReminders.length > 0) blocks.push(...deltaReminders);
       if (contexts.length > 0) {
-        blocks.push(["<hook_additional_context>", ...contexts, "</hook_additional_context>"].join("\n"));
+        blocks.push(
+          ["<hook_additional_context>", ...contexts, "</hook_additional_context>"].join("\n"),
+        );
       }
       return blocks.join("\n\n");
     };
@@ -392,8 +423,42 @@ export class AntigravityAcpTurnExecutor implements ExternalTurnExecutorPort {
         state.cuaOrigin = attribution;
       },
       subagentProjector: projector,
+      now: () => this.#processPool.now(),
       ...(state.zcodeHost ? { zcodeHostTools: state.zcodeHost.tools } : {}),
     });
+    if (request.host.docEdit) {
+      const docEdit = request.host.docEdit;
+      state.docEditHost = {
+        requestDocEdit: (input, options) =>
+          translator.trackBlocking(async () => {
+            const result = await docEdit.requestDocEdit(input, options);
+            if (result.status !== "unavailable" && result.status !== "rejected")
+              translator.markInteractionOutput();
+            return result;
+          }),
+      };
+    }
+    const workers = request.host.workers;
+    state.workerHost = workers;
+    if (workers) {
+      // MCP 交接不是空白回复；不因模型在等待用户时无正文而触发续写重试。
+      const markPending = async <T extends { status: string }>(output: Promise<T>): Promise<T> => {
+        const result = await output;
+        if (result.status === "awaiting_user_approval") translator.markInteractionOutput();
+        return result;
+      };
+      state.workerHost = {
+        listModels: workers.listModels.bind(workers),
+        status: workers.status.bind(workers),
+        worktree: workers.worktree?.bind(workers),
+        hasRunningWorkers: workers.hasRunningWorkers?.bind(workers),
+        dispatch: (input, options) => markPending(workers.dispatch(input, options)),
+        dispatchBatch: workers.dispatchBatch
+          ? (input, options) => markPending(workers.dispatchBatch!(input, options))
+          : undefined,
+        message: (input, options) => markPending(workers.message(input, options)),
+      };
+    }
     const steering = new AntigravityPromptSteeringStateMachine({
       supported: initialize.capabilities.supportsPromptSteering === true,
     });
@@ -444,6 +509,7 @@ export class AntigravityAcpTurnExecutor implements ExternalTurnExecutorPort {
     manager.setHandlersForTurn({
       onNotification: (method, params) => {
         state.lastUsedAt = this.#processPool.now();
+        translator.observeNotification(method, params);
         void enqueue(() => activeTurn.handleNotification(method, params));
       },
       onServerRequest: async (method, params) => {
@@ -515,103 +581,161 @@ export class AntigravityAcpTurnExecutor implements ExternalTurnExecutorPort {
           { imageCount: request.images.length },
         );
       }
-      const promptBlocks = buildAntigravityAcpPromptBlocks(
+      const historyImages = await readAntigravityHandoffPromptImages(
+        handoff,
+        supportsPromptImage,
+        request.host,
+        this.options.logger,
+        request.abortSignal,
+      );
+      let promptBlocks = buildAntigravityAcpPromptBlocks(
         effectivePromptText,
-        request.images,
+        [...historyImages, ...(request.images ?? [])],
         supportsPromptImage,
       );
-      const promptPromise = manager.prompt({
-        prompt: promptBlocks,
-        sessionId: acpSessionId,
-      });
-      const outcome = await runAntigravityPromptWithCancel({
-        abortSignal: request.abortSignal,
-        manager,
-        promptPromise,
-        sessionId: acpSessionId,
-        settleTimeoutMs: this.options.cancelSettleTimeoutMs ?? ANTIGRAVITY_CANCEL_SETTLE_TIMEOUT_MS,
-        terminateProcessTree: async () => {
-          this.#discardSessionProcess(state);
-          await manager.terminate();
-        },
-      });
-      if (outcome.outcome === "cancelled") {
-        await stopPolling();
-        enqueue(() => Promise.resolve());
-        await activeTurn.queue;
-        try {
-          await translator.finalize();
-        } catch {
-          // 取消时收口部分内容失败不覆盖取消语义。
-        }
-        if (outcome.settle === "recycled" || outcome.stopReason !== "cancelled") {
-          this.#discardSessionProcess(state);
-          if (manager.alive) await manager.terminate();
-        }
-        throw createCoreError(CoreErrorType.TurnCancelled, "Antigravity turn was cancelled.", {
-          recoverable: true,
+      let finalized: AntigravityAcpTranslationResult;
+      let stopReason: string;
+      let effectiveUsage: ModelUsage | undefined;
+      let modelTiming: ExternalTurnExecutionResult["modelTiming"];
+      let retryDiagnostics: { toolCallCount: number; responseLength: number } | undefined;
+      const sessionId = String(request.sessionId);
+      const emptyReplyError = (cause?: unknown) =>
+        createCoreError(
+          CoreErrorType.ModelError,
+          "Antigravity returned no visible response or interaction after a continuation attempt.",
+          {
+            cause: cause instanceof Error ? cause : undefined,
+            recoverable: true,
+            retryable: true,
+          },
+        );
+      for (let retrying = false; ; retrying = true) {
+        request.abortSignal.throwIfAborted();
+        const promptStartedAt = this.#processPool.now();
+        const outcome = await runAntigravityPromptWithCancel({
+          abortSignal: request.abortSignal,
+          manager,
+          promptPromise: manager.prompt({ prompt: promptBlocks, sessionId: acpSessionId }),
+          sessionId: acpSessionId,
+          settleTimeoutMs:
+            this.options.cancelSettleTimeoutMs ?? ANTIGRAVITY_CANCEL_SETTLE_TIMEOUT_MS,
+          terminateProcessTree: async () => {
+            this.#discardSessionProcess(state);
+            await manager.terminate();
+          },
+        }).catch((error: unknown) => {
+          if (!retrying || request.abortSignal.aborted) throw error;
+          this.options.logger?.warn("Antigravity empty reply continuation failed", {
+            event: "antigravity.acp.empty_reply.retry_failed",
+            ...retryDiagnostics,
+            sessionId,
+          });
+          throw emptyReplyError(error);
         });
-      }
-      pauseScheduledPolling();
-      const promptResult = asRecord(outcome.result);
-      const stopReason =
-        typeof promptResult?.stopReason === "string" ? promptResult.stopReason : "end_turn";
-      await waitForPendingSteers();
-      // 父 turn end_turn 先不结算：查询磁盘子代理/swarm 状态与未读高优先级回调消息；
-      // 仍有后台工作时保持 agy 进程存活并挂起终态，直到全部结算或用户显式停止。
-      while (true) {
-        if (request.abortSignal.aborted) {
-          activeTurn.backgroundAborted = true;
+        const promptEndedAt = this.#processPool.now();
+        if (outcome.outcome === "cancelled") {
+          await stopPolling();
+          await activeTurn.queue;
+          try {
+            await translator.finalize();
+          } catch {
+            // 取消时收口部分内容失败不覆盖取消语义。
+          }
+          if (outcome.settle === "recycled" || outcome.stopReason !== "cancelled") {
+            this.#discardSessionProcess(state);
+            if (manager.alive) await manager.terminate();
+          }
           throw createCoreError(CoreErrorType.TurnCancelled, "Antigravity turn was cancelled.", {
             recoverable: true,
           });
         }
-        await runPoll();
+        pauseScheduledPolling();
+        const promptResult = asRecord(outcome.result);
+        stopReason =
+          typeof promptResult?.stopReason === "string" ? promptResult.stopReason : "end_turn";
         await waitForPendingSteers();
-        await activeTurn.queue;
-        if (!projector.hasPendingBackgroundWork()) break;
-        // 活跃后台子代理期间刷新活动时间并抑制空闲回收/主会话无活动看门狗。
-        state.lastUsedAt = this.#processPool.now();
-        await delayWithAbort(getPollIntervalMs(), request.abortSignal);
+        // 父 turn end_turn 后若仍有活跃后台工作，先留住会话直到全部结算或用户停止。
+        while (true) {
+          if (request.abortSignal.aborted) {
+            activeTurn.backgroundAborted = true;
+            request.abortSignal.throwIfAborted();
+          }
+          await runPoll();
+          await waitForPendingSteers();
+          await activeTurn.queue;
+          if (!projector.hasPendingBackgroundWork()) break;
+          state.lastUsedAt = this.#processPool.now();
+          await delayWithAbort(getPollIntervalMs(), request.abortSignal);
+        }
+        finalized = await translator.finalize();
+        modelTiming = mergeAntigravityPromptTiming(
+          modelTiming,
+          translator.promptTiming(promptStartedAt, promptEndedAt),
+        );
+        request.abortSignal.throwIfAborted();
+        // 每次 session/prompt 的用量优先取返回体，缺失时回退本次的 usage_update。
+        const promptUsage = asRecord(promptResult?.usage);
+        effectiveUsage = mergeAntigravityPromptUsage(
+          effectiveUsage,
+          (promptUsage ? parseUsage(promptUsage) : undefined) ?? finalized.usage,
+        );
+        const risk = inspectAntigravityTurnSteps({
+          acpSessionId,
+          now: new Date(),
+          profileDir: resolved.profileDir,
+          sinceStepIndex: watermark,
+        });
+        if (risk) {
+          if (risk.kind === "invalid_thinking_signature") {
+            state.acpSessionId = undefined;
+            state.configOptions = [];
+            state.lastModelId = undefined;
+            state.lastReasoningLevel = undefined;
+            this.#discardSessionProcess(state);
+            await bindings.invalidate(request.sessionId, risk.code, {
+              profileId: resolved.profileId,
+            });
+            await manager.terminate().catch(() => undefined);
+          }
+          throw createAntigravityRiskCoreError(risk);
+        }
+        // 工具结果是模型上下文，不是最终用户交付；多步工具后的纯空白也需要续写。
+        const hasOutput = finalized.response.trim().length > 0 || finalized.hasInteractionOutput;
+        if (retrying) {
+          const recovered = hasOutput && stopReason !== "refusal" && stopReason !== "cancelled";
+          this.options.logger?.warn("Antigravity empty reply continuation settled", {
+            event: "antigravity.acp.empty_reply.retry_settled",
+            recovered,
+            responseLength: finalized.response.length,
+            toolCallCount: finalized.toolCallCount,
+            sessionId,
+          });
+          if (!recovered) throw emptyReplyError();
+          break;
+        }
+        if (promptResult?.stopReason !== "end_turn" || hasOutput || slashPrompt) break;
+        // 思考后仅输出空白是异常终态；复用当前会话轻推一次，不重放用户内容或图片。
+        retryDiagnostics = {
+          responseLength: finalized.response.length,
+          toolCallCount: finalized.toolCallCount,
+        };
+        this.options.logger?.warn("Antigravity returned an empty reply; requesting continuation", {
+          event: "antigravity.acp.empty_reply.retrying",
+          ...retryDiagnostics,
+          sessionId,
+        });
+        translator.resetPromptUsage();
+        promptBlocks = [{ type: "text", text: EMPTY_REPLY_NUDGE }];
+        schedulePoll();
       }
       await stopPolling();
-      await activeTurn.queue;
-      await waitForPendingSteers();
-      const finalized = await translator.finalize();
-      // 真机实测 agy.exe 的 session/prompt 返回体携带整轮合并 usage（与 usage_update._meta.antigravity.turnUsage 同构）。
-      // 优先消费 promptResult.usage，缺失时回退到最后一次 usage_update 通知解析结果。
-      const promptUsageRecord = asRecord(promptResult?.usage);
-      const promptUsage = promptUsageRecord ? parseUsage(promptUsageRecord) : undefined;
-      const effectiveUsage = promptUsage ?? finalized.usage;
-      // 修复原因：真机实测 agy.exe 的 session/prompt 返回体与 turnUsage 均携带整轮累加 usage，
-      // 多步工具调用时直接当上下文占用会放大数倍。优先读本轮 gen_metadata 最后一条有效单步用量，
-      // 缺失时才回退 usage_update.used，严禁回退整轮累加的 totalTokens。
+      // 多步工具调用时整轮累加 usage 不能作为上下文水位；以最后一条有效单步用量为准。
       const stepContextUsed = readAntigravityLatestStepContextUsed(
         resolved.profileDir,
         acpSessionId,
         genMetadataWatermark,
       );
       const effectiveContextUsed = stepContextUsed ?? finalized.contextUsed;
-      const risk = inspectAntigravityTurnSteps({
-        acpSessionId,
-        now: new Date(),
-        profileDir: resolved.profileDir,
-        sinceStepIndex: watermark,
-      });
-      if (risk) {
-        if (risk.kind === "invalid_thinking_signature") {
-          state.acpSessionId = undefined;
-          state.configOptions = [];
-          state.lastModelId = undefined;
-          state.lastReasoningLevel = undefined;
-          this.#discardSessionProcess(state);
-          await bindings.invalidate(request.sessionId, risk.code, {
-            profileId: resolved.profileId,
-          });
-          await manager.terminate().catch(() => undefined);
-        }
-        throw createAntigravityRiskCoreError(risk);
-      }
       if (stopReason === "refusal") {
         throw createCoreError(
           CoreErrorType.ModelError,
@@ -638,6 +762,7 @@ export class AntigravityAcpTurnExecutor implements ExternalTurnExecutorPort {
         response: finalized.response,
         stopReason,
         toolCallCount: finalized.toolCallCount,
+        ...(modelTiming ? { modelTiming } : {}),
         ...(effectiveUsage ? { usage: effectiveUsage } : {}),
         ...(finalized.contextWindowSize !== undefined
           ? { contextWindowSize: finalized.contextWindowSize }
@@ -685,7 +810,12 @@ export class AntigravityAcpTurnExecutor implements ExternalTurnExecutorPort {
       await stopPolling();
       if (abortListener) request.abortSignal.removeEventListener("abort", abortListener);
       if (state.activeTurn === activeTurn) state.activeTurn = undefined;
-      if (state.activeHost === request.host) state.activeHost = undefined;
+      if (state.activeHost === request.host) {
+        state.activeHost = undefined;
+        state.docEditHost = undefined;
+        // 保留空闲期 Worker 状态/驻留探针，但释放本轮 translator 包装。
+        state.workerHost = request.host.workers;
+      }
       manager.clearHandlersForTurn?.();
       this.#scheduleIdleEviction(request.sessionId, state);
       // turn 收口后立刻按容量 LRU 修剪 warm 池（本 session 为 MRU 不会被立即误踢；其它空闲超龄会话一并检查）。

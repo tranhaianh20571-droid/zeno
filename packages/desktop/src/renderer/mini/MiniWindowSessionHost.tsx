@@ -13,8 +13,12 @@ import type {
   ExpandMiniWindowToMainOptions,
   MiniWindowSelectSessionPayload,
   ModelSelection,
+  ScreenInkTargetSession,
 } from "@zcode/shared";
 import { mergeComposerTextWithScreenInkSegment, type ScreenInkStagedDraftSnapshot } from "@zcode/shared";
+import { isSameMiniSessionOption, reconcileMiniWindowSelection, useMiniWindowTarget } from "./useMiniWindowTarget.js";
+import type { ConversationSnapshot } from "@zcode/shared/zcode-protocol-v4";
+import { useSessionOutputSpeed } from "../../../../ui/src/chat-input-toolbar/sessionOutputSpeed.js";
 import { useServices } from "../../../../ui/src/hooks/useServices.js";
 import { usePlatform } from "../../../../ui/src/hooks/usePlatform.js";
 import { useModelSelectionServiceView } from "../../../../ui/src/hooks/useModelSelectionView.js";
@@ -43,7 +47,6 @@ import {
   applyMiniWindowModelSelection,
   createMiniWindowAttachmentReader,
   createMiniWindowSession,
-  loadMiniWindowInitialState,
   loadMiniWindowProjectsAndSessions,
   moveMiniWindowSessionToProject,
   sendMiniWindowDirectScreenInk,
@@ -64,22 +67,6 @@ interface PendingLocalUser {
   readonly content: string;
 }
 
-function isSameMiniSessionOption(
-  left: MiniWindowSessionOption,
-  right: MiniWindowSessionOption,
-): boolean {
-  return (
-    left.id === right.id &&
-    left.title === right.title &&
-    (left.projectId ?? null) === (right.projectId ?? null) &&
-    (left.groupId ?? null) === (right.groupId ?? null) &&
-    left.unreadAt === right.unreadAt &&
-    left.workspacePath === right.workspacePath &&
-    left.workspaceIdentity === right.workspaceIdentity &&
-    left.updatedAt === right.updatedAt
-  );
-}
-
 export function MiniWindowSessionHost({
   initialSessionId,
   initialWorkspacePath,
@@ -94,15 +81,30 @@ export function MiniWindowSessionHost({
   const [taskGroups, setTaskGroups] = useState<MiniWindowTaskGroupOption[]>([]);
   const [sessionViewMode, setSessionViewMode] = useState<MiniWindowSessionViewMode>("project");
   const [sessions, setSessions] = useState<MiniWindowSessionOption[]>([]);
-  const [activeSession, setActiveSession] = useState<MiniWindowSessionOption | null>(() => {
-    if (!initialSessionId) return null;
-    return {
-      id: initialSessionId,
-      title: initialSessionId,
-      ...(initialWorkspacePath ? { workspacePath: initialWorkspacePath } : {}),
-      ...(initialWorkspaceIdentity ? { workspaceIdentity: initialWorkspaceIdentity } : {}),
-    };
+  const [pinned, setPinned] = useState(true);
+  const [governanceMode, setGovernanceMode] = useState<"native" | "intent">("native");
+  const { selection, setSelection } = useMiniWindowTarget({
+    initialSessionId, initialWorkspacePath, initialWorkspaceIdentity,
+    platform, settingService: services.settingService, setPinned, setGovernanceMode,
   });
+  const activeSession = selection?.kind === "session" ? selection.session : null;
+  const activeDraftTarget = selection?.kind === "draft" ? selection : null;
+  const selectSession = useCallback((next: MiniWindowSessionOption) => {
+    setSelection((current) => current?.kind === "session" && isSameMiniSessionOption(current.session, next)
+      ? current : { kind: "session", session: next });
+  }, [setSelection]);
+  const [conversationSnapshot, setConversationSnapshot] = useState<ConversationSnapshot | null>(null);
+  const activeSnapshot = activeSession?.id && conversationSnapshot?.sessionId === activeSession.id
+    ? conversationSnapshot : null;
+  const speed = useSessionOutputSpeed(activeSnapshot);
+  const contextWindow = activeSnapshot?.usage.contextWindow;
+  const taskUsage = activeSnapshot ? {
+    used: contextWindow?.usedTokens ?? 0,
+    size: contextWindow?.maxTokens ?? 0,
+    cache: contextWindow?.cache,
+    breakdown: contextWindow?.breakdown,
+    speed,
+  } : null;
   const [messages, setMessages] = useState<MiniWindowMessageItem[]>([]);
   const [isStreaming, setIsStreaming] = useState(false);
   const [workingStartedAt, setWorkingStartedAt] = useState<number | null>(null);
@@ -118,14 +120,10 @@ export function MiniWindowSessionHost({
   const lastSyncedInkSnapshotRef = useRef<ScreenInkStagedDraftSnapshot>(stagedInkSnapshot);
   const lastSyncedInkSegmentRef = useRef("");
   stagedInkRef.current = stagedInkSnapshot;
-  const [pinned, setPinned] = useState(true);
-  const [governanceMode, setGovernanceMode] = useState<"native" | "intent">("native");
   const [governanceModeSwitching, setGovernanceModeSwitching] = useState(false);
-  const initialMainTargetLoadedRef = useRef(Boolean(initialSessionId));
   // 区分「刚在小浮窗创建、尚未被权威列表索引的新会话」与「已删除/失效的会话」；
   // 后者在 readTree 返回中缺席时必须立即切走，防止小浮窗顶部标题与对话内容残留。
   const pendingCreatedSessionIdsRef = useRef<Set<string>>(new Set());
-  const listLoadedOnceRef = useRef(false);
   const listRefreshEpochRef = useRef(0);
   const [sessionModelSelection, setSessionModelSelection] = useState<ModelSelection | null>(null);
   const [draftModelSelection, setDraftModelSelection] = useState<ModelSelection | null>(null);
@@ -188,38 +186,6 @@ export function MiniWindowSessionHost({
     );
   }, [stagedInkSnapshot]);
 
-  // 读取初始置顶状态、默认治理模式以及主窗最小化前最后显示的会话（只初始化一次，不随主窗后续点击变化）。
-  useEffect(() => {
-    let cancelled = false;
-    const shouldFetchInitialTarget = !initialMainTargetLoadedRef.current;
-    initialMainTargetLoadedRef.current = true;
-    const miniExtension = platform as typeof platform & MiniWindowPlatformExtension;
-    void loadMiniWindowInitialState({
-      settingService: services.settingService,
-      getInitialTarget: shouldFetchInitialTarget
-        ? () => miniExtension.getMiniWindowInitialTarget?.() ?? Promise.resolve(null)
-        : undefined,
-    })
-      .then((loaded) => {
-        if (cancelled) return;
-        if (loaded.pinned !== undefined) setPinned(loaded.pinned);
-        if (loaded.governanceMode) setGovernanceMode(loaded.governanceMode);
-        const option = loaded.initialSession;
-        if (option && !listLoadedOnceRef.current) {
-          setSessions((prev) =>
-            prev.some((item) => item.id === option.id) ? prev : [option, ...prev],
-          );
-          setActiveSession((current) => current ?? option);
-        }
-      })
-      .catch((error: unknown) => {
-        logger.warn("[mini-window] failed to read initial settings", error);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [platform, services.settingService]);
-
   // 项目、分组与会话列表：优先走权威 projectService.readTree + taskGroupService.read，缺省回退 listTaskList
   const refreshProjectsAndSessions = useCallback(async () => {
     const epoch = ++listRefreshEpochRef.current;
@@ -232,7 +198,7 @@ export function MiniWindowSessionHost({
         onWarn: (msg, err) => logger.warn(msg, err),
       });
       if (epoch !== listRefreshEpochRef.current) return;
-      listLoadedOnceRef.current = true;
+      const previouslyListed = sessionsRef.current;
       const loadedIds = new Set(loaded.sessions.map((item) => item.id));
       for (const pendingId of pendingCreatedSessionIdsRef.current) {
         if (loadedIds.has(pendingId)) pendingCreatedSessionIdsRef.current.delete(pendingId);
@@ -245,24 +211,13 @@ export function MiniWindowSessionHost({
         );
         return pendingItems.length > 0 ? [...pendingItems, ...loaded.sessions] : loaded.sessions;
       });
-      setActiveSession((current) => {
-        if (current) {
-          const refreshed = loaded.sessions.find((item) => item.id === current.id);
-          if (refreshed) {
-            // 原因（2026-12-28）：每 5s 刷新列表会生成新对象引用，字段未变时必须复用旧引用，
-            // 否则 React 会误判切换会话并重拉快照/清空草稿。
-            return isSameMiniSessionOption(current, refreshed) ? current : refreshed;
-          }
-          // 刚在小浮窗创建且尚未进索引的会话保留；其余不在权威列表里的视为已删除，立即切到下一可用会话或空态。
-          if (pendingCreatedSessionIdsRef.current.has(current.id)) return current;
-          return loaded.sessions[0] ?? null;
-        }
-        return loaded.sessions[0] ?? null;
-      });
+      setSelection((current) => reconcileMiniWindowSelection(
+        current, loaded.sessions, previouslyListed, pendingCreatedSessionIdsRef.current,
+      ));
     } catch (error) {
       logger.warn("[mini-window] failed to load project/session list", error);
     }
-  }, [intl, services.projectService, services.taskGroupService, services.zcodeTaskService]);
+  }, [intl, services.projectService, services.taskGroupService, services.zcodeTaskService, setSelection]);
 
   useEffect(() => {
     void refreshProjectsAndSessions();
@@ -272,11 +227,17 @@ export function MiniWindowSessionHost({
     };
   }, [refreshProjectsAndSessions]);
 
+  useEffect(() => {
+    const first = sessions[0];
+    if (selection !== null || !first) return;
+    setSelection((current) => current === null ? { kind: "session", session: first } : current);
+  }, [selection, sessions, setSelection]);
+
   // 当前会话投影：快照 + 流式订阅 + 迟到保护（仅在会话身份字段变更时重建，避免标题/项目/列表刷新清空草稿）
   const activeSessionId = activeSession?.id ?? null;
-  const activeWorkspacePath = activeSession?.workspacePath ?? null;
-  const activeWorkspaceIdentity = activeSession?.workspaceIdentity;
-  const activeSessionTitle = activeSession?.title;
+  const activeWorkspacePath = activeSession?.workspacePath ?? activeDraftTarget?.workspacePath ?? null;
+  const activeWorkspaceIdentity = activeSession?.workspaceIdentity ?? activeDraftTarget?.workspaceIdentity;
+  const activeSessionTitle = activeSession?.title ?? activeDraftTarget?.title;
 
   // 独立向 Main 上报小浮屏当前显示会话（与主窗完全分开计算，互不覆盖）。
   useEffect(() => {
@@ -284,7 +245,7 @@ export function MiniWindowSessionHost({
     miniExtension.reportDisplayedSession?.({
       surface: "mini",
       target:
-        activeSessionId && activeWorkspacePath
+        activeWorkspacePath
           ? {
               sessionId: activeSessionId,
               workspacePath: activeWorkspacePath,
@@ -321,10 +282,11 @@ export function MiniWindowSessionHost({
     setIsStreaming(false);
     setWorkingStartedAt(null);
     setSessionModelSelection(null);
+    setConversationSnapshot(null);
+    setMessages([]);
     setModelSwitching(false);
     setModelError(null);
     if (!activeSessionId || !activeWorkspacePath) {
-      setMessages([]);
       syncSnapshotRef.current = null;
       return;
     }
@@ -342,6 +304,8 @@ export function MiniWindowSessionHost({
     const pendingLocalUser: PendingLocalUser[] = [];
     const sessionBinding = subscribeMiniWindowSession({
       zcodeTaskService: services.zcodeTaskService,
+      zcodeAgentService: services.zcodeAgentService,
+      onConversationSnapshot: setConversationSnapshot,
       taskRef: ref,
       pendingLocalUsers: pendingLocalUser,
       isStale,
@@ -389,6 +353,7 @@ export function MiniWindowSessionHost({
     activeWorkspaceIdentity,
     activeWorkspacePath,
     platform,
+    services.zcodeAgentService,
     services.zcodeTaskService,
   ]);
 
@@ -400,18 +365,29 @@ export function MiniWindowSessionHost({
   const handleSelectSession = useCallback(
     (sessionId: string) => {
       const next = sessions.find((item) => item.id === sessionId);
-      if (next) setActiveSession(next);
+      if (next) selectSession(next);
     },
-    [sessions],
+    [selectSession, sessions],
   );
 
+  const activeDraftProject = activeDraftTarget
+    ? projects.find((project) => activeDraftTarget.projectId ? project.id === activeDraftTarget.projectId : project.primaryRoot === activeDraftTarget.workspacePath)
+    : undefined;
   const createSessionInProject = useCallback(
-    async (targetProjectId?: string | null, initialTitle?: string): Promise<MiniWindowSessionOption | null> => {
+    async (targetProjectId?: string | null, initialTitle?: string, explicitDraft?: ScreenInkTargetSession): Promise<MiniWindowSessionOption | null> => {
+      const preferredDraft = explicitDraft
+        ? { ...explicitDraft, kind: "draft" as const }
+        : !targetProjectId ? activeDraftTarget ?? undefined : undefined;
+      const projectId = targetProjectId ?? preferredDraft?.projectId ?? (preferredDraft
+        ? projects.find((project) => project.primaryRoot === preferredDraft.workspacePath)?.id
+        : undefined);
       const option = await createMiniWindowSession({
         projectService: services.projectService,
         zcodeTaskService: services.zcodeTaskService,
-        targetProjectId,
+        targetProjectId: projectId,
+        preferredDraft,
         initialTitle,
+        governanceMode,
         modelSelection: draftModelSelection ?? preferredModelSelection ?? undefined,
         fallbackWorkspacePath: initialWorkspacePath || sessions[0]?.workspacePath,
         fallbackWorkspaceIdentity: initialWorkspaceIdentity,
@@ -419,16 +395,20 @@ export function MiniWindowSessionHost({
       if (!option) return null;
       pendingCreatedSessionIdsRef.current.add(option.id);
       setSessions((prev) => [option, ...prev.filter((item) => item.id !== option.id)]);
-      setActiveSession(option);
+      selectSession(option);
       if (services.projectService) void refreshProjectsAndSessions();
       return option;
     },
     [
+      activeDraftTarget,
       draftModelSelection,
+      governanceMode,
       initialWorkspaceIdentity,
       initialWorkspacePath,
       preferredModelSelection,
+      projects,
       refreshProjectsAndSessions,
+      selectSession,
       services.projectService,
       services.zcodeTaskService,
       sessions,
@@ -572,12 +552,10 @@ export function MiniWindowSessionHost({
         if (syncSnapshotRef.current?.sessionId === payload.sessionId) {
           syncSnapshotRef.current.sync({ keepStreamingTail: true });
         }
-        setActiveSession((current) =>
-          current && isSameMiniSessionOption(current, next) ? current : next,
-        );
+        selectSession(next);
       },
     );
-  }, [platform]);
+  }, [platform, selectSession]);
 
   const handleDismiss = useCallback(async () => {
     // 工单 05 契约：收回走 `toggleMiniWindow` IPC（Main controller.hide()，小浮窗当前可见 → 收回）
@@ -587,8 +565,6 @@ export function MiniWindowSessionHost({
 
   const activeSessionRef = useRef(activeSession);
   activeSessionRef.current = activeSession;
-  const sessionsRefForSend = useRef(sessions);
-  sessionsRefForSend.current = sessions;
   const stagedSendingRef = useRef(false);
 
   const sendStagedForCurrentSession = useCallback(
@@ -596,23 +572,32 @@ export function MiniWindowSessionHost({
       snapshot: ScreenInkStagedDraftSnapshot,
       rawText: string,
       entrySource: "alt-d" | "correction-bar",
-      explicitSessionId?: string,
+      explicitTarget?: ScreenInkTargetSession | null,
     ): Promise<boolean> => {
       if (stagedSendingRef.current || snapshot.entries.length === 0) return false;
       const agent = services.zcodeAgentService;
       if (!agent) return false;
       stagedSendingRef.current = true;
       try {
+        const explicitSessionId = explicitTarget?.sessionId;
         let target =
           activeSessionRef.current &&
-          (!explicitSessionId || activeSessionRef.current.id === explicitSessionId)
+          (!explicitTarget || activeSessionRef.current.id === explicitSessionId)
             ? activeSessionRef.current
-            : (sessionsRefForSend.current.find((item) => item.id === explicitSessionId) ?? null);
+            : sessionsRef.current.find((item) => item.id === explicitSessionId) ?? null;
+        if (!target && explicitTarget?.sessionId) {
+          target = {
+            id: explicitTarget.sessionId,
+            title: explicitTarget.title ?? explicitTarget.sessionId,
+            workspacePath: explicitTarget.workspacePath,
+            workspaceIdentity: explicitTarget.workspaceIdentity,
+          };
+        }
         if (!target) {
-          target = await createSessionInProject(null, rawText || snapshot.formattedText);
+          target = await createSessionInProject(null, rawText || snapshot.formattedText, explicitTarget?.sessionId === null ? explicitTarget : undefined);
           if (!target) return false;
         }
-        if (target.id !== activeSessionRef.current?.id) setActiveSession(target);
+        if (target.id !== activeSessionRef.current?.id) selectSession(target);
         const result = await sendMiniWindowStagedScreenInk({
           agent,
           snapshot,
@@ -641,7 +626,7 @@ export function MiniWindowSessionHost({
         stagedSendingRef.current = false;
       }
     },
-    [clearStagedInkDraft, createSessionInProject, governanceMode, services.zcodeAgentService],
+    [clearStagedInkDraft, createSessionInProject, governanceMode, selectSession, services.zcodeAgentService],
   );
 
   // Main 在后台直接发送画笔时将 ScreenInkOverlayResult 路由到此，直接发送而不写入输入框。
@@ -673,7 +658,7 @@ export function MiniWindowSessionHost({
             return;
           }
           if (result.sessionId && result.sessionId !== activeSessionRef.current?.id) {
-            const existing = sessionsRefForSend.current.find((item) => item.id === result.sessionId);
+            const existing = sessionsRef.current.find((item) => item.id === result.sessionId);
             const nextSession: MiniWindowSessionOption = existing ?? {
               id: result.sessionId,
               title: explicitTarget?.title?.trim() || event.instruction?.slice(0, 40) || result.sessionId,
@@ -683,7 +668,7 @@ export function MiniWindowSessionHost({
             setSessions((prev) =>
               prev.some((item) => item.id === nextSession.id) ? prev : [nextSession, ...prev],
             );
-            setActiveSession(nextSession);
+            selectSession(nextSession);
           }
           setIsStreaming(true);
           setWorkingStartedAt((current) => current ?? Date.now());
@@ -693,19 +678,18 @@ export function MiniWindowSessionHost({
           logger.warn("[mini-window] direct screen-ink send threw", error);
         });
     });
-  }, [platform, services.zcodeAgentService]);
+  }, [platform, selectSession, services.zcodeAgentService]);
 
   // Main 在小浮屏可见时把画笔连按两次 Enter 的 send-staged 路由到此，尊重显式目标会话。
   useEffect(() => {
     const miniExtension = platform as typeof platform & MiniWindowPlatformExtension;
     if (!miniExtension.onScreenInkSendStagedDraft) return;
     return miniExtension.onScreenInkSendStagedDraft((event) => {
-      const targetId = event.targetSession?.sessionId ?? undefined;
       void sendStagedForCurrentSession(
         event.snapshot,
         draftRef.current,
         event.entrySource,
-        targetId,
+        event.targetSession,
       );
     });
   }, [platform, sendStagedForCurrentSession]);
@@ -737,7 +721,6 @@ export function MiniWindowSessionHost({
           stagedInkRef.current,
           payload.text,
           "alt-d",
-          payload.sessionId,
         );
         return;
       }
@@ -754,7 +737,7 @@ export function MiniWindowSessionHost({
 
       const ref = sessionOptionToSessionRef(target);
       if (!ref) return;
-      if (target.id !== activeSession?.id) setActiveSession(target);
+      if (target.id !== activeSession?.id) selectSession(target);
 
       const optimisticId = `local-user-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
       const optimisticMessage: MiniWindowMessageItem = {
@@ -789,7 +772,7 @@ export function MiniWindowSessionHost({
         logger.warn("[mini-window] sendPrompt failed", error);
       }
     },
-    [activeSession, createSessionInProject, sendStagedForCurrentSession, services.zcodeTaskService, sessions],
+    [activeSession, createSessionInProject, selectSession, sendStagedForCurrentSession, services.zcodeTaskService, sessions],
   );
 
   const handleStopGeneration = useCallback(async () => {
@@ -817,8 +800,10 @@ export function MiniWindowSessionHost({
     <ZCodeMiniWindowView
       locale={locale}
       theme={theme}
-      sessions={sessions}
+      sessions={activeSession && !sessions.some((item) => item.id === activeSession.id) ? [activeSession, ...sessions] : sessions}
       activeSessionId={activeSession?.id ?? null}
+      draftProjectName={activeDraftTarget ? activeDraftProject?.name ?? activeDraftTarget.title ?? activeDraftTarget.workspacePath.replaceAll("\\", "/").split("/").filter(Boolean).at(-1) : undefined}
+      taskUsage={taskUsage}
       onSelectSession={handleSelectSession}
       projects={services.projectService ? projects : undefined}
       taskGroups={services.taskGroupService ? taskGroups : undefined}
@@ -836,10 +821,10 @@ export function MiniWindowSessionHost({
       onPinnedChange={(next) => void handlePinnedChange(next)}
       onExpandToMain={handleExpandToMain}
       onDismiss={handleDismiss}
-      messages={messages}
-      isStreaming={isStreaming}
+      messages={activeSession ? messages : []}
+      isStreaming={Boolean(activeSession && isStreaming)}
       workingStartedAt={workingStartedAt}
-      isConnected
+      isConnected={selection !== undefined}
       draft={draft}
       onDraftChange={setDraft}
       hasStagedInk={stagedInkSnapshot.entries.length > 0}
@@ -868,8 +853,8 @@ export function MiniWindowSessionHost({
       voiceEnabled={voice.available}
       onToggleVoice={voice.available ? () => void voice.toggle() : undefined}
       onOpenExternalUrl={(url) => platform.openExternal(url)}
-      workspacePath={activeSession?.workspacePath}
-      workspaceIdentity={activeSession?.workspaceIdentity}
+      workspacePath={activeWorkspacePath ?? undefined}
+      workspaceIdentity={activeWorkspaceIdentity}
       sessionIdForLinks={activeSession?.id}
       readAttachment={readAttachment}
     />

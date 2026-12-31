@@ -64,6 +64,13 @@ branch 由保留前缀与 cut 之后的新消息组成；随后才在 active bra
 boundary 构建 provider history。被 cut 掉的 compact summary/boundary、microcompact、context usage
 和 read-file 派生状态必须重建，且不得追加描述旧 prompt 的 model-visible reminder。
 
+**保留前缀内后台任务的 `branchGeneration` 迁移与被裁分支隔离（2026-12-31 增补）**：
+
+- `applyConversationRewindPlan` 先停止属于被裁分支（`removedTurnIds`）的非终态后台任务（含 `running` 与 `parked`），再提交新的 `branchGeneration` 并调用 `runtimeTaskRegistry.setActiveBranchGeneration(branchGeneration)`。
+- **保留前缀迁移**：在更新 `this.branchGeneration` 的同一提交点，必须将 `runtimeTaskRegistry` 中属于上一活跃代次（`task.branchGeneration === previousBranchGeneration`）且**落在保留前缀（即 `keptMessages.length > 0` 且不在 `removedTurnIds` 中）**的任务（含仍在运行的 Worker / 子代理 / 后台 Bash 以及保留前缀内近 30 秒已结束的任务）同步迁移到新 `branchGeneration`；已在 `runtimeCommandQueue` 中排队等待消费、且归属这些已迁移保留前缀任务的 `task-notification` / `subagent-message` 同样保持有效（不因 rewind 递增代次被误判为过期丢弃）。
+- **被裁分支与更早失效分支继续严格隔离**：落在 `removedTurnIds` 中的任务及更早已被切掉的旧代次任务（`task.branchGeneration < previousBranchGeneration`）绝不迁移，其迟到事件、进度消息与完工通知仍由 `branchGeneration !== this.branchGeneration` 严格拦截。
+- **可观测性**：`background-notifications.ts` 丢弃过期分支通知（`runtime.background_task_notification.stale_branch_dropped`）必须以 `warn` 级别记录（含 `taskId`、`branchGeneration`、`currentBranchGeneration`），不得仅打 `debug` 导致静默失联。
+
 ### 5. 附件 artifact 独立于 workspace checkpoint
 
 用户消息里的图片、PDF、二进制和大文本 preview 属于 session input artifact，不属于 workspace mutation checkpoint。file-only rewind 恢复工作区文件时，不应重新解释已经提交的附件；conversation rewind 清理 message/part 时，也不应立即删除附件 artifact。附件 artifact 通过引用计数或未引用扫描延迟 GC。

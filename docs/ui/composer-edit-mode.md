@@ -17,27 +17,26 @@
 
 ## 入口与范围
 
-| 入口                              | 可编辑条件（唯一事实源）                                                       | 提交命令          |
-| --------------------------------- | ------------------------------------------------------------------------------ | ----------------- |
-| 最后一条 real-user 消息的「编辑」 | `row.actions.canEdit === true`（CLI 投影）                                     | `editUserQuery`   |
-| 最后一条 real-user 消息的「回退」 | `row.actions.canEdit === true`（CLI 投影，仅限最新一条真实用户消息）           | `recallUserQuery` |
-| 排队消息的「编辑」                | queue item 存在，kind 不是 `compact`，`dispatch.state=queued`，没有 `editLock` | `editQueueItem`   |
+| 入口                              | 可用条件（唯一事实源）                                                         | 动作 / 命令                               |
+| --------------------------------- | ------------------------------------------------------------------------------ | ----------------------------------------- |
+| 最后一条 real-user 消息的「编辑」 | `row.actions.canEdit === true`（CLI 投影）                                     | `editUserQuery`（截断并重跑）             |
+| 任意 real-user 消息的「回退」     | `row.kind === "userInput" && row.origin === "realUser"`（不限最新一条）        | 纯前端无损拷贝回填到底部普通输入框        |
+| 排队消息的「编辑」                | queue item 存在，kind 不是 `compact`，`dispatch.state=queued`，没有 `editLock` | `editQueueItem`                           |
 
-`guide`、`compact` 队列项与历史上较早的消息仍然没有编辑或回退入口。
+`guide`、`compact` 队列项仍然没有编辑入口；历史上较早的 real-user 消息不显示「编辑」，但均可使用「回退」一键拷回输入框再编辑发送。
 
-### 最新一条用户消息「回退到输入框」（`recallUserQuery`）
+### 用户消息「回退到输入框」（无弹窗、无损保留原消息，2026-12-30 更新）
 
-- **定位**：在最新一条 real-user 消息下方操作栏（复制、编辑旁）提供「回退」图标按钮（仅 `row.actions.canEdit === true` 时显示；历史更早消息不展示）。
-- **与「编辑」的区别**：
-  - 「编辑」保留原消息在时间线中，等你点发送才截断并重发；
-  - 「回退」在用户确认后**立即撤回这一轮对话**，并将该条消息原本的文本、图片/视频/PDF/文件附件、上下文引用与提交配置直接还原到**底部主输入框的普通草稿**中，供用户自由修改、增删附件后重新发送（或直接放弃不发）。
-- **文件回退与冲突保护**：
-  - 确认弹窗在 `editWorkspaceRewindAvailability.enabled === true` 时提供可选勾选项「同时重置文件」（默认不勾选），复用与 `editUserQuery` 完全一致的 `previewWorkspaceFileRewind` / `applyWorkspaceFileRewind` 安全校验与冲突弹窗。
-  - 若勾选重置文件但发生外部文件冲突，`recallUserQuery` 返回 `disposition: "blocked"` 与最新 `preview`，对话和文件均保持不变，由用户决定改走「仅撤回对话」或取消。
-- **附件可读与重发保证**：
-  - `recallUserQuery` 在 CLI 侧 `submitConversationRewind` 成功后，返回权威还原载荷（`text`、`attachments`、`conversationQuotes`、`modelSelection`、`mode`、`planEnabled`），同时在当前会话的 `V4Gateway` 中登记这批被回退的 `AttachmentRef` 为本会话临时可读预览授权项，确保还原到底部输入框后图片/视频/PDF 缩略图正常显示，且再次发送时无需重新上传即可复用原 durable ref。
-- **草稿处理**：
-  - 若主输入框当前已有未发送草稿，确认弹窗提示将替换当前草稿；确认后退回该消息内容并自动聚焦输入框。
+- **定位**：在任意一条 real-user 消息下方操作栏（复制按钮旁）提供「回退」图标按钮（`Undo2Icon`），不再限于最新一条 `row.actions.canEdit === true` 消息。
+- **与「编辑」的清晰分工**：
+  - 「编辑（铅笔图标，仅最新一条）」：进入编辑态，提交时截断该轮对话（可选回退文件）并重跑；
+  - 「回退」：**不弹确认提示、不撤回、不删除或截断对话历史、不触发文件回退**——原本的消息与后续回复完整保留在时间线中，仅将该条消息的正文、图片/视频/PDF/文件附件与各类引用**拷贝一份回填到底部普通输入框**并自动聚焦，方便用户直接微调后作为一条新消息发送。
+- **状态与附件重用**：
+  - 若当前主输入框正处于「编辑态」，先自动释放当前编辑锁（如有）并退出编辑态，再将目标消息回填到普通会话草稿；
+  - 附件直接复用该消息在当前会话内已落盘的 `AttachmentRef`（`zcode-artifact://...` 或本地路径）：因为原消息仍保留在当前会话中，缩略图预览走同会话 `readAttachment` 权限天然有效，修改后点发送走标准 `sendText` 时 `attachment-refs.ts` 直接重用 durable ref，无需二次上传；
+  - 文本中的代码批注、网页元素、PPT 引用与对话引用同步还原为输入框 chips，工具栏沿用当前草稿配置（不静默篡改用户已切好的模型/模式）。
+- **底层协议兼容与缺陷修复**：
+  - 协议层既有 `recallUserQuery` 命令保持向后兼容；同步修复前端 `useComposerEditMode.ts` 与 `useComposerEditRouting.ts` 调用 `recallUserQuery` 时漏传 `baseLogEpoch: current.logEpoch` 导致信封校验抛错的客户端缺陷。
 
 ## 界面
 

@@ -102,6 +102,7 @@ import type {
   FocusTaskRequest,
   ScreenInkCuaTaskSnapshot,
   ScreenInkOverlayEvent,
+  ScreenInkTargetSession,
 } from "./platform.js";
 import type { BrowserViewportSize } from "./browser-use/command-metadata.js";
 import type {
@@ -427,6 +428,7 @@ export const PlatformChannels = {
   ReportDisplayedSession: "zcode:report-displayed-session",
   /** 小浮屏 → Main：首次打开时读取主窗最小化/后台前最后显示的会话 */
   GetMiniWindowInitialTarget: "zcode:get-mini-window-initial-target",
+  MiniWindowTargetSync: "zcode:mini-window-target-sync",
   /** Main → Renderer：CUA 活跃任务变化（用于目标胶囊显隐） */
   ScreenInkCuaTaskChanged: "zcode:screen-ink-cua-task-changed",
   /** Renderer → Main：主窗后台/最小化时唤出后台小浮窗流式回复（Track H 联动） */
@@ -1732,6 +1734,10 @@ export interface PlatformChannelMap {
   };
   [PlatformChannels.ExpandMiniWindowToMain]: {
     request: ExpandMiniWindowToMainOptions | undefined;
+    response: void;
+  };
+  [PlatformChannels.MiniWindowTargetSync]: {
+    request: ScreenInkTargetSession | null;
     response: void;
   };
   [PlatformChannels.MiniWindowSelectSession]: {

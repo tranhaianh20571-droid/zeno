@@ -3,6 +3,7 @@
 // （与原生 Agent/SendMessage 同一张 workerDispatch 确认卡），启动与续接走 runtime.subagentPort。
 import {
   SessionEventType,
+  type ExternalTurnApprovalOptions,
   type ExternalTurnWorkerDispatchInput,
   type ExternalTurnWorkerDispatchResult,
   type ExternalTurnWorkerHost,
@@ -32,6 +33,7 @@ import {
   SEND_MESSAGE_TOOL_NAME,
   WORKER_TYPE,
   createExternalWorkerToolCallId,
+  deferWorkerAction,
   extractWorkerModelRef,
   persistLaunchedWorkerToolPart,
   requestWorkerPermission,
@@ -176,6 +178,7 @@ export function createExternalTurnWorkerHost(
 
   const dispatch = async (
     input: ExternalTurnWorkerDispatchInput,
+    approvalOptions?: ExternalTurnApprovalOptions,
   ): Promise<ExternalTurnWorkerDispatchResult> => {
     const role = input.role.trim();
     if (runtime.getGovernanceMode() !== "intent") {
@@ -264,6 +267,88 @@ export function createExternalTurnWorkerHost(
 
     const intentAction = resolveRuntimeSubagentAction(runtime, agentInput, AGENT_TOOL_NAME);
     const toolCallId = createExternalWorkerToolCallId();
+    const execute = async (): Promise<ExternalTurnWorkerDispatchResult> => {
+      const startedAt = Date.now();
+      let output: Awaited<ReturnType<NonNullable<SubagentPort["launch"]>>>;
+      try {
+        output = await subagentPort.launch(
+          {
+            sessionId: runtime.sessionId,
+            ...(traceContext.turnId ? { turnId: traceContext.turnId } : {}),
+            parentToolCallId: toolCallId,
+            agentType: WORKER_TYPE,
+            description,
+            prompt,
+            role,
+            ...(input.rolePrompt?.trim() ? { rolePrompt: input.rolePrompt.trim() } : {}),
+            ...(input.acceptanceCriteria?.trim()
+              ? { acceptanceCriteria: input.acceptanceCriteria.trim() }
+              : {}),
+            ...(input.model?.trim() ? { requestedModel: input.model.trim() } : {}),
+            ...(input.reasoningEffort?.trim()
+              ? { requestedReasoningEffort: input.reasoningEffort.trim() }
+              : {}),
+            ...(input.readOnly === true ? { readOnly: true } : {}),
+            ...(input.isolation === "worktree" ? { isolation: "worktree" as const } : {}),
+            callerCanReadOutputFile: false,
+            workingDirectory: runtime.workingDirectory,
+            workspaceRoot: runtime.workspaceRoot,
+            trace: traceContext,
+            alwaysBackground: true,
+          },
+          // 不绑外部 turn 的 abortSignal：ACP 主轮结束后后台 Worker 继续独立运行直至完成通知。
+        );
+      } catch (error) {
+        return {
+          status: "invalid_request",
+          role,
+          message: error instanceof Error ? error.message : String(error),
+        };
+      }
+
+      if (output.status === "async_launched") {
+        const record: TrackedExternalWorker = {
+          agentId: output.agentId,
+          description: output.description,
+          role,
+          childSessionId: output.childSessionId,
+        };
+        tracked.set(output.agentId, record);
+        await persistLaunchedWorkerToolPart(runtime, options, {
+          toolCallId,
+          agentInput,
+          description,
+          agentType: WORKER_TYPE,
+          output,
+          startedAt,
+          traceContext,
+        });
+        return {
+          status: "launched",
+          agentId: output.agentId,
+          role,
+          model: extractWorkerModelRef(
+            runtime,
+            {
+              ...(profile ? { profile } : {}),
+              ...(parentSelection ? { parentSelection } : {}),
+              ...(input.model ? { model: input.model } : {}),
+              ...(input.reasoningEffort ? { reasoningEffort: input.reasoningEffort } : {}),
+            },
+            preview.modelLabel,
+          ),
+        };
+      }
+
+      // 防御：未走后台形态时同样可返回 agentId。
+      return {
+        status: "launched",
+        agentId: output.agentId,
+        role,
+        model: preview.modelLabel,
+        message: "Worker finished synchronously.",
+      };
+    };
     const approval = await requestWorkerPermission(runtime, {
       toolName: AGENT_TOOL_NAME,
       toolInput: agentInput,
@@ -273,8 +358,18 @@ export function createExternalTurnWorkerHost(
       traceContext,
       events: options.events,
       ...(options.abortSignal ? { abortSignal: options.abortSignal } : {}),
+      requestSignal: approvalOptions?.signal,
+      onHandoff: options.ensureAssistantMessage,
+      onDeferred: deferWorkerAction(
+        runtime,
+        traceContext,
+        "zcode_worker_dispatch",
+        execute,
+        (output) => output.status !== "launched" || output.message !== undefined,
+      ),
       emitEvent,
     });
+    if (approval.pending) return { ...approval.pending, role };
     if (!approval.allowed) {
       return {
         status: "denied",
@@ -284,91 +379,12 @@ export function createExternalTurnWorkerHost(
           : { message: "User denied the worker dispatch." }),
       };
     }
-
-    const startedAt = Date.now();
-    let output: Awaited<ReturnType<NonNullable<SubagentPort["launch"]>>>;
-    try {
-      output = await subagentPort.launch(
-        {
-          sessionId: runtime.sessionId,
-          ...(traceContext.turnId ? { turnId: traceContext.turnId } : {}),
-          parentToolCallId: toolCallId,
-          agentType: WORKER_TYPE,
-          description,
-          prompt,
-          role,
-          ...(input.rolePrompt?.trim() ? { rolePrompt: input.rolePrompt.trim() } : {}),
-          ...(input.acceptanceCriteria?.trim()
-            ? { acceptanceCriteria: input.acceptanceCriteria.trim() }
-            : {}),
-          ...(input.model?.trim() ? { requestedModel: input.model.trim() } : {}),
-          ...(input.reasoningEffort?.trim()
-            ? { requestedReasoningEffort: input.reasoningEffort.trim() }
-            : {}),
-          ...(input.readOnly === true ? { readOnly: true } : {}),
-          ...(input.isolation === "worktree" ? { isolation: "worktree" as const } : {}),
-          callerCanReadOutputFile: false,
-          workingDirectory: runtime.workingDirectory,
-          workspaceRoot: runtime.workspaceRoot,
-          trace: traceContext,
-          alwaysBackground: true,
-        },
-        // 不绑外部 turn 的 abortSignal：ACP 主轮结束后后台 Worker 继续独立运行直至完成通知。
-      );
-    } catch (error) {
-      return {
-        status: "invalid_request",
-        role,
-        message: error instanceof Error ? error.message : String(error),
-      };
-    }
-
-    if (output.status === "async_launched") {
-      const record: TrackedExternalWorker = {
-        agentId: output.agentId,
-        description: output.description,
-        role,
-        childSessionId: output.childSessionId,
-      };
-      tracked.set(output.agentId, record);
-      await persistLaunchedWorkerToolPart(runtime, options, {
-        toolCallId,
-        agentInput,
-        description,
-        agentType: WORKER_TYPE,
-        output,
-        startedAt,
-        traceContext,
-      });
-      return {
-        status: "launched",
-        agentId: output.agentId,
-        role,
-        model: extractWorkerModelRef(
-          runtime,
-          {
-            ...(profile ? { profile } : {}),
-            ...(parentSelection ? { parentSelection } : {}),
-            ...(input.model ? { model: input.model } : {}),
-            ...(input.reasoningEffort ? { reasoningEffort: input.reasoningEffort } : {}),
-          },
-          preview.modelLabel,
-        ),
-      };
-    }
-
-    // 防御：未走后台形态时同样可返回 agentId。
-    return {
-      status: "launched",
-      agentId: output.agentId,
-      role,
-      model: preview.modelLabel,
-      message: "Worker finished synchronously.",
-    };
+    return execute();
   };
 
   const message = async (
     input: ExternalTurnWorkerMessageInput,
+    approvalOptions?: ExternalTurnApprovalOptions,
   ): Promise<ExternalTurnWorkerMessageResult> => {
     const agentId = input.agentId.trim();
     const text = input.message.trim();
@@ -380,7 +396,8 @@ export function createExternalTurnWorkerHost(
       };
     }
     const subagentPort = runtime.subagentPort;
-    if (!subagentPort?.sendMessage) {
+    const sendMessage = subagentPort?.sendMessage;
+    if (!subagentPort || !sendMessage) {
       return {
         status: "unavailable",
         agentId,
@@ -400,6 +417,44 @@ export function createExternalTurnWorkerHost(
         ? resolveRuntimeSubagentAction(runtime, sendInput, SEND_MESSAGE_TOOL_NAME)
         : undefined;
     const toolCallId = createExternalWorkerToolCallId();
+    const execute = async (): Promise<ExternalTurnWorkerMessageResult> => {
+      try {
+        const result = await sendMessage.call(subagentPort, {
+          sessionId: runtime.sessionId,
+          ...(traceContext.turnId ? { turnId: traceContext.turnId } : {}),
+          parentToolCallId: toolCallId,
+          to: agentId,
+          message: text,
+          ...(input.summary?.trim() ? { summary: input.summary.trim() } : {}),
+          workingDirectory: runtime.workingDirectory,
+          workspaceRoot: runtime.workspaceRoot,
+          trace: traceContext,
+        });
+        if (result.status === "success") {
+          tracked.set(
+            agentId,
+            tracked.get(agentId) ?? { agentId, description: input.summary ?? agentId },
+          );
+          return {
+            status: "sent",
+            agentId,
+            ...(result.delivery ? { delivery: result.delivery } : {}),
+            ...(result.message ? { message: result.message } : {}),
+          };
+        }
+        return {
+          status: "failed",
+          agentId,
+          message: result.error ?? result.message ?? "Failed to send message to worker.",
+        };
+      } catch (error) {
+        return {
+          status: "failed",
+          agentId,
+          message: error instanceof Error ? error.message : String(error),
+        };
+      }
+    };
     const approval = await requestWorkerPermission(runtime, {
       toolName: SEND_MESSAGE_TOOL_NAME,
       toolInput: sendInput,
@@ -409,8 +464,17 @@ export function createExternalTurnWorkerHost(
       traceContext,
       events: options.events,
       ...(options.abortSignal ? { abortSignal: options.abortSignal } : {}),
+      requestSignal: approvalOptions?.signal,
+      onDeferred: deferWorkerAction(
+        runtime,
+        traceContext,
+        "zcode_worker_message",
+        execute,
+        (output) => output.status !== "sent",
+      ),
       emitEvent,
     });
+    if (approval.pending) return { ...approval.pending, agentId };
     if (!approval.allowed) {
       return {
         status: "denied",
@@ -418,43 +482,7 @@ export function createExternalTurnWorkerHost(
         message: approval.reason ?? "User denied resuming the worker.",
       };
     }
-
-    try {
-      const result = await subagentPort.sendMessage({
-        sessionId: runtime.sessionId,
-        ...(traceContext.turnId ? { turnId: traceContext.turnId } : {}),
-        parentToolCallId: toolCallId,
-        to: agentId,
-        message: text,
-        ...(input.summary?.trim() ? { summary: input.summary.trim() } : {}),
-        workingDirectory: runtime.workingDirectory,
-        workspaceRoot: runtime.workspaceRoot,
-        trace: traceContext,
-      });
-      if (result.status === "success") {
-        tracked.set(
-          agentId,
-          tracked.get(agentId) ?? { agentId, description: input.summary ?? agentId },
-        );
-        return {
-          status: "sent",
-          agentId,
-          ...(result.delivery ? { delivery: result.delivery } : {}),
-          ...(result.message ? { message: result.message } : {}),
-        };
-      }
-      return {
-        status: "failed",
-        agentId,
-        message: result.error ?? result.message ?? "Failed to send message to worker.",
-      };
-    } catch (error) {
-      return {
-        status: "failed",
-        agentId,
-        message: error instanceof Error ? error.message : String(error),
-      };
-    }
+    return execute();
   };
 
   const status = async (
@@ -559,8 +587,7 @@ export function createExternalTurnWorkerHost(
         const result = await port.merge({
           ...base,
           // 调用方在超时/断线重试时可传同一 operationId；未传时按本次调用生成新操作。
-          operationId:
-            input.operationId?.trim() || `zcode_worker_worktree_${crypto.randomUUID()}`,
+          operationId: input.operationId?.trim() || `zcode_worker_worktree_${crypto.randomUUID()}`,
           ...(input.commitMode ? { commitMode: input.commitMode } : {}),
           ...(input.commitMessage ? { commitMessage: input.commitMessage } : {}),
           ...(input.userAuthorizedRework !== undefined
@@ -572,8 +599,7 @@ export function createExternalTurnWorkerHost(
       }
       const result = await port.discard({
         ...base,
-        operationId:
-          input.operationId?.trim() || `zcode_worker_worktree_${crypto.randomUUID()}`,
+        operationId: input.operationId?.trim() || `zcode_worker_worktree_${crypto.randomUUID()}`,
       });
       if (result.status !== "busy") markDisposed();
       return { ...result };

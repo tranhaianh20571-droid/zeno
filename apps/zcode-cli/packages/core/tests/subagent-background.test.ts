@@ -4,6 +4,8 @@ import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import {
   HookEventName,
+  RewindScope,
+  RewindStrategy,
   SessionEventType,
   createSessionEvent,
   createSessionId,
@@ -26,6 +28,8 @@ import {
 } from "@zcode/contracts";
 import { formatTaskNotification } from "../src/runtime-task/notification.js";
 import { InMemoryRuntimeTaskRegistry } from "../src/runtime-task/registry.js";
+import type { RuntimeTaskSnapshot } from "../src/runtime-task/registry.js";
+import type { AgentRuntimeInternal } from "../src/runtime/internal.js";
 import {
   formatLocalAgentTaskNotification,
   localAgentSubagentResult,
@@ -1329,6 +1333,165 @@ describe("subagent background notifications", () => {
     ).toHaveLength(1);
   });
 
+  it("wakes the parent with a retained background agent's completion after conversation rewind", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "zcode-background-rewind-"));
+    const childMayFinish = createDeferred<void>();
+    const { runtime, eventStore, sessionId, parentRequests, runTurn } =
+      createBackgroundRewindFixture({ directory, childGate: childMayFinish.promise });
+    try {
+      const retained = await runTurn("Retain this turn");
+      const output = await runtime.subagentPort!.launch({
+        ...createSubagentRunRequest({ sessionId, turnId: retained.turnId }),
+        runInBackground: true,
+        workingDirectory: directory,
+        workspaceRoot: directory,
+      });
+      const taskId = output.agentId;
+      const target = await runTurn("Discard this turn");
+      expect(runtime.runtimeTaskRegistry.get(taskId)).toMatchObject({
+        branchGeneration: 0,
+        status: "running",
+        turnId: retained.turnId,
+      });
+
+      const rewind = await runtime.executeTurn(`/rewind message ${target.messageId}`);
+      expect(rewind.response).toContain("Rewound conversation");
+      expect(runtime.runtimeTaskRegistry.get(taskId)).toMatchObject({
+        branchGeneration: 1,
+        status: "running",
+      });
+      expect(parentRequests).toHaveLength(2);
+
+      childMayFinish.resolve();
+      await waitForCondition(async () => {
+        const events = await eventStore.getEvents(sessionId);
+        return (
+          events.some(
+            (event) =>
+              event.type === SessionEventType.SubagentStopped &&
+              (event.payload as { agentId: string }).agentId === taskId,
+          ) && parentRequests.length === 3
+        );
+      });
+      expect(parentRequests[2]).toContain(`<task-id>${taskId}</task-id>`);
+      expect(parentRequests[2]).toContain("Retained child result");
+      expect(parentRequests[2]).not.toContain("Discard this turn");
+    } finally {
+      childMayFinish.resolve();
+      await runtime.close();
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("stops cut running and parked tasks, and consumes only retained queued deliveries after rewind", async () => {
+    const {
+      runtime,
+      sessionStore,
+      sessionId,
+      parentRequests,
+      runTurn,
+      rewind,
+      registerTask,
+      warn,
+    } = createBackgroundRewindFixture();
+    const retained = await runTurn("Retain queued results");
+    const target = await runTurn("Cut queued results");
+    registerTask("retained-done", { status: "completed", turnId: retained.turnId });
+    registerTask("cut-running", { turnId: target.turnId });
+    registerTask("cut-parked", { status: "parked", turnId: target.turnId });
+    const setRevert = sessionStore.setRevert.bind(sessionStore);
+    vi.spyOn(sessionStore, "setRevert").mockImplementation(async (input) => {
+      for (const taskId of ["cut-running", "cut-parked"]) {
+        expect(runtime.runtimeTaskRegistry.get(taskId)).toMatchObject({
+          branchGeneration: 0,
+          status: "killed",
+        });
+      }
+      await setRevert(input);
+    });
+
+    runtime.runtimeCommandDrainActive = true;
+    for (const taskId of ["retained-done", "cut-parked"]) {
+      runtime.enqueueBackgroundTaskNotification({
+        taskId,
+        text: `<task-notification><task-id>${taskId}</task-id></task-notification>`,
+        traceContext: runtime.rootTraceContext,
+      });
+      runtime.enqueueSubagentMessage({
+        agentId: taskId,
+        agentType: "general-purpose",
+        childSessionId: createSessionId(`child-${taskId}`),
+        childToolCallId: `call-${taskId}`,
+        message: `Reply from ${taskId}`,
+        responseId: `response-${taskId}`,
+        summary: "Queued agent reply",
+        traceContext: runtime.rootTraceContext,
+      });
+    }
+    const queuedBefore = runtime.runtimeCommandQueue.snapshot();
+    expect(queuedBefore).toHaveLength(4);
+
+    await rewind(target.messageId);
+
+    expect(runtime.runtimeTaskRegistry.get("retained-done")).toMatchObject({
+      branchGeneration: 1,
+      status: "completed",
+    });
+    expect(runtime.runtimeCommandQueue.snapshot()).toEqual([
+      { ...queuedBefore[0], branchGeneration: 1 },
+      { ...queuedBefore[1], branchGeneration: 1 },
+      queuedBefore[2],
+      queuedBefore[3],
+    ]);
+    runtime.enqueueBackgroundTaskNotification({
+      taskId: "cut-running",
+      text: "Late cut task result",
+      traceContext: runtime.rootTraceContext,
+    });
+    expect(warn).toHaveBeenCalledWith(
+      "Dropped stale-branch background task notification",
+      expect.objectContaining({
+        event: "runtime.background_task_notification.stale_branch_dropped",
+        taskId: "cut-running",
+        branchGeneration: 0,
+        currentBranchGeneration: 1,
+      }),
+    );
+    expect(runtime.runtimeCommandQueue.size()).toBe(4);
+    runtime.runtimeCommandDrainActive = false;
+    await runtime.drainRuntimeCommandQueue();
+
+    const wakeRequests = parentRequests.slice(2).join("\n");
+    expect(wakeRequests).toContain("<task-id>retained-done</task-id>");
+    expect(wakeRequests).toContain("Reply from retained-done");
+    expect(wakeRequests).not.toContain("cut-parked");
+    expect(wakeRequests).not.toContain("Late cut task result");
+    expect(runtime.runtimeCommandQueue.size()).toBe(0);
+    expect((await sessionStore.getSession(sessionId))?.revert?.branchGeneration).toBe(1);
+    await runtime.close();
+  });
+
+  it("does not revive tasks from an earlier cut or migrate unanchored tasks into an empty prefix", async () => {
+    const { runtime, runTurn, rewind, registerTask } = createBackgroundRewindFixture();
+    const first = await runTurn("First turn");
+    const firstCut = await runTurn("First discarded turn");
+    registerTask("earlier-cut", { status: "completed", turnId: firstCut.turnId });
+    await rewind(firstCut.messageId);
+    expect(runtime.runtimeTaskRegistry.get("earlier-cut")?.branchGeneration).toBe(0);
+
+    const secondCut = await runTurn("Second discarded turn");
+    registerTask("unanchored", { status: "completed" });
+    expect(runtime.runtimeTaskRegistry.get("unanchored")?.branchGeneration).toBe(1);
+    await rewind(secondCut.messageId);
+    expect(runtime.runtimeTaskRegistry.get("earlier-cut")?.branchGeneration).toBe(0);
+    expect(runtime.runtimeTaskRegistry.get("unanchored")?.branchGeneration).toBe(2);
+
+    expect(await rewind(first.messageId)).toMatchObject({ keptMessageCount: 0 });
+    expect(runtime.branchGeneration).toBe(3);
+    expect(runtime.runtimeTaskRegistry.get("unanchored")?.branchGeneration).toBe(2);
+    await runtime.close();
+  });
+
   it("queues task-notification commands behind an active prompt command", async () => {
     const sessionId = createSessionId("background-notification-waits-for-prompt");
     const sessionStore = new RecordingSessionStore();
@@ -2228,6 +2391,88 @@ describe("subagent background notifications", () => {
   );
 });
 
+function createBackgroundRewindFixture(
+  options: { directory?: string; childGate?: Promise<void> } = {},
+) {
+  const sessionId = createSessionId();
+  const eventStore = createTestSessionEventStore();
+  const sessionStore = new RecordingSessionStore();
+  const parentRequests: string[] = [];
+  const warn = vi.fn<Logger["warn"]>();
+  const logger: Logger = {
+    debug: vi.fn(),
+    info: vi.fn(),
+    warn,
+    error: vi.fn(),
+    child: () => logger,
+  };
+  const runtime = createTestAgentRuntime(
+    sessionId,
+    {
+      mode: "build",
+      workingDirectory: options.directory,
+      subagents: { outputRootDir: options.directory },
+    },
+    {
+      eventStore,
+      logger,
+      modelFactory: createTestModelFactory({
+        async generateText(request, { invocationContext }) {
+          if (invocationContext?.traceContext?.sessionId !== sessionId) {
+            await options.childGate;
+            return modelTextResult("Retained child result");
+          }
+          parentRequests.push(providerMessagesToText(request.messages));
+          return modelTextResult("Parent reply");
+        },
+      }),
+      sessionStore: sessionStore as unknown as SessionStorePort,
+    },
+  ) as unknown as AgentRuntimeInternal & Pick<AgentRuntime, "close">;
+
+  return {
+    runtime,
+    eventStore,
+    sessionId,
+    sessionStore,
+    parentRequests,
+    warn,
+    async runTurn(text: string) {
+      await runtime.executeTurn(text);
+      const message = (await sessionStore.messages({ sessionID: sessionId })).find(
+        ({ info, parts }) =>
+          info.role === "user" && parts.some((part) => part.type === "text" && part.text === text),
+      );
+      const turnId = message?.info.anchor?.turnId;
+      if (!message || !turnId) throw new Error(`Missing turn anchor for ${text}`);
+      return { messageId: message.info.id, turnId };
+    },
+    async rewind(targetMessageId: MessageInfo["id"]) {
+      const result = await runtime.rewindToMessage({
+        events: [],
+        scope: RewindScope.Conversation,
+        targetMessageId,
+        traceContext: runtime.rootTraceContext,
+      });
+      expect(result.strategy).toBe(RewindStrategy.ActiveChain);
+      return result;
+    },
+    registerTask(taskId: string, patch: Partial<RuntimeTaskSnapshot>) {
+      runtime.runtimeTaskRegistry.register({
+        agentId: taskId,
+        agentType: "general-purpose",
+        description: taskId,
+        parentSessionId: sessionId,
+        startedAt: new Date(),
+        status: "running",
+        taskId,
+        type: "local_agent",
+        ...patch,
+      });
+    },
+  };
+}
+
 function createDeferred<T>(): {
   promise: Promise<T>;
   resolve: (value: T) => void;
@@ -2427,6 +2672,12 @@ class RecordingSessionStore {
 
   async getSession(sessionID: SessionId): Promise<SessionInfo | null> {
     return this.sessions.get(sessionID) ?? null;
+  }
+
+  async setRevert(input: Parameters<SessionStorePort["setRevert"]>[0]): Promise<void> {
+    const session = this.sessions.get(input.sessionID);
+    if (!session) throw new Error(`missing session: ${input.sessionID}`);
+    this.sessions.set(input.sessionID, { ...session, revert: input.revert });
   }
 
   async listSessions(): Promise<SessionInfo[]> {

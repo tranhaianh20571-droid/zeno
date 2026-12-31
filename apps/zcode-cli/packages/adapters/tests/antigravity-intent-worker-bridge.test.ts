@@ -40,6 +40,7 @@ async function rpc(
   entry: { url: string; headers: readonly { name: string; value: string }[] },
   method: string,
   params?: Record<string, unknown>,
+  signal?: AbortSignal,
 ) {
   const headers: Record<string, string> = {
     accept: "application/json, text/event-stream",
@@ -49,6 +50,7 @@ async function rpc(
   const response = await fetch(entry.url, {
     method: "POST",
     headers,
+    signal,
     body: JSON.stringify({
       id: Math.floor(Math.random() * 1e6),
       jsonrpc: "2.0",
@@ -121,7 +123,9 @@ describe("zcode-host static Worker MCP tools (Ticket 02)", () => {
     expect(worktreeTool.annotations).toMatchObject({ readOnlyHint: false });
     expect(worktreeTool.inputSchema).toMatchObject({ type: "object", additionalProperties: false });
     expect(
-      Object.keys((worktreeTool.inputSchema as { properties: Record<string, unknown> }).properties).sort(),
+      Object.keys(
+        (worktreeTool.inputSchema as { properties: Record<string, unknown> }).properties,
+      ).sort(),
     ).toEqual(
       [
         "action",
@@ -197,7 +201,8 @@ describe("zcode-host static Worker MCP tools (Ticket 02)", () => {
     const entry = server.mcpServerEntry;
 
     expect(
-      (await callTool(entry, "zcode_worker_worktree", { agentId: "agent_1", action: "diff" })).parsed,
+      (await callTool(entry, "zcode_worker_worktree", { agentId: "agent_1", action: "diff" }))
+        .parsed,
     ).toMatchObject({ status: "has_changes" });
     expect(
       (
@@ -330,15 +335,18 @@ describe("zcode-host static Worker MCP tools (Ticket 02)", () => {
       reasoning_effort: "high",
     });
     expect(dispatched.parsed).toMatchObject({ status: "launched", agentId: "agent_x" });
-    expect(dispatch).toHaveBeenCalledWith({
-      role: "前端专家",
-      rolePrompt: "关注视觉还原",
-      description: "调整按钮",
-      prompt: "把按钮改大",
-      acceptanceCriteria: "通过视觉走查",
-      model: "native-a/model-a",
-      reasoningEffort: "high",
-    });
+    expect(dispatch).toHaveBeenCalledWith(
+      {
+        role: "前端专家",
+        rolePrompt: "关注视觉还原",
+        description: "调整按钮",
+        prompt: "把按钮改大",
+        acceptanceCriteria: "通过视觉走查",
+        model: "native-a/model-a",
+        reasoningEffort: "high",
+      },
+      { signal: expect.any(AbortSignal) },
+    );
 
     const messaged = await callTool(server.mcpServerEntry, "zcode_worker_message", {
       agentId: "agent_x",
@@ -346,11 +354,14 @@ describe("zcode-host static Worker MCP tools (Ticket 02)", () => {
       summary: "继续调整按钮",
     });
     expect(messaged.parsed).toMatchObject({ status: "sent", agentId: "agent_x" });
-    expect(message).toHaveBeenCalledWith({
-      agentId: "agent_x",
-      message: "继续调整",
-      summary: "继续调整按钮",
-    });
+    expect(message).toHaveBeenCalledWith(
+      {
+        agentId: "agent_x",
+        message: "继续调整",
+        summary: "继续调整按钮",
+      },
+      { signal: expect.any(AbortSignal) },
+    );
 
     // 缺 workerHost 时工具仍静态挂载，调用返回明确说明而非抛错或改 schema。
     const noHostServer = await startZcodeHostMcpServer({ sessionId: "no-host-session" });
@@ -367,6 +378,64 @@ describe("zcode-host static Worker MCP tools (Ticket 02)", () => {
     const directTools = buildZcodeHostWorkerTools({} as ZcodeHostRuntimeContext);
     expect(directTools.map((t) => t.name)).toEqual([...ZCODE_HOST_WORKER_TOOL_NAMES]);
   });
+
+  const workerArgs = { role: "Reviewer", description: "Review docs", prompt: "Check references" };
+
+  it.each([
+    ["dispatch", "zcode_worker_dispatch", workerArgs],
+    ["dispatchBatch", "zcode_worker_dispatch", { workers: [workerArgs, workerArgs] }],
+    ["message", "zcode_worker_message", { agentId: "agent_1", message: "Continue" }],
+  ] as const)(
+    "forwards cancellation and preserves the pending payload for %s",
+    async (method, tool, args) => {
+      const started = Promise.withResolvers<AbortSignal | undefined>();
+      const disconnected = Promise.withResolvers<void>();
+      const payload = {
+        status: "awaiting_user_approval" as const,
+        requestId: "perm_worker",
+        message: "Card remains open.",
+        role: "Reviewer",
+        agentId: "agent_1",
+      };
+      let waitForDisconnect = true;
+      const execute = async (_input: unknown, options?: { signal?: AbortSignal }) => {
+        if (waitForDisconnect) {
+          started.resolve(options?.signal);
+          if (options?.signal) {
+            options.signal.addEventListener("abort", () => disconnected.resolve(), { once: true });
+            await disconnected.promise;
+          }
+        }
+        return payload;
+      };
+      const workerHost: ExternalTurnWorkerHost = {
+        dispatch: execute,
+        dispatchBatch: execute,
+        message: execute,
+        listModels: async () => [],
+        status: async () => ({ workers: [], total: 0, truncated: false }),
+      };
+      const server = await startZcodeHostMcpServer({
+        sessionId: `worker-approval-${method}`,
+        workerHost,
+      });
+      closeServers.push(() => server.close());
+      const controller = new AbortController();
+      const response = rpc(
+        server.mcpServerEntry,
+        "tools/call",
+        { name: tool, arguments: args },
+        controller.signal,
+      ).catch((error: unknown) => error);
+      const signal = await started.promise;
+      controller.abort();
+      expect(signal).toBeInstanceOf(AbortSignal);
+      expect(await response).toMatchObject({ name: "AbortError" });
+      await disconnected.promise;
+      waitForDisconnect = false;
+      expect((await callTool(server.mcpServerEntry, tool, args)).parsed).toEqual(payload);
+    },
+  );
 
   it("ZCODE_HOST_SAFE_TOOL_NAMES includes only the two read-only worker tools plus legacy handoff", () => {
     expect(ZCODE_HOST_SAFE_TOOL_NAMES).toContain("zcode_list_worker_models");

@@ -16,6 +16,7 @@ import {
   type McpPort,
   type MessageWithParts,
   type ModelSelection,
+  type ModelUsage,
   type SessionEntryInfo,
   type SessionId,
 } from "@zcode/contracts";
@@ -33,7 +34,11 @@ import type {
   AntigravitySessionBindingsStore,
   AntigravitySessionEntryStorage,
 } from "./acp-session-bindings.js";
-import { defaultHandoffHistoryStore, type BuildHandoffResult } from "./handoff-builder.js";
+import {
+  defaultHandoffHistoryStore,
+  readBudgetedHandoffImages,
+  type BuildHandoffResult,
+} from "./handoff-builder.js";
 import type { AntigravityAcpMcpServer, AntigravityPlainMcpSyncHooks } from "./plain-mcp-sync.js";
 import type { AntigravityProfileHooksComposer } from "./profile-hooks-composer.js";
 import type {
@@ -814,6 +819,46 @@ export function buildAntigravityAcpPromptBlocks(
     });
   }
   return blocks;
+}
+
+export async function readAntigravityHandoffPromptImages(
+  handoff: BuildHandoffResult | undefined,
+  supportsPromptImage: boolean | undefined,
+  host: ExternalTurnHost,
+  logger: Logger | undefined,
+  signal: AbortSignal,
+): Promise<readonly ExternalTurnImageAttachment[]> {
+  const readImage = host.readImageAttachment?.bind(host);
+  if (!handoff || supportsPromptImage === false || !readImage) return [];
+  const { images, totalBytes } = await readBudgetedHandoffImages(
+    handoff.imageCandidates,
+    readImage,
+    { signal },
+  );
+  if (images.length > 0) {
+    logger?.debug("Antigravity inlined handoff images", { imageCount: images.length, totalBytes });
+  }
+  return images;
+}
+
+export function mergeAntigravityPromptUsage(
+  previous: ModelUsage | undefined,
+  current: ModelUsage | undefined,
+): ModelUsage | undefined {
+  if (!previous || !current) return current ?? previous;
+  const merged = { ...previous };
+  const keys = [
+    "inputTokens",
+    "outputTokens",
+    "totalTokens",
+    "cacheReadTokens",
+    "cacheWriteTokens",
+    "reasoningTokens",
+  ] as const;
+  for (const key of keys) {
+    if (current[key] !== undefined) merged[key] = (previous[key] ?? 0) + current[key];
+  }
+  return merged;
 }
 
 export {

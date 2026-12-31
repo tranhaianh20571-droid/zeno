@@ -1040,6 +1040,7 @@ let screenInkOverlayControllerRef: ScreenInkOverlayController | null = null;
 let miniWindowControllerRef: ZCodeMiniWindowController | null = null;
 let miniWindowBrowserWindow: BrowserWindow | null = null;
 let miniWindowPendingSelectSession: MiniWindowSelectSessionPayload | null = null;
+let miniWindowRevealTarget: import("@zcode/shared").ScreenInkTargetSession | null = null;
 let miniWindowBoundMainWindowId: number | null = null;
 
 // 常驻 cron scheduler 进程句柄；app ready 后拉起，退出前销毁。
@@ -3127,6 +3128,9 @@ const screenInkOverlayController = createScreenInkOverlayController({
   },
   getRendererHtmlPath: () => join(import.meta.dirname, "../renderer/screen-ink/index.html"),
   getMainApplicationWindows: () => getMainApplicationWindows(),
+  getTargetMainWindowId: () => resolveMiniWindowTargetMainWindow()?.webContents.id,
+  onMainDisplayReport: refreshMiniWindowFullViewAutoReveal,
+  getMiniWindowInitialTarget: () => miniWindowRevealTarget,
   getMainWindowBackgroundState: () => {
     const win = resolveMiniWindowTargetMainWindow();
     if (!win || win.isDestroyed()) return null;
@@ -3160,7 +3164,7 @@ const screenInkOverlayController = createScreenInkOverlayController({
     // 关闭画笔时统一收起小浮窗并复位临时置顶层级。
     if (!visible) {
       miniWindowControllerRef?.setElevatedForScreenInk(false);
-      miniWindowControllerRef?.hide();
+      miniWindowControllerRef?.hide({ automatic: true });
     }
   },
   getExtraCaptureProtectionWindows: () =>
@@ -3453,6 +3457,7 @@ function createWindowInstance(startupBootstrap: StartupWindowBootstrap = {}) {
           taskRealtimeBus,
           windowHostProcessMap,
           hostRunningTaskCountMap,
+          onAgentRunningTaskCountChanged: refreshMiniWindowFullViewAutoReveal,
           hostQuitBlockersMap,
           onDataBaseDirUpdateResult,
           onCuaOperationStateChanged: (source, event) =>
@@ -3578,6 +3583,7 @@ function createWindowInstance(startupBootstrap: StartupWindowBootstrap = {}) {
   );
   // 主窗关闭：先关闭小浮窗并 detach 其 Host attachment；仅当绑定的是该主窗或已无其他主窗时。
   win.once("closed", () => {
+    screenInkOverlayControllerRef?.forgetMainWindow(mainWindowWebContentsId);
     const controller = miniWindowControllerRef;
     if (!controller) return;
     const remainingMainWindowIds = getMainApplicationWindows()
@@ -3619,7 +3625,10 @@ registerDeepLinkProtocol(logger, { iconPath: linuxDesktopIntegrationIconPath });
 // 多窗口时附件进用户最后在用的那个窗口，而不是窗口列表里的第一个（评审 CR-01）。
 let lastFocusedMainWindow: BrowserWindow | null = null;
 app.on("browser-window-focus", (_event, win) => {
-  if (getMainApplicationWindows().includes(win)) lastFocusedMainWindow = win;
+  if (getMainApplicationWindows().includes(win)) {
+    lastFocusedMainWindow = win;
+    refreshMiniWindowFullViewAutoReveal();
+  }
 });
 function resolveOpenAttachmentTargetWindow(): BrowserWindow | null {
   const windows = getMainApplicationWindows();
@@ -3741,10 +3750,21 @@ function resolveMiniWindowTargetMainWindow(): BrowserWindow | null {
   return windows[0] ?? null;
 }
 
-function readMiniWindowMainWindowState(): { visible: boolean; minimized: boolean } | null {
+function refreshMiniWindowFullViewAutoReveal(): void {
+  miniWindowControllerRef?.updateFullViewAutoReveal({
+    mainChatOccludedByFullView: screenInkOverlayControllerRef?.isMainChatOccludedByFullView() ?? false,
+    hasRunningSessions: getRunningAgentSessionCount() > 0,
+  });
+}
+
+function readMiniWindowMainWindowState() {
   const win = resolveMiniWindowTargetMainWindow();
   if (!win) return null;
-  return { visible: win.isVisible(), minimized: win.isMinimized() };
+  return {
+    visible: win.isVisible(),
+    minimized: win.isMinimized(),
+    mainChatOccludedByFullView: screenInkOverlayControllerRef?.isMainChatOccludedByFullView(),
+  };
 }
 
 async function applyMiniWindowShortcutSetting(accelerator: string): Promise<void> {
@@ -3815,7 +3835,11 @@ function sendMiniWindowSelectSession(payload: MiniWindowSelectSessionPayload): v
   miniWindowPendingSelectSession = payload;
   const win = miniWindowBrowserWindow;
   if (!win || win.isDestroyed()) return; // 窗口尚未创建：创建时经 query 带入
-  if (win.webContents.isLoading()) return; // 加载完成后由 did-finish-load 补发
+  if (win.webContents.isLoading()) {
+    // 冷首屏的显式后台回复也须可通过初始查询读取，避免在 React 挂载前丢失切换事件。
+    if (payload.workspacePath) miniWindowRevealTarget = { ...payload, workspacePath: payload.workspacePath };
+    return; // 加载完成后由 did-finish-load 补发
+  }
   miniWindowPendingSelectSession = null;
   win.webContents.send(PlatformChannels.MiniWindowSelectSession, payload);
 }
@@ -3864,6 +3888,22 @@ const miniWindowController = createZCodeMiniWindowController({
     readMiniWindowMainWindowState() ?? { visible: false, minimized: false },
   onExpandToMain: (context) => miniWindowExpandToMainHandler(context),
   onVisibilityChanged: (visible) => {
+    if (visible) {
+      // 冷启动可能早于 renderer 订阅：保留这次显示时的目标供初始读取，不能在可见期间跟随主窗。
+      const currentMainTarget = screenInkOverlayControllerRef?.getMainTarget() ?? null;
+      const explicit = miniWindowPendingSelectSession;
+      miniWindowRevealTarget = explicit?.workspacePath
+        ? { ...explicit, workspacePath: explicit.workspacePath }
+        : currentMainTarget;
+      const win = miniWindowBrowserWindow;
+      if (win && !win.isDestroyed() && !win.webContents.isLoading()) {
+        win.webContents.send(PlatformChannels.MiniWindowTargetSync, miniWindowRevealTarget);
+      }
+      const mainWindowId = resolveMiniWindowTargetMainWindow()?.webContents.id;
+      if (miniWindowBoundMainWindowId !== null && miniWindowBoundMainWindowId !== mainWindowId) {
+        void miniWindowController.reattachToHost();
+      }
+    }
     // 从小浮窗主动退出时同步关闭画笔，保持「一起退出」。
     if (!visible && screenInkOverlayControllerRef?.isOpen()) {
       void screenInkOverlayControllerRef.close("mini_window_hidden");
@@ -3893,7 +3933,10 @@ const miniWindowController = createZCodeMiniWindowController({
       browserWin.webContents.send(PlatformChannels.MiniWindowSelectSession, pending);
     });
     browserWin.once("closed", () => {
-      if (miniWindowBrowserWindow === browserWin) miniWindowBrowserWindow = null;
+      if (miniWindowBrowserWindow === browserWin) {
+        miniWindowBrowserWindow = null;
+        miniWindowRevealTarget = null;
+      }
     });
   },
   logger,
@@ -3966,8 +4009,10 @@ app.whenReady().then(async () => {
     protocol: session.defaultSession.protocol,
     logger: console,
   });
-  installBrowserLocalPreview(session.fromPartition(EMBEDDED_BROWSER_PARTITION), (message) =>
-    logger.warn(message),
+  installBrowserLocalPreview(
+    session.fromPartition(EMBEDDED_BROWSER_PARTITION),
+    (message) => logger.warn(message),
+    (message) => logger.debug(message),
   );
   installBrowserRestoreBootstrapProtocol(
     session.fromPartition(EMBEDDED_BROWSER_PARTITION).protocol,

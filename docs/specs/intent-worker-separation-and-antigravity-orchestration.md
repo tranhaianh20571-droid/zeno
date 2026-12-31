@@ -24,6 +24,10 @@
   - 模型解析优先级保持单一链：`本次派发显式指定 model / reasoning_effort` > `设置页 worker 默认模型` > `继承当前会话模型`（内置 `worker` 不套用 Coding Plan 默认替换 Flash 规则，确保未配置时真实继承当前主模型）。
   - **预确认拦截与一致展示**：`Agent` 工具的模式互斥与 `antigravity-acp` Worker 模型拒绝在权限确认浮层弹出**之前**（`validateInput` / `resolveInput`）以可恢复工具错误返回并附可选原生模型候选；确认浮层元数据 `workerDispatch.resolvedModelLabel` 由与启动期完全同源的模型解析函数计算（模型名 + 思考档位）。`antigravity-acp` 的判据为 provider `api.type === "antigravity-acp"`、`externalTurnExecutor.supportsSelection` 或既有 Antigravity providerId 前缀（与 claude-mem 排除规则同源）。
   - 在会话中显式为不同任务指定不同模型（例如「前端用模型 A，后端用模型 B」）仅作用于该次派发，不改写全局默认配置；派发确认弹窗中必须醒目展示本次实际落选的模型名称与思考档位。
+- **Native `general-purpose` 可选任务意图段与报错措辞一致（2026-12-31 补全）**：
+  - `Native` 模式下调用内置 `general-purpose` 若传入可选 `role` / `role_prompt` / `acceptance_criteria`，`runtime/methods/subagent.ts` 通过既有 `buildSubagentTaskIntentSection` 追加到 `buildGeneralPurposeSystemPrompt()` 之后生效（三字段均未传时输出与原提示词逐字节一致）；绝不扩大其权限或工具面。
+  - `general-purpose` 显式指定无效 `model` / `reasoning_effort` 时，`subagent-selection.ts` 使用 `"Cannot start subagent: ..."` 而非 `"Cannot start worker: ..."`（内置 `worker` 保持原 `"Cannot start worker: ..."` 报错文案不变）。
+  - `WorkerWorktree` 工具按静态工具表原则继续在主会话跨模式注册（不随模式切换增删，保护 Prompt Cache，且支持 Intent 派发隔离 Worker 后切回 Native 完成 `merge`/`discard` 处置）。
 - **不设人为并发硬上限**：维持原版 `Explore`、`general-purpose` 与新 `worker` 均不加死板并发数上限（原生 Worker 为轻量同进程异步流）；提示词区分 Worktree 隔离态与同目录共享态（无 Worktree 时避免多路同时写同一文件；有 Worktree 隔离时允许改动共享挂载文件但尽量避免两路同时大重构同一核心函数体）。
 
 ### 2.2 `worker` 执行底盘（主会话执行降级版）与顶部动态身份提示词

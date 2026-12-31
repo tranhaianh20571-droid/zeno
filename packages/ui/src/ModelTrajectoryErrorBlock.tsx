@@ -1,10 +1,14 @@
 import { CircleAlertIcon } from "lucide-react";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
+import { getSubagentTerminalErrorMessageId } from "@/lib/zcodeUiError.js";
 
 export function ModelTrajectoryErrorBlock({
   error,
 }: {
   error: { name: string; message: string; stack?: string };
 }) {
+  const { intl } = useZCodeIntl();
+  const terminalMessageId = getSubagentTerminalErrorMessageId(error.name);
   return (
     <div
       data-trajectory-call-error=""
@@ -17,7 +21,9 @@ export function ModelTrajectoryErrorBlock({
       />
       <div className="min-w-0 flex-1">
         <p className="text-ui-base font-medium text-destructive">
-          {error.name}: {error.message}
+          {terminalMessageId
+            ? intl.formatMessage({ id: terminalMessageId })
+            : `${error.name}: ${error.message}`}
         </p>
         {error.stack ? (
           <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-words font-mono text-ui-xs text-destructive/80">

@@ -2,6 +2,9 @@ import type { BashReadonlyCommandPolicy } from "./bash-readonly-policy-types.js"
 import {
   dateCommandIsDangerous,
   findstrCommandIsDangerous,
+  tasklistCommandIsDangerous,
+  systeminfoCommandIsDangerous,
+  ipconfigCommandIsDangerous,
   jqCommandIsDangerous,
   lsofCommandIsDangerous,
   manCommandIsDangerous,
@@ -53,10 +56,8 @@ import {
 } from "./bash-readonly-policy-flags.js";
 
 export const GIT_GLOBAL_NO_VALUE_FLAGS = new Set(["--no-pager", "--paginate"]);
-export const GIT_GLOBAL_VALUE_FLAGS = new Set<string>();
 export const GIT_GLOBAL_DANGEROUS_FLAGS = new Set([
   "-c",
-  "-C",
   "--attr-source",
   "--bare",
   "--config-env",
@@ -69,6 +70,126 @@ export const GIT_GLOBAL_DANGEROUS_FLAGS = new Set([
 ]);
 
 export const READONLY_COMMAND_POLICIES = new Map<string, BashReadonlyCommandPolicy>([
+  ...["sha512sum", "sha384sum", "sha224sum", "b2sum", "cksum"].map(
+    (name) => [name, { safeFlags: SHA_SUM_SAFE_FLAGS }] as const,
+  ),
+  [
+    "shasum",
+    {
+      safeFlags: {
+        ...SHA_SUM_SAFE_FLAGS,
+        "-a": "number",
+        "--algorithm": "number",
+        "-U": "none",
+        "--UNIVERSAL": "none",
+      },
+    },
+  ],
+  ...["zcat", "gzcat", "bzcat", "xzcat"].map(
+    (name) =>
+      [
+        name,
+        {
+          safeFlags: {
+            "-q": "none",
+            "-v": "none",
+            "--quiet": "none",
+            "--verbose": "none",
+            "-h": "none",
+            "--help": "none",
+            "-V": "none",
+            "--version": "none",
+          },
+        },
+      ] as const,
+  ),
+  [
+    "lsblk",
+    {
+      safeFlags: {
+        "-a": "none",
+        "-b": "none",
+        "-d": "none",
+        "-f": "none",
+        "-J": "none",
+        "-l": "none",
+        "-n": "none",
+        "-o": "string",
+        "-O": "none",
+        "-p": "none",
+        "-r": "none",
+        "-t": "none",
+        "--json": "none",
+        "--output": "string",
+        "--list": "none",
+        "--fs": "none",
+        "--bytes": "none",
+        "--noheadings": "none",
+        "--paths": "none",
+        "--raw": "none",
+        "--tree": "optionalString",
+      },
+    },
+  ],
+  [
+    "lscpu",
+    {
+      safeFlags: {
+        "-J": "none",
+        "--json": "none",
+        "-e": "optionalString",
+        "--extended": "optionalString",
+        "-p": "optionalString",
+        "--parse": "optionalString",
+        "-a": "none",
+        "--all": "none",
+        "-b": "none",
+        "--online": "none",
+        "-C": "optionalString",
+        "--caches": "optionalString",
+      },
+    },
+  ],
+  [
+    "lspci",
+    {
+      safeFlags: {
+        "-n": "none",
+        "-v": "none",
+        "-m": "none",
+        "-t": "none",
+        "-k": "none",
+        "-D": "none",
+        "-s": "string",
+        "-d": "string",
+      },
+    },
+  ],
+  [
+    "lsusb",
+    {
+      safeFlags: {
+        "-v": "none",
+        "-t": "none",
+        "-s": "string",
+        "-d": "string",
+        "-V": "none",
+        "--version": "none",
+        "--tree": "none",
+        "--verbose": "none",
+      },
+    },
+  ],
+  ["chcp", { commandOnly: true }],
+  ["ver", { commandOnly: true }],
+  [
+    "systeminfo",
+    { allowAnyArgs: true, additionalCommandIsDangerousCallback: systeminfoCommandIsDangerous },
+  ],
+  [
+    "ipconfig",
+    { allowAnyArgs: true, additionalCommandIsDangerousCallback: ipconfigCommandIsDangerous },
+  ],
   ["alias", { commandOnly: true }],
   ["base64", { safeFlags: BASE64_SAFE_FLAGS, respectsDoubleDash: false }],
   ["cat", { safeFlags: CAT_SAFE_FLAGS }],
@@ -143,6 +264,10 @@ export const READONLY_COMMAND_POLICIES = new Map<string, BashReadonlyCommandPoli
   ["stat", { allowAnyArgs: true }],
   ["strings", { allowAnyArgs: true }],
   ["tail", { safeFlags: HEAD_TAIL_SAFE_FLAGS }],
+  [
+    "tasklist",
+    { allowAnyArgs: true, additionalCommandIsDangerousCallback: tasklistCommandIsDangerous },
+  ],
   [
     "test",
     {

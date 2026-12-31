@@ -1275,6 +1275,13 @@ contextBridge.exposeInMainWorld("zcode", {
   expandMiniWindowToMain: (
     options?: import("@zcode/shared").ExpandMiniWindowToMainOptions,
   ): Promise<void> => ipcRenderer.invoke(PlatformChannels.ExpandMiniWindowToMain, options),
+  onMiniWindowTargetSync: (
+    callback: (target: import("@zcode/shared").ScreenInkTargetSession | null) => void,
+  ): (() => void) => {
+    const handler = (_event: unknown, target: import("@zcode/shared").ScreenInkTargetSession | null) => callback(target);
+    ipcRenderer.on(PlatformChannels.MiniWindowTargetSync, handler);
+    return () => ipcRenderer.removeListener(PlatformChannels.MiniWindowTargetSync, handler);
+  },
   onMiniWindowSelectSession: (
     callback: (payload: import("@zcode/shared").MiniWindowSelectSessionPayload) => void,
   ): (() => void) => {

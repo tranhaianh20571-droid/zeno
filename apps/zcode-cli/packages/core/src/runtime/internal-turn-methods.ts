@@ -437,6 +437,7 @@ export interface AgentRuntimeTurnMethods {
           finish?: string;
           tokens?: unknown;
           signedReasoningReset?: boolean;
+          modelTiming?: import("@zcode/contracts").ModelExecutionTiming;
           toolSearchDelivery?: ToolSearchDelivery;
         }
       | undefined,

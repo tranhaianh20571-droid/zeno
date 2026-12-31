@@ -41,9 +41,14 @@ import type {
   WorkspaceRewindResult,
 } from "../types.js";
 import type { AgentRuntimeInternal } from "../internal.js";
+import {
+  cancelRuntimeDeferredApprovals,
+  clearRuntimePendingContinuationDocEditGrants,
+} from "../execution-state.js";
 import { rebuildContextPrefix } from "./context-refresh.js";
 import { invalidateExternalTurnBindings } from "../helpers/external-turn-bindings.js";
 import { mainTurnCacheHitAggregateFromMessages } from "./turn-model-step-usage.js";
+import { isTerminalRuntimeTask } from "../../runtime-task/registry.js";
 
 export async function rewindToMessage(
   this: AgentRuntimeInternal,
@@ -586,8 +591,9 @@ async function applyConversationRewindPlan(
     removedGoal,
     rewindId,
   } = options.plan;
+  const removedTurnIdSet = new Set(removedTurnIds);
   await cancelRemovedBranchBackgroundTasks.call(this, {
-    removedTurnIds,
+    removedTurnIds: removedTurnIdSet,
     traceContext: options.traceContext,
   });
   const revert: SessionRevert = {
@@ -652,8 +658,31 @@ async function applyConversationRewindPlan(
   } else {
     await this.sessionStore!.setRevert({ sessionID: this.sessionId, revert });
   }
+  const previousBranchGeneration = this.branchGeneration;
   this.branchGeneration = branchGeneration;
+  cancelRuntimeDeferredApprovals(this, "Conversation rewound");
+  clearRuntimePendingContinuationDocEditGrants(this);
   this.runtimeTaskRegistry.setActiveBranchGeneration?.(branchGeneration);
+  // 原来只停止被裁任务，未迁移保留前缀，导致仍在运行的 Worker 完工时被旧分支校验丢弃。
+  // 只迁移刚才的活跃代次中未被裁的任务；空前缀不迁移，也不复活更早的分支。
+  if (keptMessages.length > 0) {
+    const migratedTaskIds = new Set(
+      Object.values(this.runtimeTaskRegistry.all())
+        .filter(
+          (task) =>
+            task.branchGeneration === previousBranchGeneration &&
+            (task.turnId === undefined || !removedTurnIdSet.has(String(task.turnId))),
+        )
+        .map((task) => task.taskId),
+    );
+    // 先更新队列，再由注册表通知订阅者，让两处代次在回调可见时已经一致。
+    this.runtimeCommandQueue.migrateBranchGenerationForTasks(
+      migratedTaskIds,
+      previousBranchGeneration,
+      branchGeneration,
+    );
+    this.runtimeTaskRegistry.migrateBranchGenerationForTasks(migratedTaskIds, branchGeneration);
+  }
   // 分支截断后，仅当外部引擎已同步前缀落入被截断区间（lastSyncedMessageId 不在 keptMessageIds 中）才作废绑定。
   const keptMessageIds = keptMessages.map((message) => message.info.id as MessageId);
   await invalidateExternalTurnBindings(this, "rewind", {
@@ -710,16 +739,15 @@ async function applyConversationRewindPlan(
 
 async function cancelRemovedBranchBackgroundTasks(
   this: AgentRuntimeInternal,
-  options: { removedTurnIds: string[]; traceContext: TraceContext },
+  options: { removedTurnIds: ReadonlySet<string>; traceContext: TraceContext },
 ): Promise<void> {
-  const removed = new Set(options.removedTurnIds);
-  if (removed.size === 0) return;
+  if (options.removedTurnIds.size === 0) return;
   const tasks = Object.values(this.runtimeTaskRegistry.all()).filter(
     (task) =>
       task.branchGeneration === this.branchGeneration &&
       task.turnId !== undefined &&
-      removed.has(String(task.turnId)) &&
-      task.status === "running",
+      options.removedTurnIds.has(String(task.turnId)) &&
+      !isTerminalRuntimeTask(task),
   );
   for (const task of tasks) {
     const result = await this.stopBackgroundTask(task.taskId, {

@@ -11,8 +11,11 @@ import {
 } from "@zcode/contracts";
 import {
   hasExplicitWorkerModel,
+  resolveSubagentChildModelSelection,
   resolveWorkerModelSelection,
 } from "../src/runtime/helpers/subagent-selection.js";
+import { buildGeneralPurposeSystemPrompt } from "../src/subagent/general-purpose.js";
+import { SUBAGENT_LAUNCHER_MESSAGES_NOTE } from "../src/subagent/system-prompt.js";
 import {
   SUBAGENT_RECENT_ACTIONS_LIMIT,
   formatBackgroundWorkerProgressTail,
@@ -153,6 +156,41 @@ describe("Worker 模型解析链", () => {
     );
     expect(isCoreError(error)).toBe(true);
     expect(listModels).not.toHaveBeenCalled();
+  });
+});
+
+describe("子代理显式模型解析错误", () => {
+  it.each([
+    { name: "general-purpose", label: "subagent", explicit: { explicitModel: "missing/model" } },
+    { name: "general-purpose", label: "subagent", explicit: { explicitReasoningEffort: "turbo" } },
+    { name: "worker", label: "worker", explicit: { explicitModel: "missing/model" } },
+    { name: "worker", label: "worker", explicit: { explicitReasoningEffort: "turbo" } },
+  ])("$name 校验 $explicit 时使用 $label 称谓", ({ name, label, explicit }) => {
+    const error = captureError(() =>
+      resolveSubagentChildModelSelection({
+        profile: { name, source: "built-in" },
+        parentSelection: { providerId: "test", modelId: "main" },
+        catalog: { listModels: () => CATALOG },
+        ...explicit,
+      }),
+    );
+    expect(error.message).toMatch(new RegExp(`^Cannot start ${label}:`, "u"));
+    if (label === "subagent") expect(error.message).not.toContain("Cannot start worker");
+  });
+
+  it.each([
+    ["general-purpose", "subagent", "configured default"],
+    ["worker", "worker", "configured Worker default"],
+  ])("%s 缺少模型目录时保留对应的回退提示", (name, label, fallback) => {
+    const error = captureError(() =>
+      resolveSubagentChildModelSelection({
+        profile: { name, source: "built-in" },
+        explicitModel: "acme/worker",
+      }),
+    );
+    expect(error.message).toBe(
+      `Cannot resolve the explicitly requested ${label} model: this host does not provide a model catalog. Omit \`model\` and \`reasoning_effort\` to use the ${fallback} or inherit the session model.`,
+    );
   });
 });
 
@@ -480,6 +518,81 @@ describe("Worker 模型与进度尾接线", () => {
     expect(allText.split("step-one").length - 1).toBe(1);
     expect(allText).not.toContain("step-2");
     expect(allText).toContain("step-3");
+  });
+});
+
+describe("Native general-purpose 的任务意图", () => {
+  it.each([
+    {
+      scenario: "传入任务意图字段时在原提示词后追加任务意图段",
+      intent: {
+        role: "Repository researcher",
+        role_prompt: "Focus on the runtime boundary.",
+        acceptance_criteria: "Report findings with file paths.",
+      },
+      expectedSuffix:
+        "\n\n## Task intent\n\nRole: Repository researcher\n\nFocus on the runtime boundary.\n\nAcceptance criteria:\nReport findings with file paths.\n\nThis task intent only narrows your assignment perspective; it never expands your assigned permissions or tools.",
+    },
+    {
+      scenario: "不传任务意图字段时保留原提示词字节",
+      intent: {},
+      expectedSuffix: "",
+    },
+  ])("$scenario", async ({ intent, expectedSuffix }) => {
+    const childSystemPrompts: string[] = [];
+    let parentCalls = 0;
+    const runtime = createTestAgentRuntime(
+      createSessionId("native-general-purpose-task-intent"),
+      {
+        mode: "yolo",
+        governanceMode: "native",
+        workingDirectory: "/workspace/general-purpose-task-intent",
+        subagents: { alwaysBackground: false },
+      },
+      {
+        eventStore: createTestSessionEventStore(),
+        modelFactory: createTestModelFactory({
+          async generateText(request, observation) {
+            const usage = { inputTokens: 1, outputTokens: 1, totalTokens: 2 };
+            if (observation.invocationContext?.metadata?.querySource === "subagent") {
+              const systemMessages = request.messages.filter(
+                (message) => message.role === "system",
+              );
+              childSystemPrompts.push(modelMessageContentToText(systemMessages[1]!.content));
+            } else if (++parentCalls === 1) {
+              return {
+                finishReason: "tool-calls",
+                text: "",
+                usage,
+                toolCalls: [
+                  {
+                    id: "general-purpose-task-intent",
+                    name: "Agent",
+                    input: {
+                      description: "Research the runtime",
+                      prompt: "Find the model selection boundary.",
+                      subagent_type: "general-purpose",
+                      ...intent,
+                    },
+                  },
+                ],
+              };
+            }
+            return { finishReason: "stop", text: "done", usage };
+          },
+        }),
+      },
+    );
+    try {
+      await runtime.executeTurn("delegate");
+      expect(childSystemPrompts).toHaveLength(1);
+      const childSystem = childSystemPrompts[0]!;
+      const [agentSystem] = childSystem.split(`\n\n${SUBAGENT_LAUNCHER_MESSAGES_NOTE}`);
+      expect(agentSystem).toBe(`\n${buildGeneralPurposeSystemPrompt()}${expectedSuffix}`);
+      expect(childSystem).not.toContain("Zeno execution Worker");
+    } finally {
+      runtime.beginShutdown();
+    }
   });
 });
 

@@ -31,6 +31,11 @@ const AppUsageDailyCacheTrendChart = lazy(() =>
     default: module.AppUsageDailyCacheTrendChart,
   })),
 );
+const AppUsageOutputSpeedTrendChart = lazy(() =>
+  import("@/settings/usage-stats/AppUsageOutputSpeedTrendChart.js").then((module) => ({
+    default: module.AppUsageOutputSpeedTrendChart,
+  })),
+);
 const AppUsageModelUsagePieChart = lazy(() =>
   import("@/settings/usage-stats/AppUsageModelUsagePieChart.js").then((module) => ({
     default: module.AppUsageModelUsagePieChart,
@@ -42,7 +47,7 @@ export function AppUsagePanel() {
   const [dateRange, setDateRange] = useState<AppUsageDateRangeValue>(() =>
     resolveAppUsagePresetRange("7d"),
   );
-  const [cacheRefreshToken, setCacheRefreshToken] = useState(0);
+  const [trendRefreshToken, setTrendRefreshToken] = useState(0);
   const { snapshot: lifetimeSnapshot, refresh: refreshLifetime } = useAppUsageStats("all");
   const { snapshot, loading, error, refresh } = useAppUsageStats({
     range: "custom",
@@ -116,7 +121,14 @@ export function AppUsagePanel() {
           id: "settings.usage.appUsageLoadingDescription",
         })}
       >
-        <AppUsageDailyCacheTrendChart refreshToken={cacheRefreshToken} />
+        <AppUsageDailyCacheTrendChart refreshToken={trendRefreshToken} />
+      </UsageChartLoadBoundary>
+      <UsageChartLoadBoundary
+        scope="settings.usage.app-output-speed-chart"
+        resetKeys={["output-speed"]}
+        loadingDescription={intl.formatMessage({ id: "settings.usage.appUsageLoadingDescription" })}
+      >
+        <AppUsageOutputSpeedTrendChart refreshToken={trendRefreshToken} />
       </UsageChartLoadBoundary>
       <UsageChartLoadBoundary
         scope="settings.usage.app-model-pie-chart"
@@ -141,7 +153,7 @@ export function AppUsagePanel() {
           size="sm"
           className="h-8 rounded-md bg-background"
           onClick={() => {
-            setCacheRefreshToken((count) => count + 1);
+            setTrendRefreshToken((count) => count + 1);
             void Promise.all([refresh(), refreshLifetime()]);
           }}
         >

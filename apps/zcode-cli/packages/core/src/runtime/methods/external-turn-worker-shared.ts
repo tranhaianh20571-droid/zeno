@@ -4,6 +4,8 @@ import {
   SessionEventType,
   createPartId,
   type MessageId,
+  type ExternalTurnApprovalPending,
+  type PermissionBrokerResult,
   type MessagePart,
   type ModelSelection,
   type SessionEvent,
@@ -19,10 +21,15 @@ import { loadExternalProjectRules } from "../helpers/external-permission.js";
 import { resolveGenUiOutputDirectory } from "../helpers/gen-ui-output.js";
 import { resolveSubagentChildModelSelection } from "../helpers/subagent-selection.js";
 import {
+  getRuntimeExternalApprovalLifetime,
   getRuntimeIntentApprovedDocPaths,
   grantRuntimeIntentWorkerDispatch,
   isRuntimeIntentWorkerDispatchAuthorized,
+  readDeferredApprovalDenialFeedback,
+  waitForRuntimeApproval,
+  type RuntimeDeferredApprovalContext,
 } from "../execution-state.js";
+import { enqueueBackgroundTaskNotification } from "./background-notifications.js";
 
 export const WORKER_TYPE = "worker";
 export const AGENT_TOOL_NAME = "Agent";
@@ -172,10 +179,22 @@ export async function requestWorkerPermission(
     traceContext: TraceContext;
     events: SessionEvent[];
     abortSignal?: AbortSignal;
+    requestSignal?: AbortSignal;
+    onHandoff?: () => Promise<unknown>;
+    onDeferred?: (
+      result: PermissionBrokerResult,
+      context: RuntimeDeferredApprovalContext,
+    ) => Promise<void>;
     emitEvent: EmitExternalWorkerEvent;
     defaultReason?: string;
   },
-): Promise<{ allowed: boolean; reason?: string }> {
+): Promise<{ allowed: boolean; reason?: string; pending?: ExternalTurnApprovalPending }> {
+  const lifetimeSignal = input.onDeferred ? getRuntimeExternalApprovalLifetime(runtime) : undefined;
+  const signal = AbortSignal.any(
+    [input.abortSignal, input.requestSignal, lifetimeSignal].filter((entry) => entry !== undefined),
+  );
+  const cancelled = { allowed: false, reason: "Worker permission request cancelled." };
+  if (signal.aborted || runtime.shuttingDown) return cancelled;
   const mode = runtime.getMode();
   const governanceMode = runtime.getGovernanceMode();
   const genUiOutputDirectory = resolveGenUiOutputDirectory(runtime);
@@ -212,9 +231,7 @@ export async function requestWorkerPermission(
           ? { permissionCapabilityGroup: resolvedEntry.permissionCapabilityGroup }
           : {}),
         ...(mergedPermission ? { permission: mergedPermission } : {}),
-        ...(input.intentSubagentAction
-          ? { intentSubagentAction: input.intentSubagentAction }
-          : {}),
+        ...(input.intentSubagentAction ? { intentSubagentAction: input.intentSubagentAction } : {}),
         ...(input.workerDispatch ? { workerDispatch: input.workerDispatch } : {}),
       }
     : {
@@ -223,9 +240,7 @@ export async function requestWorkerPermission(
         sideEffectScope: "workspace",
         riskLevel: "medium",
         needsApproval: true,
-        ...(input.intentSubagentAction
-          ? { intentSubagentAction: input.intentSubagentAction }
-          : {}),
+        ...(input.intentSubagentAction ? { intentSubagentAction: input.intentSubagentAction } : {}),
         ...(input.workerDispatch ? { workerDispatch: input.workerDispatch } : {}),
       };
   const permissionContext = {
@@ -247,6 +262,7 @@ export async function requestWorkerPermission(
     runtimeCapabilityContext,
   );
   const projectRules = await loadExternalProjectRules(runtime);
+  if (signal.aborted) return cancelled;
   const decision = runtime.permissionService.checkPermission(
     permissionContext,
     capability,
@@ -286,43 +302,33 @@ export async function requestWorkerPermission(
     suggestedPermissionUpdates: [],
   };
 
-  const controller = new AbortController();
-  const abortSignal = input.abortSignal;
-  const onAbort = () => controller.abort(abortSignal?.reason);
-  if (abortSignal) {
-    if (abortSignal.aborted) controller.abort(abortSignal.reason);
-    else abortSignal.addEventListener("abort", onAbort, { once: true });
-  }
-
   try {
-    const resultPromise = runtime.permissionBroker.requestPermission(brokerRequest, {
-      signal: controller.signal,
-      ...(runtime.config.permissionTimeoutMs !== undefined
-        ? { timeoutMs: runtime.config.permissionTimeoutMs }
-        : {}),
+    const result = await waitForRuntimeApproval(runtime, {
+      request: brokerRequest,
+      requestedPayload: {
+        requestId,
+        toolCallId,
+        toolName: input.toolName,
+        riskLevel: decision.riskLevel,
+        reason: brokerRequest.reason,
+        input: input.toolInput,
+        suggestedPermissionUpdates: [],
+        ...(brokerRequest.approvalMode ? { approvalMode: brokerRequest.approvalMode } : {}),
+        ...(brokerRequest.optionsPolicy ? { optionsPolicy: brokerRequest.optionsPolicy } : {}),
+        ruleId: brokerRequest.ruleId,
+        ...(brokerRequest.reasonCode ? { reasonCode: brokerRequest.reasonCode } : {}),
+        ...(brokerRequest.workerDispatch ? { workerDispatch: brokerRequest.workerDispatch } : {}),
+      },
+      emitEvent: input.emitEvent,
+      turnSignal: input.abortSignal,
+      requestSignal: input.requestSignal,
+      lifetimeSignal,
+      onHandoff: input.onHandoff,
+      // Native 的显式 ask 保持同步，不签发只能在 Intent 消费的延迟批准。
+      onDeferred: governanceMode === "intent" ? input.onDeferred : undefined,
     });
-    if (resultPromise.registered) await resultPromise.registered;
-    await input.emitEvent(SessionEventType.PermissionRequested, {
-      requestId,
-      toolCallId,
-      toolName: input.toolName,
-      riskLevel: decision.riskLevel,
-      reason: brokerRequest.reason,
-      input: input.toolInput,
-      suggestedPermissionUpdates: [],
-      ...(brokerRequest.approvalMode ? { approvalMode: brokerRequest.approvalMode } : {}),
-      ...(brokerRequest.optionsPolicy ? { optionsPolicy: brokerRequest.optionsPolicy } : {}),
-      ruleId: brokerRequest.ruleId,
-      ...(brokerRequest.reasonCode ? { reasonCode: brokerRequest.reasonCode } : {}),
-      ...(brokerRequest.workerDispatch ? { workerDispatch: brokerRequest.workerDispatch } : {}),
-    });
-    const result = await resultPromise;
-    await input.emitEvent(SessionEventType.PermissionResolved, {
-      requestId,
-      toolCallId,
-      decision: result.decision,
-      ...(result.reason ? { reason: result.reason } : {}),
-    });
+    if ("status" in result) return { allowed: false, pending: result };
+    if (signal.aborted) return cancelled;
     const allowed = result.decision === "allow" || result.decision === "modify";
     // 用户点了「批准并允许本轮后续派发」（allowTurn）：broker 合成 grantTurnWorkerDispatch，
     // 只写 Core runtime 的单轮内存布尔（grantRuntimeIntentWorkerDispatch 内部再校验仍处于 Intent 模式），
@@ -335,17 +341,57 @@ export async function requestWorkerPermission(
       ...(result.reason ? { reason: result.reason } : {}),
     };
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    await input
-      .emitEvent(SessionEventType.PermissionResolved, {
-        requestId,
-        toolCallId,
-        decision: "deny",
-        reason: message,
-      })
-      .catch(() => undefined);
-    return { allowed: false, reason: message };
-  } finally {
-    abortSignal?.removeEventListener("abort", onAbort);
+    return { allowed: false, reason: error instanceof Error ? error.message : String(error) };
   }
+}
+
+export function deferWorkerAction<T extends { status: string }>(
+  runtime: AgentRuntimeInternal,
+  traceContext: TraceContext,
+  toolName: "zcode_worker_dispatch" | "zcode_worker_message",
+  execute: () => Promise<T>,
+  shouldNotify: (result: T) => boolean,
+) {
+  return async (result: PermissionBrokerResult, context: RuntimeDeferredApprovalContext) => {
+    const notify = <TOutput extends { status: string }>(output: TOutput) => {
+      if (!context.isCurrent()) return;
+      notifyDeferredExternalApproval(runtime, {
+        taskId: `deferred_${toolName}_${context.requestId}`,
+        toolName,
+        traceContext,
+        output,
+      });
+    };
+    if (result.decision !== "allow" && result.decision !== "modify") {
+      const feedback = readDeferredApprovalDenialFeedback(result);
+      if (feedback) notify({ status: "denied", feedback });
+      return;
+    }
+    // allowTurn 不得授予已结束的原轮或当前另一轮；正常在跑的 Worker 会自行通知完工。
+    const output = await execute();
+    if (shouldNotify(output)) notify(output);
+  };
+}
+
+export function notifyDeferredExternalApproval(
+  runtime: AgentRuntimeInternal,
+  input: {
+    taskId: string;
+    toolName: string;
+    traceContext: TraceContext;
+    output: { status: string };
+  },
+): void {
+  const { output, taskId, toolName, traceContext } = input;
+  // 外部后台续跑从 <result> 取报告；仅传原始 JSON 会被当作空报告丢弃。
+  const result = JSON.stringify(output)
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;");
+  enqueueBackgroundTaskNotification.call(runtime, {
+    taskId,
+    toolName,
+    text: `<task-notification><task-id>${taskId}</task-id><status>${output.status}</status><summary>Deferred ${toolName} approval result</summary><result>${result}</result></task-notification>`,
+    traceContext,
+  });
 }

@@ -41,6 +41,9 @@ const initial: ConversationRow[] = [
       state: "complete",
       text: `E2E_XSG04_THOUGHT_${index}\n${"思考详情保持完整。 Thinking detail stays intact. ".repeat(80)}`,
     },
+    ...(index === 0 && !query.has("baseline")
+      ? [{ ...base(), kind: "reasoning" as const, state: "complete" as const, text: "E2E_XSG04_LEGACY_SECOND" }]
+      : []),
     {
       ...base(),
       kind: "toolCall",

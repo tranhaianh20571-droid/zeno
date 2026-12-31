@@ -138,7 +138,7 @@ export function isSimpleReadOnlyBashCommand(command: string): boolean {
   if (!isBashCommandPermissionSafe(analysis)) return false;
   if (analysis.commands.length !== 1) return false;
   const commandPart = analysis.commands[0]!;
-  return commandPart.argv.length > 0 && evaluateBashReadonlyPolicy(commandPart) === true;
+  return commandPart.argv.length > 0 && assessParsedBashCommandReadOnly(analysis).readOnly;
 }
 
 export interface BashReadOnlyAssessment {
@@ -154,7 +154,13 @@ export function assessBashCommandReadOnly(
   command: string,
   context?: BashReadonlyRuntimeContext,
 ): BashReadOnlyAssessment {
-  const analysis = analyzeBashCommand(command);
+  return assessParsedBashCommandReadOnly(analyzeBashCommand(command), context);
+}
+
+function assessParsedBashCommandReadOnly(
+  analysis: ReturnType<typeof analyzeBashCommand>,
+  context?: BashReadonlyRuntimeContext,
+): BashReadOnlyAssessment {
   if (!isBashCommandPermissionSafe(analysis)) {
     return { readOnly: false, confirmReason: { kind: "unsupported_syntax" } };
   }
@@ -178,7 +184,7 @@ export function assessBashCommandReadOnly(
       };
     }
 
-    const policyResult = evaluateBashReadonlyPolicy(commandPart);
+    const policyResult = evaluateBashReadonlyPolicy(commandPart, context);
     if (policyResult === true) {
       hasReadOnlyCommand = true;
       continue;
@@ -186,7 +192,11 @@ export function assessBashCommandReadOnly(
 
     return {
       readOnly: false,
-      confirmReason: classifyBashInvocationNonReadOnly(commandPart, false),
+      confirmReason: classifyBashInvocationNonReadOnly(
+        commandPart,
+        false,
+        typeof policyResult === "string" ? policyResult : undefined,
+      ),
     };
   }
 
@@ -350,6 +360,7 @@ export function classifyArgvNonReadOnly(
 function classifyBashInvocationNonReadOnly(
   commandPart: BashCommandInvocation,
   hasWriteOption: boolean,
+  disallowedArgument?: string,
 ): PermissionIntentCommandRunConfirmReason {
   const writeRedirect = commandPart.redirects.find((redirect) => redirect.operator.startsWith(">"));
   if (writeRedirect) {
@@ -358,6 +369,7 @@ function classifyBashInvocationNonReadOnly(
   if (commandPart.redirects.length > 0 && hasWriteOption) {
     return { kind: "write", segment: ">" };
   }
+  if (disallowedArgument) return { kind: "unsupported_syntax", segment: disallowedArgument };
   return classifyArgvNonReadOnly(commandPart.argv, hasWriteOption);
 }
 

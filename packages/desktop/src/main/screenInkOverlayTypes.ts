@@ -204,6 +204,9 @@ export interface ScreenInkOverlayControllerOptions {
   getRendererDevUrl(): string | undefined;
   getRendererHtmlPath(): string;
   getMainApplicationWindows(): ScreenInkOverlayWindowLike[];
+  getTargetMainWindowId?: () => number | undefined;
+  onMainDisplayReport?: () => void;
+  getMiniWindowInitialTarget?: () => ScreenInkTargetSession | null;
   /** 可选：读取主窗口可见/最小化/聚焦/全遮挡状态（用于判定前后台画笔初始模式与联动小浮屏）。 */
   getMainWindowBackgroundState?: () => {
     visible: boolean;
@@ -243,6 +246,9 @@ export interface ScreenInkOverlayController {
   cancelFromPlatform(reason?: string): Promise<void>;
   ownsWindow(candidate: object): boolean;
   isOpen(): boolean;
+  isMainChatOccludedByFullView(): boolean;
+  getMainTarget(): ScreenInkTargetSession | null;
+  forgetMainWindow(id: number): void;
   refreshShortcut(): Promise<void>;
   registerIpc(ipcMain: import("electron").IpcMain): void;
   refreshActiveTask(): Promise<void>;

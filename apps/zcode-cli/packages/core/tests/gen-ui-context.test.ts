@@ -9,6 +9,7 @@ import {
   type RuntimeMessageEntry,
 } from "../src/agent/message-history.js";
 import { runtimeInputMetadata } from "../src/agent/runtime-input-presentation.js";
+import { buildDesktopVisualGuidance } from "../src/context/sections/desktop.js";
 import { buildProviderRequestMessages } from "../src/runtime/helpers/index.js";
 import { buildRuntimeUserEntriesFromTurn } from "../src/runtime/helpers/conversation.js";
 
@@ -64,6 +65,27 @@ const MCS_AND_FOLD = [
   { useMidConversationSystem: false, foldRemindersIntoToolResults: false },
   { useMidConversationSystem: false, foldRemindersIntoToolResults: true },
 ];
+
+describe("Desktop visual guidance", () => {
+  it("routes standalone HTML to the workspace instead of the chat-only Gen UI directory", () => {
+    const guidance = buildDesktopVisualGuidance(true);
+    const rule = guidance.split("\n").find((line) => line.includes("standalone pages"));
+    for (const phrase of [
+      "::visualize",
+      "<!doctype html>",
+      "target workspace path",
+      "never the session Gen UI directory",
+      "Native",
+      "Intent",
+      "RequestDocEdit",
+      "zcode_request_doc_edit",
+      "Worker",
+    ]) {
+      expect(rule).toContain(phrase);
+    }
+    expect(buildDesktopVisualGuidance(false)).not.toContain("standalone pages");
+  });
+});
 
 describe("Gen UI context is input metadata", () => {
   it("selects bounded model data without private widget state", () => {

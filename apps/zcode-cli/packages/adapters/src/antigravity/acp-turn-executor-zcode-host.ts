@@ -26,6 +26,7 @@ import {
   startZcodeHostMcpServer,
   ZCODE_HOST_MCP_SERVER_NAME,
   type ZcodeHostMcpServerHandle,
+  type ZcodeHostMcpServerOptions,
 } from "./zcode-host-mcp-server.js";
 
 import type { AntigravityClaudeMemTurnContext } from "./antigravity-claude-mem.js";
@@ -56,6 +57,7 @@ export async function ensureAntigravityZcodeHostServer(input: {
   readonly claudeMem?: AntigravityClaudeMemTurnContext;
   readonly governanceMode?: "native" | "intent";
   readonly getGovernanceMode?: () => "native" | "intent";
+  readonly readImageAttachment?: ZcodeHostMcpServerOptions["readImageAttachment"];
   readonly getWorkerHost?: () => ExternalTurnWorkerHost | undefined;
   readonly getDocEditHost?: () => ExternalTurnDocEditHost | undefined;
   readonly getPluginDiscoveryHost?: () => ExternalTurnPluginDiscoveryHost | undefined;
@@ -87,6 +89,7 @@ export async function ensureAntigravityZcodeHostServer(input: {
         : {}),
       topicResourceEnabled: capabilities.topicResourceEnabled === true,
       handoffStore: defaultHandoffHistoryStore,
+      ...(input.readImageAttachment ? { readImageAttachment: input.readImageAttachment } : {}),
       logger: options.logger,
       sessionId: input.sessionId,
       ...(input.getWorkerHost ? { getWorkerHost: input.getWorkerHost } : {}),

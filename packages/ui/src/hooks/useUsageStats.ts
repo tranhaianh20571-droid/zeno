@@ -201,6 +201,7 @@ export function useAppUsageStats(request: AppUsageRequest | AppUsageRange) {
   const since = typeof request === "string" ? undefined : request.since;
   const until = typeof request === "string" ? undefined : request.until;
   const cacheBucketMs = typeof request === "string" ? undefined : request.cacheBucketMs;
+  const speedBucketMs = typeof request === "string" ? undefined : request.speedBucketMs;
 
   const refresh = useCallback(async () => {
     const requestVersion = requestVersionRef.current + 1;
@@ -218,6 +219,7 @@ export function useAppUsageStats(request: AppUsageRequest | AppUsageRange) {
         ...(since !== undefined ? { since } : {}),
         ...(until !== undefined ? { until } : {}),
         ...(cacheBucketMs !== undefined ? { cacheBucketMs } : {}),
+        ...(speedBucketMs !== undefined ? { speedBucketMs } : {}),
       });
       if (requestVersionRef.current !== requestVersion) {
         return;
@@ -233,6 +235,7 @@ export function useAppUsageStats(request: AppUsageRequest | AppUsageRange) {
         since,
         until,
         cacheBucketMs,
+        speedBucketMs,
         timeZone,
         error: message,
       });
@@ -242,7 +245,7 @@ export function useAppUsageStats(request: AppUsageRequest | AppUsageRange) {
         error: message,
       }));
     }
-  }, [cacheBucketMs, range, since, until, usageStatsService]);
+  }, [cacheBucketMs, range, since, speedBucketMs, until, usageStatsService]);
 
   useEffect(() => {
     void refresh();

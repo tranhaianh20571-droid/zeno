@@ -130,6 +130,131 @@ describe("queryAppUsage", () => {
     }
   });
 
+  it("queries only eligible speed samples and deducts valid TTFT within sparse buckets", async () => {
+    const tempRoot = await mkdtemp(join(tmpdir(), "zcode-usage-speed-"));
+    const store = await createSqliteSessionStore({ dbPath: join(tempRoot, "session.sqlite") });
+    const sessionID = createSessionId("speed");
+    const speedBucketMs = 60_000;
+    const start = 100 * speedBucketMs;
+    const bounds = { since: start, until: start + 4 * speedBucketMs, tzOffsetMs: 0 };
+    try {
+      await store.createSession({
+        id: sessionID,
+        projectID: createProjectId("speed"),
+        slug: "speed",
+        directory: tempRoot,
+        title: "speed",
+        version: "0.1.0",
+      });
+      const samples = [
+        { durationMs: 1000, timeToFirstTokenMs: 200, outputTokens: 80 },
+        { durationMs: 1500, timeToFirstTokenMs: 300, outputTokens: 180, querySource: "subagent" },
+        { durationMs: 500, timeToFirstTokenMs: 0, outputTokens: 20 },
+        { durationMs: 1000, outputTokens: 25 },
+        { durationMs: 500, timeToFirstTokenMs: 500, outputTokens: 20 },
+        { durationMs: 500, timeToFirstTokenMs: 1500, outputTokens: 20 },
+        { durationMs: 500, timeToFirstTokenMs: -1, outputTokens: 15 },
+        { startedAt: start + speedBucketMs, status: "error", durationMs: 1000 },
+        { startedAt: start + speedBucketMs, status: "cancelled", durationMs: 1000 },
+        { startedAt: start + speedBucketMs, durationMs: 1000, outputTokens: 0 },
+        { startedAt: start + speedBucketMs, durationMs: 0 },
+        { startedAt: start + speedBucketMs, durationMs: -1000 },
+        { startedAt: start + speedBucketMs },
+        { startedAt: start + 3 * speedBucketMs, providerId: "other", durationMs: 1000 },
+      ] as const;
+      for (const [index, sample] of samples.entries()) {
+        await store.recordModelUsage({
+          id: `speed-${index}`,
+          logicalRequestId: `speed-${index}`,
+          sessionID,
+          querySource: "main_turn",
+          providerId: "relay",
+          modelId: "example",
+          status: "completed",
+          startedAt: start,
+          outputTokens: 100,
+          ...sample,
+        });
+      }
+
+      expect((await store.queryAppUsage(bounds)).speedBucketModels).toBeUndefined();
+      expect((await store.queryAppUsage({ ...bounds, speedBucketMs: 59_999 })).speedBucketModels)
+        .toBeUndefined();
+      const result = await store.queryAppUsage({ ...bounds, speedBucketMs });
+      expect(result.speedBucketModels).toEqual([
+        {
+          bucketIndex: 100,
+          providerId: "relay",
+          modelId: "example",
+          outputTokens: 360,
+          decodeDurationMs: 5000,
+          ttftSumMs: 500,
+          ttftSampleCount: 3,
+          requestCount: 7,
+        },
+        {
+          bucketIndex: 103,
+          providerId: "other",
+          modelId: "example",
+          outputTokens: 100,
+          decodeDurationMs: 1000,
+          ttftSumMs: 0,
+          ttftSampleCount: 0,
+          requestCount: 1,
+        },
+      ]);
+    } finally {
+      store.close();
+      await rm(tempRoot, { force: true, recursive: true });
+    }
+  });
+
+  it("returns all model series in the latest 1000 populated speed buckets", async () => {
+    const tempRoot = await mkdtemp(join(tmpdir(), "zcode-usage-speed-limit-"));
+    const store = await createSqliteSessionStore({ dbPath: join(tempRoot, "session.sqlite") });
+    const sessionID = createSessionId("speed-limit");
+    const speedBucketMs = 60_000;
+    try {
+      await store.createSession({
+        id: sessionID,
+        projectID: createProjectId("speed-limit"),
+        slug: "speed-limit",
+        directory: tempRoot,
+        title: "speed-limit",
+        version: "0.1.0",
+      });
+      for (let index = 0; index <= 1001; index++) {
+        await store.recordModelUsage({
+          id: `speed-limit-${index}`,
+          logicalRequestId: `speed-limit-${index}`,
+          sessionID,
+          querySource: "main_turn",
+          providerId: "relay",
+          modelId: index === 1001 ? "second-model" : "example",
+          status: "completed",
+          startedAt: Math.min(index, 1000) * speedBucketMs,
+          outputTokens: 100,
+          durationMs: 1000,
+        });
+      }
+      const { speedBucketModels } = await store.queryAppUsage({
+        since: 0,
+        until: 1001 * speedBucketMs,
+        tzOffsetMs: 0,
+        speedBucketMs,
+      });
+      expect(speedBucketModels).toHaveLength(1001);
+      expect([...new Set(speedBucketModels?.map((row) => row.bucketIndex))]).toEqual(
+        Array.from({ length: 1000 }, (_, index) => index + 1),
+      );
+      expect(speedBucketModels?.filter((row) => row.bucketIndex === 1000).map((row) => row.modelId))
+        .toEqual(["example", "second-model"]);
+    } finally {
+      store.close();
+      await rm(tempRoot, { force: true, recursive: true });
+    }
+  });
+
   it("retains usage older than a year across updates and reopening with query-only time filters", async () => {
     const tempRoot = await mkdtemp(join(tmpdir(), "zcode-usage-all-query-"));
     const dbPath = join(tempRoot, "session.sqlite");

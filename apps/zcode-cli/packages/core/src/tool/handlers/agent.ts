@@ -185,22 +185,40 @@ function buildSubagentTypeFieldDescription(governanceMode: GovernanceMode): stri
     : "The type of specialized agent to use for this task. Omit to use the default 'general-purpose' agent. Available built-in types in Native mode: 'general-purpose' (default) and 'Explore' ('worker' is only available in Intent mode).";
 }
 
+const NATIVE_AGENT_FIELD_DESCRIPTIONS = {
+  description:
+    "A short (3-5 word) description of the task. Write it in the user's current conversation language (Chinese in a Chinese conversation, English in an English conversation).",
+  role: "Optional short responsibility label for the subagent. Write it as a natural label in the user's current conversation language, not an English enum. It never expands permissions or tools.",
+  role_prompt:
+    "Optional 2-5 sentence expert perspective, focus areas, and working methodology for this task. It never expands permissions, safety boundaries, or tools.",
+  acceptance_criteria:
+    "Optional definition of done for the subagent's final report and self-checks. It never expands permissions.",
+  model:
+    "Model id for this subagent, passed ONLY when the user explicitly named a model for this task. Omit to use the configured default or inherit the session model.",
+  reasoning_effort:
+    "Reasoning effort level for this subagent, passed ONLY when the user explicitly named one for this task. Omit to use the configured default or inherit the session model.",
+};
+
 function buildAgentJsonSchemaForMode(
   base: AgentJsonSchema,
   governanceMode: GovernanceMode,
 ): AgentJsonSchema {
   const baseRecord = base as Record<string, unknown>;
-  const properties = (baseRecord.properties ?? {}) as Record<string, Record<string, unknown>>;
-  return {
-    ...baseRecord,
-    properties: {
-      ...properties,
-      subagent_type: {
-        ...properties.subagent_type,
-        description: buildSubagentTypeFieldDescription(governanceMode),
-      },
-    },
-  } as AgentJsonSchema;
+  const properties = { ...(baseRecord.properties as Record<string, Record<string, unknown>>) };
+  properties.subagent_type = {
+    ...properties.subagent_type,
+    description: buildSubagentTypeFieldDescription(governanceMode),
+  };
+  if (governanceMode === "intent") return { ...baseRecord, properties } as AgentJsonSchema;
+
+  // Native 暴露单值 isolation 枚举会诱导模型给 Explore 填入必拒参数，Worker 文案又会诱导改调禁用类型。
+  delete properties.isolation;
+  delete properties.read_only;
+  for (const [field, description] of Object.entries(NATIVE_AGENT_FIELD_DESCRIPTIONS)) {
+    properties[field] = { ...properties[field], description };
+  }
+  // 执行器先校验投影 schema；让误传字段交给原有 Zod 解析和 Agent 语义校验，才能给出具体纠偏。
+  return { ...baseRecord, properties, additionalProperties: true } as AgentJsonSchema;
 }
 
 // 预计算各治理模式 / 后台开关 / 工作流灰度组合的工具契约：同一模式下每次 getTools 返回同一对象引用，
@@ -251,46 +269,43 @@ function readAgentWorkerOptions(input: unknown): {
   };
 }
 
+function invalidAgentWorkerOptions(message: string): ToolInputValidationResult {
+  return { result: false, errorCode: AGENT_INPUT_ERROR_CODE.INVALID_WORKER_OPTIONS, message };
+}
+
 function validateAgentWorkerOptions(
   input: unknown,
   governanceMode: GovernanceMode,
 ): ToolInputValidationResult {
   const { readOnly, isolation } = readAgentWorkerOptions(input);
+  // 按当前模式给出可执行的重试路径，避免把 Native 调用反推到不可用的 worker。
+  if (governanceMode !== "intent" && (isolation !== undefined || readOnly)) {
+    return invalidAgentWorkerOptions(
+      isolation !== undefined
+        ? "isolation is not available in Native mode. Retry Agent with subagent_type 'general-purpose' or 'Explore' and omit the isolation parameter."
+        : "read_only is not available in Native mode. Use subagent_type 'Explore' for read-only search and omit the read_only parameter.",
+    );
+  }
   const subagentType = readSubagentTypeFromUnknown(input);
-  const workerType =
-    isWorkerSubagentTypeName(subagentType) ||
-    (!subagentType && governanceMode === "intent");
+  const workerType = !subagentType || isWorkerSubagentTypeName(subagentType);
   if (isolation !== undefined) {
     if (isolation !== "worktree") {
-      return {
-        result: false,
-        errorCode: AGENT_INPUT_ERROR_CODE.INVALID_WORKER_OPTIONS,
-        message: "isolation only supports the value 'worktree'.",
-      };
+      return invalidAgentWorkerOptions("isolation only supports the value 'worktree'.");
     }
-    if (!workerType || governanceMode !== "intent") {
-      return {
-        result: false,
-        errorCode: AGENT_INPUT_ERROR_CODE.INVALID_WORKER_OPTIONS,
-        message:
-          "isolation: 'worktree' is only available for the built-in Intent 'worker' agent type.",
-      };
+    if (!workerType) {
+      return invalidAgentWorkerOptions(
+        `isolation: 'worktree' is only available for the built-in Intent 'worker' agent type, not '${subagentType}'. Retry '${subagentType}' without the isolation parameter.`,
+      );
     }
   }
   if (readOnly) {
-    if (!workerType || governanceMode !== "intent") {
-      return {
-        result: false,
-        errorCode: AGENT_INPUT_ERROR_CODE.INVALID_WORKER_OPTIONS,
-        message: "read_only is only available for the built-in Intent 'worker' agent type.",
-      };
+    if (!workerType) {
+      return invalidAgentWorkerOptions(
+        `read_only is only available for the built-in Intent 'worker' agent type, not '${subagentType}'. Omit read_only when calling '${subagentType}'.`,
+      );
     }
     if (isolation !== undefined) {
-      return {
-        result: false,
-        errorCode: AGENT_INPUT_ERROR_CODE.INVALID_WORKER_OPTIONS,
-        message: "read_only cannot be combined with isolation: 'worktree'.",
-      };
+      return invalidAgentWorkerOptions("read_only cannot be combined with isolation: 'worktree'.");
     }
   }
   return { result: true };
@@ -696,9 +711,10 @@ function readWorkerWorktreeString(value: unknown): string | undefined {
 }
 
 const workerWorktreeHandler: ToolHandler = async (input, context) => {
-  const record = input && typeof input === "object" && !Array.isArray(input)
-    ? (input as Record<string, unknown>)
-    : {};
+  const record =
+    input && typeof input === "object" && !Array.isArray(input)
+      ? (input as Record<string, unknown>)
+      : {};
   const agentId = readWorkerWorktreeString(record.agentId);
   const action = readWorkerWorktreeString(record.action);
   if (!agentId) throw new Error("agentId is required");
@@ -808,7 +824,8 @@ export const workerWorktreeToolEntry: ToolEntry = {
       commitMode: {
         type: "string",
         enum: ["patch", "commit"],
-        description: "Optional merge mode; default 'patch' writes net working-tree changes while preserving the real index.",
+        description:
+          "Optional merge mode; default 'patch' writes net working-tree changes while preserving the real index.",
       },
       commitMessage: {
         type: "string",

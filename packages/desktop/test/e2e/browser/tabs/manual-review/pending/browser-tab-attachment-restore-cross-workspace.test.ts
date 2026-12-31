@@ -1,6 +1,9 @@
 import { createServer, type Server } from "node:http";
-import { dirname } from "node:path";
-import { TID_BROWSER_ADDRESS_INPUT } from "@zcode/shared/test-ids";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { pathToFileURL } from "node:url";
+import { dirname, join } from "node:path";
+import { TID_BROWSER_ADDRESS_INPUT, TID_BROWSER_LOAD_ERROR } from "@zcode/shared/test-ids";
 import { DEFAULT_WORKSPACE, clearAppData, waitForWorkspaceApp } from "#e2e/helpers/desktop-app";
 import {
   SMALL_AGENT_WARMUP_SCENARIO,
@@ -98,6 +101,47 @@ describe("Browser tab 附件 URL 跨 workspace 恢复 E2E", () => {
 
     expect(await readBrowserTabIds()).toEqual([tabId]);
     expect(fixture.attachmentHits).toBe(1);
+  });
+
+  it("BTA02: 切回项目时本地 HTML 预览仍显示且不弹导航中止错误", async function () {
+    this.timeout(120_000);
+    const workspacePaths = getPassiveAgentStartupWorkspacePaths(
+      dirname(DEFAULT_WORKSPACE),
+      SMALL_AGENT_WARMUP_SCENARIO.workspaceCount,
+    );
+    const workspaceA = workspacePaths[SMALL_AGENT_WARMUP_SCENARIO.activeWorkspaceIndex];
+    const workspaceB = workspacePaths.find((path) => path !== workspaceA);
+    if (!workspaceA || !workspaceB) throw new Error("跨项目用例需要两个 workspace fixture");
+    const directory = await mkdtemp(join(tmpdir(), "zcode-restore-preview-"));
+    try {
+      const file = join(directory, "local-restore.html");
+      await writeFile(file, "<title>LOCAL_PREVIEW_RESTORE</title><p>Local preview restore</p>");
+      await waitForWorkspaceApp(workspaceA, 30_000);
+      await waitForRestoredProjects(workspacePaths);
+      await openWorkspaceDraftFromSidebar(workspaceA);
+      await waitForActiveWorkspacePath(workspaceA);
+      if ((await readBrowserTabIds()).length === 0) await openFirstBrowserTab();
+      const addressInput = await $(`[data-testid="${TID_BROWSER_ADDRESS_INPUT}"]`);
+      await addressInput.setValue(pathToFileURL(file).href);
+      await browser.keys("Enter");
+      const expectPreviewReady = () => browser.waitUntil(async () => browser.execute((errorId) => {
+        const guest = document.querySelector("webview") as Electron.WebviewTag | null;
+        return guest?.getURL().startsWith("zcode-html:") && guest.getTitle() === "LOCAL_PREVIEW_RESTORE" &&
+          !document.querySelector(`[data-testid="${errorId}"]`);
+      }, TID_BROWSER_LOAD_ERROR), { timeout: 15_000, timeoutMsg: "本地预览未恢复或显示了错误页" });
+      await expectPreviewReady();
+      for (let round = 0; round < 2; round += 1) {
+        await openWorkspaceDraftFromSidebar(workspaceB);
+        await waitForActiveWorkspacePath(workspaceB);
+        await waitForTabCount(0);
+        await openWorkspaceDraftFromSidebar(workspaceA);
+        await waitForActiveWorkspacePath(workspaceA);
+        await waitForTabCount(1);
+        await expectPreviewReady();
+      }
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
   });
 });
 

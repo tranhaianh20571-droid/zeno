@@ -768,7 +768,7 @@ function ConversationWorkSegmentFlow({
               row={item.row}
               context={context}
               onEdit={item.row.actions?.canEdit === true ? onEdit : undefined}
-              onRecall={item.row.actions?.canEdit === true ? onRecall : undefined}
+              onRecall={item.row.origin === "realUser" ? onRecall : undefined}
               editWorkspaceRewindAvailability={editWorkspaceRewindAvailability}
             />
           );
@@ -1534,7 +1534,7 @@ function ConversationTurnGroupImpl({
                     row={row}
                     context={context}
                     onEdit={row.actions?.canEdit === true ? onEdit : undefined}
-                    onRecall={row.actions?.canEdit === true ? onRecall : undefined}
+                    onRecall={row.origin === "realUser" ? onRecall : undefined}
                     editWorkspaceRewindAvailability={editWorkspaceRewindAvailability}
                   />
                 ))}

@@ -6,6 +6,10 @@ import { buildAntigravityGuardrailHookCommand } from "../src/antigravity/builtin
 import { buildAntigravityHookShimCommand } from "../src/antigravity/hook-shim-deployer.js";
 import { renderAntigravitySystemPromptAppend } from "../src/antigravity/system-prompt-append.js";
 import { normalizeAntigravityBuiltinTool } from "../src/antigravity/acp-event-translator-utils.js";
+import { createAntigravityAcpEventTranslator } from "../src/antigravity/acp-event-translator.js";
+import { buildBudgetedHandoff, HandoffHistoryStore, readBudgetedHandoffImages } from "../src/antigravity/handoff-builder.js";
+import { startZcodeHostMcpServer } from "../src/antigravity/zcode-host-mcp-server.js";
+import type { MessageWithParts } from "@zcode/contracts";
 import { AntigravityChildWorkWatcher } from "../src/antigravity/child-work-watcher.js";
 import { AntigravityChildWorkProjector } from "../src/antigravity/child-work-projector.js";
 
@@ -65,8 +69,9 @@ describe("Antigravity system prompt convergence & pre-execution summary", () => 
     expect(prompt).toContain("When you have enough information to act, act.");
     expect(prompt).toContain("Batch independent tool calls in parallel");
     expect(prompt).toContain("do NOT mix read-only queries with write or side-effecting operations");
-    expect(prompt).toContain("Before final execution");
-    expect(prompt).toContain("briefly summarize what you are about to do");
+    expect(prompt).toContain("report the root cause, scope, key changes, and verification plan");
+    expect(prompt).toContain("Wait for explicit user confirmation");
+    expect(prompt).toContain("unless the user's current message explicitly authorizes");
   });
 
   it("includes convergence, batching, and Q&A vs edit guidance in Native mode", () => {
@@ -79,6 +84,118 @@ describe("Antigravity system prompt convergence & pre-execution summary", () => 
     expect(prompt).toContain("When you have enough information to act, act.");
     expect(prompt).toContain("For Q&A and diagnosis requests, answer directly");
     expect(prompt).toContain("Batch independent tool calls in parallel");
+  });
+});
+
+describe("Antigravity ACP reasoning chunks", () => {
+  it("keeps reasoning open across whitespace before text, and preserves whitespace within text", async () => {
+    const kinds: string[] = [];
+    const translator = createAntigravityAcpEventTranslator({
+      modelId: "gemini",
+      host: {
+        ensureAssistantMessage: async () => "msg-1",
+        upsertPart: async () => undefined,
+        emitEvent: async (_type: string, payload: { kind: string }) => {
+          kinds.push(payload.kind);
+        },
+      } as never,
+    });
+    const chunk = (sessionUpdate: string, text: string) =>
+      translator.handleNotification("session/update", {
+        update: { sessionUpdate, content: { type: "text", text } },
+      });
+    await chunk("agent_thought_chunk", "Thought A");
+    await chunk("agent_message_chunk", "\n");
+    await chunk("agent_thought_chunk", "Thought B");
+    await chunk("agent_message_chunk", "Answer");
+    await chunk("agent_message_chunk", "\n");
+    await expect(translator.finalize()).resolves.toMatchObject({ response: "Answer\n" });
+    expect(kinds).toEqual([
+      "reasoning_start", "reasoning_delta", "reasoning_delta", "reasoning_end",
+      "text_start", "text_delta", "text_delta", "text_end",
+    ]);
+  });
+});
+
+describe("Antigravity handoff image readback", () => {
+  it("retains mixed and inline attachments without persisting the payload", () => {
+    const store = new HandoffHistoryStore();
+    const result = buildBudgetedHandoff([{
+      info: { id: "mixed", role: "user", time: { created: 1 } },
+      parts: [
+        { type: "text", text: "See attachments" },
+        { type: "file", id: "inline-part", url: "data:image/png;base64,YQ==", mime: "image/png" },
+        { type: "file", url: "notes.txt", mime: "text/plain", filename: "notes.txt" },
+      ],
+    }] as unknown as MessageWithParts[], { sessionId: "test", store });
+    expect(result.text).toContain("See attachments");
+    expect(result.text).toContain("[File attachment: notes.txt (text/plain), entry=mixed]");
+    expect(result.imageCandidates).toEqual([{ entryId: "mixed", mime: "image/png", ref: "inline:inline-part" }]);
+    expect(JSON.stringify(store.get("test", "mixed"))).not.toContain("YQ==");
+  });
+
+  it("selects newest usable images within the byte and count caps, then preserves order", async () => {
+    const mib = 1024 * 1024;
+    const attachments = ["oldest", "old", "middle", "too-large", "broken", "newest"].map((ref) => ({
+      mime: "image/png", ref,
+    }));
+    const reads: string[] = [];
+    const result = await readBudgetedHandoffImages(attachments, async (ref) => {
+      reads.push(ref);
+      if (ref === "broken") throw new Error("unavailable");
+      const bytes = ref === "newest" ? 6 * mib : ref === "too-large" ? 3 * mib : mib;
+      return { dataBase64: ref, mimeType: "image/png", bytes };
+    });
+    expect(reads).toEqual(["newest", "broken", "too-large", "middle", "old"]);
+    expect(result.images.map(({ dataBase64 }) => dataBase64)).toEqual(["old", "middle", "newest"]);
+    expect(result.totalBytes).toBe(8 * mib);
+  });
+
+  it("keeps MCP text paginated and returns standard image blocks only on demand", async () => {
+    const store = new HandoffHistoryStore();
+    const attachments = [{ mime: "image/png", ref: "zcode-artifact://history/image", fileName: "shot.png" }];
+    const entry = { attachments, id: "entry", kind: "dialogue" as const, text: "你好".repeat(5_000), timestamp: 1, sequence: 0 };
+    store.register("history", [entry]);
+    store.register("foreign", [{ ...entry, id: "foreign-entry" }]);
+    const reads: string[] = [];
+    const server = await startZcodeHostMcpServer({
+      sessionId: "history",
+      handoffStore: store,
+      readImageAttachment: async (ref) => {
+        reads.push(ref);
+        return { dataBase64: "YQ==", mimeType: "image/png", bytes: 1 };
+      },
+    });
+    try {
+      const call = async (entryId: string, includeImages?: boolean) => {
+        const response = await fetch(server.url, {
+          method: "POST",
+          headers: { authorization: `Bearer ${server.token}`, "content-type": "application/json" },
+          body: JSON.stringify({
+            id: 1, jsonrpc: "2.0", method: "tools/call",
+            params: { name: "zcode_handoff_read_history", arguments: { entryId, includeImages } },
+          }),
+        });
+        expect(response.ok).toBe(true);
+        const { result } = await response.json() as {
+          result: { content: [{ text: string }, ...unknown[]]; isError?: boolean };
+        };
+        return result;
+      };
+      const metadata = await call("entry");
+      expect(metadata.content).toHaveLength(1);
+      expect(reads).toEqual([]);
+      expect(Buffer.byteLength(metadata.content[0].text)).toBeLessThanOrEqual(8 * 1024);
+      expect(JSON.parse(metadata.content[0].text)).toMatchObject({ attachments, hasMore: true });
+      const withImage = await call("entry", true);
+      expect(withImage.content).toEqual([
+        metadata.content[0], { type: "image", data: "YQ==", mimeType: "image/png" },
+      ]);
+      expect(await call("foreign-entry", true)).toMatchObject({ isError: true });
+      expect(reads).toEqual([attachments[0]?.ref]);
+    } finally {
+      await server.close();
+    }
   });
 });
 

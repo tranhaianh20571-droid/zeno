@@ -148,8 +148,11 @@ export interface DraftConfigControl {
   persistComposerContent: (content: ComposerDraftContent) => void;
   updateComposerContent: (content: ComposerDraftContent) => void;
   replaceComposerDraft: (draft: Omit<V4ComposerDraft, "updatedAt">) => void;
-  /** recallUserQuery 回退成功后强制更新 draft 与 scope incarnation，让挂载中的编辑器立刻回填并聚焦。 */
-  restoreRecalledComposerDraft: (draft: Omit<V4ComposerDraft, "updatedAt">) => void;
+  /** 回填普通草稿并让编辑器按新 scope incarnation 恢复正文与焦点。 */
+  restoreRecalledComposerDraft: (
+    draft: Omit<V4ComposerDraft, "updatedAt">,
+    preserveConfig?: boolean,
+  ) => void;
   /** 新任务被接纳后，把当前完整 Root Draft 原子式转移到真实 Session scope。 */
   promoteComposerDraft: (createdSessionId: string) => boolean;
   /** 在提交前捕获原意图；只在权威 accepted 后调用返回函数。 */
@@ -315,7 +318,7 @@ export function useDraftConfigControl(params: {
   // 草稿优先取存储（离开 scope 时已落盘最新正文），没有落盘时用进入前的内存草稿。
   // 只在进入编辑态时覆盖，不在 render 中清除：同一次切换可能多次 render，清除会让后续 render
   // 回落到重新初始化。
-  const suspendedStateRef = useRef<ComposerState | null>(null);
+  const suspendedStateRef = useRef<{ state: ComposerState; hasReplacement?: true } | null>(null);
   const suspended = suspendedStateRef.current;
   // T1：Settings 默认入口模式变化时，仅当草稿仍跟随旧默认值时更新，保留用户在输入框的手动切换。
   const defaultGovernanceIntent =
@@ -330,11 +333,13 @@ export function useDraftConfigControl(params: {
   let currentState: ComposerState =
     storedState.scopeKey === scopeKey
       ? storedState
-      : storedState.initialization === "edit" && suspended?.scopeKey === scopeKey
+      : storedState.initialization === "edit" && suspended?.state.scopeKey === scopeKey
         ? {
-            ...suspended,
+            ...suspended.state,
             draft: withKeptEditConfig(
-              loadedScope.draft.updatedAt > 0 ? loadedScope.draft : suspended.draft,
+              !suspended.hasReplacement && loadedScope.draft.updatedAt > 0
+                ? loadedScope.draft
+                : suspended.state.draft,
               keptEditScopeKeyRef.current === storedState.scopeKey ? storedState.draft : null,
             ),
           }
@@ -354,7 +359,7 @@ export function useDraftConfigControl(params: {
     currentState.initialization === "edit" &&
     storedState.initialization !== "edit"
   ) {
-    suspendedStateRef.current = storedState;
+    suspendedStateRef.current = { state: storedState };
   }
   let draft = currentState.draft;
   // View 只对本次 render 开头的选择解析；迁移判定必须确认 View 的输入就是原选择。
@@ -1082,16 +1087,54 @@ export function useDraftConfigControl(params: {
   );
 
   const restoreRecalledComposerDraft = useCallback(
-    (replacement: Omit<V4ComposerDraft, "updatedAt">) => {
+    (replacement: Omit<V4ComposerDraft, "updatedAt">, preserveConfig = false) => {
       if (!isCurrentScope()) return;
-      const nextDraft: V4ComposerDraft = { ...replacement, updatedAt: Date.now() };
+      const editing = sessionId !== null && isComposerEditScopeId(scopeId);
+      const suspended = suspendedStateRef.current;
+      const config = editing ? suspended?.state.draft : stateRef.current.draft;
+      const nextDraft: V4ComposerDraft = {
+        ...replacement,
+        ...(preserveConfig && {
+          mode: config?.mode,
+          planEnabled: config?.planEnabled,
+          modelSelection: config?.modelSelection,
+        }),
+        updatedAt: Date.now(),
+      };
+      if (editing) {
+        // 退出时优先读已暂存的替换正文；仅附件消息没有正文，不会留在 localStorage。
+        if (suspended) {
+          suspendedStateRef.current = {
+            state: {
+              ...suspended.state,
+              incarnation: Symbol(suspended.state.scopeKey),
+              draft: nextDraft,
+            },
+            hasReplacement: true,
+          };
+        }
+        persistV4ComposerDraft(workspacePath, workspaceIdentity, sessionId, nextDraft);
+        return;
+      }
+      // 已安排的自动保存仍持有旧 editorState，不能在回填后把旧正文覆盖回来。
+      if (stagedContentRef.current?.scopeKey === scopeKey) stagedContentRef.current = null;
       const nextState = { ...stateRef.current, incarnation: Symbol(scopeKey), draft: nextDraft };
       stateRef.current = nextState;
       setStoredState(nextState);
       persistDraft(nextDraft);
       bumpScopeContentRevision(scopePersistenceTarget);
     },
-    [bumpScopeContentRevision, isCurrentScope, persistDraft, scopeKey, scopePersistenceTarget],
+    [
+      bumpScopeContentRevision,
+      isCurrentScope,
+      persistDraft,
+      scopeId,
+      scopeKey,
+      scopePersistenceTarget,
+      sessionId,
+      workspaceIdentity,
+      workspacePath,
+    ],
   );
 
   const promoteComposerDraft = useCallback(

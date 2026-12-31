@@ -174,10 +174,8 @@ export function ShortcutSettingsSection({ isDesktop = false }: { isDesktop?: boo
         scopeLabel: isZh ? `${inkScope} / 穿透` : `${inkScope} / pass`,
       },
       {
-        id: "ink-send-direct",
-        label: isZh
-          ? "直接发送截图标注并切回鼠标态（是否清屏见画笔设置）"
-          : "Send annotation directly and return to mouse mode",
+        id: "ink-stage-or-send",
+        label: intl.formatMessage({ id: "settings.shortcuts.inkStageOrSend" }),
         keys: ["Enter"],
         scopeLabel: inkScope,
       },

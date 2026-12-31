@@ -1163,12 +1163,12 @@ function V4ComposerModelControlsImpl({
 
   const taskUsage = useMemo(() => {
     const contextWindow = usage?.contextWindow;
-    if (!contextWindow) return null;
+    if (!contextWindow && !sessionSpeed) return null;
     return {
-      used: contextWindow.usedTokens,
-      size: contextWindow.maxTokens,
-      ...(contextWindow.cache ? { cache: contextWindow.cache } : {}),
-      ...(contextWindow.breakdown ? { breakdown: contextWindow.breakdown } : {}),
+      used: contextWindow?.usedTokens ?? 0,
+      size: contextWindow?.maxTokens ?? 0,
+      ...(contextWindow?.cache ? { cache: contextWindow.cache } : {}),
+      ...(contextWindow?.breakdown ? { breakdown: contextWindow.breakdown } : {}),
       ...(sessionSpeed ? { speed: sessionSpeed } : {}),
     };
   }, [sessionSpeed, usage?.contextWindow]);

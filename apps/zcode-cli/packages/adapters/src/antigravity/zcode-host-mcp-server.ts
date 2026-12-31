@@ -7,6 +7,7 @@ import {
   type CuaHost,
   type ExternalTurnAutomationHost,
   type ExternalTurnDocEditHost,
+  type ExternalTurnHost,
   type ExternalTurnPluginDiscoveryHost,
   type ExternalTurnSessionControlHost,
   type ExternalTurnTopicResourceHost,
@@ -21,6 +22,7 @@ import type { AntigravitySessionEntryStorage } from "./acp-session-bindings.js";
 import { truncateToUtf8Bytes } from "@zcode/contracts/claude-mem";
 import {
   defaultHandoffHistoryStore,
+  type HandoffAttachmentRef,
   type HandoffHistoryEntry,
   type HandoffHistoryStore,
 } from "./handoff-builder.js";
@@ -108,6 +110,7 @@ export interface ZcodeHostMcpServerOptions {
   readonly sessionControlKind?: "cli" | "app";
   readonly topicResourceEnabled?: boolean;
   readonly handoffStore?: HandoffHistoryStore;
+  readonly readImageAttachment?: ExternalTurnHost["readImageAttachment"];
   readonly sessionEntryStorage?: AntigravitySessionEntryStorage;
   readonly logger?: Logger;
   /** In-process claude-mem runtime; presence mounts the five memory_* tools. */
@@ -157,6 +160,7 @@ export async function startZcodeHostMcpServer(
   const context: ZcodeHostRuntimeContext = {
     sessionId: options.sessionId,
     handoffStore,
+    ...(options.readImageAttachment ? { readImageAttachment: options.readImageAttachment } : {}),
     ...(options.sessionEntryStorage ? { sessionEntryStorage: options.sessionEntryStorage } : {}),
     ...(options.logger ? { logger: options.logger } : {}),
     ...(options.browserControlPort ? { browserControlPort: options.browserControlPort } : {}),
@@ -194,7 +198,11 @@ export async function startZcodeHostMcpServer(
         const latest = entries.at(-1);
         const data = asRecord(latest?.data);
         const storedEntries = Array.isArray(data?.entries) ? data.entries : [];
-        const normalized = storedEntries.filter(isHandoffHistoryEntry);
+        const normalized = storedEntries.filter(isHandoffHistoryEntry).map((entry) => {
+          const { attachments, ...fields } = entry;
+          const refs = Array.isArray(attachments) ? attachments.flatMap(parseHandoffAttachment) : [];
+          return refs.length > 0 ? { ...fields, attachments: refs } : fields;
+        });
         if (normalized.length > 0) {
           handoffStore.register(options.sessionId, normalized);
         }
@@ -586,6 +594,25 @@ async function closeHttpServer(server: Server): Promise<void> {
     server.close(() => resolve());
     server.closeAllConnections?.();
   });
+}
+
+function parseHandoffAttachment(value: unknown): HandoffAttachmentRef[] {
+  const record = asRecord(value);
+  const ref = readTrimmedString(record?.ref);
+  const mime = readTrimmedString(record?.mime);
+  if (!ref || !mime || /^data:/i.test(ref)) return [];
+  const fileName = readTrimmedString(record?.fileName);
+  const bytes = record?.bytes;
+  const recoverability = record?.recoverability;
+  return [{
+    ref,
+    mime,
+    ...(fileName ? { fileName } : {}),
+    ...(typeof bytes === "number" && Number.isSafeInteger(bytes) && bytes >= 0 ? { bytes } : {}),
+    ...(recoverability === "provider_ready" || recoverability === "rebuildable" ||
+      recoverability === "preview_only" || recoverability === "metadata_only" ||
+      recoverability === "missing" ? { recoverability } : {}),
+  }];
 }
 
 function isHandoffHistoryEntry(value: unknown): value is HandoffHistoryEntry {

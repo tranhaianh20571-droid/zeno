@@ -98,6 +98,10 @@ export const turnHeaderRowSchema = z.object({
   modelDurationMs: z.number().nonnegative().optional(),
   toolDurationMs: z.number().nonnegative().optional(),
   otherDurationMs: z.number().nonnegative().optional(),
+  // 权威模型步和首字延迟；逐步样本优先，旧快照可从展示行时间戳估算。
+  modelStepCount: z.number().int().nonnegative().optional(),
+  ttftMs: z.number().nonnegative().optional(),
+  ttftSamplesMs: z.array(z.number().nonnegative()).optional(),
   // guide 不切 product turn；一个 drain 边界按 FIFO 取出全部已等待的 guide，它们共用首条开启的视觉工作段。
   // 普通 turn 缺省以保持旧 snapshot 兼容；一旦出现 guide，CLI 负责完整投影首段与后续段。
   workSegments: z.array(turnWorkSegmentSchema).optional(),

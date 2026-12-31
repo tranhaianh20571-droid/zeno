@@ -332,7 +332,8 @@ export function buildSessionComposer(args: BuildSessionComposerArgs): {
       onTextChange={handleComposerTextChange}
       onSubmissionSettled={handleComposerSubmissionSettled}
       draftScopeId={composerEditScopeId}
-      editFocusRequest={composerEdit.editSession?.focusRequest ?? 0}
+      // 负数用于区分普通草稿回填和编辑态占位点击；两者都是显式聚焦（含手机 Web）。
+      editFocusRequest={composerEdit.editSession?.focusRequest ?? -composerEdit.refillFocusRequest}
       editSubmitRequest={composerEditSubmitRequest}
       editBar={
         composerEdit.editSession ? (

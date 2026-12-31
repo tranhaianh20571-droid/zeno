@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  AgentInputJsonSchema,
   SessionEventType,
   createSessionId,
   createTraceId,
@@ -32,6 +33,7 @@ import {
   assertWorkerModelAllowed,
   resolveSubagentChildModelSelection,
 } from "../src/runtime/helpers/subagent-selection.js";
+import { createTaskToolEntry } from "../src/tool/handlers/agent.js";
 
 const USAGE = { inputTokens: 1, outputTokens: 1, totalTokens: 2 };
 const NATIVE_CANDIDATE_A = "native-a/model-a";
@@ -151,7 +153,7 @@ describe("Native / Intent 内置子代理互斥与列表", () => {
     expect(intentListing.content).toContain("no longer available");
   });
 
-  it("Agent 工具描述与 subagent_type schema 随 runtime 治理模式实时投影且同模式引用稳定", async () => {
+  it("Agent / Task 按治理模式投影入参，切换时保持 Intent 字节与同模式引用稳定", async () => {
     const runtime = createTestAgentRuntime(
       createSessionId("agent-contract-mode"),
       { mode: "build", governanceMode: "native", workingDirectory: "/workspace" },
@@ -159,30 +161,143 @@ describe("Native / Intent 内置子代理互斥与列表", () => {
     );
     try {
       const findAgent = () => runtime.getTools().find((tool) => tool.name === "Agent")!;
-      const native1 = findAgent();
-      const native2 = findAgent();
-      expect(native1.description).toContain("If omitted, the general-purpose agent is used");
-      expect(native1.description).not.toContain("If omitted, the worker agent is used");
-      expect((native1.inputSchema as any).properties.subagent_type.description).toContain(
-        "Omit to use the default 'general-purpose' agent",
+      const resolveTask = createTaskToolEntry().resolveModelContract!;
+      const native = findAgent();
+      const nativeTask = resolveTask({ governanceMode: "native" }).inputSchema;
+      expect(native.description).toContain("If omitted, the general-purpose agent is used");
+      expect(native.description).not.toContain("If omitted, the worker agent is used");
+      expect(native.inputSchema).toHaveProperty(
+        "properties.subagent_type.description",
+        expect.stringContaining("Omit to use the default 'general-purpose' agent"),
       );
-      // 同一模式下 schema 引用不变，避免 tools 段字节抖动破坏 prompt cache。
-      expect(native1.inputSchema).toBe(native2.inputSchema);
+      expect(native.inputSchema?.properties).not.toHaveProperty("isolation");
+      expect(native.inputSchema?.properties).not.toHaveProperty("read_only");
+      for (const field of [
+        "description",
+        "role",
+        "role_prompt",
+        "acceptance_criteria",
+        "model",
+        "reasoning_effort",
+      ]) {
+        expect(native.inputSchema).toHaveProperty(
+          `properties.${field}.description`,
+          expect.stringMatching(/^(?!.*worker).+$/iu),
+        );
+      }
+      expect(native.inputSchema?.required).toEqual(AgentInputJsonSchema.required);
+      expect(native.inputSchema).toBe(findAgent().inputSchema);
+      expect(nativeTask).toBe(native.inputSchema);
+      expect(nativeTask).toBe(resolveTask({ governanceMode: "native" }).inputSchema);
 
       await runtime.setExecutionState({ governanceMode: "intent" });
-      const intent1 = findAgent();
-      const intent2 = findAgent();
-      expect(intent1.description).toContain("If omitted, the worker agent is used");
-      expect(intent1.description).toContain("general-purpose' is only available in Native mode");
-      expect((intent1.inputSchema as any).properties.subagent_type.description).toContain(
-        "Omit to use the default 'worker' agent",
+      const intent = findAgent();
+      const intentTask = resolveTask({ governanceMode: "intent" }).inputSchema;
+      expect(intent.description).toContain("If omitted, the worker agent is used");
+      expect(intent.description).toContain("general-purpose' is only available in Native mode");
+      const baseProperties = AgentInputJsonSchema.properties as Record<string, object>;
+      // Intent 的字段、描述和键顺序除原有 subagent_type 投影外，应与基础 schema 逐字节相同。
+      expect(JSON.stringify(intent.inputSchema)).toBe(
+        JSON.stringify({
+          ...AgentInputJsonSchema,
+          properties: {
+            ...baseProperties,
+            subagent_type: {
+              ...baseProperties.subagent_type,
+              description:
+                "The type of specialized agent to use for this task. Omit to use the default 'worker' agent. Available built-in types in Intent mode: 'worker' (default) and 'Explore' ('general-purpose' is only available in Native mode; use SendMessage to continue an existing general-purpose agent).",
+            },
+          },
+        }),
       );
-      expect(intent1.inputSchema).toBe(intent2.inputSchema);
-      expect(intent1.inputSchema).not.toBe(native1.inputSchema);
+      expect(intent.inputSchema?.properties).toHaveProperty("isolation", baseProperties.isolation);
+      expect(intent.inputSchema?.properties).toHaveProperty("read_only", baseProperties.read_only);
+      expect(intent.inputSchema).toBe(findAgent().inputSchema);
+      expect(intentTask).toBe(intent.inputSchema);
+      expect(intentTask).toBe(resolveTask({ governanceMode: "intent" }).inputSchema);
+      expect(intent.inputSchema).not.toBe(native.inputSchema);
+
+      await runtime.setExecutionState({ governanceMode: "native" });
+      expect(findAgent().inputSchema).toBe(native.inputSchema);
     } finally {
       runtime.beginShutdown();
     }
   });
+
+  it.each([
+    {
+      governanceMode: "native",
+      options: { isolation: "worktree" },
+      message:
+        "isolation is not available in Native mode. Retry Agent with subagent_type 'general-purpose' or 'Explore' and omit the isolation parameter.",
+    },
+    {
+      governanceMode: "native",
+      options: { read_only: true },
+      message:
+        "read_only is not available in Native mode. Use subagent_type 'Explore' for read-only search and omit the read_only parameter.",
+    },
+    {
+      governanceMode: "intent",
+      options: { isolation: "worktree" },
+      message: "Retry 'Explore' without the isolation parameter.",
+    },
+    {
+      governanceMode: "intent",
+      options: { read_only: true },
+      message: "Omit read_only when calling 'Explore'.",
+    },
+    {
+      governanceMode: "intent",
+      options: { subagent_type: undefined, isolation: "worktree", read_only: true },
+      message: "read_only cannot be combined with isolation: 'worktree'.",
+    },
+  ] as const)(
+    "$governanceMode 给误传 $options 的 Agent 调用返回明确纠偏",
+    async ({ governanceMode, options, message }) => {
+      const permissionBroker = { requestPermission: vi.fn() };
+      const generateText = vi
+        .fn()
+        .mockResolvedValueOnce({
+          finishReason: "tool-calls",
+          text: "",
+          usage: USAGE,
+          toolCalls: [
+            {
+              id: "call_invalid_options",
+              name: "Agent",
+              input: {
+                description: "try search",
+                prompt: "search",
+                subagent_type: "Explore",
+                ...options,
+              },
+            },
+          ],
+        })
+        .mockResolvedValueOnce({ finishReason: "stop", text: "done", usage: USAGE });
+      const runtime = createTestAgentRuntime(
+        createSessionId("agent-invalid-options"),
+        { mode: "build", governanceMode, workingDirectory: "/workspace" },
+        {
+          eventStore: createTestSessionEventStore(),
+          permissionBroker,
+          modelFactory: createTestModelFactory({ generateText }),
+        },
+      );
+      try {
+        await runtime.executeTurn("go");
+        expect(generateText).toHaveBeenCalledTimes(2);
+        const feedback = generateText.mock.calls[1]?.[0].messages.filter(
+          ({ role }: { role: string }) => role === "tool",
+        );
+        expect(lastToolResultText(feedback)).toContain(message);
+        expect(permissionBroker.requestPermission).not.toHaveBeenCalled();
+      } finally {
+        runtime.beginShutdown();
+      }
+    },
+  );
 
   it("Native 拒绝新建 worker（含大小写近似），省略 subagent_type 默认 general-purpose，不弹确认不拉子代理", async () => {
     const permissionRequests: any[] = [];

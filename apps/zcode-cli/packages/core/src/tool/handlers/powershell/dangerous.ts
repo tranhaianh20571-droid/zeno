@@ -69,7 +69,7 @@ export function matchPowerShellDangerousCommand(command: string): DangerousComma
   return { status: unsupported ? "unsupported" : "notMatched" };
 }
 
-/** 按连续 word token 分组，非 word 分隔符（`|`、`;`、换行、`(`、`{` 等）切分；记录每组是否紧跟单管道 `|`。 */
+/** 按连续 word token 分组（跳过安全 stderr 重定向），并记录每组是否紧跟单管道 `|`。 */
 function collectWordSegments(tokens: readonly PowerShellToken[]): PowerShellSegment[] {
   const segments: PowerShellSegment[] = [];
   let current: PowerShellToken[] = [];
@@ -84,6 +84,8 @@ function collectWordSegments(tokens: readonly PowerShellToken[]): PowerShellSegm
   };
 
   for (const token of tokens) {
+    // 重定向不是删除目标，也不能把同一命令后面的递归开关或其它目标切走。
+    if (token.kind === "safe_redirect") continue;
     if (token.kind === "word") {
       if (current.length === 0) currentReceivesPipe = nextReceivesPipe;
       current.push(token);

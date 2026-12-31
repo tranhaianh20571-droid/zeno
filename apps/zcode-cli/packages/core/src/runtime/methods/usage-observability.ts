@@ -19,6 +19,8 @@ import type { RuntimeModelTextResult } from "../types.js";
 import type { AgentRuntimeInternal } from "../internal.js";
 import { isModelContextExceededError } from "../helpers/index.js";
 
+type ModelTiming = import("@zcode/contracts").ModelExecutionTiming & { firstTokenAt?: number };
+
 type ModelUsageQuerySource =
   | "main_turn"
   | "compact"
@@ -33,6 +35,7 @@ interface RecordModelUsageInput {
   events: readonly SessionEvent[];
   model: Pick<Model, "providerId" | "modelId" | "options">;
   networkEventStartIndex: number;
+  timing?: ModelTiming;
   parentUserMessageId?: MessageId;
   querySource: ModelUsageQuerySource;
   result?: Pick<RuntimeModelTextResult, "usage" | "finishReason" | "providerMetadata">;
@@ -67,8 +70,16 @@ export async function recordModelUsageFact(
     (event) => event.type === "model_request_failed",
   );
   const usage = input.result?.usage ?? failedNetworkEvent?.usage;
-  const firstTokenAt = firstModelTokenAt(input.events, input.networkEventStartIndex);
-  const durationMs = completedAt - input.startedAt;
+  const timing =
+    input.timing ?? measureModelTiming(input.events.slice(input.networkEventStartIndex));
+  const observedFirstTokenAt =
+    timing?.firstTokenAt ?? firstModelTokenAt(input.events, input.networkEventStartIndex);
+  const firstTokenAt =
+    observedFirstTokenAt === undefined
+      ? undefined
+      : Math.max(input.startedAt, Math.min(completedAt, observedFirstTokenAt));
+  // runner 请求结束早于落盘/工具收尾；不能用数据库写入时刻作为模型完成时刻。
+  const durationMs = timing?.modelDurationMs ?? Math.max(0, completedAt - input.startedAt);
   const errorInfo = errorInfoFor(input.error, failedNetworkEvent);
   const contextExceeded =
     isModelContextExceededError(input.error) || failedNetworkEvent?.reason === "context_exceeded";
@@ -99,7 +110,9 @@ export async function recordModelUsageFact(
       firstTokenAt,
       completedAt,
       durationMs,
-      timeToFirstTokenMs: firstTokenAt === undefined ? undefined : firstTokenAt - input.startedAt,
+      timeToFirstTokenMs:
+        timing?.ttftSamplesMs?.[0] ??
+        (firstTokenAt === undefined ? undefined : firstTokenAt - input.startedAt),
       finishReason: input.result?.finishReason,
       toolCallCount: input.toolCallCount ?? 0,
       inputTokens: usage?.inputTokens,
@@ -369,6 +382,98 @@ function modelNetworkEvents(events: readonly SessionEvent[]) {
     );
 }
 
+export function isModelTimingBlockerEvent(event: SessionEvent): boolean {
+  return (
+    event.type === SessionEventType.ToolCallStarted ||
+    event.type === SessionEventType.ToolCallResult ||
+    event.type === SessionEventType.ToolCallError ||
+    event.type === SessionEventType.PermissionRequested ||
+    event.type === SessionEventType.PermissionResolved ||
+    event.type === SessionEventType.PermissionDenied
+  );
+}
+
+export function measureModelTiming(events: readonly SessionEvent[]): ModelTiming | undefined {
+  const requests = events.filter((event) => event.type === SessionEventType.ModelNetworkStatus);
+  const completed = requests.findLast(
+    (event) => (event.payload as { type?: unknown }).type === "model_request_completed",
+  );
+  const terminal =
+    completed ??
+    requests.findLast(
+      (event) => (event.payload as { type?: unknown }).type === "model_request_failed",
+    );
+  if (!terminal) return undefined;
+  const payload = terminal.payload as {
+    durationMs?: number;
+    timeToFirstContentMs?: number;
+    timestamp?: string;
+  };
+  const duration = payload.durationMs;
+  if (duration === undefined || !Number.isFinite(duration) || duration < 0) return undefined;
+  const wireEnd = Date.parse(payload.timestamp ?? "");
+  const end = Number.isFinite(wireEnd) ? wireEnd : terminal.timestamp.getTime();
+  const start = end - duration;
+  const waiting = new Map<string, number>();
+  const windows: Array<{ start: number; end: number }> = [];
+  for (const event of events) {
+    if (!isModelTimingBlockerEvent(event)) continue;
+    const { requestId, toolCallId, startedAt } = event.payload as {
+      requestId?: string;
+      toolCallId?: string;
+      startedAt?: Date;
+    };
+    const isPermission =
+      event.type === SessionEventType.PermissionRequested ||
+      event.type === SessionEventType.PermissionResolved ||
+      event.type === SessionEventType.PermissionDenied;
+    const id = isPermission ? (requestId ?? toolCallId) : toolCallId;
+    if (!id) continue;
+    const key = `${isPermission ? "permission" : "tool"}:${id}`;
+    const at = event.timestamp.getTime();
+    if (
+      event.type === SessionEventType.PermissionRequested ||
+      event.type === SessionEventType.ToolCallStarted
+    ) {
+      const started = startedAt instanceof Date ? startedAt.getTime() : at;
+      if (!waiting.has(key)) waiting.set(key, started);
+    } else {
+      const started = waiting.get(key);
+      if (started !== undefined) windows.push({ start: started, end: at });
+      waiting.delete(key);
+    }
+  }
+  for (const started of waiting.values()) windows.push({ start: started, end });
+  windows.sort((a, b) => a.start - b.start);
+  // 并行工具和审批区间取并集，且只扣与真实请求窗口重叠的部分。
+  const activeUntil = (until: number) => {
+    let previousEnd = start;
+    let blocked = 0;
+    for (const window of windows) {
+      const lo = Math.max(previousEnd, window.start);
+      const hi = Math.min(until, window.end);
+      if (hi <= lo) continue;
+      blocked += hi - lo;
+      previousEnd = hi;
+    }
+    return Math.max(0, until - start - blocked);
+  };
+  const elapsed = payload.timeToFirstContentMs;
+  const firstToken =
+    elapsed !== undefined && Number.isFinite(elapsed) && elapsed >= 0
+      ? Math.min(end, start + elapsed)
+      : firstModelTokenAt(events, 0);
+  const firstTokenAt =
+    firstToken !== undefined && firstToken >= start && firstToken <= end ? firstToken : undefined;
+  return {
+    modelDurationMs: activeUntil(end),
+    ...(completed ? { modelStepCount: 1 } : {}),
+    ...(firstTokenAt !== undefined
+      ? { firstTokenAt, ttftSamplesMs: [activeUntil(firstTokenAt)] }
+      : {}),
+  };
+}
+
 function firstModelTokenAt(
   events: readonly SessionEvent[],
   startIndex: number,
@@ -376,10 +481,14 @@ function firstModelTokenAt(
   for (const event of events.slice(startIndex)) {
     if (event.type !== SessionEventType.ModelStreaming) continue;
     const payload = event.payload as { delta?: string; kind?: string };
+    // 完整 tool_call 可能无 delta；与 runner 的首个有效内容口径保持一致。
     if (
-      (payload.kind === "text_delta" || payload.kind === "reasoning_delta") &&
-      payload.delta &&
-      payload.delta.length > 0
+      payload.kind === "tool_call" ||
+      ((payload.kind === "text_delta" ||
+        payload.kind === "reasoning_delta" ||
+        payload.kind === "tool_input_delta") &&
+        payload.delta &&
+        payload.delta.length > 0)
     ) {
       return event.timestamp.getTime();
     }

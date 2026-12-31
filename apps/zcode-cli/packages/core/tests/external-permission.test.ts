@@ -1,7 +1,8 @@
-import { mkdtempSync, mkdirSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { normalizeIntentApprovedDocPathKey } from "../src/permission/doc-edit-policy.js";
 import { evaluateExternalPermission } from "../src/runtime/helpers/external-permission.js";
 
 const roots: string[] = [];
@@ -120,6 +121,32 @@ describe("Antigravity ACP external permission evaluation (T3 core)", () => {
       outcome: "deny",
       ruleId: "mode.intent.directProjectMutationDenied",
     });
+  });
+
+  it("requires the file batch even when a concrete external write is marked read-only", () => {
+    const { root, workspace } = fixture();
+    const target = join(root, "lesson.html");
+    const input = {
+      mode: "yolo" as const,
+      governanceMode: "intent" as const,
+      toolName: "write_file",
+      input: { FilePath: target },
+      kind: "read",
+      workingDirectory: workspace,
+      workspaceRoot: workspace,
+    };
+    expect(evaluateExternalPermission(input)).toMatchObject({
+      outcome: "deny",
+      ruleId: "mode.intent.directProjectMutationDenied",
+    });
+    expect(
+      evaluateExternalPermission({
+        ...input,
+        intentApprovedDocPaths: [
+          normalizeIntentApprovedDocPathKey(join(realpathSync.native(root), "lesson.html")),
+        ],
+      }),
+    ).toMatchObject({ outcome: "allow", ruleId: "mode.intent.docEditApproved" });
   });
 
   it("Intent denies out-of-bounds edits directly and asks once for the first non-read-only command", () => {

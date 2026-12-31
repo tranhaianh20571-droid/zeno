@@ -1112,6 +1112,8 @@ export interface AppUsageQueryInput {
   tzOffsetMs: number;
   /** 可选：缓存命中趋势图的稀疏分桶宽度（ms），缺省时不执行分桶查询。 */
   cacheBucketMs?: number;
+  /** 可选：输出速度趋势图的稀疏分桶宽度（ms）。 */
+  speedBucketMs?: number;
 }
 
 export interface AppUsageTotalsRow {
@@ -1184,6 +1186,17 @@ export interface AppUsageCacheBucketModelRow {
   requestCount: number;
 }
 
+export interface AppUsageSpeedBucketModelRow {
+  bucketIndex: number;
+  providerId: string | null;
+  modelId: string | null;
+  outputTokens: number;
+  decodeDurationMs: number;
+  ttftSumMs: number;
+  ttftSampleCount: number;
+  requestCount: number;
+}
+
 export interface AppUsageQueryResult {
   totals: AppUsageTotalsRow;
   turnTotals: AppUsageTurnTotalsRow;
@@ -1193,6 +1206,7 @@ export interface AppUsageQueryResult {
   days: AppUsageDayRow[];
   dayModels: AppUsageDayModelRow[];
   cacheBucketModels?: AppUsageCacheBucketModelRow[];
+  speedBucketModels?: AppUsageSpeedBucketModelRow[];
 }
 
 export interface TaskUsageQueryInput {

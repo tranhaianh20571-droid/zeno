@@ -227,7 +227,7 @@ export interface ScreenInkCanvasProps {
     meta: { commandId: string; signature: string },
   ) => boolean | Promise<boolean>;
   /** 连按两下 Enter 或点击发送按钮：触发发出共享暂存草稿中的全部条目。 */
-  onRequestSendStaged?: () => void | Promise<void>;
+  onRequestSendStaged?: () => boolean | Promise<boolean>;
   /**
    * 实时喂帧回调：仅在 correction-bar 或桌面语音指挥态下，pointerup / 旁注气泡确认后
    * 300ms 防抖触发轻量采样；普通 Alt+D 静态提问态 0 触发。
@@ -1295,6 +1295,7 @@ export function ScreenInkCanvas({
       handleSend();
       return;
     }
+    if (inFlightSendRef.current) return;
     const now = Date.now();
     const isDoubleEnter =
       lastEnterAtRef.current > 0 && now - lastEnterAtRef.current <= SCREEN_INK_DOUBLE_ENTER_MS;
@@ -1304,17 +1305,23 @@ export function ScreenInkCanvas({
         // 此前未改画笔仅想双击发送已有暂存项：取消重复暂存，直接发送。
         window.clearTimeout(delayedStageTimerRef.current);
         delayedStageTimerRef.current = null;
-        void Promise.resolve(onRequestSendStaged?.()).catch(() => undefined);
-        return;
       }
+      if (!onRequestSendStaged) return;
       const pending = inFlightStageRef.current;
+      inFlightSendRef.current = true;
       void (async () => {
-        if (pending) {
-          const ok = await pending;
-          if (!ok && !hasStagedAnyRef.current) return;
+        if (pending && !(await pending) && !hasStagedAnyRef.current) return;
+        if (await onRequestSendStaged()) {
+          // 暂存 ACK 不代表发送成功；只有发送请求成功后才切回鼠标态并按设置清屏。
+          hasStagedAnyRef.current = false;
+          lastStagedSignatureRef.current = null;
+          applyPostSendTransition();
         }
-        await onRequestSendStaged?.();
-      })();
+      })()
+        .catch(() => undefined)
+        .finally(() => {
+          inFlightSendRef.current = false;
+        });
       return;
     }
     lastEnterAtRef.current = now;
@@ -1332,7 +1339,7 @@ export function ScreenInkCanvas({
       return;
     }
     void runStage();
-  }, [handleSend, onRequestSendStaged, onStage, runStage]);
+  }, [applyPostSendTransition, handleSend, onRequestSendStaged, onStage, runStage]);
 
   const handleSendButtonClick = useCallback(() => {
     // 与 Enter 保持完全一致：单击暂存到输入框不清空，400ms 内连点两次才触发发送（不重复暂存）。

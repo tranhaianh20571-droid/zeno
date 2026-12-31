@@ -115,16 +115,23 @@ export function parseUsage(update: Record<string, unknown>): ModelUsage | undefi
     "cachedWriteTokens" in source ||
     "cached_write_tokens" in source;
   const expectedTotalWithSeparateCache = rawInputSum + cacheSum + outputSum;
-  const targetTotal = reportedTotal ?? reportedUsed;
+  const targetTotal = reportedTotal;
+  const thoughtSum = reasoning ?? 0;
+  // 显式总量可能把 thought 独立列出；used 是独立上下文水位，不能拿它判整轮口径。
   const inputExcludesCache =
     cacheSum > 0 &&
-    ((targetTotal !== undefined && targetTotal === expectedTotalWithSeparateCache) ||
-      (hasAgyCachedField && (targetTotal === undefined || rawInputSum + outputSum < targetTotal)));
+    ((targetTotal === expectedTotalWithSeparateCache &&
+      (targetTotal !== rawInputSum + outputSum + thoughtSum || hasAgyCachedField)) ||
+      targetTotal === expectedTotalWithSeparateCache + thoughtSum ||
+      (hasAgyCachedField && targetTotal === undefined));
   const normalizedInput = inputExcludesCache ? rawInputSum + cacheSum : rawInputSum;
-  const totalTokens = normalizedInput + outputSum;
+  const rawTotal = normalizedInput + outputSum;
+  const outputIncludesThought = thoughtSum === 0 || targetTotal !== rawTotal + thoughtSum;
+  const normalizedOutput = outputSum + (outputIncludesThought ? 0 : thoughtSum);
+  const totalTokens = normalizedInput + normalizedOutput;
   return {
     ...(rawInput !== undefined || inputExcludesCache ? { inputTokens: normalizedInput } : {}),
-    ...(output !== undefined ? { outputTokens: output } : {}),
+    ...(output !== undefined || !outputIncludesThought ? { outputTokens: normalizedOutput } : {}),
     ...(cacheRead !== undefined ? { cacheReadTokens: cacheRead } : {}),
     ...(cacheWrite !== undefined ? { cacheWriteTokens: cacheWrite } : {}),
     ...(reasoning !== undefined ? { reasoningTokens: reasoning } : {}),
@@ -368,7 +375,9 @@ export function normalizeAntigravityBuiltinTool(
   update: Record<string, unknown>,
   rawInput: Record<string, unknown>,
   title: string,
-): { readonly toolName: string; readonly kind?: string; readonly input: Record<string, unknown> } | undefined {
+):
+  | { readonly toolName: string; readonly kind?: string; readonly input: Record<string, unknown> }
+  | undefined {
   const candidates = [
     stringValue(update.name),
     stringValue(update.toolName),
@@ -399,9 +408,7 @@ export function normalizeAntigravityBuiltinTool(
     input.path = searchPath;
   }
   const pattern =
-    stringValue(rawInput.pattern) ??
-    stringValue(rawInput.Query) ??
-    stringValue(rawInput.Pattern);
+    stringValue(rawInput.pattern) ?? stringValue(rawInput.Query) ?? stringValue(rawInput.Pattern);
   if (pattern !== undefined && input.pattern === undefined) {
     input.pattern = pattern;
   }

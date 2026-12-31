@@ -77,6 +77,20 @@ describe("AiSdkModelAdapter", () => {
     expect(resolveModelStreamIdleTimeoutMs({ baseTimeoutMs: 0, retryNumber: 2 })).toBe(0);
   });
 
+  it.each([
+    [{ prompt_cache_hit_tokens: 19 }, undefined, 19],
+    [{ prompt_tokens_details: { cached_tokens: 11 } }, undefined, 11],
+    [{ prompt_cache_hit_tokens: 19, prompt_tokens_details: { cached_tokens: 11 } }, undefined, 19],
+    [{ prompt_cache_hit_tokens: 19 }, 0, 0],
+  ])(
+    "keeps cache hits from compatible raw usage and honors explicit SDK values",
+    (raw, cacheReadTokens, expected) => {
+      expect(
+        normalizeUsage({ raw, inputTokenDetails: { cacheReadTokens } } as never).cacheReadTokens,
+      ).toBe(expected);
+    },
+  );
+
   it("normalizes provider server tool usage", () => {
     expect(
       normalizeUsage({

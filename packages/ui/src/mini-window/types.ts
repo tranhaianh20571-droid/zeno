@@ -279,6 +279,8 @@ export interface ZCodeMiniWindowViewProps {
   // 顶部栏数据与回调
   readonly sessions: readonly MiniWindowSessionOption[];
   readonly activeSessionId?: string | null;
+  readonly draftProjectName?: string;
+  readonly taskUsage?: import("react").ComponentProps<typeof import("../chat-input-toolbar/contextUsage.js").ChatContextUsage>["taskUsage"];
   readonly onSelectSession: (sessionId: string) => void;
   readonly projects?: readonly MiniWindowProjectOption[];
   readonly taskGroups?: readonly MiniWindowTaskGroupOption[];

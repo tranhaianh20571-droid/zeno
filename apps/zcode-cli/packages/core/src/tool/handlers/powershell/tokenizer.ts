@@ -2,10 +2,9 @@ import type { CommandRunConfirmReasonKind } from "@zcode/shared/zcode-protocol-v
 
 /**
  * PowerShell 纯词法分析（不拉起任何 powershell 进程）：
- * - `\` 是普通字符（不作转义）；引号外 `;` 与换行分隔语句；`|` 是管道。
- * - 单引号 `'...'`（`''` 为字面单引号）内一切按字面量处理；双引号内除禁用字符外同样按字面量成词（空白/`;`/`(` 不分词）。
- * - 单引号以外的任何位置（含双引号 `"..."` 内）的禁用字符（`` ` ``、`$`、`{ }`、`[ ]`、`&`、`<`、`>`、`@`、`#`、`::`、`--%`）
- *   记入 forbidden，只读判定直接 fail-closed；危险判定仍拿完整 token 流继续扫真实命令片段。
+ * - `\` 是普通字符（不作转义）；引号外 `;`、换行与顶层 `&&`/`||` 分隔语句；`|` 是管道。
+ * - 单引号内按字面量处理（`''` 为字面单引号）；双引号内保留字面标点，只拒绝 `$`、反引号与 `--%`。
+ * - 引号外继续检查脚本、调用与重定向等运算符；危险判定仍拿完整 token 流扫描。
  * - Unicode 弯引号与长短横线（U+2013–U+2015、U+2018–U+201F）全串（含单引号内）拒绝；中文路径不在这些码点内。
  */
 
@@ -13,7 +12,15 @@ export const MAX_POWERSHELL_COMMAND_LENGTH = 10_000;
 
 const UNICODE_SMART_PUNCTUATION_RE = /[\u2013-\u2015\u2018-\u201F]/;
 
-export type PowerShellTokenKind = "word" | "sep" | "pipe" | "call" | "lparen" | "rparen" | "op";
+export type PowerShellTokenKind =
+  | "word"
+  | "sep"
+  | "pipe"
+  | "call"
+  | "lparen"
+  | "rparen"
+  | "op"
+  | "safe_redirect";
 
 export interface PowerShellToken {
   kind: PowerShellTokenKind;
@@ -44,7 +51,9 @@ export interface PowerShellLexResult {
 }
 
 const DYNAMIC_SCRIPT_CHARS = new Set(["$", "{", "}", "[", "]"]);
-const DOUBLE_QUOTE_SYNTAX_FORBIDDEN = new Set(["&", "<", ">", "@", "#"]);
+const SAFE_STDERR_REDIRECT_RE = /^2>(?:&1|[ \t]*\$null)(?=$|[ \t\f\v;|&)\r\n])/i;
+const SCOPED_PACKAGE_WORD_RE =
+  /^@[a-z0-9_][a-z0-9_.-]*\/[a-z0-9_][a-z0-9_.-]*(?=$|[ \t\f\v;|&)\r\n])/i;
 
 export function hasForbiddenUnicodeSmartPunctuation(source: string): string | undefined {
   const match = UNICODE_SMART_PUNCTUATION_RE.exec(source);
@@ -150,7 +159,7 @@ export function tokenizePowerShellCommand(source: string): PowerShellLexResult {
       continue;
     }
 
-    // ── 双引号字符串：引号内空白/;/|/括号/逗号/星号均为字面量；禁用字符按 brief 任何位置拒绝 ──
+    // 双引号中的正则与标点只是字面量；原先按引号外语法拒绝，导致只读搜索误弹审批。
     if (quote === '"') {
       if (c === '"') {
         quote = undefined;
@@ -174,27 +183,9 @@ export function tokenizePowerShellCommand(source: string): PowerShellLexResult {
         i++;
         continue;
       }
-      if (c === ":" && source[i + 1] === ":") {
-        forbidden.push({ kind: "script", segment: "::" });
-        dynamic = true;
-        value += "::";
-        i++;
-        continue;
-      }
-      if (DYNAMIC_SCRIPT_CHARS.has(c)) {
+      if (c === "$") {
         forbidden.push({ kind: "script", segment: c, start: i });
         dynamic = true;
-        value += c;
-        continue;
-      }
-      if (DOUBLE_QUOTE_SYNTAX_FORBIDDEN.has(c)) {
-        forbidden.push({
-          kind: c === ">" ? "write" : c === "&" ? "script" : "unsupported_syntax",
-          segment: c,
-        });
-        dynamic = true;
-        value += c;
-        continue;
       }
       value += c;
       continue;
@@ -228,10 +219,18 @@ export function tokenizePowerShellCommand(source: string): PowerShellLexResult {
       pushToken("sep", ";", i, 1);
       continue;
     }
+    // 仅独立、完整的 stderr 丢弃/合并不会写文件；其它形态仍走禁止重定向路径。
+    if (c === "2" && !sawTokenPart) {
+      const redirect = SAFE_STDERR_REDIRECT_RE.exec(source.slice(i))?.[0];
+      if (redirect) {
+        pushToken("safe_redirect", redirect, i);
+        i += redirect.length - 1;
+        continue;
+      }
+    }
     if (c === "|") {
       if (source[i + 1] === "|") {
         pushToken("pipe", "||", i, 2);
-        forbidden.push({ kind: "unsupported_syntax", segment: "||" });
         i++;
       } else {
         pushToken("pipe", "|", i, 1);
@@ -257,8 +256,7 @@ export function tokenizePowerShellCommand(source: string): PowerShellLexResult {
       }
       continue;
     }
-    // 注释只在词首开始（C#、a#b 里的 # 是普通字符）。丢错一段，危险扫描就看不到其后的删除语句；
-    // 词内情形一律按字面量继续扫描，宁可多确认。只读判定不受影响：出现即记入 forbidden。
+    // 词中的 # 不开启注释；先追加字面量，避免误拒 C# 或吞掉其后的真实语句。
     if (c === "<" && source[i + 1] === "#") {
       forbidden.push({ kind: "unsupported_syntax", segment: "<#" });
       if (sawTokenPart) {
@@ -280,16 +278,16 @@ export function tokenizePowerShellCommand(source: string): PowerShellLexResult {
     if (c === "&") {
       const text = source[i + 1] === "&" ? "&&" : "&";
       pushToken("call", text, i, text.length);
-      forbidden.push({ kind: "script", segment: text });
+      if (text === "&") forbidden.push({ kind: "script", segment: text });
       i += text.length - 1;
       continue;
     }
     if (c === "#") {
-      forbidden.push({ kind: "unsupported_syntax", segment: "#" });
       if (sawTokenPart) {
         value += c;
         continue;
       }
+      forbidden.push({ kind: "unsupported_syntax", segment: "#" });
       const newline = source.slice(i + 1).search(/[\r\n]/);
       i = newline < 0 ? source.length : i + newline;
       continue;
@@ -339,6 +337,17 @@ export function tokenizePowerShellCommand(source: string): PowerShellLexResult {
       continue;
     }
     if (c === "@") {
+      // 只有词首 @ 才引入 splatting / here-string；包路径和 user@host 不触发求值。
+      if (sawTokenPart) {
+        value += c;
+        continue;
+      }
+      // 完整的 @scope/package 是普通参数，不是 @变量；其它词首 @ 仍拒绝。
+      if (SCOPED_PACKAGE_WORD_RE.test(source.slice(i))) {
+        beginPart(i);
+        value += c;
+        continue;
+      }
       forbidden.push({ kind: "unsupported_syntax", segment: "@" });
       beginPart(i);
       const mark = source[i + 1];

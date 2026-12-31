@@ -1,8 +1,5 @@
 import { ComposerStatusRow } from "@/v4/ConversationStatusPanel.js";
-import {
-  computeSessionOutputSpeed,
-  isSessionTurnRunning,
-} from "@/chat-input-toolbar/sessionOutputSpeed.js";
+import { useSessionOutputSpeed } from "@/chat-input-toolbar/sessionOutputSpeed.js";
 import type { SessionLifecycleSnapshot } from "@zcode/shared";
 import {
   WorkspaceHookPendingIndicator,
@@ -3128,19 +3125,7 @@ function ConversationComposerImpl({
   // useMemo：composer 随流式 snapshot 高频重渲染，控制簇只在语义依赖变化时重建，
   // 避免每个 token 批次都重建 Tooltip/Select 子树。
   const composerUsage = snapshot?.usage ?? null;
-  const composerRows = snapshot?.rows?.window;
-  const composerTurnRunning = isSessionTurnRunning(composerRows);
-  const [speedTickNow, setSpeedTickNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (!composerTurnRunning) return;
-    setSpeedTickNow(Date.now());
-    const timer = window.setInterval(() => setSpeedTickNow(Date.now()), 500);
-    return () => window.clearInterval(timer);
-  }, [composerTurnRunning]);
-  const composerSessionSpeed = useMemo(
-    () => computeSessionOutputSpeed(composerRows, speedTickNow),
-    [composerRows, speedTickNow],
-  );
+  const composerSessionSpeed = useSessionOutputSpeed(snapshot);
   const composerPhase = snapshot?.control.phase ?? null;
   const handleSelectModelTrace = useCallback(
     (
@@ -3295,7 +3280,8 @@ function ConversationComposerImpl({
       highspeedPresented,
       highspeedSweepActive,
       isWebRemoteControl,
-      mode,
+      isMobileTextInputViewport,
+      intl,
       handleSelectModelTrace,
       modelSelectionReload,
       modelSelectionRefresh,
@@ -3313,8 +3299,6 @@ function ConversationComposerImpl({
       resolvedSendTooltipTitle,
       sendTooltipOpen,
       remoteAvailable,
-      sendShortcut,
-      sendTooltipTitle,
       sessionId,
       pluginUiSessionId,
       showStopControl,

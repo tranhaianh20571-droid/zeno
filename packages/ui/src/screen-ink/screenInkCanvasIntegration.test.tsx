@@ -563,7 +563,7 @@ describe("ScreenInkCanvas 透明窗指针捕获容错与旁注气泡拖动/拉�
 
   it("Ctrl+方向键循环切换鼠标/画笔/文字/橡皮（输入框内放行）；单按 Enter 暂存不清空，连按两次 Enter 发送且不重复暂存", async () => {
     const onStage = vi.fn(async () => true);
-    const onRequestSendStaged = vi.fn(async () => undefined);
+    const onRequestSendStaged = vi.fn(async () => true).mockResolvedValueOnce(false);
     await act(async () => {
       root.render(
         <ScreenInkCanvas
@@ -572,6 +572,7 @@ describe("ScreenInkCanvas 透明窗指针捕获容错与旁注气泡拖动/拉�
           entrySource="alt-d"
           initialMousePassThrough
           openSequence={1}
+          autoClearOnSend
           onStage={onStage}
           onRequestSendStaged={onRequestSendStaged}
         />,
@@ -628,6 +629,8 @@ describe("ScreenInkCanvas 透明窗指针捕获容错与旁注气泡拖动/拉�
     });
     expect(onStage).toHaveBeenCalledTimes(1);
     expect(onRequestSendStaged).toHaveBeenCalledTimes(1);
+    expect(input.value).toBe("第一条说明");
+    expect(container.querySelector('[data-tool="pen"]')?.getAttribute("aria-pressed")).toBe("true");
 
     // 发送按钮与 Enter 一致：单击先暂存不发送，400ms 内连点两次才发送且不重复暂存
     onStage.mockClear();
@@ -651,6 +654,10 @@ describe("ScreenInkCanvas 透明窗指针捕获容错与旁注气泡拖动/拉�
     });
     expect(onStage).toHaveBeenCalledTimes(1);
     expect(onRequestSendStaged).toHaveBeenCalledTimes(1);
+    expect(input.value).toBe("");
+    expect(
+      container.querySelector('[data-testid="screen-ink-mouse-pass-through"]')?.getAttribute("aria-pressed"),
+    ).toBe("true");
   });
 
   it("直接发送成功后从任意工具切回鼠标态，并按 autoClearOnSend 控制是否清屏；失败时保持原状态", async () => {

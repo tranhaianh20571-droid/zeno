@@ -78,7 +78,7 @@ export function createScreenInkOverlayController(
   let isClosing = false;
   let lastOpenedInBackground = false;
   let lastForegroundMainWebContentsId: number | undefined;
-  const displayedTargets = createScreenInkDisplayedTargetTracker();
+  const displayedTargets = createScreenInkDisplayedTargetTracker(options.getTargetMainWindowId);
 
   const isWindowAlive = (
     win: ScreenInkOverlayWindowLike | null | undefined,
@@ -90,7 +90,8 @@ export function createScreenInkOverlayController(
     isWindowAlive,
   );
   const resolveDefaultTargetSession = (isBackground: boolean): ScreenInkTargetSession | null =>
-    displayedTargets.resolveDefault(isBackground);
+    // 隐藏的小浮窗保留的是上次本地选择；重开会同步主窗，画笔也应使用同一个新目标。
+    displayedTargets.resolveDefault(isBackground && (options.getMiniWindow?.()?.isVisible() ?? false));
 
   let pendingColdOpenShow: { sessionId: string; isBackground: boolean } | null = null;
 
@@ -655,6 +656,17 @@ export function createScreenInkOverlayController(
       isSenderPenWindow: operations.isSenderPenWindow,
       stagedDraft,
       displayedTargets,
+      getMainSenderId: (event) => {
+        const senderId = (event as { sender?: { id?: number } }).sender?.id;
+        return options.getMainApplicationWindows().some((win) => win.webContents.id === senderId)
+          ? senderId : undefined;
+      },
+      getMiniSenderId: (event) => {
+        const senderId = (event as { sender?: { id?: number } }).sender?.id;
+        return options.getMiniWindow?.()?.webContents.id === senderId ? senderId : undefined;
+      },
+      onMainDisplayReport: options.onMainDisplayReport,
+      getMiniWindowInitialTarget: options.getMiniWindowInitialTarget,
     });
 
     ipcMain.handle(PlatformChannels.RevealMiniWindowForBackgroundReply, async (event, payload) => {
@@ -735,6 +747,9 @@ export function createScreenInkOverlayController(
     cancelFromPlatform: (reason?: string) => close(reason ?? "platform_cancel"),
     ownsWindow: (candidate: object) => Boolean(penWindow && candidate === penWindow),
     isOpen: () => isWindowAlive(penWindow) && activeSession !== null && penWindow.isVisible(),
+    isMainChatOccludedByFullView: displayedTargets.isMainChatOccludedByFullView,
+    getMainTarget: displayedTargets.getMainTarget,
+    forgetMainWindow: displayedTargets.forgetMainWindow,
     refreshShortcut,
     registerIpc,
     refreshActiveTask: async () => {},

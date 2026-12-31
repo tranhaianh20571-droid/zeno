@@ -1,5 +1,5 @@
 // ============================================================
-// Intent 纯文档修改总卡执行器（原生 RequestDocEdit 与外部 zcode_request_doc_edit 唯一共享实现）
+// Intent 文件修改总卡执行器（原生 RequestDocEdit 与外部 zcode_request_doc_edit 唯一共享实现）
 // ============================================================
 //
 // 规则来源：docs/specs/intent-doc-edit-gate-and-remove-experiments.md §2.3 / §3.2 / §4.1。
@@ -25,35 +25,41 @@ import {
   type ToolCallId,
   type TraceContext,
 } from "@zcode/contracts";
-import type {
-  PermissionDocEditContext,
-  PermissionDocEditItem,
-} from "@zcode/shared/zcode-protocol-v4";
+import type { PermissionDocEditContext } from "@zcode/shared/zcode-protocol-v4";
 import {
-  INTENT_DOC_EDIT_ALLOWED_EXTENSIONS,
+  collectFileMutationDenySubjects,
+  matchesFileMutationDenyContent,
   normalizeIntentApprovedDocPathKey,
   validateIntentDocEditTarget,
+  type ValidateIntentDocEditTargetResult,
 } from "../../permission/doc-edit-policy.js";
-import { isIntentGovernanceContext } from "../../permission/plan-mode-policy.js";
+import {
+  isIntentFileMutationToolName,
+  isIntentGovernanceContext,
+} from "../../permission/plan-mode-policy.js";
 import { loadExternalProjectRules } from "../helpers/external-permission.js";
 import type { AgentRuntimeInternal } from "../internal.js";
 import {
   addRuntimeIntentApprovedDocPaths,
+  addRuntimePendingContinuationDocEditGrant,
+  getRuntimeExternalApprovalLifetime,
   getRuntimeIntentApprovedDocPaths,
+  readDeferredApprovalDenialFeedback,
   readRuntimeExecutionState,
+  waitForRuntimeApproval,
+  type RuntimeDeferredApprovalContext,
 } from "../execution-state.js";
+import { notifyDeferredExternalApproval } from "./external-turn-worker-shared.js";
 
 export const INTENT_DOC_EDIT_RULE_ID = "mode.intent.docEdit";
 const DOC_EDIT_TOOL_NAME = REQUEST_DOC_EDIT_TOOL_NAME;
 
-interface CandidateDocEditItem {
-  /** 模型原始写法（相对或绝对），项目 deny 规则按它再匹配一次。 */
+type ValidatedDocEditTarget = Omit<Extract<ValidateIntentDocEditTargetResult, { ok: true }>, "ok">;
+
+interface CandidateDocEditItem extends ValidatedDocEditTarget {
+  /** 项目 deny 还需要匹配模型原始写法。 */
   rawPath: string;
-  realPathKey: string;
-  normalizedPath: string;
-  displayPath: string;
   operation: RequestDocEditFileOperation;
-  actualAction: PermissionDocEditItem["action"];
   summary: string;
   details?: string;
 }
@@ -63,7 +69,7 @@ interface DocEditPrecheckResult {
   reason: string;
   workspaceRoot: string;
   items: CandidateDocEditItem[];
-  byKey: Map<string, CandidateDocEditItem>;
+  byDeclaredKey: Map<string, CandidateDocEditItem>;
 }
 
 function readTrimmed(value: unknown): string {
@@ -74,49 +80,40 @@ function rejected(message: string): RequestDocEditOutput {
   return { status: "rejected", message };
 }
 
-/**
- * 项目 deny 规则预检：任一申报路径命中项目显式 deny 规则即整卡拒绝（不弹窗）。
- * 规则按原始写法与规范化绝对路径各匹配一次，与 PermissionService 的项目规则匹配口径一致。
- */
+/** 声明或真实落点命中任一文件工具的项目 deny，整卡拒绝，不让符号链接改变规则。 */
 function findDeniedDocPath(
   projectRules: PermissionRuleset | null | undefined,
-  candidate: CandidateDocEditItem,
+  candidate: ValidatedDocEditTarget,
   rawPath: string,
+  workingDirectory: string,
+  workspaceRoot: string,
 ): string | undefined {
   const denyRules = projectRules?.deny;
-  if (!Array.isArray(denyRules) || denyRules.length === 0) return undefined;
-  const subjects = [rawPath, candidate.normalizedPath, candidate.displayPath].filter(
-    (value) => value.length > 0,
+  if (!denyRules?.length) return undefined;
+  const subjects = collectFileMutationDenySubjects(
+    rawPath,
+    workingDirectory,
+    workspaceRoot,
+    candidate,
   );
-  for (const rule of denyRules) {
-    if (!rule || typeof rule.toolName !== "string") continue;
-    const ruleToolName = rule.toolName;
-    const appliesToWriteTools =
-      ruleToolName === "Write" ||
-      ruleToolName === "Edit" ||
-      ruleToolName === "MultiEdit" ||
-      ruleToolName === "ApplyPatch" ||
-      ruleToolName === DOC_EDIT_TOOL_NAME ||
-      ruleToolName === "*";
-    if (!appliesToWriteTools) continue;
-    if (!rule.ruleContent) return candidate.displayPath;
-    if (matchesDocEditRuleContent(subjects, rule.ruleContent)) return candidate.displayPath;
+  for (const { toolName, ruleContent } of denyRules) {
+    if (
+      toolName !== "*" &&
+      toolName !== DOC_EDIT_TOOL_NAME &&
+      !isIntentFileMutationToolName(toolName)
+    )
+      continue;
+    if (
+      ruleContent &&
+      !subjects.some((subject) => matchesFileMutationDenyContent(subject, ruleContent))
+    )
+      continue;
+    const resolved = candidate.realTargetPath
+      ? ` (real target: "${candidate.realTargetPath}")`
+      : "";
+    return `File "${candidate.displayPath}"${resolved} is blocked by a project deny rule. Change or remove the deny rule before editing this file.`;
   }
   return undefined;
-}
-
-function matchesDocEditRuleContent(subjects: readonly string[], ruleContent: string): boolean {
-  for (const subject of subjects) {
-    if (ruleContent === subject) return true;
-    if (ruleContent.includes("*")) {
-      const escaped = ruleContent
-        .split("*")
-        .map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
-        .join(".*");
-      if (new RegExp(`^${escaped}$`).test(subject)) return true;
-    }
-  }
-  return false;
 }
 
 function parseDocEditInput(input: unknown): RequestDocEditInput | undefined {
@@ -160,11 +157,12 @@ function precheckDocEditRequest(
     };
   }
   const items: CandidateDocEditItem[] = [];
-  const byKey = new Map<string, CandidateDocEditItem>();
+  const byDeclaredKey = new Map<string, CandidateDocEditItem>();
+  const realMutationKeys = new Set<string>();
   for (const file of files) {
-    const rawPath = readTrimmed(file?.path);
+    const rawPath = file?.path;
     const summary = readTrimmed(file?.summary);
-    if (rawPath.length === 0) {
+    if (typeof rawPath !== "string" || !rawPath.trim()) {
       return { ok: false, output: rejected("Every file entry requires a non-empty path.") };
     }
     if (summary.length === 0) {
@@ -188,13 +186,15 @@ function precheckDocEditRequest(
       operation,
     });
     if (!validated.ok) {
-      const hint = ` Only document files (${INTENT_DOC_EDIT_ALLOWED_EXTENSIONS.join(", ")}) inside the workspace can be changed through RequestDocEdit; delegate other changes to an execution Worker through Agent.`;
       return {
         ok: false,
-        output: rejected(`Invalid RequestDocEdit target "${rawPath}": ${validated.reason}.${hint}`),
+        output: rejected(`Invalid RequestDocEdit target "${rawPath}": ${validated.reason}`),
       };
     }
-    if (byKey.has(validated.realPathKey)) {
+    if (
+      byDeclaredKey.has(validated.declaredPathKey) ||
+      (!validated.symlinkUnlinkOnly && realMutationKeys.has(validated.realPathKey))
+    ) {
       return {
         ok: false,
         output: rejected(`Duplicate RequestDocEdit target "${validated.displayPath}".`),
@@ -202,19 +202,17 @@ function precheckDocEditRequest(
     }
     const details = typeof file.details === "string" ? file.details.trim() : "";
     const candidate: CandidateDocEditItem = {
+      ...validated,
       rawPath,
-      realPathKey: validated.realPathKey,
-      normalizedPath: validated.normalizedPath,
-      displayPath: validated.displayPath,
       operation,
-      actualAction: validated.actualAction,
       summary,
       ...(details.length > 0 ? { details } : {}),
     };
-    byKey.set(candidate.realPathKey, candidate);
+    if (!candidate.symlinkUnlinkOnly) realMutationKeys.add(candidate.realPathKey);
+    byDeclaredKey.set(candidate.declaredPathKey, candidate);
     items.push(candidate);
   }
-  return { ok: true, reason, workspaceRoot: context.workspaceRoot, items, byKey };
+  return { ok: true, reason, workspaceRoot: context.workspaceRoot, items, byDeclaredKey };
 }
 
 function buildDocEditContext(precheck: DocEditPrecheckResult): PermissionDocEditContext {
@@ -222,11 +220,16 @@ function buildDocEditContext(precheck: DocEditPrecheckResult): PermissionDocEdit
     reason: precheck.reason,
     workspaceRoot: precheck.workspaceRoot,
     items: precheck.items.map((item) => ({
-      path: item.normalizedPath,
+      path: item.declaredPath,
       displayPath: item.displayPath,
       action: item.actualAction,
       summary: item.summary,
       ...(item.details ? { details: item.details } : {}),
+      ...(item.outsideWorkspace ? { outsideWorkspace: true } : {}),
+      ...(item.isSymbolicLink ? { isSymbolicLink: true } : {}),
+      ...(item.realTargetPath ? { realTargetPath: item.realTargetPath } : {}),
+      ...(item.symlinkUnlinkOnly ? { symlinkUnlinkOnly: true } : {}),
+      ...(item.isSecurityConfig ? { isSecurityConfig: true } : {}),
     })),
   };
 }
@@ -238,24 +241,19 @@ function filterApprovedPaths(
   // 缺省 approvedDocPaths（旧客户端/单文件直接点允许）视为批准本次全部候选；
   // 若提供则严格过滤为本次候选子集，伪造的集合外路径直接丢弃。
   if (approvedDocPaths === undefined) return [...precheck.items];
-  const byNormalized = new Map<string, CandidateDocEditItem>();
+  const byRealKey = new Map<string, CandidateDocEditItem | null>();
   for (const item of precheck.items) {
-    byNormalized.set(normalizeIntentApprovedDocPathKey(item.normalizedPath), item);
-    byNormalized.set(normalizeIntentApprovedDocPathKey(item.realPathKey), item);
+    // 旧客户端的真实路径仅在无歧义时回退匹配，不能批准共用同一真实落点的另一个链接。
+    byRealKey.set(item.realPathKey, byRealKey.has(item.realPathKey) ? null : item);
   }
-  const selected: CandidateDocEditItem[] = [];
-  const seen = new Set<string>();
+  const selected = new Set<CandidateDocEditItem>();
   for (const raw of approvedDocPaths) {
-    if (typeof raw !== "string") continue;
-    const trimmed = raw.trim();
-    if (trimmed.length === 0) continue;
-    const key = normalizeIntentApprovedDocPathKey(trimmed);
-    const match = byNormalized.get(key) ?? precheck.byKey.get(key);
-    if (!match || seen.has(match.realPathKey)) continue;
-    seen.add(match.realPathKey);
-    selected.push(match);
+    if (typeof raw !== "string" || !raw.trim()) continue;
+    const key = normalizeIntentApprovedDocPathKey(raw);
+    const match = precheck.byDeclaredKey.get(key) ?? byRealKey.get(key);
+    if (match) selected.add(match);
   }
-  return selected;
+  return [...selected];
 }
 
 async function deleteApprovedDocuments(
@@ -275,9 +273,21 @@ async function deleteApprovedDocuments(
   const rejectedPaths: string[] = [];
   const fileSystemPort = runtime.fileSystemPort;
   for (const item of items) {
-    // 二次复核：realpath 仍须在工作区内 + 扩展名白名单 + 非目录，防止批准后文件被替换成符号链接/目录。
+    abortSignal?.throwIfAborted();
+    let projectRules: PermissionRuleset | null;
+    try {
+      projectRules = await loadExternalProjectRules(runtime, { failClosed: true });
+    } catch {
+      failedDeletes.push({
+        path: item.displayPath,
+        message: "Project deny rules could not be checked.",
+      });
+      continue;
+    }
+    abortSignal?.throwIfAborted();
+    // 按原声明路径复核，否则批准后联接点换向时仍会误删旧落点。
     const revalidated = validateIntentDocEditTarget({
-      rawPath: item.normalizedPath,
+      rawPath: item.declaredPath,
       workingDirectory,
       workspaceRoot,
       operation: "delete",
@@ -291,16 +301,41 @@ async function deleteApprovedDocuments(
       rejectedPaths.push(item.displayPath);
       continue;
     }
+    if (
+      revalidated.realPathKey !== item.realPathKey ||
+      revalidated.symlinkUnlinkOnly !== item.symlinkUnlinkOnly ||
+      revalidated.unlinkParentPathKey !== item.unlinkParentPathKey ||
+      (item.symlinkUnlinkOnly && revalidated.realTargetPath !== item.realTargetPath)
+    ) {
+      rejectedPaths.push(item.displayPath);
+      continue;
+    }
+    const denial = findDeniedDocPath(
+      projectRules,
+      revalidated,
+      item.rawPath,
+      workingDirectory,
+      workspaceRoot,
+    );
+    if (denial) {
+      failedDeletes.push({ path: item.displayPath, message: denial });
+      continue;
+    }
     if (!fileSystemPort) {
       failedDeletes.push({
         path: item.displayPath,
-        message: "File system port is not available to delete the document.",
+        message: "File system port is not available to delete the file.",
       });
       continue;
     }
     try {
+      // 叶子链接只解除目录项；祖先联接点内的普通文件删除复核过的真实落点。
       await fileSystemPort.removeFile(
-        { missingOk: true, path: revalidated.normalizedPath, trace: traceContext },
+        {
+          missingOk: true,
+          path: item.symlinkUnlinkOnly ? item.declaredPath : revalidated.normalizedPath,
+          trace: traceContext,
+        },
         abortSignal ? { signal: abortSignal } : undefined,
       );
       deletedPaths.push(item.displayPath);
@@ -340,9 +375,11 @@ export async function requestDocEditForRuntime(
     abortSignal?: AbortSignal;
     /** 外部执行器工具调用的展示名（缺省 RequestDocEdit）。 */
     toolName?: string;
+    external?: { signal?: AbortSignal };
   },
 ): Promise<RequestDocEditOutput> {
   const traceContext = options.traceContext;
+  const lifetimeSignal = options.external ? getRuntimeExternalApprovalLifetime(runtime) : undefined;
   const state = readRuntimeExecutionState(runtime);
   if (
     !isIntentGovernanceContext({
@@ -354,7 +391,7 @@ export async function requestDocEditForRuntime(
     return {
       status: "unavailable",
       message:
-        "RequestDocEdit is only available in Intent mode. In Native mode, edit documents directly with Write/Edit according to the session execution policy.",
+        "RequestDocEdit is only available in Intent mode. In Native mode, edit files directly with Write/Edit according to the session execution policy.",
     };
   }
   if (runtime.config.taskType === "subagent_child") {
@@ -365,23 +402,23 @@ export async function requestDocEditForRuntime(
   }
   const workingDirectory = runtime.workingDirectory;
   const workspaceRoot = runtime.workspaceRoot;
+  let projectRules: PermissionRuleset | null;
+  try {
+    projectRules = await loadExternalProjectRules(runtime, { failClosed: true });
+  } catch {
+    return rejected("Project deny rules could not be checked; no files were changed.");
+  }
   const precheck = precheckDocEditRequest(input, { workingDirectory, workspaceRoot });
   if (!precheck.ok) return precheck.output;
-
-  let projectRules: PermissionRuleset | null = null;
-  try {
-    projectRules = await loadExternalProjectRules(runtime);
-  } catch {
-    projectRules = null;
-  }
   for (const item of precheck.items) {
-    const rawPath = item.rawPath;
-    const denied = findDeniedDocPath(projectRules, item, rawPath);
-    if (denied) {
-      return rejected(
-        `RequestDocEdit target "${denied}" is denied by project permission rules; nothing was changed.`,
-      );
-    }
+    const denial = findDeniedDocPath(
+      projectRules,
+      item,
+      item.rawPath,
+      workingDirectory,
+      workspaceRoot,
+    );
+    if (denial) return rejected(denial);
   }
 
   const toolCallId = (options.toolCallId ?? `req_doc_edit_${crypto.randomUUID()}`) as ToolCallId;
@@ -394,7 +431,7 @@ export async function requestDocEditForRuntime(
     input,
     mode: runtime.getMode(),
     optionsPolicy: "doc-edit-batch",
-    reason: `Intent mode requires batch approval before changing ${precheck.items.length} workspace document${precheck.items.length === 1 ? "" : "s"}`,
+    reason: `Intent mode requires batch approval before changing ${precheck.items.length} file${precheck.items.length === 1 ? "" : "s"}`,
     requestedAt: new Date(),
     requestId,
     riskLevel: "medium",
@@ -409,75 +446,23 @@ export async function requestDocEditForRuntime(
     ...(traceContext.turnId ? { turnId: traceContext.turnId } : {}),
   };
 
-  const controller = new AbortController();
-  const abortSignal = options.abortSignal;
-  const onAbort = () => controller.abort(abortSignal?.reason);
-  if (abortSignal) {
-    if (abortSignal.aborted) controller.abort(abortSignal.reason);
-    else abortSignal.addEventListener("abort", onAbort, { once: true });
-  }
-  try {
-    const resultPromise = runtime.permissionBroker.requestPermission(request, {
-      signal: controller.signal,
-      ...(runtime.config.permissionTimeoutMs !== undefined
-        ? { timeoutMs: runtime.config.permissionTimeoutMs }
-        : {}),
-    });
-    if (resultPromise.registered) await resultPromise.registered;
-    await emitDocEditEvent(
-      runtime,
-      SessionEventType.PermissionRequested,
-      {
-        requestId,
-        toolCallId,
-        toolName,
-        riskLevel: request.riskLevel,
-        reason: request.reason,
-        input,
-        approvalMode: request.approvalMode,
-        optionsPolicy: request.optionsPolicy,
-        ruleId: request.ruleId,
-        reasonCode: request.reasonCode,
-        docEdit,
-        suggestedPermissionUpdates: [],
-      },
-      traceContext,
-    );
-    let result: PermissionBrokerResult;
-    try {
-      result = await resultPromise;
-    } catch (error) {
-      await emitDocEditEvent(
-        runtime,
-        SessionEventType.PermissionResolved,
-        {
-          requestId,
-          toolCallId,
-          decision: "deny",
-          reason: error instanceof Error ? error.message : String(error),
-        },
-        traceContext,
-      );
-      throw error;
-    }
-    await emitDocEditEvent(
-      runtime,
-      SessionEventType.PermissionResolved,
-      {
-        requestId,
-        toolCallId,
-        decision: result.decision,
-        ...(result.reason ? { reason: result.reason } : {}),
-      },
-      traceContext,
-    );
-
+  const abortSignal = options.external
+    ? AbortSignal.any(
+        [options.abortSignal, options.external.signal, lifetimeSignal].filter(
+          (signal) => signal !== undefined,
+        ),
+      )
+    : options.abortSignal;
+  const applyDecision = async (
+    result: PermissionBrokerResult,
+    deferred?: RuntimeDeferredApprovalContext,
+  ): Promise<RequestDocEditOutput> => {
     if (result.decision !== "allow" && result.decision !== "modify") {
       const feedback = readTrimmed(result.reason);
       return {
         status: "denied",
         message:
-          "The user denied the document edit batch. Do not repeat the same RequestDocEdit in this turn without a new user message; adjust based on the feedback or continue in chat.",
+          "The user denied the file edit batch. Do not repeat the same RequestDocEdit in this turn without a new user message; adjust based on the feedback or continue in chat.",
         deletedPaths: [],
         approvedUpsertPaths: [],
         rejectedPaths: precheck.items.map((item) => item.displayPath),
@@ -491,7 +476,7 @@ export async function requestDocEditForRuntime(
       return {
         status: "denied",
         message:
-          "No document was selected in the batch approval card; nothing was deleted or approved for editing.",
+          "No file was selected in the batch approval card; nothing was deleted or approved for editing.",
         deletedPaths: [],
         approvedUpsertPaths: [],
         rejectedPaths: precheck.items.map((item) => item.displayPath),
@@ -501,23 +486,33 @@ export async function requestDocEditForRuntime(
 
     const deleteItems = selected.filter((item) => item.operation === "delete");
     const upsertItems = selected.filter((item) => item.operation === "upsert");
+    // HTTP 取消只撤回待批的卡，不把已获批的同步删除绑到已结束的 HTTP 连接。
     const deletion = await deleteApprovedDocuments(
       runtime,
       workspaceRoot,
       workingDirectory,
       deleteItems,
       traceContext,
-      abortSignal,
+      deferred?.signal ?? options.abortSignal,
     );
 
     const approvedUpsertKeys = upsertItems.map((item) => item.realPathKey);
+    // 删除跨异步 I/O：期间若被回退、切模式或普通新轮取代，不再授权或唤醒。
+    if (deferred && !deferred.isCurrent()) return rejected("File approval is no longer current.");
     if (approvedUpsertKeys.length > 0) {
-      addRuntimeIntentApprovedDocPaths(runtime, approvedUpsertKeys);
+      if (deferred) {
+        addRuntimePendingContinuationDocEditGrant(runtime, {
+          branchGeneration: deferred.branchGeneration,
+          approvedUpsertKeys,
+        });
+      } else {
+        addRuntimeIntentApprovedDocPaths(runtime, approvedUpsertKeys);
+      }
     }
-    const approvedKeys = new Set([...approvedUpsertKeys, ...deleteItems.map((item) => item.realPathKey)]);
+    const selectedKeys = new Set(selected.map((item) => item.declaredPathKey));
     const rejectedPaths = [
       ...precheck.items
-        .filter((item) => !approvedKeys.has(item.realPathKey))
+        .filter((item) => !selectedKeys.has(item.declaredPathKey))
         .map((item) => item.displayPath),
       ...deletion.rejectedPaths,
     ];
@@ -528,9 +523,11 @@ export async function requestDocEditForRuntime(
         : "approved";
     const feedback = readTrimmed(result.reason);
     const messageParts = [
-      `Document edit batch ${status}: ${deletion.deletedPaths.length} deleted, ${approvedUpsertPaths.length} approved for editing.`,
+      `File edit batch ${status}: ${deletion.deletedPaths.length} deleted, ${approvedUpsertPaths.length} approved for editing.`,
       approvedUpsertPaths.length > 0
-        ? "You may now use Write/Edit on the approved upsert paths for the rest of this turn; other documents still require a new RequestDocEdit."
+        ? deferred
+          ? "Continue now with Write/Edit on the approved upsert paths in this background continuation only; other files still require a new RequestDocEdit."
+          : "You may now use Write/Edit on the approved upsert paths for the rest of this turn; other files still require a new RequestDocEdit."
         : "",
       deletion.failedDeletes.length > 0
         ? `Some deletions failed: ${deletion.failedDeletes.map((item) => item.path).join(", ")}.`
@@ -545,8 +542,59 @@ export async function requestDocEditForRuntime(
       rejectedPaths,
       ...(feedback ? { feedback } : {}),
     };
-  } finally {
-    abortSignal?.removeEventListener("abort", onAbort);
+  };
+
+  try {
+    const result = await waitForRuntimeApproval(runtime, {
+      request,
+      requestedPayload: {
+        requestId,
+        toolCallId,
+        toolName,
+        riskLevel: request.riskLevel,
+        reason: request.reason,
+        input,
+        approvalMode: request.approvalMode,
+        optionsPolicy: request.optionsPolicy,
+        ruleId: request.ruleId,
+        reasonCode: request.reasonCode,
+        docEdit,
+        suggestedPermissionUpdates: [],
+      },
+      emitEvent: (type, payload) => emitDocEditEvent(runtime, type, payload, traceContext),
+      turnSignal: options.abortSignal,
+      requestSignal: options.external?.signal,
+      lifetimeSignal,
+      onDeferred: options.external
+        ? async (result, context) => {
+            const notify = (output: RequestDocEditOutput) =>
+              notifyDeferredExternalApproval(runtime, {
+                taskId: `deferred_doc_edit_${requestId}`,
+                toolName,
+                traceContext,
+                output,
+              });
+            if (result.decision === "allow" || result.decision === "modify") {
+              const output = await applyDecision(result, context);
+              if (context.isCurrent()) notify(output);
+              return;
+            }
+            const feedback = readDeferredApprovalDenialFeedback(result);
+            if (feedback)
+              notify({
+                status: "denied",
+                message: "The user denied the file edit batch.",
+                feedback,
+              });
+          }
+        : undefined,
+    });
+    if ("status" in result) return result;
+    abortSignal?.throwIfAborted();
+    return await applyDecision(result);
+  } catch (error) {
+    if (!options.external) throw error;
+    return { status: "denied", message: error instanceof Error ? error.message : String(error) };
   }
 }
 
@@ -587,17 +635,19 @@ export function createExternalTurnDocEditHost(
   options: { traceContext: TraceContext; abortSignal?: AbortSignal },
 ): ExternalTurnDocEditHost {
   return {
-    requestDocEdit: (input) =>
+    requestDocEdit: (input, approvalOptions) =>
       requestDocEditForRuntime(runtime, input, {
         traceContext: options.traceContext,
         abortSignal: options.abortSignal,
         toolName: "zcode_request_doc_edit",
+        external: approvalOptions ?? {},
       }),
   };
 }
 
-/** 只读快照：当前主 runtime 的已批准纯文档路径（供外部执行器透传评估）。 */
-export function readRuntimeIntentApprovedDocPaths(runtime: AgentRuntimeInternal): readonly string[] {
+/** 只读快照：当前主 runtime 的已批准文件路径（供外部执行器透传评估）。 */
+export function readRuntimeIntentApprovedDocPaths(
+  runtime: AgentRuntimeInternal,
+): readonly string[] {
   return getRuntimeIntentApprovedDocPaths(runtime);
 }
-

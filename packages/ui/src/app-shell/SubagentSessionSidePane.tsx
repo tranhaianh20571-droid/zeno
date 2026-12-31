@@ -1,6 +1,5 @@
 import { memo, useMemo } from "react";
 import type { MessageFileLinkTarget } from "@/components/ai-elements/message.js";
-import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import type { CodeViewerSource } from "@/lib/codeViewer.js";
 import type {
   OpenScopedSubagentSideTabRequest,
@@ -30,7 +29,6 @@ export const SubagentSessionSidePane = memo(function SubagentSessionSidePane({
   onOpenBackgroundBash?: (request: OpenBackgroundBashSideTabRequest) => void;
   onOpenSubagentSession: (request: OpenScopedSubagentSideTabRequest) => void;
 }) {
-  const { intl } = useZCodeIntl();
   const scope = useMemo<PaneWorkspaceScope>(
     () => ({
       workspacePath: tab.workspacePath,
@@ -47,8 +45,7 @@ export const SubagentSessionSidePane = memo(function SubagentSessionSidePane({
         sessionId={tab.childSessionId}
         openTrigger="subagent"
         rootSessionId={tab.rootSessionId}
-        readOnly
-        readOnlyReason={intl.formatMessage({ id: "git.readonly" })}
+        subagentSidePane
         allowWorkspaceFileRewind
         compactForRemoteControl={compactForRemoteControl}
         focused={focused}

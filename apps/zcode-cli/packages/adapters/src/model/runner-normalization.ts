@@ -21,12 +21,17 @@ export function normalizeUsage(usage?: Partial<LanguageModelUsage>): ModelUsage 
     : undefined;
   const webSearchRequests = numberProperty(rawServerToolUse, "web_search_requests");
   const webFetchRequests = numberProperty(rawServerToolUse, "web_fetch_requests");
+  // 部分 OpenAI 兼容代理只透传原始缓存字段；SDK 明确给出的 0 仍优先。
+  const cacheReadTokens =
+    usage?.inputTokenDetails?.cacheReadTokens ??
+    numberProperty(rawUsage, "prompt_cache_hit_tokens") ??
+    numberProperty(asRecord(rawUsage?.prompt_tokens_details), "cached_tokens");
 
   return {
     inputTokens: usage?.inputTokens,
     outputTokens: usage?.outputTokens,
     totalTokens: usage?.totalTokens,
-    cacheReadTokens: usage?.inputTokenDetails?.cacheReadTokens,
+    cacheReadTokens,
     cacheWriteTokens: usage?.inputTokenDetails?.cacheWriteTokens,
     reasoningTokens: usage?.outputTokenDetails?.reasoningTokens,
     ...(webSearchRequests !== undefined || webFetchRequests !== undefined

@@ -1,7 +1,7 @@
-# Intent 文档修改总卡、移除外部实验区与验收闭环 Spec
+# Intent 统一文件编辑授权总卡、移除外部实验区与验收闭环 Spec
 
 Status: ready-for-agent
-更新日期：2026-12-26
+更新日期：2026-12-31（2026-12-31 修订：将「纯文档白名单总卡」升级为「统一文件编辑授权总卡」，取消扩展名双档与仅限工作区内硬拒、强化原始路径与 `realpath` 双路径项目 `deny` 硬拦截、新增符号链接真实落点/工作区外/权限配置风险标注与 10 语言「文件」文案，并补齐同轮审批/派发工具调用静态防呆）
 基线：`fd30c31a`
 
 关联文档：
@@ -44,57 +44,67 @@ Status: ready-for-agent
 - **不触碰历史磁盘数据**：不自动删除用户磁盘上历史遗留的 `<dataBaseDir>/.zcode/experiments/` 文件夹，仅停止新创建、挂载与读写放行。
 - **Gen UI（`::visualize`）完全不受影响**：继续使用会话私有 `genUiOutputDirectory`，保留免审批写入、纯文件 Shell 放行、写入静态体检、离屏沙箱预检（`InspectGenUi` / `zcode_inspect_gen_ui`）与有界自动修复。
 
-### 2.2 Intent 仓库纯文档白名单与严格工作区内边界
-- **精确扩展名白名单（大小写不敏感，以规范化路径最终扩展名为准）**：
-  - 允许：`.md`、`.mdx`、`.txt`、`.mmd`、`.mermaid`。
-  - 明确**不包含**：`.html` / `.htm`（交互原型走 Gen UI，生产 HTML 走 Worker）、`.svg`、`.json` / `.yaml` / `.yml` / `.toml` 及一切源码/脚本/无扩展名文件。
-- **严格 `workspaceRoot` 内边界（fail-closed）**：
-  - 所有申报路径均须先解析为绝对路径（相对路径按 `workingDirectory` 相对解析），再对目标或最近已存在祖先执行 `realpath` 包含校验（拦截 `..` 路径穿越、符号链接逃逸、Windows 联接点逃逸及空字节 `\0`），证明严格落在当前 `workspaceRoot` 内部且不得等于 `workspaceRoot` 本身。
-  - 新建文档允许父目录尚不存在（后续落盘时与现有 `Write` 行为一致自动创建父目录），但父链中最近已存在祖先必须位于 `workspaceRoot` 内且不得指向目录外。
-  - 若目标路径经 `lstat` 查得为目录或符号链接指向 `workspaceRoot` 外，预检直接拒绝。
+### 2.2 Intent 统一文件编辑边界、双路径 `deny` 与客观风险检测（2026-12-31 升级）
+- **取消扩展名双档，统一走单张批量审批卡**：
+  - 不再在预检阶段一刀切拒绝 `.html` / `.json` / `.yaml` / `.ts` / 无扩展名等非纯文档文件，也不再一刀切拒绝 `workspaceRoot` 以外路径；凡合法常规文件（文档、独立 `.html` 成品、配置、权限/Hook 配置、小型定点源码修改、工作区外文件、符号链接等），均可经统一文件编辑授权总卡交由用户逐项审阅批准；
+  - 讨论期仍坚持 **0 静默写盘**：未走总卡直接调用 `Write` / `Edit` / `MultiEdit` / `ApplyPatch` 在权限层继续一律硬拒绝（`0` 静默落盘、`0` 意外弹窗）；大型/多文件工程源码改动继续在提示词中引导优先派发执行 Worker（`Agent` / `zcode_worker_dispatch`），以保留 Worker 独立自测与大范围变更闭环。
+- **结构安全与目标校验（fail-closed，预检阶段拒卡）**：
+  - 拒绝空路径、含空字节 `\0`、无法安全解析的路径；
+  - 相对路径按 `workingDirectory` 解析为绝对声明路径 `declaredPath`，再经 `resolveRealPathWithMissingTail` 解析出真实落点 `realTarget`；
+  - 拒绝目录（`lstat` 为目录、`declaredPath === workspaceRoot`、`realTarget === workspaceRoot` 或符号链接指向目录）、非普通文件（FIFO/socket/设备）；
+  - 悬空符号链接：允许 `operation === "delete"` 解除悬空链接本身，拒绝 `operation === "upsert"`（避免经悬空链接意外写入未知落点）；
+  - `operation === "delete"` 目标不存在（`lstat` 报 `ENOENT`）直接预检拒卡，不弹空删除卡。
+- **项目 `deny` 规则双路径硬拦截（绝不放行、不弹卡）**：
+  - 预检阶段（`requestDocEditForRuntime`）与后续写工具执行阶段（`PermissionService.matchesProjectRules(..., "deny", ...)`，覆盖原生与 Antigravity `checkExternalRulePolicy`）均须对**声明路径（原始输入、规范化绝对声明路径、工作区相对路径）与 `realpath` 真实落点（规范化绝对真实路径、工作区相对真实路径，含正反斜杠形式）同时匹配项目 `deny` 规则**；
+  - 只要任一路径形式命中项目 `deny` 规则（匹配 `Write` / `Edit` / `MultiEdit` / `ApplyPatch` / `RequestDocEdit` / `*`），直接拒卡并返回明确提示：**该路径命中项目拒绝规则，须先修改或移除对应的 `deny` 规则后方可编辑目标文件**（即使通过符号链接间接指向被 `deny` 文件也绝不放行）；
+  - 权限/Hook/MCP/Git 核心配置文件本身**不硬禁**（允许用户明确批准后通过总卡修改 `deny` 规则或配置），但会在卡面以红色 `权限/规则配置` 徽标醒目警示。
+- **客观风险与真实落点检测（不轻信模型口述）**：
+  - `outsideWorkspace`：`!isContainedWithin(workspaceReal, realTarget)`（即使声明路径位于工作区内、但符号链接指向工作区外，亦标为 `true`）；工作区外文件 `displayPath` 展示规范化正斜杠绝对路径，绝不折叠成模糊的 `../../`；
+  - `isSymbolicLink` & `realTargetPath`：目标自身为符号链接（`lstat.isSymbolicLink()`）或祖先目录包含符号链接/Windows 联接点（`normalizeKey(realTarget) !== normalizeKey(declaredPath)`）时，标为 `isSymbolicLink: true` 并附带正斜杠真实落点 `realTargetPath`；
+  - `symlinkUnlinkOnly`：`operation === "delete"` 且目标自身为叶子符号链接时标为 `true`，获批删除时仅解除符号链接本身（`removeFile(declaredPath)`），绝不误删外部目标文件；若仅祖先目录为符号链接而叶子为普通文件，则删除经审批的真实文件；
+  - `isSecurityConfig`：检查声明路径与 `realTarget`（大小写不敏感），命中 `.zcode/` 或 `.claude/` 下 `settings*.json`、`hooks.json`、`mcp.json`、`.mcp.json`、`permissions*.json`，或工作区根 `.mcp.json`，或 `.git/` 目录内任意文件时标为 `true`。
 
-### 2.3 先报总卡 → 获批 → 执行（「文档修改总卡」机制）
-- **唯一入口（双引擎同构）**：
+### 2.3 先报总卡 → 获批 → 执行（「统一文件编辑授权总卡」机制）
+- **唯一入口（双引擎同构，工具名与字段顺序冻结保缓存）**：
   - 原生引擎：内置工具 `RequestDocEdit`（常量 `REQUEST_DOC_EDIT_TOOL_NAME = "RequestDocEdit"`）。
-  - Antigravity 引擎：`zcode-host` Eager MCP 新增静态工具 `zcode_request_doc_edit`（在 `session/new` 无条件静态注册，运行期 schema 逐字节不变，保护云端 Prompt Cache；经 `classifyAntigravityZcodeHostPermission` 严格 provenance 校验后 ACP 侧直通 `allow_once`，**不弹二次 MCP 权限框**，统一由 Zeno Core 弹唯一一张本地化总确认卡）。
-  - **模式约束**：仅在 `Intent` 模式下可用；`Native` 模式下调用直接返回可恢复提示（`Native` 模式按会话执行策略直接使用 `Write`/`Edit`，无需走文档总卡），不弹窗、不写状态；子代理（`runtimeScope === "subagent"`）不可用。
-- **入参结构（两引擎完全一致）**：
-  - `reason: string`（必填，顶层整体 `why`：1–2 句，跟随用户对话语言说明本次为什么要改这些文档）；
+  - Antigravity 引擎：`zcode-host` Eager MCP 静态工具 `zcode_request_doc_edit`（在 `session/new` 无条件静态注册，**工具名与入参字段名/顺序不变**，保护云端 Prompt Cache；经 `classifyAntigravityZcodeHostPermission` 严格 provenance 校验后 ACP 侧直通 `allow_once`，**不弹二次 MCP 权限框**，统一由 Zeno Core 弹唯一一张本地化总确认卡）。
+  - **模式约束**：仅在 `Intent` 模式下可用；`Native` 模式下调用直接返回可恢复提示（`Native` 模式按会话执行策略直接使用 `Write`/`Edit`，无需走文件总卡），不弹窗、不写状态；子代理（`runtimeScope === "subagent"`）不可用。
+- **入参结构（两引擎完全一致，字段顺序不变）**：
+  - `reason: string`（必填，顶层整体 `why`：1–2 句，跟随用户对话语言说明本次为什么要改这些文件）；
   - `files: Array<{ path: string; operation: "upsert" | "delete"; summary: string; details?: string }>`（必填，1–20 项）：
-    - `path`：目标文件路径（推荐工作区相对路径或绝对路径）；
+    - `path`：目标文件路径（工作区相对路径或绝对路径）；
     - `operation`：模型声明意向（`"upsert"` 表示新建或修改，`"delete"` 表示删除）；
     - `summary`：1–3 句简洁改法或删除原因（跟随用户对话语言）；
     - `details`（可选）：较长改动提纲（UI 默认折叠，不把卡面撑爆）。
 - **弹卡前全量预检（任一不合规 → 直接返回可恢复错误，零弹窗零副作用）**：
-  1. `reason`、`summary` 非空；`files` 为 1–20 项；按规范化绝对路径去重检查（同一路径重复出现或同时声明 `upsert` + `delete` 直接拒）；
-  2. 逐项校验路径严格落在 `workspaceRoot` 内且扩展名命中 `.md`/`.mdx`/`.txt`/`.mmd`/`.mermaid`——**只要混入任何非白名单文件（如 `.ts` / `.html` / `.json`）或工作区外路径，立即返回清晰错误引导改派执行层 Worker（或移出非文档项），绝不弹窗**；
-  3. 后端直接查磁盘（`lstat` / `stat`）计算客观事实 `actualAction`（**绝不轻信模型口述**）：
-     - `operation === "upsert"`：文件不存在 → `actualAction = "create"`（新建）；文件已存在且为普通文件 → `actualAction = "modify"`（修改）；若为目录 → 预检拒；
-     - `operation === "delete"`：文件必须已存在且为普通文件（否则预检拒，不弹空删除卡），`actualAction = "delete"`（删除）。
-  4. **项目规则优先**：若任一申报路径命中项目显式 `deny` 规则，预检直接拒绝并标明受限路径。
+  1. `reason`、`summary` 非空；`files` 为 1–20 项；按规范化声明路径键与非叶子链接删除的真实落点键去重检查（同一目标重复出现或同时声明 `upsert` + `delete` 直接拒）；
+  2. 逐项执行 §2.2 结构校验并查磁盘（`lstat` / `stat`）计算客观事实 `actualAction`（`create` / `modify` / `delete`）及风险元信息（`outsideWorkspace`、`isSymbolicLink`、`realTargetPath`、`symlinkUnlinkOnly`、`isSecurityConfig`）；
+  3. **项目 `deny` 双路径优先**：任一申报项的声明路径或 `realpath` 真实落点命中项目 `deny` 规则，立即预检拒绝并标明受限路径与「须先修改 `deny` 规则」引导，绝不弹窗。
 - **用户决策与勾选部分批准**：
-  - 总卡展示全部预检通过的文件清单；**不提供** `allowTurn`（允许本轮修改任意文档）或任何持久化「始终允许」选项（`approvalMode: "user-once"`、`optionsPolicy: "doc-edit-batch"`，跳过 `PreToolUse` / `PermissionRequest` Hook 自动代批；v3 legacy 客户端降级为 `"no-always-allow"`）。
-  - ≥2 个文件时前端默认全选复选框，允许用户取消勾选部分项后点「批准所选（k / N 个）」；1 个文件时隐藏复选框；若全部取消勾选，主批准按钮禁用。
+  - 总卡展示全部预检通过的文件清单；**不提供** `allowTurn`（允许本轮修改任意文件）或任何持久化「始终允许」选项（`approvalMode: "user-once"`、`optionsPolicy: "doc-edit-batch"`，跳过 `PreToolUse` / `PermissionRequest` Hook 自动代批；v3 legacy 客户端降级为 `"no-always-allow"`）。
+  - ≥2 个文件时前端默认全选复选框，允许用户取消勾选部分项后点「批准所选（k / N 个文件）」；1 个文件时隐藏复选框；若全部取消勾选，主批准按钮禁用。
   - **服务端二次校验防篡改**：broker 从 `V4InteractionAnswer.content` 读取 `approvedPaths?: string[]` 时，严格过滤并仅接受本次服务端预检候选集合中的精确路径（绝不信任客户端传入的任何集合外路径）；缺省 `approvedPaths`（如旧客户端/单文件直接点允许）视为批准本次全部候选项；若最终 `approvedPaths` 为空数组，等价于拒绝。
 - **获批后的精准双轨执行**：
   1. **被勾选批准的 `delete` 项 → Core 后端直接安全物理删除**：
-     - 原生与 Antigravity 均无专用删文件工具，因此 `RequestDocEdit` / `zcode_request_doc_edit` 在用户批准后，对每个获批的 `delete` 项再次复核 `realpath` 位于 `workspaceRoot` 内 + 扩展名白名单 + 非目录，然后直接调用 `fileSystemPort.removeFile` 物理删除，**绝不把删除路径加入写白名单，也绝不开 Bash/PowerShell 删命令免审白名单**；
+     - 获批后对每个 `delete` 项再次复核项目 `deny`（双路径）+ 磁盘 TOCTOU 校验（非目录、且真实落点键与预检一致，防批准后被偷偷替换指向别的文件）：
+       - 若 `symlinkUnlinkOnly === true`（叶子符号链接）：调用 `fileSystemPort.removeFile(declaredPath)` 仅解除链接本身，绝不删外部目标文件；
+       - 否则（普通文件，含符号链接祖先目录内的普通文件）：调用 `fileSystemPort.removeFile(realTargetPath)` 物理删除已批准目标；
      - 删除前若发现已被外部删除（`ENOENT`），按幂等 `already_absent` 记录不崩溃；若遇到文件锁等 IO 错误，在结果中如实上报失败路径与原因，不影响其余已批准项。
   2. **被勾选批准的 `create` / `modify` 项 → 累加写入本轮精确路径内存白名单**：
-     - 写入主 runtime 内存态 `intentApprovedDocPaths`（**同轮多次调用累加合并**，不覆盖同轮先前已批准的文档路径）；
-     - 接下来主 Agent 调用原生 `Write` / `Edit`（或 Antigravity `write_file` / `edit_file` 等经 `normalizeExternalToolInput` 归一的写工具）操作清单内路径时，权限层再次做 `realpath` 工作区内包含校验 + 扩展名白名单校验 + 精确路径命中校验，三者同时满足后免重复弹窗放行（`ruleId: "mode.intent.docEditApproved"`；Antigravity 侧仅回传 `allow_once`，绝不回传 `allow_always`）；
+     - 写入主 runtime 内存态 `intentApprovedDocPaths`（存规范化 `realPathKey`，**同轮多次调用累加合并**，不覆盖同轮先前已批准的文件路径）；
+     - 接下来主 Agent 调用原生 `Write` / `Edit` / `MultiEdit` / `ApplyPatch`（或 Antigravity 归一写工具）操作清单内路径时，在先通过项目 `deny` 双路径校验后，`classifyIntentDocMutation` 优先检查全部目标是否合法且全部命中 `intentApprovedDocPaths`（不再受扩展名或工作区边界限制），命中即免重复弹窗放行（`ruleId: "mode.intent.docEditApproved"`；Antigravity 侧仅回传 `allow_once`，绝不回传 `allow_always`）；
      - 同一路径在本轮内可编辑 1 次或多次（如分节多次 `Edit`），均不再弹窗。
   3. **未勾选（被跳过）或整卡被拒绝的项**：
      - 不执行删除、不加入白名单；工具返回结构化结果明确区分 `approvedUpsertPaths`、`deletedPaths`、`rejectedPaths` 与 `feedback`（用户拒绝/修改意见）；
      - 提示词明确约束：**总卡被拒（或部分项被拒）后，禁止在同一轮内未经用户新消息就原地重复硬弹相同申请**，应基于反馈先与用户文字对齐或仅处理已批准项。
 - **清零与隔离生命周期**：
   - `intentApprovedDocPaths` **仅存主 runtime 内存，绝不落盘、绝不传给子代理**；
-  - 清零时机与 `clearRuntimeIntentCommandRun` / `clearRuntimeIntentWorkerDispatch` 100% 同步：本轮结束（`finally`）、用户中止、异常退出、Native ↔ Intent 切换（`applyRuntimeExecutionState` / `updateConfig`）立即清空，下一轮修改同一文档需重新报总卡确认。
-- **未批先写的硬拒绝分流（无绕过捷径）**：
+  - 清零时机与 `clearRuntimeIntentCommandRun` / `clearRuntimeIntentWorkerDispatch` 100% 同步：本轮结束（`finally`）、用户中止、异常退出、Native ↔ Intent 切换（`applyRuntimeExecutionState` / `updateConfig`）立即清空，下一轮修改同一文件需重新报总卡确认。
+- **未批先写的硬拒绝分流与同轮弹卡/派发静态防呆**：
   - `Intent` 模式下主 Agent 跳过总卡直接调用 `Write` / `Edit` / `MultiEdit` / `ApplyPatch`：
-    - 若目标全部为工作区内纯文档白名单扩展名（`.md`/`.mdx`/`.txt`/`.mmd`/`.mermaid`）但**未在** `intentApprovedDocPaths` 内 → 权限层直接 `deny`（`ruleId: "mode.intent.docEditApprovalRequired"`，`reasonCode: "intentDocEditApprovalRequired"`），提示必须先调用 `RequestDocEdit`（原生）或 `zcode_request_doc_edit`（Antigravity）提交 `why` 与改法清单经用户批准；**绝不自动降级为普通单文件确认弹窗**；
-    - 若目标含任何非白名单扩展名（源码、`.html`、`.json` 等）或越出 `workspaceRoot` → 继续直接 `deny`（`ruleId: "mode.intent.directProjectMutationDenied"`），引导派发执行层 Worker（或由用户切至 `Native` 模式）；
-  - 同步在原生轮内 `<system-reminder>` 与 Antigravity `system-prompt-append` 加入防试探写规则：修改文档第一步必调总卡工具，修改代码第一步必调 Worker 派发工具，绝不先试探 `Write`/`Edit` 制造失败记录。
+    - 若目标全部未获批且均属工作区内传统文档扩展名（`.md`/`.mdx`/`.txt`/`.mmd`/`.mermaid`） → 权限层直接 `deny`（`ruleId: "mode.intent.docEditApprovalRequired"`，`reasonCode: "intentDocEditApprovalRequired"`），提示先调 `RequestDocEdit` / `zcode_request_doc_edit`；
+    - 若目标含其他未获批文件（源码、`.html`、配置或工作区外文件） → 继续直接 `deny`（`ruleId: "mode.intent.directProjectMutationDenied"`），错误信息同时说明：交互预览走 Gen UI 目录、定点/独立文件修改先走 `RequestDocEdit` / `zcode_request_doc_edit` 批量审批卡、大型多文件代码改动委派执行层 Worker（`execution Worker`）；**绝不自动降级为静默写入或普通单文件弹窗**；
+  - 同步在原生轮内 `<system-reminder>`（`runtime-reminders.ts`）与 Antigravity `system-prompt-append.ts` 更新防试探写规则并新增 **1 句同轮防呆约束**：一旦已获授权进入执行，必须在写完简短摘要的**同一轮**直接发起 `RequestDocEdit` / `zcode_request_doc_edit` 或 `Agent` / `zcode_worker_dispatch` 工具调用，严禁只发纯文本宣称“请批准下方卡片/正在弹卡/已派发”却不带任何工具调用收尾。
 
 ### 2.4 非只读 Bash 确认收紧与 Worker 验收闭环
 - **保留非只读 Bash 三选项确认（`allowOnce` / `allowTurn` / `deny`），收紧提示词口径**：
@@ -123,6 +133,13 @@ Status: ready-for-agent
   2. **完整透传 `abortSignal`、`toolCallId` 与 `traceContext`**：`ToolExecutionContext.requestDocEdit` 接收 `{ input, abortSignal, toolCallId, traceContext }`（或由 `requestDocEditToolHandler` 传入 `(parsed.data, { abortSignal: context.abortSignal, toolCallId: context.toolCallId, traceContext: context.traceContext })`），确保任意取消、打断或主输入框新消息抢占都能立刻中止挂起的 `permissionBroker.requestPermission`、发出 `PermissionResolved(deny)` 清理挂起总卡，并让 `PermissionRequested` / `PermissionResolved` 与对话流真实工具行 `id` 精确匹配；
   3. **清理无效前置重复预检**：移除 `runtime-tools.ts` 中因 `PermissionService` 直接 `allow` 而白跑磁盘 `precheckDocEditRequest` 的冗余 `resolveDocEdit` 接线（或仅保留测试显式需要时才调用），保证每次 `RequestDocEdit` 只做一次磁盘预检。
 
+### 2.7 Antigravity `zcode_request_doc_edit` 取消透传与两段式永不过时续跑（2026-12-31）
+- **背景**：`agy.exe` 内部 Go MCP 客户端对单次 `tools/call` 存在 `3m0s: context deadline exceeded` 硬超时，此前 `zcode-host-doc-edit-tools.ts` 未透传 HTTP 断连 `signal`，导致 3 分钟后工具报错且界面残留“点了批准无反应”的僵尸卡。
+- **规则（完整架构与时序见 [docs/antigravity-permission-governance.md](../antigravity-permission-governance.md)「Antigravity `zcode-host` 审批去僵尸卡与两段式永不过时」）**：
+  1. **HTTP 取消信号透传**：`ExternalTurnDocEditHost.requestDocEdit` 新增可选 `{ signal?: AbortSignal }`，由 `zcode-host-doc-edit-tools.ts` 与 `acp-turn-executor.ts` 全链路透传；在同步窗口内若遭遇停止或意外断连，立即 abort `permissionBroker` 并发出 `PermissionResolved(deny)` 关闭卡片，消灭僵尸卡。
+  2. **2 分 30 秒两段式交接（不超时）**：同步等待达到 `EXTERNAL_MCP_APPROVAL_SYNC_HANDOFF_MS`（默认 150,000 ms，早于 `agy.exe` 3 分钟超时 30 秒）仍待用户审阅时，Core 主动解绑 HTTP/单轮取消信号、将挂起卡登记到会话级 `deferredExternalApprovals` 并**保持总卡打开不关闭**，向 `agy.exe` 返回干净的 `{ status: "awaiting_user_approval", requestId, message }` 结束本轮（不改 `tools/list` schema 与系统提示）。
+  3. **延迟批准安全落盘与单次续跑轮白名单**：任意时间后用户点击批准（或勾选部分批准），Core 先复核 `!shuttingDown`、`branchGeneration` 未变更且仍在 `Intent` 模式，按服务端候选集过滤后直接执行获批 `delete`（再次 `realpath` 校验），将获批 `approvedUpsertKeys` 记入 `pendingContinuationDocEditGrants`（绑定 `branchGeneration`），再通过 `enqueueBackgroundTaskNotification` 自动唤醒会话；仅该 `background_task` 续跑轮在 `runExternalTurn` 清零旧授权后一次性消费该白名单（该续跑轮结束/中止/切模式再次清零）。若用户发起了普通新消息、切换模式、回退会话或关闭运行时，自动取消全部延迟挂起卡并清空未消费白名单，绝不跨轮泄漏。
+
 ---
 
 ## 3. 状态所有者与事件顺序
@@ -132,6 +149,7 @@ Status: ready-for-agent
 | 状态 / 职责 | 唯一所有者 | 生命周期与边界 |
 | --- | --- | --- |
 | 本轮已批准文档路径集合 `intentApprovedDocPaths` | CLI Core `AgentRuntime`（`execution-state.ts` 唯一读写入口） | 纯内存 `Set<string>`（存 `realpath` 规范化路径，Windows 统一小写键）；同轮多次总卡累加合并；turn 结束 / 中止 / 异常 / 切模式立即清空；绝不落盘、绝不传给子代理。 |
+| 延迟审批登记 `deferredExternalApprovals` 与单次续跑文档白名单 `pendingContinuationDocEditGrants` | CLI Core `AgentRuntime`（`execution-state.ts` 唯一读写入口） | 纯内存；仅用于 Antigravity `zcode-host` 满 150s 交接后的永不过时审批；受 `branchGeneration` 保护，普通新消息 / 切模式 / 回退 / 运行时关闭立即取消并清空；绝不落盘、绝不传给子代理。 |
 | 文档总卡工具与物理删除执行 | CLI Core `RequestDocEdit` handler + `ExternalTurnDocEditHost` | 预检校验、磁盘 `stat` 判定 `create`/`modify`/`delete`、服务端二次校验 `approvedPaths`、获批 `delete` 项直调 `fileSystemPort.removeFile`。 |
 | Antigravity 桥接与去重直通 | `apps/zcode-cli/packages/adapters/src/antigravity/`（`zcode-host-doc-edit-tools.ts` + `zcode-host-permission-policy.ts`） | 无状态 MCP 桥接；静态注册 `zcode_request_doc_edit`；ACP 侧 `verified` 后直通 `allow_once`，不弹二次框。 |
 | 挂起总卡展示与部分勾选交互 | V4 `ProductProjection` + `packages/ui/src/IntentDocEditPermissionBlock.tsx` + `PermissionDialog.tsx` | 展示状态由 V4 snapshot 唯一驱动；未提交勾选状态仅组件局部态，提交时经 `V4InteractionAnswer.content.approvedPaths` 送回 broker。 |
@@ -192,7 +210,7 @@ sequenceDiagram
   - 新增 `"doc-edit-batch"`；`buildProtocolPermissionOptions` 对该策略仅产出 `[allowOnce, deny]` 两个选项（无 `allowTurn`、无 `allowAlways`、无 `permissionUpdates`）；`toLegacyPermissionOptionsPolicy("doc-edit-batch")` 返回 `"no-always-allow"`。
 
 ### 4.2 V4 协议（`packages/shared/src/zcode-protocol-v4/snapshot.ts`）
-- Additive 新增结构化上下文（旧客户端忽略，向后兼容）：
+- Additive 新增结构化上下文（旧客户端忽略，向后兼容；2026-12-31 增补 5 个可选风险与真实落点字段）：
   ```ts
   export const DOC_EDIT_ACTUAL_ACTIONS = ["create", "modify", "delete"] as const;
   export const docEditActualActionSchema = z.enum(DOC_EDIT_ACTUAL_ACTIONS);
@@ -200,7 +218,7 @@ sequenceDiagram
   export const permissionDocEditItemSchema = z.object({
     /** 规范化绝对路径（供点击预览与勾选回传精确匹配）。 */
     path: z.string(),
-    /** 相对 workspaceRoot 的展示路径（正斜杠）。 */
+    /** 展示路径（工作区内相对 workspaceRoot 正斜杠路径；工作区外为规范化正斜杠绝对路径）。 */
     displayPath: z.string(),
     /** 后端查磁盘算出的客观动作，不轻信模型口述。 */
     action: docEditActualActionSchema,
@@ -208,6 +226,16 @@ sequenceDiagram
     summary: z.string(),
     /** 可选长改动提纲（UI 默认折叠）。 */
     details: z.string().optional(),
+    /** additive：真实落点位于 workspaceRoot 之外（含符号链接指向工作区外）。 */
+    outsideWorkspace: z.boolean().optional(),
+    /** additive：路径本身或祖先目录包含符号链接 / Windows 联接点。 */
+    isSymbolicLink: z.boolean().optional(),
+    /** additive：存在符号链接 / 联接点时的规范化正斜杠真实落点绝对路径。 */
+    realTargetPath: z.string().optional(),
+    /** additive：删除目标自身为叶子符号链接（仅解除链接本身，不删除外部目标文件）。 */
+    symlinkUnlinkOnly: z.boolean().optional(),
+    /** additive：目标（含真实落点）命中权限/Hook/MCP/Git 核心规则配置文件。 */
+    isSecurityConfig: z.boolean().optional(),
   });
 
   export const permissionDocEditContextSchema = z.object({
@@ -227,17 +255,22 @@ sequenceDiagram
 ### 4.3 UI 总卡呈现规范（`packages/ui/src/IntentDocEditPermissionBlock.tsx` + `PermissionDialog.tsx`）
 - 严格遵守 `DESIGN.md`（`text-ui-*` 字号、`min-w-0` 防溢出、桌面与手机 Web 布局一致、10 套语言包全覆盖）：
   - **限高滚动**：在 `PermissionDialog` 中纳入与 `IntentCommandRunPermissionBlock` / `WorkerDispatchPermissionBlock` 相同的 bounded 决策卡限高 `max-h-[min(56dvh,32rem)]`（标题 + `why` + 清单滚动区在上，操作按钮与拒绝反馈固定在下）；
-  - **标题与 `?` 浮层**：单文件标题「确认修改文档 / 确认新建文档 / 确认删除文档」，多文件标题「确认变更 {count} 个文档」（收起胶囊与 T4 并发排队摘要同步本地化）；标题右侧 `?` `Popover` 展示固定规则（仅放行本次获批路径、删除项获批立即删除、写改项仅本轮有效结束自动收回、清单外与业务代码仍禁改）及 `workspaceRoot`；
+  - **标题与 `?` 浮层**：单文件标题「确认修改文件 / 确认新建文件 / 确认删除文件」，多文件标题「确认变更 {count} 个文件」（收起胶囊与 T4 并发排队摘要同步本地化，10 套语言包由「文档」统一改为「文件」）；标题右侧 `?` `Popover` 展示固定规则（仅放行本次获批路径、删除项获批立即删除且叶子符号链接仅解除链接、写改项仅本轮有效结束自动收回、清单外禁止直改且命中项目 `deny` 规则须先调整规则）及 `workspaceRoot`；
   - **顶层 `why`**：清晰展示 `docEdit.reason`；
   - **文件清单项**：
     - ≥2 条时左侧带复选框（默认全选，局部状态随 `interactionId` 隔离/重置），1 条时隐藏复选框；
     - 操作徽标：`新建`（中性/成功浅标）、`修改`（信息/中性浅标）、`删除`（`text-destructive` 红色强警示标）；
-    - `displayPath` 等宽展示、文件名视觉突出；对 `action !== "create"`（即 `modify` / `delete` 的已存在文件）支持点击触发只读文件预览（复用现有右侧预览打开通道，绝不打断挂起弹窗）；
+    - **风险徽标**（紧随操作徽标之后按需显示）：
+      - `outsideWorkspace === true` → 琥珀预警徽标 `工作区外`；
+      - `isSymbolicLink === true` → 琥珀预警徽标 `符号链接目标`；
+      - `isSecurityConfig === true` → 红色高警示徽标 `权限/规则配置`；
+    - `displayPath` 等宽展示、文件名视觉突出；对 `action !== "create"`（即 `modify` / `delete` 的已存在文件）支持点击触发只读文件预览（优先传 `item.realTargetPath ?? item.path`，复用现有右侧预览打开通道，绝不打断挂起弹窗）；
+    - **符号链接真实落点提示框**：当 `item.isSymbolicLink && item.realTargetPath` 时，在路径行下方展示醒目提示框：普通写改或祖先链接删除显示 `真实修改位置 → <realTargetPath>`；叶子符号链接删除（`action === "delete" && item.symlinkUnlinkOnly`）显示 `链接指向 → <realTargetPath>（仅删除符号链接，不删除目标文件）`；
     - `summary` 直接展示，`details` 非空时提供独立可折叠「展开详细改动说明」（每项折叠互不联动）；
   - **底部按钮**：
-    - 主按钮：1 条时「批准」，多条全选时「批准全部（{count} 个文档）」，部分勾选时「批准所选（{selected} / {total} 个文档）」，0 条勾选时禁用主按钮；
+    - 主按钮：1 条时「批准」，多条全选时「批准全部（{count} 个文件）」，部分勾选时「批准所选（{selected} / {total} 个文件）」，0 条勾选时禁用主按钮；
     - 拒绝按钮：「拒绝」（支持下方反馈输入框附修改意见）；
-    - 无任何「始终允许 / 允许本轮修改任意文档」按钮。
+    - 无任何「始终允许 / 允许本轮修改任意文件」按钮。
 
 ---
 
@@ -254,10 +287,11 @@ sequenceDiagram
 ## 6. 验收场景与回归矩阵
 
 1. **外部实验区彻底清理**：代码库内无 `experimentsDirectory` 运行时逻辑、无右侧栏「实验区」tab、无 `IFileService` 实验区方法；`pnpm architecture:check --changed` 0 新增违规、`pnpm typecheck` 与 `pnpm lint` 全通过；Gen UI 读写、静态体检、纯文件 Bash 放行与离屏预检全回归通过。
-2. **纯文档白名单与路径防逃逸**：
-   - 允许 `.md`、`.mdx`、`.txt`、`.mmd`、`.mermaid`（不区分大小写）且位于 `workspaceRoot` 内；
-   - 申报 `.html`、`.svg`、`.ts`、`.json`、无扩展名、目录、`..` 穿越、指向工作区外的符号链接/Windows 联接点、或 `operation: "delete"` 指向不存在文件时，在**弹卡前**即返回可恢复错误，零弹窗、零删除、零白名单写入；
-   - 申报包含重复规范化路径或超 20 项时预检拒绝。
+2. **统一文件编辑校验、双路径 `deny` 与风险标注（2026-12-31 升级）**：
+   - 允许任意常规文件（含 `.md`、`.html`、`.json`、`.ts`、无扩展名、工作区外文件、符号链接、`.zcode/settings.json` / `hooks.json` / `.git/*` 权限配置）进入单张批量审批卡；获批后对清单内任意类型文件连续 `Write` / `Edit` 均免重复弹窗放行（`mode.intent.docEditApproved`）；
+   - 目录、空字节、非普通文件、悬空符号链接 `upsert`、`operation: "delete"` 指向不存在文件、重复路径或超 20 项仍在弹卡前预检拒绝，零弹窗、零删除、零白名单写入；
+   - **双路径 `deny` 拦截**：项目 `deny` 规则命中原始路径或符号链接解析后的 `realTargetPath` 时，预检直接拒卡并明确提示须先修改 `deny` 规则，且后续 `PermissionService.checkPermission` / `checkExternalRulePolicy` 同样拒绝；
+   - **风险标注与安全删除**：工作区外文件标 `outsideWorkspace: true` 且展示绝对路径；符号链接/联接点标 `isSymbolicLink: true` + `realTargetPath`（越出工作区同时标 `outsideWorkspace: true`）；权限/Hook/MCP/Git 配置标 `isSecurityConfig: true`；删除叶子符号链接（`symlinkUnlinkOnly: true`）仅解除链接本身、不删除外部目标文件。
 3. **磁盘客观动作核验**：模型对已存在 `docs/a.md` 申报 `upsert` → 总卡 `action` 必须为 `"modify"`；对不存在 `docs/new.md` 申报 `upsert` → `"create"`；对已存在 `docs/old.md` 申报 `delete` → `"delete"`。
 4. **总卡批准双轨执行与部分勾选**：
    - 申报 3 个文件（1 新建、1 修改、1 删除），用户取消勾选第 2 项仅批准新建 + 删除：Core 立即物理删除第 3 项，仅将第 1 项写入 `intentApprovedDocPaths`；返回结果准确列出 `deletedPaths`、`approvedUpsertPaths`、`rejectedPaths`；

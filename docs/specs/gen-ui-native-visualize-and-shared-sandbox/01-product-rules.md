@@ -43,6 +43,7 @@
     - Antigravity 会话：`apps/zcode-cli/packages/bootstrap/src/app/create-app.ts` → `apps/zcode-cli/packages/adapters/src/antigravity/system-prompt-append.ts`（`session/resume` 维持既有持久化 append 复用，不打穿老会话缓存）。
   - 极简契约内直接写明：
     - 三层视觉分工与克制原则；
+    - **工作区 / 交付型 HTML 成品硬分流边界（2026-12-31 增补）**：Gen UI（`::visualize`）**仅**用于对话内视觉讲解、交互示意图或临时 UI 原型预览；一旦用户要求创建、生成、导出或交付独立 `.html` 文件、完整网页、互动课件/教学页或工作区交付物，必须把完整的独立 HTML 文档（含 `<!doctype html>...`）直接写入目标工作区路径（Native 模式直接写入；Intent 模式走统一文件编辑授权卡 `RequestDocEdit` / `zcode_request_doc_edit` 或委派执行 Worker），**禁止**劫持写入会话私有 Gen UI 目录；
     - HTML 片段硬规则（无 `<!doctype>/<html>/<head>/<body>`、使用唯一根 ID、兼容暗亮主题变量、响应式适配 320px 窄屏/侧边会话、克制使用 `"mode":"wide"`）；
     - 常用宿主内置样式类速查（`.card`、`.btn`/`.btn-primary`、`.viz-controls`、`.viz-grid`、`.viz-row`、`.nav.nav-pills`、`.table`、`[data-tooltip]`、`data-lucide`）；
     - 写入目标目录与简化引用格式（允许仅写文件名 `::visualize{"path":"<title>.html"}`）；

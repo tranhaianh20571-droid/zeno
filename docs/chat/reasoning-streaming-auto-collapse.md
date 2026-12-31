@@ -39,6 +39,34 @@ Assistant thought / reasoning 块本身已经表达“模型正在思考”。�
 
 浏览器回归使用生产 React、真实 `ReasoningTrigger` 与连续分组，覆盖 200 次连续同步更新、独立与双层摘要、同 key 文本节点保持、非空换行/摘要 key 切换、待播项刷新/有界队列、关闭/重开/reduced motion、完成态及卸载清理。桌面和手机尺寸、深浅主题、中英文共用此合同；该回归只验展示，不把合成更新当作真实远控网络回放。
 
+## 同轮连续思考段合并（2026-12-30 修正）
+
+### 背景与根因
+
+部分推理模型（如 Gemini 思维摘要分段、以及 Antigravity ACP 在 `agent_thought_chunk` 间夹带纯空白 `agent_message_chunk` 如 `"\n"`）会在同一次 assistant 回复内、中间没有任何正文或工具调用的情况下连续发出多组 `reasoning_start` → `reasoning_delta` → `reasoning_end`。
+原先 `product-projection.ts` 每次收到 `reasoning_start` 都会关闭旧行并新建一条 `ReasoningRow`，导致界面在同一个 `🧠 思考` 分组下刷屏出现十余条「思考 持续了几秒」。
+
+### 状态所有者与合并规则
+
+```text
+模型流 / ACP session/update
+  ├─ ACP 入口（acp-event-translator.ts）：activeText 尚未开启时忽略纯空白 agent_message_chunk，不提前 closeReasoning
+  ▼
+CLI Projection（唯一事实源：product-projection.ts live 与 transcript-hydration.ts 冷恢复同源）
+  ├─ 收到新的 reasoning_start / reasoning part 时，检查当前 response 尾部是否紧邻同轮、同 response 的上一条 reasoning 行（中间无 assistantText / toolCall / 其他边界行）
+  ├─ 命中相邻：复用同一条 ReasoningRow（不新建行），正文以 "\n\n" 衔接（避免空段产生多余空行），durationMs 累加各段真实耗时，状态重新进入 streaming 直到新的 reasoning_end 收口
+  └─ 未命中相邻（中间出现正文、工具调用、turn/response 切换）：正常新建独立 ReasoningRow
+  ▼
+UI 展示兼容（conversationAssistantWorkItems.ts）
+  └─ 对历史持久化的旧快照（升级前已拆成多条相邻 reasoning 行），在分组展示前按同轮相邻规则做纯视图层合并兜底，不改写原始协议快照
+```
+
+- **双链路一致**：合并发生在 CLI `product-projection` 与 `transcript-hydration` 同一投影事实层，Desktop `desktop-continuous` 实时流与手机 `web-remote-replayable` 快照/补洞天然看到同一条合并后的 `ReasoningRow` 与累计耗时。
+- **验收与回归**：
+  - CLI `bootstrap` 测试：同轮同 response 连续 3 组 `reasoning_start`/`delta`/`end`（中间无正文/工具）在 live 投影与冷恢复中均产出单条 `ReasoningRow`，文本按 `\n\n` 合并且 `durationMs` 累计正确；中间插入 `toolCall` 或 `assistantText` 后正确分为两条；
+  - CLI `adapters` 测试：Antigravity ACP 在 `agent_thought_chunk` 之间收到纯空白 `agent_message_chunk`（如 `"\n"`）时不会切碎当前思考段；
+  - UI 测试：含多条旧相邻 `ReasoningRow` 的历史快照经 `conversationAssistantWorkItems` 归并后只展示单条思考项。
+
 ## 兼容性
 
-该变更只影响 UI 层 thought / reasoning 展示，不修改 ZCode Protocol、消息快照、desktop continuous 或 mobile replayable 语义。移动 Web 与桌面端消费同一 message parts，共用默认收起和单行原位流式摘要规则。
+该变更的 UI 展示规则不影响既有消息协议字段；CLI 投影合并与冷恢复保持同源，Desktop `desktop-continuous` 与移动 Web `web-remote-replayable` 消费同一投影语义，历史旧快照通过 UI 展示兜底平滑兼容，无需数据迁移。

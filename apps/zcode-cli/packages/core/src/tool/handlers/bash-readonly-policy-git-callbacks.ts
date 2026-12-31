@@ -66,16 +66,7 @@ export function gitRemoteShowCommandIsDangerous(
 export function gitTagCommandIsDangerous(_commandText: string, args: readonly string[]): boolean {
   return gitListLikeCommandIsDangerous(
     args,
-    new Set([
-      "--contains",
-      "--no-contains",
-      "--merged",
-      "--no-merged",
-      "--points-at",
-      "--sort",
-      "--format",
-      "-n",
-    ]),
+    new Set(["--contains", "--no-contains", "--points-at", "--sort", "--format", "-n"]),
   );
 }
 
@@ -85,7 +76,7 @@ export function gitBranchCommandIsDangerous(
 ): boolean {
   return gitListLikeCommandIsDangerous(
     args,
-    new Set(["--contains", "--no-contains", "--points-at", "--sort"]),
+    new Set(["--contains", "--format", "--no-contains", "--points-at", "--sort"]),
   );
 }
 
@@ -111,11 +102,14 @@ function gitListLikeCommandIsDangerous(
         (arg[0] === "-" && arg[1] !== "-" && arg.slice(1).includes("l"))
       )
         hasList = true;
-      previousFlag = arg.includes("=") ? arg.slice(0, arg.indexOf("=")) : arg;
-      if (!arg.includes("=") && valueFlags.has(previousFlag)) index += 1;
+      const hasInlineValue = arg.includes("=");
+      // --merged=<commit> 已用掉可选提交；独立写法也只能消费紧随其后的一个位置参数。
+      previousFlag = hasInlineValue ? "" : arg;
+      if (valueFlags.has(previousFlag)) index += 1;
       continue;
     }
     if (!hasList && previousFlag !== "--merged" && previousFlag !== "--no-merged") return true;
+    previousFlag = "";
   }
   return false;
 }

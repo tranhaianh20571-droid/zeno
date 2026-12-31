@@ -79,11 +79,16 @@ export type McpServerStatusFacts = ToolSearchMcpState & {
   deniedTools?: string[];
 };
 
+export type AgentRuntimeExternalApprovalConfig = AgentRuntimeConfig & {
+  /** 外部 MCP 审批同步等待窗口；不改变原生工具审批时序。 */
+  externalApprovalSyncTimeoutMs?: number;
+};
+
 export interface AgentRuntimeInternal
   extends AgentRuntimeCoreMethods, AgentRuntimeTurnMethods, AgentRuntimeHookMethods {
   sessionId: SessionId;
   turnNumber: number;
-  config: AgentRuntimeConfig;
+  config: AgentRuntimeExternalApprovalConfig;
   permissionService: PermissionService;
   permissionBroker: PermissionBrokerPort;
   toolScheduler: ToolScheduler;

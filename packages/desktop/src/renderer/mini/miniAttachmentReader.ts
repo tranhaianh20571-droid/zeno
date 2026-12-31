@@ -8,9 +8,10 @@ import type {
   ModelSelection,
   ScreenInkOverlayEvent,
   ScreenInkStagedDraftSnapshot,
+  ScreenInkTargetSession,
   ZCodeStreamEvent,
 } from "@zcode/shared";
-import { PROTOCOL_V4_LIMITS } from "@zcode/shared/zcode-protocol-v4";
+import { PROTOCOL_V4_LIMITS, type ConversationSnapshot } from "@zcode/shared/zcode-protocol-v4";
 import type {
   MiniWindowAttachmentReader,
   MiniWindowMessageItem,
@@ -19,6 +20,8 @@ import type {
   MiniWindowSessionOption,
   MiniWindowTaskGroupOption,
 } from "../../../../ui/src/mini-window/types.js";
+import { createAgentConversationTransport } from "../../../../ui/src/v4/agentConversationTransport.js";
+import { SessionDataLayer } from "../../../../ui/src/v4/sessionDataLayer.js";
 import { taskGroupTitleMessageId } from "../../../../ui/src/project-sidebar/grouped-view.js";
 import {
   deliverScreenInkToCurrentChat,
@@ -130,23 +133,27 @@ export async function createMiniWindowSession(input: {
   readonly targetProjectId?: string | null;
   readonly initialTitle?: string;
   readonly modelSelection?: ModelSelection;
+  readonly governanceMode?: "native" | "intent";
   readonly fallbackWorkspacePath?: string;
   readonly fallbackWorkspaceIdentity?: string;
+  readonly preferredDraft?: MiniWindowDraftTarget;
 }): Promise<MiniWindowSessionOption | null> {
   const normalizedProjectId =
     input.targetProjectId && input.targetProjectId !== "all" && input.targetProjectId !== "ungrouped"
       ? input.targetProjectId
       : null;
-  if (input.projectService) {
+  const mode = input.governanceMode === "intent" ? "plan" : "build";
+  if (input.projectService && (normalizedProjectId || !input.preferredDraft)) {
     const directories = await input.projectService.prepareSession(
       normalizedProjectId ? { projectId: normalizedProjectId } : {},
     );
+    const workspacePath = input.preferredDraft?.workspacePath ?? directories.workspacePath;
+    const workspaceIdentity = input.preferredDraft?.workspaceIdentity ?? directories.workspaceIdentity;
     const created = await input.zcodeTaskService.createTask({
+      mode,
       projectId: directories.projectId,
-      workspacePath: directories.workspacePath,
-      ...(directories.workspaceIdentity
-        ? { workspaceIdentity: directories.workspaceIdentity }
-        : {}),
+      workspacePath,
+      ...(workspaceIdentity ? { workspaceIdentity } : {}),
       ...(directories.additionalDirectories.length > 0
         ? { additionalDirectories: directories.additionalDirectories }
         : {}),
@@ -156,24 +163,26 @@ export async function createMiniWindowSession(input: {
       id: created.taskId,
       title: input.initialTitle?.slice(0, 40) || created.taskId,
       projectId: directories.projectId,
-      workspacePath: directories.workspacePath,
-      ...(directories.workspaceIdentity
-        ? { workspaceIdentity: directories.workspaceIdentity }
-        : {}),
+      workspacePath,
+      ...(workspaceIdentity ? { workspaceIdentity } : {}),
     };
   }
-  const workspacePath = input.fallbackWorkspacePath || "";
+  // 同步来的草稿已由主窗选定 cwd；没有匹配项目时不能叫 prepareSession({}) 分配另一个目录。
+  const workspacePath = input.preferredDraft?.workspacePath ?? input.fallbackWorkspacePath ?? "";
+  const workspaceIdentity = input.preferredDraft?.workspaceIdentity ?? input.fallbackWorkspaceIdentity;
   if (!workspacePath) return null;
   const created = await input.zcodeTaskService.createTask({
+    mode,
+    ...(normalizedProjectId ? { projectId: normalizedProjectId } : {}),
     workspacePath,
-    ...(input.fallbackWorkspaceIdentity ? { workspaceIdentity: input.fallbackWorkspaceIdentity } : {}),
+    ...(workspaceIdentity ? { workspaceIdentity } : {}),
     ...(input.modelSelection ? { modelSelection: input.modelSelection } : {}),
   });
   return {
     id: created.taskId,
     title: input.initialTitle?.slice(0, 40) || created.taskId,
     workspacePath,
-    ...(input.fallbackWorkspaceIdentity ? { workspaceIdentity: input.fallbackWorkspaceIdentity } : {}),
+    ...(workspaceIdentity ? { workspaceIdentity } : {}),
   };
 }
 
@@ -262,42 +271,28 @@ export async function applyMiniWindowGovernanceMode(input: {
   });
 }
 
-/** 读取小浮屏初始设置与主窗最小化前最后显示的会话。 */
-export async function loadMiniWindowInitialState(input: {
+export type MiniWindowDraftTarget = Omit<ScreenInkTargetSession, "sessionId"> & { kind: "draft" };
+export type MiniWindowTarget = MiniWindowDraftTarget | { kind: "session"; session: MiniWindowSessionOption };
+
+export function resolveMiniWindowTarget(target: ScreenInkTargetSession | null): MiniWindowTarget | null {
+  if (!target) return null;
+  const { sessionId, workspacePath, workspaceIdentity, title, projectId } = target;
+  const workspace = { workspacePath, ...(workspaceIdentity ? { workspaceIdentity } : {}) };
+  // sessionId 为 null 是已经选定工作区的草稿，不等同于「没有同步目标」。
+  return sessionId === null
+    ? { kind: "draft", ...workspace, ...(title?.trim() ? { title: title.trim() } : {}), ...(projectId ? { projectId } : {}) }
+    : { kind: "session", session: { id: sessionId, title: title?.trim() || sessionId, ...workspace } };
+}
+
+/** 目标与设置并行启动；慢设置不能挡住首屏目标。 */
+export function loadMiniWindowInitialState(input: {
   readonly settingService: IServiceAccessor["settingService"];
-  readonly getInitialTarget?: () => Promise<{
-    sessionId: string | null;
-    workspacePath: string;
-    workspaceIdentity?: string;
-    title?: string;
-  } | null>;
-}): Promise<{
-  pinned?: boolean;
-  governanceMode?: "native" | "intent";
-  initialSession?: MiniWindowSessionOption;
-}> {
-  const result: {
-    pinned?: boolean;
-    governanceMode?: "native" | "intent";
-    initialSession?: MiniWindowSessionOption;
-  } = {};
-  const settings = await input.settingService.get().catch(() => null);
-  if (settings) {
-    result.pinned = settings.cuaMiniWindowGeometry?.pinned ?? true;
-    if (settings.defaultGovernanceMode === "intent" || settings.defaultGovernanceMode === "native") {
-      result.governanceMode = settings.defaultGovernanceMode;
-    }
-  }
-  const target = await input.getInitialTarget?.().catch(() => null);
-  if (target?.sessionId) {
-    result.initialSession = {
-      id: target.sessionId,
-      title: target.title?.trim() || target.sessionId,
-      workspacePath: target.workspacePath,
-      ...(target.workspaceIdentity ? { workspaceIdentity: target.workspaceIdentity } : {}),
-    };
-  }
-  return result;
+  readonly getInitialTarget?: () => Promise<ScreenInkTargetSession | null>;
+}) {
+  return {
+    settings: input.settingService.get(),
+    target: input.getInitialTarget?.().then(resolveMiniWindowTarget) ?? Promise.resolve(null),
+  };
 }
 
 function decodeBase64Chunk(dataBase64: string): Uint8Array {
@@ -376,6 +371,8 @@ function isMiniSessionRunning(status: string | undefined): boolean {
 /** 绑定小浮屏当前会话的权威快照同步与流式订阅（受 isStale 迟到保护）。 */
 export function subscribeMiniWindowSession(input: {
   readonly zcodeTaskService: IServiceAccessor["zcodeTaskService"];
+  readonly zcodeAgentService?: IZCodeAgentService;
+  readonly onConversationSnapshot: (snapshot: ConversationSnapshot | null) => void;
   readonly taskRef: { taskId: string; workspacePath: string; workspaceIdentity?: string };
   readonly pendingLocalUsers: Array<{ readonly id: string; readonly content: string }>;
   readonly isStale: () => boolean;
@@ -395,6 +392,22 @@ export function subscribeMiniWindowSession(input: {
   let modelSelectionLoaded = false;
   let syncInFlight = false;
   let pendingSyncKeepTail: boolean | null = null;
+
+  // 用既有 V4 投影处理 snapshot/delta 顺序；旧消息订阅继续仅负责浮窗消息，不从旧 DTO 重建用量。
+  const layer = input.zcodeAgentService
+    ? new SessionDataLayer({ transport: createAgentConversationTransport(input.zcodeAgentService, input.taskRef) })
+    : null;
+  const lease = layer?.acquire(input.taskRef.taskId);
+  let lastSnapshot: ConversationSnapshot | null = null;
+  const publishSnapshot = () => {
+    if (input.isStale() || !lease) return;
+    const snapshot = lease.store.getState().snapshot;
+    if (snapshot === lastSnapshot) return;
+    lastSnapshot = snapshot;
+    input.onConversationSnapshot(snapshot);
+  };
+  const unsubscribeProjection = lease?.store.subscribe(publishSnapshot);
+  publishSnapshot();
 
   const syncSnapshot = (options?: { keepStreamingTail?: boolean }) => {
     const keepTail = options?.keepStreamingTail ?? true;
@@ -525,7 +538,10 @@ export function subscribeMiniWindowSession(input: {
     syncSnapshot,
     dispose: () => {
       try {
-        unsubscribe?.();
+        unsubscribeProjection?.();
+      lease?.release();
+      layer?.dispose();
+      unsubscribe?.();
       } catch (error) {
         input.onWarn("[mini-window] failed to dispose stream subscription", error);
       }

@@ -3,6 +3,7 @@ import {
   SessionEventType,
   createModelId,
   createModelProviderId,
+  parseImageDataUrl,
   type ExternalTurnAssistantMessageCompletion,
   type ExternalTurnExecutionResult,
   type ExternalTurnExecutorPort,
@@ -32,6 +33,7 @@ import {
 import type { HookRunResult, TraceContext, TurnState } from "../deps.js";
 import type { AgentRuntimeInternal } from "../internal.js";
 import type { ResolvedTurnAttachment } from "../types.js";
+import { isIntentFileMutationToolName } from "../../permission/plan-mode-policy.js";
 import { recordTurnFileChange } from "../helpers/turn-file-changes.js";
 import { buildTurnFileChangeSummary } from "../helpers/turn-file-changes.js";
 import {
@@ -50,7 +52,10 @@ import {
   resolveGenUiOutputDirectory,
 } from "../helpers/gen-ui-output.js";
 import {
+  cancelRuntimeDeferredApprovals,
   clearRuntimeIntentTurnGrants,
+  clearRuntimePendingContinuationDocEditGrants,
+  consumeRuntimePendingContinuationDocEditGrants,
   getRuntimeIntentApprovedDocPaths,
   grantRuntimeIntentCommandRun,
   isRuntimeIntentCommandRunAuthorized,
@@ -114,6 +119,26 @@ export function extractExternalTurnImages(
 
 export async function runExternalTurn(
   this: AgentRuntimeInternal,
+  options: Parameters<typeof executeExternalTurn>[0],
+): Promise<ExternalTurnExecutionResult> {
+  // 续跑只能领走已批准的单次文档授权；普通新任务撤销上一轮所有待审与未领取授权。
+  clearRuntimeIntentTurnGrants(this);
+  if (options.inputSource === "background_task") {
+    consumeRuntimePendingContinuationDocEditGrants(this);
+  } else {
+    cancelRuntimeDeferredApprovals(this, "User started a new turn");
+    clearRuntimePendingContinuationDocEditGrants(this);
+  }
+  try {
+    return await executeExternalTurn.call(this, options);
+  } finally {
+    // 续跑授权也必须覆盖持久化、hook 或尾部结算报错的路径，不能只在模型成功返回时收回。
+    clearRuntimeIntentTurnGrants(this);
+  }
+}
+
+async function executeExternalTurn(
+  this: AgentRuntimeInternal,
   options: {
     abortSignal: AbortSignal;
     attachments?: TurnState["attachments"];
@@ -159,8 +184,6 @@ export async function runExternalTurn(
   const effectiveOutputStyle = options.outputStyle?.prompt.trim()
     ? { name: options.outputStyle.name, prompt: options.outputStyle.prompt }
     : null;
-  // 每个外部 turn 都是新的用户任务：单轮 Intent 授权（运行命令 / Worker 派发）不跨轮保留。
-  clearRuntimeIntentTurnGrants(this);
   const steeringPump: ExternalTurnSteeringPump = startExternalTurnSteeringPump(
     this,
     options.executor,
@@ -266,13 +289,16 @@ export async function runExternalTurn(
         result = {
           ...continuationResult,
           toolCallCount: result.toolCallCount + continuationResult.toolCallCount,
+          modelTiming: combineExternalModelTiming(
+            result.modelTiming,
+            continuationResult.modelTiming,
+          ),
         };
       }
     }
   } catch (error) {
     await steeringPump.stop();
     if (this.externalTurnSteering === steeringPump) this.externalTurnSteering = undefined;
-    clearRuntimeIntentTurnGrants(this);
     await hostState.completeAssistantMessage({
       completed: Date.now(),
       error: {
@@ -305,6 +331,7 @@ export async function runExternalTurn(
     finish: result.stopReason === "cancelled" ? "cancelled" : "stop",
     ...(hasRealUsage && result.usage ? { usage: result.usage } : {}),
     ...(normalizedContextUsed !== undefined ? { contextUsed: normalizedContextUsed } : {}),
+    ...(result.modelTiming ? { modelTiming: result.modelTiming } : {}),
   });
   const response = await normalizeGenUiReferencesForRuntime(this, result.response);
   if (response !== result.response) result = { ...result, response };
@@ -351,6 +378,7 @@ export async function runExternalTurn(
       stopReason: result.stopReason ?? "end_turn",
       querySource: "main_turn",
       toolCallCount: result.toolCallCount,
+      ...(result.modelTiming ? { modelTiming: result.modelTiming } : {}),
       usage: hasRealUsage && result.usage ? result.usage : {},
       ...(cacheHit ? { cacheHit } : {}),
       ...(fileChanges ? { fileChanges } : {}),
@@ -379,16 +407,30 @@ export async function runExternalTurn(
         finishReason: result.stopReason ?? "end_turn",
         usage: result.usage,
       },
-      startedAt: turnStartedAt,
+      startedAt: result.modelTiming?.startedAt ?? turnStartedAt,
+      timing: result.modelTiming,
       status: result.stopReason === "cancelled" ? "cancelled" : "completed",
       toolCallCount: result.toolCallCount,
       traceContext: options.traceContext,
     });
   }
   this.lastAssistantCompletedAtMs = Date.now();
-  // 外部 turn 结束即收回本轮运行命令授权与本轮 Worker 派发授权。
-  clearRuntimeIntentTurnGrants(this);
   return result;
+}
+
+function combineExternalModelTiming(
+  previous: ExternalTurnExecutionResult["modelTiming"],
+  next: ExternalTurnExecutionResult["modelTiming"],
+): ExternalTurnExecutionResult["modelTiming"] {
+  if (!previous || !next) return next ?? previous;
+  const ttftSamplesMs = [...(previous.ttftSamplesMs ?? []), ...(next.ttftSamplesMs ?? [])];
+  return {
+    startedAt: previous.startedAt,
+    firstTokenAt: previous.firstTokenAt ?? next.firstTokenAt,
+    modelDurationMs: (previous.modelDurationMs ?? 0) + (next.modelDurationMs ?? 0),
+    modelStepCount: (previous.modelStepCount ?? 0) + (next.modelStepCount ?? 0),
+    ...(ttftSamplesMs.length > 0 ? { ttftSamplesMs } : {}),
+  };
 }
 
 function createExternalTurnHost(
@@ -402,20 +444,25 @@ function createExternalTurnHost(
   const traceContext = options.traceContext;
   let assistantMessageId: MessageId | undefined;
   let assistantCreatedAt: number | undefined;
+  let assistantReady: Promise<unknown> | undefined;
   const childSessions = createExternalTurnChildSessionHost(runtime, traceContext);
 
   const ensureAssistantMessage = async (): Promise<MessageId> => {
-    if (assistantMessageId) return assistantMessageId;
-    assistantMessageId = createMessageId();
-    assistantCreatedAt = Date.now();
-    await runtime.persistAssistantMessage(
-      assistantMessageId,
-      options.userMessageId,
-      assistantCreatedAt,
-      undefined,
-      traceContext,
-    );
-    return assistantMessageId;
+    if (!assistantMessageId) {
+      assistantMessageId = createMessageId();
+      assistantCreatedAt = Date.now();
+      assistantReady = runtime.persistAssistantMessage(
+        assistantMessageId,
+        options.userMessageId,
+        assistantCreatedAt,
+        undefined,
+        traceContext,
+      );
+    }
+    const messageId = assistantMessageId;
+    // 并行派发必须等同一个父消息落库后再写各自的 Agent part。
+    await assistantReady;
+    return messageId;
   };
 
   const completeAssistantMessage = async (
@@ -425,7 +472,7 @@ function createExternalTurnHost(
       if (!update?.error) return;
       await ensureAssistantMessage();
     }
-    const messageId = assistantMessageId!;
+    const messageId = await ensureAssistantMessage();
     await runtime.persistAssistantMessage(
       messageId,
       options.userMessageId,
@@ -433,6 +480,7 @@ function createExternalTurnHost(
       {
         completed: update?.completed ?? Date.now(),
         ...(update?.finish ? { finish: update.finish } : {}),
+        ...(update?.modelTiming ? { modelTiming: update.modelTiming } : {}),
         ...(update?.error ? { error: update.error } : {}),
         ...(update?.usage
           ? {
@@ -503,6 +551,7 @@ function createExternalTurnHost(
     );
     assistantMessageId = nextId;
     assistantCreatedAt = nextCreated;
+    assistantReady = undefined;
     return nextId;
   };
 
@@ -553,7 +602,14 @@ function createExternalTurnHost(
     const shellDialect = runtime.getSessionShellSelection?.()?.dialect;
     const zcodeToolName = resolveExternalZCodeToolName(input.toolName, input.kind);
     const normalizedInput = normalizeExternalToolInput(input.input, zcodeToolName);
-    const projectRules = await loadExternalProjectRules(runtime);
+    let projectRules: Awaited<ReturnType<typeof loadExternalProjectRules>>;
+    try {
+      projectRules = await loadExternalProjectRules(runtime, {
+        failClosed: isIntentFileMutationToolName(zcodeToolName),
+      });
+    } catch {
+      return { decision: "deny", reason: "Project deny rules could not be checked." };
+    }
     const alwaysAsk = runtime.registry.get(zcodeToolName)?.permission?.alwaysAsk === true;
     const ruleDecision = runtime.permissionService.checkExternalRulePolicy(
       {
@@ -591,8 +647,12 @@ function createExternalTurnHost(
       ...(input.zcodeHostToolName ? { zcodeHostToolName: input.zcodeHostToolName } : {}),
       ...(input.childSessionId ? { runtimeScope: "subagent" as const } : {}),
     });
-    if (ruleDecision?.decision === "ask") {
-      // 项目 ask / alwaysAsk 优先于 Intent 免审或 YOLO，但危险命令 / 本轮命令确认语义保留。
+    if (
+      ruleDecision?.decision === "ask" &&
+      evaluation.ruleId !== "mode.intent.docEditApprovalRequired" &&
+      evaluation.ruleId !== "mode.intent.directProjectMutationDenied"
+    ) {
+      // 项目 ask 仍适用于获批文件和其他工具，但不能把未获总卡批准的直写变成单文件弹窗。
       evaluation = {
         ...evaluation,
         outcome: "ask",
@@ -883,6 +943,52 @@ function createExternalTurnHost(
     });
   };
 
+  const readImageAttachment: NonNullable<ExternalTurnHost["readImageAttachment"]> = async (ref) => {
+    if (options.abortSignal?.aborted) return undefined;
+    try {
+      let dataUrl: string;
+      if (ref.startsWith("inline:")) {
+        const partId = ref.slice("inline:".length);
+        const messages = await readCanonicalMessages();
+        const part = messages
+          .filter(
+            ({ info }) => info.role === "user" && info.semantics?.providerVisibility !== "hidden",
+          )
+          .flatMap(({ parts }) => parts)
+          .find((part) => part.type === "file" && part.id === partId);
+        if (part?.type !== "file" || !part.mime.startsWith("image/")) return undefined;
+        dataUrl = part.url;
+      } else {
+        if (!ref.startsWith("zcode-artifact://") || !runtime.artifactStore) return undefined;
+        const uri = new URL(ref);
+        if (
+          decodeURIComponent(uri.hostname) !== String(runtime.sessionId) ||
+          uri.username ||
+          uri.password ||
+          uri.port ||
+          uri.search ||
+          uri.hash ||
+          !/^\/[\w-]+$/.test(decodeURIComponent(uri.pathname))
+        )
+          return undefined;
+        const artifact = await runtime.artifactStore.readToolResultArtifact(
+          { uri: ref, trace: traceContext },
+          { signal: options.abortSignal },
+        );
+        dataUrl =
+          artifact.contentType.startsWith("image/") && !artifact.content.startsWith("data:")
+            ? `data:${artifact.contentType};base64,${artifact.content}`
+            : artifact.content;
+      }
+      const image = parseImageDataUrl(dataUrl, { allowWhitespace: true });
+      if (!image || options.abortSignal?.aborted) return undefined;
+      return { dataBase64: image.base64, mimeType: image.mediaType, bytes: image.data.byteLength };
+    } catch {
+      // 缺失、失效或无权读取的附件保留交接占位；不记录可能含图片内容的错误。
+      return undefined;
+    }
+  };
+
   const listSessionEntries = async (input: { type?: string }): Promise<SessionEntryInfo[]> => {
     if (!runtime.sessionStore?.sessionEntries) return [];
     return await runtime.sessionStore.sessionEntries({
@@ -972,6 +1078,7 @@ function createExternalTurnHost(
     ensureAssistantMessage,
     listSessionEntries,
     readCanonicalMessages,
+    ...(runtime.artifactStore || runtime.sessionStore ? { readImageAttachment } : {}),
     recordFileCheckpoint,
     reportContextUsage,
     requestPermission,

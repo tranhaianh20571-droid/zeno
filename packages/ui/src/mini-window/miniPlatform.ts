@@ -42,6 +42,7 @@ type BoundMiniWindowMethods = Required<
     | "onScreenInkSendStagedDraft"
     | "reportDisplayedSession"
     | "getMiniWindowInitialTarget"
+    | "onMiniWindowTargetSync"
   >
 >;
 
@@ -171,6 +172,7 @@ export function createMiniWindowPlatform(options: {
     onScreenInkSendStagedDraft,
     reportDisplayedSession,
     getMiniWindowInitialTarget,
+    onMiniWindowTargetSync: (handler) => bridge.onMiniWindowTargetSync?.(handler) ?? (() => {}),
     openExternal,
     notifyRendererReady: () => {
       bridge.notifyRendererReady?.();

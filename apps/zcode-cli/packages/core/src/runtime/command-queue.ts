@@ -124,6 +124,11 @@ export interface RuntimeCommandQueue {
   getByMaxPriority(maxPriority: RuntimeCommandPriority): readonly RuntimeCommand[];
   hasPending(): boolean;
   markCancelPending(id: RuntimeCommandId): void;
+  migrateBranchGenerationForTasks(
+    taskIds: ReadonlySet<string>,
+    previousBranchGeneration: number,
+    branchGeneration: number,
+  ): void;
   removeById(id: RuntimeCommandId): RuntimeCommand | undefined;
   size(): number;
   snapshot(): readonly RuntimeCommand[];
@@ -229,6 +234,17 @@ export function createRuntimeCommandQueue(): RuntimeCommandQueue {
 
     markCancelPending(id: RuntimeCommandId): void {
       cancelPendingCommandIds.add(id);
+    },
+
+    migrateBranchGenerationForTasks(taskIds, previousBranchGeneration, branchGeneration): void {
+      for (const [index, command] of commands.entries()) {
+        if (command.mode !== "task-notification" && command.mode !== "subagent-message") continue;
+        if (command.branchGeneration !== previousBranchGeneration) continue;
+        const taskId = command.mode === "task-notification" ? command.taskId : command.agentId;
+        if (taskId !== undefined && taskIds.has(taskId)) {
+          commands[index] = { ...command, branchGeneration };
+        }
+      }
     },
 
     removeById(id: RuntimeCommandId): RuntimeCommand | undefined {

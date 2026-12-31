@@ -249,9 +249,7 @@ async function readLiveWorkerToolCancellationEnabled(
  * 当前 runtime 登记表中的运行中 Worker 只读投影。
  * 只返回属于本父会话且带 executionId 的 local_agent；不读 metadata.json、不冷恢复。
  */
-export function listRunningWorkerSnapshots(
-  this: AgentRuntimeInternal,
-): RunningWorkerSnapshot[] {
+export function listRunningWorkerSnapshots(this: AgentRuntimeInternal): RunningWorkerSnapshot[] {
   return Object.values(this.runtimeTaskRegistry.all()).flatMap((task) => {
     if (
       task.type !== "local_agent" ||
@@ -303,9 +301,7 @@ export function createDefaultSubagentPort(
       ownedRuntimes.clear();
     },
     closeOwnedRuntimesUnder: async (directory) => {
-      await closeMatchingOwnedRuntimes((workDir) =>
-        isWorkerWorktreePathWithin(directory, workDir),
-      );
+      await closeMatchingOwnedRuntimes((workDir) => isWorkerWorktreePathWithin(directory, workDir));
     },
     logger: this.logger,
     inactivityTimeoutMs: this.config.subagents?.inactivityTimeoutMs,
@@ -474,7 +470,8 @@ export function createDefaultSubagentPort(
         // 旧 plan 枚举（用户级/插件 restrictOnly 声明）映射为 Intent 治理模式（只读压力），
         // 执行策略仍取父会话执行模式；内置只读 Explore 在 Intent 父会话下同样受意图层只读边界约束。
         const childGovernanceMode: "native" | "intent" =
-          childMode === "plan" || ((builtInExplore || readOnlyWorker) && parentGovernance === "intent")
+          childMode === "plan" ||
+          ((builtInExplore || readOnlyWorker) && parentGovernance === "intent")
             ? "intent"
             : "native";
         const childExecutionState = resolveExecutionState({
@@ -520,6 +517,7 @@ export function createDefaultSubagentPort(
         const customPromptWithIntent = taskIntentSection
           ? [request.systemPrompt?.trim(), taskIntentSection].filter(Boolean).join("\n\n")
           : request.systemPrompt?.trim();
+        // Native 的 Agent schema 已接收任务意图字段，旧 general-purpose 分支却忽略了任务意图段。
         const baseAgentPrompt = builtInExplore
           ? request.systemPrompt?.trim() === ""
             ? buildExploreAgentPrompt({ embeddedSearchEnabled })
@@ -535,7 +533,9 @@ export function createDefaultSubagentPort(
                 midConversationSystem: shouldUseMidConversationSystem(this.config, childModel),
               })
             : builtInGeneralPurpose
-              ? buildGeneralPurposeSystemPrompt()
+              ? taskIntentSection
+                ? [buildGeneralPurposeSystemPrompt(), taskIntentSection].join("\n\n")
+                : buildGeneralPurposeSystemPrompt()
               : customPromptWithIntent;
         const agentPrompt = baseAgentPrompt ?? "";
         const worktreeNotice =

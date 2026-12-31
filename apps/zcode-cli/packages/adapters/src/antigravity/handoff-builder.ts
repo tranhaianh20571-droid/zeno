@@ -1,4 +1,11 @@
-import type { MessagePart, MessageWithParts, SessionId, ToolPart } from "@zcode/contracts";
+import type {
+  ExternalTurnHost,
+  FilePart,
+  MessagePart,
+  MessageWithParts,
+  SessionId,
+  ToolPart,
+} from "@zcode/contracts";
 
 /** Ticket 03 默认 Handoff 预算：不调用任何额外 LLM 摘要，纯确定性拼装。 */
 export const HANDOFF_DEFAULT_MAX_TOKENS = 16_000;
@@ -7,6 +14,8 @@ const HANDOFF_BUDGET_SAFETY_CHARS = 1024;
 const HANDOFF_FRAMING_RESERVE_CHARS = 1200;
 const COMMAND_OUTPUT_MAX_CHARS = 2_000;
 const MIN_TRUNCATED_ITEM_CHARS = 64;
+const HANDOFF_MAX_IMAGES = 3;
+const HANDOFF_MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 
 const HANDOFF_HEADER = [
   "[Historical handoff context]",
@@ -18,6 +27,18 @@ const OMITTED_FOOTER_HINT =
 
 export type HandoffHistoryEntryKind = "dialogue" | "summary" | "command" | "error" | "file_change";
 
+export interface HandoffAttachmentRef {
+  readonly ref: string;
+  readonly mime: string;
+  readonly fileName?: string;
+  readonly bytes?: number;
+  readonly recoverability?: NonNullable<FilePart["metadata"]>["recoverability"];
+}
+
+export interface HandoffImageCandidate extends HandoffAttachmentRef {
+  readonly entryId: string;
+}
+
 export interface HandoffHistoryEntry {
   id: string;
   sessionId?: string;
@@ -27,6 +48,7 @@ export interface HandoffHistoryEntry {
   toolName?: string;
   path?: string;
   text: string;
+  attachments?: readonly HandoffAttachmentRef[];
   timestamp: number;
   sequence: number;
 }
@@ -115,6 +137,53 @@ export interface BuildHandoffResult {
   estimatedTokens: number;
   bytes: number;
   entries: HandoffHistoryEntry[];
+  imageCandidates: readonly HandoffImageCandidate[];
+}
+
+/** 提示与按需回读共用预算；读取失败只降级为原有占位。 */
+export async function readBudgetedHandoffImages(
+  attachments: readonly HandoffAttachmentRef[],
+  readImageAttachment: NonNullable<ExternalTurnHost["readImageAttachment"]>,
+  options: { allowRebuildable?: boolean; signal?: AbortSignal } = {},
+) {
+  const images: Array<NonNullable<Awaited<ReturnType<typeof readImageAttachment>>>> = [];
+  let totalBytes = 0;
+  for (let index = attachments.length - 1; index >= 0; index -= 1) {
+    if (
+      options.signal?.aborted ||
+      images.length >= HANDOFF_MAX_IMAGES ||
+      totalBytes >= HANDOFF_MAX_IMAGE_BYTES
+    ) {
+      break;
+    }
+    const { ref, mime, recoverability } = attachments[index]!;
+    if (!mime.startsWith("image/")) continue;
+    if (
+      recoverability &&
+      recoverability !== "provider_ready" &&
+      !(options.allowRebuildable && recoverability === "rebuildable")
+    )
+      continue;
+    const remainingBytes = HANDOFF_MAX_IMAGE_BYTES - totalBytes;
+    try {
+      // 历史 sizeBytes 有时记录 data URL 长度，只以宿主返回的原始图像字节裁剪。
+      const image = await readImageAttachment(ref);
+      if (options.signal?.aborted) break;
+      if (
+        !image?.dataBase64 ||
+        !image.mimeType.startsWith("image/") ||
+        !Number.isSafeInteger(image.bytes) ||
+        image.bytes <= 0 ||
+        image.bytes > remainingBytes
+      )
+        continue;
+      images.push(image);
+      totalBytes += image.bytes;
+    } catch {
+      // 不把读回错误或引用原文写入日志，避免泄露附件数据。
+    }
+  }
+  return { images: images.reverse(), totalBytes };
 }
 
 interface CandidateItem {
@@ -150,6 +219,7 @@ export function buildBudgetedHandoff(
       bytes: 0,
       entries: [],
       estimatedTokens: 0,
+      imageCandidates: [],
       includedEntryIds: [],
       omittedEntryIds: [],
       text: "",
@@ -250,6 +320,11 @@ export function buildBudgetedHandoff(
     bytes: utf8ByteLength(text),
     entries,
     estimatedTokens: estimateHandoffTokens(text),
+    imageCandidates: entries.flatMap((entry) =>
+      (entry.attachments ?? [])
+        .filter((attachment) => attachment.mime.startsWith("image/"))
+        .map((attachment) => ({ ...attachment, entryId: entry.id })),
+    ),
     includedEntryIds,
     omittedEntryIds,
     text:
@@ -309,16 +384,22 @@ function collectHandoffEntries(
   const entries: HandoffHistoryEntry[] = [];
   let sequence = 0;
   const addEntry = (entry: Omit<HandoffHistoryEntry, "sequence">) => {
-    if (!entry.text.trim()) return;
     const id = uniqueId(entry.id, entries);
+    const text = [
+      entry.text,
+      ...(entry.attachments ?? []).map(({ mime, fileName }) => {
+        const kind = mime.startsWith("image/") ? "Image" : "File";
+        return `[${kind} attachment: ${fileName ?? "unnamed"} (${mime}), entry=${id}]`;
+      }),
+    ]
+      .filter((part) => part.trim())
+      .join("\n\n");
+    if (!text) return;
     entries.push({
       ...entry,
       id,
       ...(sessionId === undefined ? {} : { sessionId: String(sessionId) }),
-      text:
-        entry.kind === "summary" || entry.kind === "dialogue"
-          ? escapeHandoffSlashCommands(entry.text.trim())
-          : escapeHandoffSlashCommands(entry.text.trim()),
+      text: escapeHandoffSlashCommands(text.trim()),
       sequence: sequence++,
     });
   };
@@ -342,12 +423,16 @@ function collectHandoffEntries(
       }
       if (info.synthetic === true || isSyntheticUserSource(info.source)) continue;
       const text = textFromParts(message.parts, false);
+      const attachments = message.parts
+        .filter((part) => part.type === "file")
+        .map(toHandoffAttachment);
       addEntry({
         id: String(info.id),
         kind: "dialogue",
         messageId: String(info.id),
         role: "user",
         text,
+        ...(attachments.length > 0 ? { attachments } : {}),
         timestamp: info.time.created,
       });
       continue;
@@ -419,6 +504,20 @@ function collectToolItem(
     return;
   }
   // pending/running 工具没有可交付结果，不进入 Handoff。
+}
+
+function toHandoffAttachment(part: FilePart): HandoffAttachmentRef {
+  const url = part.metadata?.artifactUri ?? part.url;
+  const mime = part.mime.toLowerCase();
+  const bytes = part.metadata?.image?.transformedSizeBytes ?? part.metadata?.sizeBytes;
+  return {
+    // 内联数据只留在规范消息；索引及模型可见的摘要不复制 base64。
+    ref: /^data:/i.test(url) ? `inline:${String(part.id)}` : url,
+    mime,
+    ...(part.filename ? { fileName: part.filename } : {}),
+    ...(bytes !== undefined ? { bytes } : {}),
+    ...(part.metadata?.recoverability ? { recoverability: part.metadata.recoverability } : {}),
+  };
 }
 
 function textFromParts(parts: readonly MessagePart[], includeSynthetic: boolean): string {

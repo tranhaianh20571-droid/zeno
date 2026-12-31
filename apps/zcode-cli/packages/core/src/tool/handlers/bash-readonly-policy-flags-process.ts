@@ -81,6 +81,8 @@ export const NETSTAT_SAFE_FLAGS = {
   "-l": "none",
   "-m": "none",
   "-n": "none",
+  "-o": "none",
+  "-p": "string",
   "-r": "none",
   "-s": "none",
   "-v": "none",

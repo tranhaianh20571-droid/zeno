@@ -586,7 +586,7 @@ function focusLastSaveWorkflowControl(root: HTMLElement | null): boolean {
 }
 
 /**
- * 文档修改总卡：聚焦滚动区里最后一个可交互控件（复选框 / 详情折叠 / 只读预览路径）。
+ * 文件编辑授权总卡：聚焦滚动区里最后一个可交互控件（复选框 / 详情折叠 / 只读预览路径）。
  * 选项列表自身会循环 Tab；第一个选项上的 Shift+Tab 从这里退回清单区，保证键盘可到达勾选项。
  */
 function focusLastDocEditControl(root: HTMLElement | null): boolean {
@@ -638,7 +638,7 @@ export function PermissionDialog({
   artifactChangedNotice?: string;
   /** 收起时保持挂载并隐藏，保留反馈草稿、选中项与工作流设置调整。 */
   hidden?: boolean;
-  /** 文档修改总卡：点击已存在文件路径时只读打开右侧预览（不打断、不关闭当前挂起卡）。 */
+  /** 文件编辑授权总卡：点击已存在文件路径时只读打开右侧预览（不打断、不关闭当前挂起卡）。 */
   onOpenDocPreview?: (path: string) => void;
   /**
    * `content` 只在工作流确认窗的放行应答上出现：用户在窗里改过的设置（docs/dynamic-workflow/launch.md
@@ -832,7 +832,7 @@ export function PermissionDialog({
     setPickedMode("guarded");
     // 草稿按 requestId 恢复：收起胶囊后重展必须保留本请求的反馈，不能泄漏进下一个确认窗。
     setFeedback(initialFeedbackRef.current ?? "");
-    // 文档修改总卡勾选按 interactionId 隔离：切到下一张卡必须重置回默认全选。
+    // 文件编辑授权总卡勾选按 interactionId 隔离：切到下一张卡必须重置回默认全选。
     setDocEditSelection(null);
     setDocEditInfoOpen(false);
   }, [request.requestId]);
@@ -879,7 +879,7 @@ export function PermissionDialog({
       // 所选子代理模型已不可用：放行要等用户换一个，与「配置」弹层的 Apply 同一条规则。
       if (responding || isOptionBlocked(option)) return;
       const selectedKind = getPermissionOptionDisplayKind(option.kind);
-      // 文档修改总卡：0 勾选时禁用主批准按钮；拒绝不受勾选影响。
+      // 文件编辑授权总卡：0 勾选时禁用主批准按钮；拒绝不受勾选影响。
       if (docEdit !== undefined && selectedKind === "allowOnce" && selectedDocPaths.size === 0) {
         return;
       }
@@ -888,7 +888,7 @@ export function PermissionDialog({
       // 模型收不到 workflow_refine_feedback 的升级递送。
       const trimmedFeedback =
         !refineOption && selectedKind.startsWith("reject") ? feedback.trim() : "";
-      // 文档修改总卡：批准时携带当前勾选路径集合，拒绝绝不附带 approvedPaths。
+      // 文件编辑授权总卡：批准时携带当前勾选路径集合，拒绝绝不附带 approvedPaths。
       const docEditApprovalContent =
         docEdit !== undefined && selectedKind === "allowOnce"
           ? { approvedPaths: Array.from(selectedDocPaths) }
@@ -1075,7 +1075,7 @@ export function PermissionDialog({
             event.preventDefault();
             return;
           }
-          // 文档修改总卡同理：清单区含复选框、详情折叠与只读预览按钮，Shift+Tab 从第一个选项退回清单末控件。
+          // 文件编辑授权总卡同理：清单区含复选框、详情折叠与只读预览按钮，Shift+Tab 从第一个选项退回清单末控件。
           if (
             event.shiftKey &&
             optionRefs.current.indexOf(event.currentTarget) === 0 &&
@@ -1334,7 +1334,7 @@ export function PermissionDialog({
                   </PopoverContent>
                 </Popover>
               ) : shouldUseDocEditBlock && docEdit ? (
-                // 文档修改总卡：固定边界规则与完整 workspaceRoot 收进标题旁单个 ?，卡面只留 why + 清单。
+                // 文件编辑授权总卡：固定边界规则与完整 workspaceRoot 收进标题旁单个 ?，卡面只留 why + 清单。
                 <Popover open={docEditInfoOpen} onOpenChange={setDocEditInfoOpen}>
                   <PopoverTrigger asChild>
                     <Button
@@ -1413,7 +1413,10 @@ export function PermissionDialog({
                   </PopoverContent>
                 </Popover>
               ) : null}
-              <InteractionRequestOriginBadge origin={request.origin} />
+              <InteractionRequestOriginBadge
+                origin={request.origin}
+                className={shouldUseIntentCommandRunBlock ? "text-ui-sm" : undefined}
+              />
             </div>
             {!shouldUseSwitchModePlaceholder &&
             !shouldUseWorkflowBlock &&
@@ -1459,7 +1462,7 @@ export function PermissionDialog({
                 command={readStringInput(readPermissionInputRecord(request), "command") ?? ""}
               />
             ) : shouldUseDocEditBlock && docEdit ? (
-              // 纯文档修改总卡：顶层 why + 文件清单（徽标/路径预览/改法概要/独立折叠详情）。
+              // 文件编辑授权总卡：整体原因与文件清单（动作/风险徽标、路径预览、改法概要和折叠详情）。
               <IntentDocEditPermissionBlock
                 context={docEdit}
                 selectedPaths={selectedDocPaths}
@@ -1515,7 +1518,7 @@ export function PermissionDialog({
                         ? "chat.permission.docEdit.deny"
                         : null
                     : null;
-                // 文档修改总卡走 docEditOptionLabelId 动态文案，不能被 Worker 派发卡的 approveDispatch 兜底命中。
+                // 文件编辑授权总卡走 docEditOptionLabelId 动态文案，不能被 Worker 派发卡的 approveDispatch 兜底命中。
                 const specializedAllowLabelId = shouldUseDocEditBlock
                   ? null
                   : isAllowTurnOption && shouldUseIntentCommandRunBlock

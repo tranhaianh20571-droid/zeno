@@ -1,10 +1,20 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   CoreErrorType,
-  PermissionOptionsPolicy,
   REQUEST_DOC_EDIT_TOOL_NAME,
   SessionEventType,
   createRootTraceContext,
@@ -12,36 +22,23 @@ import {
   type PermissionBrokerPort,
   type PermissionBrokerRequest,
   type PermissionBrokerResult,
-  type SessionEvent,
 } from "@zcode/contracts";
 import { createNodeFileSystemAdapter } from "../../adapters/src/fs/index.js";
-import { classifyIntentDocMutation, isIntentDocEditAllowedExtension, validateIntentDocEditTarget } from "../src/permission/doc-edit-policy.js";
+import {
+  classifyIntentDocMutation,
+  isIntentDocEditAllowedExtension,
+  validateIntentDocEditTarget,
+} from "../src/permission/doc-edit-policy.js";
 import { createManualPermissionBroker } from "../src/permission/broker.js";
-import { PermissionService, defaultPermissionConfig, type PermissionToolCapability } from "../src/permission/service.js";
-import { createToolExecutor } from "../src/tool/executor.js";
+import { PermissionService, type PermissionToolCapability } from "../src/permission/service.js";
+import { requestDocEditForRuntime } from "../src/runtime/methods/doc-edit.js";
 import { resolveTimeoutMs } from "../src/tool/executor/timeout.js";
 import { builtInTools } from "../src/tool/handlers/index.js";
-import { createToolRegistry } from "../src/tool/registry.js";
 import { createTestAgentRuntime } from "./test-agent-runtime.js";
 import { createTestModelFactory } from "./test-runtime-model.js";
 import { createTestSessionEventStore } from "./test-event-store.js";
 
 const tempRoots: string[] = [];
-
-function createIntentSessionModePort() {
-  return {
-    getMode: () => "build" as const,
-    getGovernanceMode: () => "intent" as const,
-    getPrePlanMode: () => undefined,
-    isPlanEnabled: () => false,
-    async enterPlanMode() {
-      return { mode: "plan" as const, previousMode: "build" as const, planEnabled: true, previousPlanEnabled: false };
-    },
-    async exitPlanMode() {
-      return { mode: "build" as const, previousMode: "plan" as const, planEnabled: false, previousPlanEnabled: true };
-    },
-  };
-}
 
 afterEach(() => {
   for (const root of tempRoots.splice(0)) {
@@ -57,6 +54,13 @@ function makeWorkspace(prefix: string): { root: string; workspace: string } {
   return { root, workspace };
 }
 
+function realPosixPath(path: string) {
+  return realpathSync
+    .native(path)
+    .split(process.platform === "win32" ? "\\" : "/")
+    .join("/");
+}
+
 const writeCapability: PermissionToolCapability = {
   destructive: false,
   needsApproval: true,
@@ -70,7 +74,16 @@ describe("Intent document edit policy (pure)", () => {
     for (const allowed of ["a.md", "A.MDX", "notes.txt", "diagram.mmd", "flow.mermaid"]) {
       expect(isIntentDocEditAllowedExtension(allowed), allowed).toBe(true);
     }
-    for (const denied of ["a.html", "a.htm", "a.svg", "a.ts", "a.json", "a.yaml", "a.toml", "README"]) {
+    for (const denied of [
+      "a.html",
+      "a.htm",
+      "a.svg",
+      "a.ts",
+      "a.json",
+      "a.yaml",
+      "a.toml",
+      "README",
+    ]) {
       expect(isIntentDocEditAllowedExtension(denied), denied).toBe(false);
     }
   });
@@ -80,46 +93,100 @@ describe("Intent document edit policy (pure)", () => {
     mkdirSync(join(workspace, "docs"), { recursive: true });
     writeFileSync(join(workspace, "docs", "existing.md"), "# Existing\n");
     const base = { workingDirectory: workspace, workspaceRoot: workspace };
-    const create = validateIntentDocEditTarget({ ...base, rawPath: "docs/new.md", operation: "upsert" });
+    const create = validateIntentDocEditTarget({
+      ...base,
+      rawPath: "docs/new.md",
+      operation: "upsert",
+    });
     expect(create).toMatchObject({ ok: true, actualAction: "create", displayPath: "docs/new.md" });
-    const modify = validateIntentDocEditTarget({ ...base, rawPath: "docs/existing.md", operation: "upsert" });
-    expect(modify).toMatchObject({ ok: true, actualAction: "modify", displayPath: "docs/existing.md" });
-    const del = validateIntentDocEditTarget({ ...base, rawPath: "docs/existing.md", operation: "delete" });
+    const modify = validateIntentDocEditTarget({
+      ...base,
+      rawPath: "docs/existing.md",
+      operation: "upsert",
+    });
+    expect(modify).toMatchObject({
+      ok: true,
+      actualAction: "modify",
+      displayPath: "docs/existing.md",
+    });
+    const del = validateIntentDocEditTarget({
+      ...base,
+      rawPath: "docs/existing.md",
+      operation: "delete",
+    });
     expect(del).toMatchObject({ ok: true, actualAction: "delete" });
     // Delete missing target rejected before any card.
-    expect(validateIntentDocEditTarget({ ...base, rawPath: "docs/missing.md", operation: "delete" }).ok).toBe(false);
+    expect(
+      validateIntentDocEditTarget({ ...base, rawPath: "docs/missing.md", operation: "delete" }).ok,
+    ).toBe(false);
     // Directory target rejected.
-    expect(validateIntentDocEditTarget({ ...base, rawPath: "docs", operation: "upsert" }).ok).toBe(false);
-    // Traversal and workspace root itself rejected.
-    expect(validateIntentDocEditTarget({ ...base, rawPath: "../outside.md", operation: "upsert" }).ok).toBe(false);
-    expect(validateIntentDocEditTarget({ ...base, rawPath: ".", operation: "upsert" }).ok).toBe(false);
-    // Non-document extension rejected.
-    expect(validateIntentDocEditTarget({ ...base, rawPath: "docs/code.ts", operation: "upsert" }).ok).toBe(false);
-    expect(validateIntentDocEditTarget({ ...base, rawPath: "docs/page.html", operation: "upsert" }).ok).toBe(false);
+    expect(validateIntentDocEditTarget({ ...base, rawPath: "docs", operation: "upsert" }).ok).toBe(
+      false,
+    );
+    expect(
+      validateIntentDocEditTarget({ ...base, rawPath: "../outside.md", operation: "upsert" }),
+    ).toMatchObject({
+      ok: true,
+      outsideWorkspace: true,
+      displayPath: join(workspace, "..", "outside.md").replaceAll("\\", "/"),
+    });
+    expect(validateIntentDocEditTarget({ ...base, rawPath: ".", operation: "upsert" }).ok).toBe(
+      false,
+    );
+    for (const rawPath of ["docs/code.ts", "docs/page.html", "docs/config.json", "docs/README"]) {
+      expect(validateIntentDocEditTarget({ ...base, rawPath, operation: "upsert" })).toMatchObject({
+        ok: true,
+        actualAction: "create",
+        displayPath: rawPath,
+        isSymbolicLink: false,
+      });
+    }
+    for (const rawPath of [
+      ".zcode/settings.json",
+      ".claude/hooks.json",
+      ".mcp.json",
+      ".git/config",
+    ]) {
+      expect(validateIntentDocEditTarget({ ...base, rawPath, operation: "upsert" })).toMatchObject({
+        ok: true,
+        isSecurityConfig: true,
+      });
+    }
     // Null byte rejected.
-    expect(validateIntentDocEditTarget({ ...base, rawPath: "docs/a\0.md", operation: "upsert" }).ok).toBe(false);
+    expect(
+      validateIntentDocEditTarget({ ...base, rawPath: "docs/a\0.md", operation: "upsert" }).ok,
+    ).toBe(false);
   });
 
-  it("rejects symlinks escaping the workspace", () => {
+  it("marks junction targets outside the workspace without mislabeling a linked workspace root", () => {
     const { root, workspace } = makeWorkspace("zcode-doc-symlink-");
-    const outsideDir = join(root, "outside");
-    mkdirSync(outsideDir, { recursive: true });
-    const outsideFile = join(outsideDir, "secret.md");
-    writeFileSync(outsideFile, "secret");
-    try {
-      symlinkSync(outsideDir, join(workspace, "link-dir"), "junction");
-    } catch {
-      // Windows 无权限创建联接点时跳过符号链接子断言（仍由 realpath 逻辑覆盖）。
-    }
-    if (existsSync(join(workspace, "link-dir"))) {
-      const escaped = validateIntentDocEditTarget({
-        rawPath: "link-dir/secret.md",
-        operation: "upsert",
-        workingDirectory: workspace,
-        workspaceRoot: workspace,
-      });
-      expect(escaped.ok).toBe(false);
-    }
+    const outsideDir = join(root, ".git");
+    mkdirSync(outsideDir);
+    const outsideFile = join(outsideDir, "config");
+    writeFileSync(outsideFile, "config");
+    symlinkSync(outsideDir, join(workspace, "link-dir"), "junction");
+    const aliasRoot = join(root, "alias-root");
+    symlinkSync(workspace, aliasRoot, "junction");
+    const base = {
+      workingDirectory: aliasRoot,
+      workspaceRoot: aliasRoot,
+      operation: "upsert" as const,
+    };
+    expect(validateIntentDocEditTarget({ ...base, rawPath: "link-dir/config" })).toMatchObject({
+      ok: true,
+      displayPath: "link-dir/config",
+      outsideWorkspace: true,
+      isSymbolicLink: true,
+      realTargetPath: realPosixPath(outsideFile),
+      symlinkUnlinkOnly: false,
+      isSecurityConfig: true,
+    });
+    expect(validateIntentDocEditTarget({ ...base, rawPath: "normal.json" })).toMatchObject({
+      ok: true,
+      isSymbolicLink: false,
+      outsideWorkspace: false,
+    });
+    expect(validateIntentDocEditTarget({ ...base, rawPath: "link-dir" }).ok).toBe(false);
   });
 
   it("classifies approved / approval_required / not_doc mutations", () => {
@@ -139,17 +206,87 @@ describe("Intent document edit policy (pure)", () => {
       workingDirectory: workspace,
       workspaceRoot: workspace,
     };
-    expect(classifyIntentDocMutation({ ...base, approvedDocPathKeys: [approved.realPathKey] })).toBe("approved");
-    expect(classifyIntentDocMutation({ ...base, approvedDocPathKeys: [] })).toBe("approval_required");
     expect(
-      classifyIntentDocMutation({ ...base, input: { file_path: join(workspace, "docs", "code.ts"), content: "x" } }),
+      classifyIntentDocMutation({ ...base, approvedDocPathKeys: [approved.realPathKey] }),
+    ).toBe("approved");
+    expect(classifyIntentDocMutation({ ...base, approvedDocPathKeys: [] })).toBe(
+      "approval_required",
+    );
+    expect(
+      classifyIntentDocMutation({
+        ...base,
+        input: { file_path: join(workspace, "docs", "code.ts"), content: "x" },
+      }),
     ).toBe("not_doc");
-    expect(classifyIntentDocMutation({ ...base, input: { file_path: join(workspace, "docs", "p.html"), content: "x" } })).toBe("not_doc");
-    expect(classifyIntentDocMutation({ ...base, runtimeScope: "subagent", approvedDocPathKeys: [approved.realPathKey] })).toBe("not_doc");
+    expect(
+      classifyIntentDocMutation({
+        ...base,
+        input: { file_path: join(workspace, "docs", "p.html"), content: "x" },
+      }),
+    ).toBe("not_doc");
+    expect(
+      classifyIntentDocMutation({
+        ...base,
+        runtimeScope: "subagent",
+        approvedDocPathKeys: [approved.realPathKey],
+      }),
+    ).toBe("not_doc");
   });
 });
 
 describe("PermissionService Intent document gate", () => {
+  it.each(["declared", "real"])(
+    "honors %s path deny rules in native and external permissions even after approval",
+    (which) => {
+      const { workspace } = makeWorkspace("zcode-file-deny-");
+      const protectedDir = join(workspace, "protected");
+      mkdirSync(protectedDir);
+      const filePath = join(protectedDir, "settings.json");
+      writeFileSync(filePath, "{}");
+      symlinkSync(protectedDir, join(workspace, "alias"), "junction");
+      const target = validateIntentDocEditTarget({
+        rawPath: filePath,
+        workingDirectory: workspace,
+        workspaceRoot: workspace,
+        operation: "upsert",
+      });
+      const service = new PermissionService();
+      const context = {
+        governanceMode: "intent" as const,
+        mode: "build" as const,
+        riskLevel: "medium" as const,
+        workingDirectory: workspace,
+        workspaceRoot: workspace,
+        toolName: "Write",
+        input: { file_path: "./alias/settings.json", content: "changed" },
+        intentApprovedDocPaths: target.ok ? [target.realPathKey] : [],
+      };
+      const rules = {
+        version: 1 as const,
+        deny: [
+          {
+            toolName: "*",
+            ruleContent: which === "real" ? "protected/settings.json" : "./alias/settings.json",
+          },
+        ],
+      };
+      expect(service.checkPermission(context, writeCapability, rules)).toMatchObject({
+        decision: "deny",
+        ruleId: "rule.project.deny",
+      });
+      expect(
+        service.checkPermission(context, writeCapability, rules, {
+          evaluateRules: () => false,
+          suggestedPermissionUpdates: [],
+        }),
+      ).toMatchObject({ decision: "deny", ruleId: "rule.project.deny" });
+      expect(service.checkExternalRulePolicy(context, rules)).toMatchObject({
+        decision: "deny",
+        ruleId: "rule.project.deny",
+      });
+    },
+  );
+
   it("denies unapproved document writes with docEditApprovalRequired and allows approved paths", () => {
     const { workspace } = makeWorkspace("zcode-doc-perm-");
     mkdirSync(join(workspace, "docs"), { recursive: true });
@@ -170,7 +307,11 @@ describe("PermissionService Intent document gate", () => {
     });
     if (!target.ok) throw new Error("expected valid target");
     const unapproved = service.checkPermission(
-      { ...base, toolName: "Write", input: { file_path: join(workspace, "docs", "a.md"), content: "b" } },
+      {
+        ...base,
+        toolName: "Write",
+        input: { file_path: join(workspace, "docs", "a.md"), content: "b" },
+      },
       writeCapability,
     );
     expect(unapproved).toMatchObject({
@@ -217,14 +358,19 @@ describe("PermissionService Intent document gate", () => {
       { ...base, toolName: "Write", input: { file_path: join(workspace, "src.ts"), content: "b" } },
       writeCapability,
     );
-    expect(code).toMatchObject({ decision: "deny", ruleId: "mode.intent.directProjectMutationDenied" });
+    expect(code).toMatchObject({
+      decision: "deny",
+      ruleId: "mode.intent.directProjectMutationDenied",
+    });
   });
 });
 
 describe("RequestDocEdit end-to-end in AgentRuntime", () => {
   interface HarnessOptions {
     workspace: string;
-    broker: (request: PermissionBrokerRequest) => Promise<PermissionBrokerResult> | PermissionBrokerResult;
+    broker: (
+      request: PermissionBrokerRequest,
+    ) => Promise<PermissionBrokerResult> | PermissionBrokerResult;
     turns: Array<Array<{ id: string; name: string; input: Record<string, unknown> }>>;
     governanceMode?: "native" | "intent";
     onStep?: (index: number) => void;
@@ -280,7 +426,11 @@ describe("RequestDocEdit end-to-end in AgentRuntime", () => {
     return {
       projectPermissions,
       async createSession(input: any) {
-        const session = { ...input, taskType: input.taskType ?? "interactive", time: { created: Date.now(), updated: Date.now() } };
+        const session = {
+          ...input,
+          taskType: input.taskType ?? "interactive",
+          time: { created: Date.now(), updated: Date.now() },
+        };
         sessions.set(input.id, session);
         return session;
       },
@@ -321,25 +471,173 @@ describe("RequestDocEdit end-to-end in AgentRuntime", () => {
     };
   }
 
-  it("pre-checks reject non-document, traversal, duplicate, missing delete and >20 items with zero prompts", async () => {
+  it("approves standalone HTML, config, source, extensionless and external files in one card", async () => {
+    const { root, workspace } = makeWorkspace("zcode-file-batch-");
+    const paths = ["lesson.html", "config.json", "fix.ts", "README"].map((name) =>
+      join(workspace, name),
+    );
+    paths.push(join(root, "outside.txt"));
+    const { runtime, requests } = createHarness({
+      workspace,
+      broker: () => ({ decision: "allow" }),
+      turns: [
+        paths.map((path, index) => ({
+          id: `unapproved-${index}`,
+          name: "Write",
+          input: { file_path: path, content: "unapproved" },
+        })),
+        [
+          {
+            id: "batch",
+            name: REQUEST_DOC_EDIT_TOOL_NAME,
+            input: {
+              reason: "Change files",
+              files: paths.map((path) => ({ path, operation: "upsert", summary: "Create file" })),
+            },
+          },
+        ],
+        paths.map((path, index) => ({
+          id: `write-${index}`,
+          name: "Write",
+          input: { file_path: path, content: "approved\n" },
+        })),
+        paths.map((path, index) => ({
+          id: `edit-${index}`,
+          name: "Edit",
+          input: { file_path: path, old_string: "approved", new_string: "updated" },
+        })),
+      ],
+    });
+    await runtime.executeTurn("change files");
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.docEdit?.items).toMatchObject(
+      paths.map((path) => ({ path, action: "create" })),
+    );
+    expect(requests[0]?.docEdit?.items.at(-1)).toMatchObject({ outsideWorkspace: true });
+    for (const path of paths) expect(readFileSync(path, "utf8"), path).toBe("updated\n");
+  });
+
+  it("unlinks an approved leaf symlink and deletes an approved file beneath a junction", async (context) => {
+    const { root, workspace } = makeWorkspace("zcode-file-unlink-");
+    const target = join(root, "keep.json");
+    const alias = join(workspace, "leaf.json");
+    const dangling = join(workspace, "dangling.json");
+    const missing = join(root, "missing.json");
+    writeFileSync(target, "keep");
+    try {
+      symlinkSync(target, alias, "file");
+      symlinkSync(missing, dangling, "file");
+    } catch (error) {
+      if (process.platform === "win32" && (error as NodeJS.ErrnoException).code === "EPERM") {
+        context.skip("Windows does not permit file symlinks for this process");
+      }
+      throw error;
+    }
+    expect(
+      validateIntentDocEditTarget({
+        rawPath: dangling,
+        workingDirectory: workspace,
+        workspaceRoot: workspace,
+        operation: "upsert",
+      }).ok,
+    ).toBe(false);
+    const deleteTarget = join(root, "remove.json");
+    writeFileSync(deleteTarget, "delete");
+    symlinkSync(root, join(workspace, "junction"), "junction");
+    const targetDisplay = realPosixPath(target);
+    const missingDisplay = `${realPosixPath(root)}/missing.json`;
+    const deleteDisplay = realPosixPath(deleteTarget);
+    const paths = [alias, dangling, join(workspace, "junction", "remove.json")];
+    const { runtime, requests } = createHarness({
+      workspace,
+      broker: (request) => ({
+        decision: "allow",
+        approvedDocPaths: request.docEdit?.items.map((item) => item.path),
+      }),
+      turns: [
+        [
+          {
+            id: "delete",
+            name: REQUEST_DOC_EDIT_TOOL_NAME,
+            input: {
+              reason: "Remove files",
+              files: paths.map((path) => ({
+                path,
+                operation: "delete",
+                summary: "Remove selected item",
+              })),
+            },
+          },
+        ],
+      ],
+    });
+    await runtime.executeTurn("remove files");
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.docEdit?.items).toMatchObject([
+      {
+        path: alias,
+        symlinkUnlinkOnly: true,
+        outsideWorkspace: true,
+        isSymbolicLink: true,
+        realTargetPath: targetDisplay,
+      },
+      {
+        path: dangling,
+        symlinkUnlinkOnly: true,
+        outsideWorkspace: true,
+        isSymbolicLink: true,
+        realTargetPath: missingDisplay,
+      },
+      {
+        path: paths[2],
+        outsideWorkspace: true,
+        isSymbolicLink: true,
+        realTargetPath: deleteDisplay,
+      },
+    ]);
+    expect(requests[0]?.docEdit?.items[2]).not.toHaveProperty("symlinkUnlinkOnly");
+    expect(() => lstatSync(alias)).toThrow(expect.objectContaining({ code: "ENOENT" }));
+    expect(() => lstatSync(dangling)).toThrow(expect.objectContaining({ code: "ENOENT" }));
+    expect(existsSync(deleteTarget)).toBe(false);
+    expect(readFileSync(target, "utf8")).toBe("keep");
+  });
+
+  it("pre-checks reject duplicate, missing delete, directories and >20 items with zero prompts", async () => {
     const { workspace } = makeWorkspace("zcode-doc-precheck-");
     mkdirSync(join(workspace, "docs"), { recursive: true });
     writeFileSync(join(workspace, "docs", "a.md"), "a");
     writeFileSync(join(workspace, "docs", "code.ts"), "export {};");
     const cases: Array<{ files: Array<Record<string, unknown>> }> = [
-      { files: [{ path: "docs/code.ts", operation: "upsert", summary: "edit code" }] },
-      { files: [{ path: "docs/page.html", operation: "upsert", summary: "page" }] },
-      { files: [{ path: "../outside.md", operation: "upsert", summary: "escape" }] },
-      { files: [{ path: "docs/a.md", operation: "upsert", summary: "one" }, { path: join(workspace, "docs", "a.md"), operation: "upsert", summary: "dup" }] },
+      { files: [{ path: "docs/a\0.md", operation: "upsert", summary: "invalid path" }] },
+      {
+        files: [
+          { path: "docs/a.md", operation: "upsert", summary: "one" },
+          { path: join(workspace, "docs", "a.md"), operation: "upsert", summary: "dup" },
+        ],
+      },
       { files: [{ path: "docs/missing.md", operation: "delete", summary: "delete missing" }] },
-      { files: Array.from({ length: 21 }, (_, i) => ({ path: `docs/f${i}.md`, operation: "upsert", summary: "x" })) },
+      {
+        files: Array.from({ length: 21 }, (_, i) => ({
+          path: `docs/f${i}.md`,
+          operation: "upsert",
+          summary: "x",
+        })),
+      },
       { files: [{ path: "docs", operation: "upsert", summary: "dir" }] },
     ];
     for (const testCase of cases) {
       const { runtime, requests } = createHarness({
         workspace,
         broker: () => ({ decision: "allow" }),
-        turns: [[{ id: "doc-req", name: REQUEST_DOC_EDIT_TOOL_NAME, input: { reason: "update docs", files: testCase.files } }]],
+        turns: [
+          [
+            {
+              id: "doc-req",
+              name: REQUEST_DOC_EDIT_TOOL_NAME,
+              input: { reason: "update docs", files: testCase.files },
+            },
+          ],
+        ],
       });
       await runtime.executeTurn("try invalid doc edit");
       expect(requests).toEqual([]);
@@ -364,7 +662,12 @@ describe("RequestDocEdit end-to-end in AgentRuntime", () => {
               reason: "整理文档",
               files: [
                 { path: "docs/new.md", operation: "upsert", summary: "新增文档" },
-                { path: "docs/existing.md", operation: "upsert", summary: "修改现有文档", details: "详细提纲" },
+                {
+                  path: "docs/existing.md",
+                  operation: "upsert",
+                  summary: "修改现有文档",
+                  details: "详细提纲",
+                },
                 { path: "docs/old.md", operation: "delete", summary: "删除过期文档" },
                 { path: "docs/keep.md", operation: "upsert", summary: "不应批准" },
               ],
@@ -372,10 +675,30 @@ describe("RequestDocEdit end-to-end in AgentRuntime", () => {
           },
         ],
         [
-          { id: "doc-write-new", name: "Write", input: { file_path: join(workspace, "docs", "new.md"), content: "# New\n" } },
-          { id: "doc-edit-new", name: "Edit", input: { file_path: join(workspace, "docs", "new.md"), old_string: "# New", new_string: "# Newer" } },
-          { id: "doc-write-keep", name: "Write", input: { file_path: join(workspace, "docs", "keep.md"), content: "# Changed\n" } },
-          { id: "doc-write-code", name: "Write", input: { file_path: join(workspace, "docs", "code.ts"), content: "export {};" } },
+          {
+            id: "doc-write-new",
+            name: "Write",
+            input: { file_path: join(workspace, "docs", "new.md"), content: "# New\n" },
+          },
+          {
+            id: "doc-edit-new",
+            name: "Edit",
+            input: {
+              file_path: join(workspace, "docs", "new.md"),
+              old_string: "# New",
+              new_string: "# Newer",
+            },
+          },
+          {
+            id: "doc-write-keep",
+            name: "Write",
+            input: { file_path: join(workspace, "docs", "keep.md"), content: "# Changed\n" },
+          },
+          {
+            id: "doc-write-code",
+            name: "Write",
+            input: { file_path: join(workspace, "docs", "code.ts"), content: "export {};" },
+          },
         ],
       ],
       broker: (request) => {
@@ -383,7 +706,12 @@ describe("RequestDocEdit end-to-end in AgentRuntime", () => {
         expect(request.optionsPolicy).toBe("doc-edit-batch");
         expect(request.approvalMode).toBe("user-once");
         expect(request.docEdit?.reason).toBe("整理文档");
-        expect(request.docEdit?.items.map((item) => item.action)).toEqual(["create", "modify", "delete", "modify"]);
+        expect(request.docEdit?.items.map((item) => item.action)).toEqual([
+          "create",
+          "modify",
+          "delete",
+          "modify",
+        ]);
         expect(request.docEdit?.items.map((item) => item.displayPath)).toEqual([
           "docs/new.md",
           "docs/existing.md",
@@ -413,7 +741,9 @@ describe("RequestDocEdit end-to-end in AgentRuntime", () => {
     expect(readFileSync(join(workspace, "docs", "new.md"), "utf8")).toContain("# Newer");
     expect(readFileSync(join(workspace, "docs", "keep.md"), "utf8")).toBe("# Keep\n");
     expect(existsSync(join(workspace, "docs", "code.ts"))).toBe(false);
-    const events = await (runtime as any).sessionEventStore?.getEvents?.(runtime.sessionId).catch(() => undefined);
+    const events = await (runtime as any).sessionEventStore
+      ?.getEvents?.(runtime.sessionId)
+      .catch(() => undefined);
     void events;
     // 轮末清零：下一轮同一文档必须重新走总卡。
     expect(runtime.getIntentApprovedDocPaths?.()).toEqual([]);
@@ -424,7 +754,18 @@ describe("RequestDocEdit end-to-end in AgentRuntime", () => {
     writeFileSync(join(workspace, "a.md"), "# A\n");
     const { runtime, requests } = createHarness({
       workspace,
-      turns: [[{ id: "doc-deny", name: REQUEST_DOC_EDIT_TOOL_NAME, input: { reason: "update", files: [{ path: "a.md", operation: "upsert", summary: "edit" }] } }]],
+      turns: [
+        [
+          {
+            id: "doc-deny",
+            name: REQUEST_DOC_EDIT_TOOL_NAME,
+            input: {
+              reason: "update",
+              files: [{ path: "a.md", operation: "upsert", summary: "edit" }],
+            },
+          },
+        ],
+      ],
       broker: () => ({ decision: "deny", reason: "请先不要改" }),
     });
     await runtime.executeTurn("edit doc");
@@ -441,10 +782,32 @@ describe("RequestDocEdit end-to-end in AgentRuntime", () => {
       workspace,
       turns: [
         [
-          { id: "doc-1", name: REQUEST_DOC_EDIT_TOOL_NAME, input: { reason: "first", files: [{ path: "docs/a.md", operation: "upsert", summary: "a" }] } },
-          { id: "doc-2", name: REQUEST_DOC_EDIT_TOOL_NAME, input: { reason: "second", files: [{ path: "docs/b.md", operation: "upsert", summary: "b" }] } },
-          { id: "w-a", name: "Write", input: { file_path: join(workspace, "docs", "a.md"), content: "a" } },
-          { id: "w-b", name: "Write", input: { file_path: join(workspace, "docs", "b.md"), content: "b" } },
+          {
+            id: "doc-1",
+            name: REQUEST_DOC_EDIT_TOOL_NAME,
+            input: {
+              reason: "first",
+              files: [{ path: "docs/a.md", operation: "upsert", summary: "a" }],
+            },
+          },
+          {
+            id: "doc-2",
+            name: REQUEST_DOC_EDIT_TOOL_NAME,
+            input: {
+              reason: "second",
+              files: [{ path: "docs/b.md", operation: "upsert", summary: "b" }],
+            },
+          },
+          {
+            id: "w-a",
+            name: "Write",
+            input: { file_path: join(workspace, "docs", "a.md"), content: "a" },
+          },
+          {
+            id: "w-b",
+            name: "Write",
+            input: { file_path: join(workspace, "docs", "b.md"), content: "b" },
+          },
         ],
       ],
       broker: () => {
@@ -466,13 +829,117 @@ describe("RequestDocEdit end-to-end in AgentRuntime", () => {
     const { runtime, requests } = createHarness({
       workspace,
       governanceMode: "native",
-      turns: [[{ id: "doc-native", name: REQUEST_DOC_EDIT_TOOL_NAME, input: { reason: "update", files: [{ path: "a.md", operation: "upsert", summary: "edit" }] } }]],
+      turns: [
+        [
+          {
+            id: "doc-native",
+            name: REQUEST_DOC_EDIT_TOOL_NAME,
+            input: {
+              reason: "update",
+              files: [{ path: "a.md", operation: "upsert", summary: "edit" }],
+            },
+          },
+        ],
+      ],
       broker: () => ({ decision: "allow" }),
     });
     await runtime.executeTurn("native doc request");
     expect(requests).toEqual([]);
     expect(existsSync(join(workspace, "a.md"))).toBe(true);
   });
+
+  it.each(["./alias/config.json", ".git/config.json"])(
+    "rejects a denied declaration or real target before showing a card: %s",
+    async (ruleContent) => {
+      const { workspace } = makeWorkspace("zcode-file-preflight-deny-");
+      const protectedDir = join(workspace, ".git");
+      mkdirSync(protectedDir);
+      const target = join(protectedDir, "config.json");
+      writeFileSync(target, "original");
+      symlinkSync(protectedDir, join(workspace, "alias"), "junction");
+      const { runtime, requests, sessionStore } = createHarness({
+        workspace,
+        broker: () => ({ decision: "allow" }),
+        turns: [],
+      });
+      await sessionStore.updateSession({
+        id: runtime.sessionId,
+        permission: { version: 1, scope: "session", deny: [{ toolName: "Write", ruleContent }] },
+      });
+      const result = await requestDocEditForRuntime(
+        runtime,
+        {
+          reason: "Modify config",
+          files: [{ path: "./alias/config.json", operation: "upsert", summary: "Modify" }],
+        },
+        { traceContext: createRootTraceContext({ sessionId: runtime.sessionId }) },
+      );
+      expect(requests).toEqual([]);
+      expect(result).toMatchObject({
+        status: "rejected",
+        message: expect.stringContaining("Change or remove the deny rule"),
+      });
+      expect(result.message).toContain(realPosixPath(target));
+      expect(readFileSync(target, "utf8")).toBe("original");
+    },
+  );
+
+  it.each(["deny", "retarget"])(
+    "rechecks %s after the user approves a deletion",
+    async (change) => {
+      const { root, workspace } = makeWorkspace("zcode-file-delete-recheck-");
+      const originalDir = join(root, "original");
+      const replacementDir = join(root, "replacement");
+      const alias = join(workspace, "alias");
+      for (const path of [originalDir, replacementDir]) {
+        mkdirSync(path);
+        writeFileSync(join(path, "target.json"), "keep");
+      }
+      symlinkSync(originalDir, alias, "junction");
+      const { runtime, requests, sessionStore } = createHarness({
+        workspace,
+        turns: [],
+        broker: async () => {
+          if (change === "deny") {
+            await sessionStore.updateSession({
+              id: runtime.sessionId,
+              permission: {
+                version: 1,
+                scope: "session",
+                deny: [
+                  {
+                    toolName: "Write",
+                    ruleContent: realPosixPath(join(originalDir, "target.json")),
+                  },
+                ],
+              },
+            });
+          } else {
+            unlinkSync(alias);
+            symlinkSync(replacementDir, alias, "junction");
+          }
+          return { decision: "allow" };
+        },
+      });
+      const result = await requestDocEditForRuntime(
+        runtime,
+        {
+          reason: "Delete target",
+          files: [{ path: "alias/target.json", operation: "delete", summary: "Delete" }],
+        },
+        { traceContext: createRootTraceContext({ sessionId: runtime.sessionId }) },
+      );
+      expect(requests).toHaveLength(1);
+      expect(result).toMatchObject({ status: "partially_approved", deletedPaths: [] });
+      if (change === "deny") {
+        expect(result.failedDeletes?.[0]?.message).toContain("Change or remove the deny rule");
+      } else {
+        expect(result.rejectedPaths).toEqual(["alias/target.json"]);
+      }
+      for (const dir of [originalDir, replacementDir])
+        expect(readFileSync(join(dir, "target.json"), "utf8")).toBe("keep");
+    },
+  );
 
   it("pre-check rejects targets denied by project permission rules with zero prompts", async () => {
     const { workspace } = makeWorkspace("zcode-doc-project-deny-");
@@ -536,16 +1003,24 @@ describe("RequestDocEdit end-to-end in AgentRuntime", () => {
 
   it("keeps RequestDocEdit tool schema byte-identical across Native <-> Intent switches", () => {
     // 静态注册且不随治理模式改写：同一份 schema 引用在两种模式下逐字节一致。
-    const runtimeA = createTestAgentRuntime(createSessionId("intent-doc-schema-native"), {
-      mode: "build",
-      governanceMode: "native",
-      workingDirectory: ".",
-    }, { eventStore: createTestSessionEventStore(), modelFactory: createTestModelFactory({}) });
-    const runtimeB = createTestAgentRuntime(createSessionId("intent-doc-schema-intent"), {
-      mode: "build",
-      governanceMode: "intent",
-      workingDirectory: ".",
-    }, { eventStore: createTestSessionEventStore(), modelFactory: createTestModelFactory({}) });
+    const runtimeA = createTestAgentRuntime(
+      createSessionId("intent-doc-schema-native"),
+      {
+        mode: "build",
+        governanceMode: "native",
+        workingDirectory: ".",
+      },
+      { eventStore: createTestSessionEventStore(), modelFactory: createTestModelFactory({}) },
+    );
+    const runtimeB = createTestAgentRuntime(
+      createSessionId("intent-doc-schema-intent"),
+      {
+        mode: "build",
+        governanceMode: "intent",
+        workingDirectory: ".",
+      },
+      { eventStore: createTestSessionEventStore(), modelFactory: createTestModelFactory({}) },
+    );
     const entryA = runtimeA.getToolRegistry().get(REQUEST_DOC_EDIT_TOOL_NAME);
     const entryB = runtimeB.getToolRegistry().get(REQUEST_DOC_EDIT_TOOL_NAME);
     expect(entryA).toBeDefined();
@@ -591,20 +1066,28 @@ describe("RequestDocEdit end-to-end in AgentRuntime", () => {
     await runtime.setExecutionState({ governanceMode: "intent" });
     expect(runtime.getIntentApprovedDocPaths?.()).toEqual([]);
     // Subagent runtime never inherits approved paths and cannot use RequestDocEdit.
-    const subRuntime = createTestAgentRuntime(createSessionId("intent-doc-subagent-child"), {
-      mode: "yolo",
-      governanceMode: "intent",
-      workingDirectory: workspace,
-      taskType: "subagent_child",
-    }, {
-      eventStore: createTestSessionEventStore(),
-      fileSystemPort: createNodeFileSystemAdapter(),
-      modelFactory: createTestModelFactory({
-        async generateText() {
-          return { finishReason: "stop", text: "done", usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 } };
-        },
-      }),
-    });
+    const subRuntime = createTestAgentRuntime(
+      createSessionId("intent-doc-subagent-child"),
+      {
+        mode: "yolo",
+        governanceMode: "intent",
+        workingDirectory: workspace,
+        taskType: "subagent_child",
+      },
+      {
+        eventStore: createTestSessionEventStore(),
+        fileSystemPort: createNodeFileSystemAdapter(),
+        modelFactory: createTestModelFactory({
+          async generateText() {
+            return {
+              finishReason: "stop",
+              text: "done",
+              usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
+            };
+          },
+        }),
+      },
+    );
     expect(subRuntime.getIntentApprovedDocPaths?.()).toEqual([]);
   });
 });
@@ -670,9 +1153,9 @@ describe("RequestDocEdit approval card waits without wall-clock timeout and abor
       await vi.advanceTimersByTimeAsync(120_000);
       expect(manualBroker.listPendingRequests()).toHaveLength(1);
       const eventsBeforeResolve = await eventStore.getEvents(sessionId);
-      expect(eventsBeforeResolve.some((event) => event.type === SessionEventType.ToolCallError)).toBe(
-        false,
-      );
+      expect(
+        eventsBeforeResolve.some((event) => event.type === SessionEventType.ToolCallError),
+      ).toBe(false);
 
       manualBroker.resolvePermission(requestSeen!.requestId, { decision: "allow" });
       const result = await pending;
@@ -730,7 +1213,9 @@ describe("RequestDocEdit approval card waits without wall-clock timeout and abor
     );
     expect(permissionRequested).toHaveLength(1);
     expect(permissionResolved).toHaveLength(1);
-    expect((permissionRequested[0]!.payload as { toolCallId?: string }).toolCallId).toBe(toolCallId);
+    expect((permissionRequested[0]!.payload as { toolCallId?: string }).toolCallId).toBe(
+      toolCallId,
+    );
     expect(permissionResolved[0]!.payload).toMatchObject({
       decision: "deny",
       toolCallId,

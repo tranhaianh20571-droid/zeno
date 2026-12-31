@@ -49,7 +49,43 @@ function DocEditActionBadge({ action }: { action: PermissionDocEditItem["action"
   );
 }
 
-/** 单条文档的改法详情折叠区：独立组件持有展开状态，保证多文件清单中各条互不联动。 */
+function DocEditRiskBadges({ item }: { item: PermissionDocEditItem }) {
+  const { intl } = useZCodeIntl();
+  const badgeClassName =
+    "min-w-0 break-words rounded border px-1.5 py-0.5 text-ui-xs font-medium leading-none";
+  const warningBadgeClassName = cn(
+    badgeClassName,
+    "border-warning bg-warning-surface text-warning-surface-foreground",
+  );
+
+  return (
+    <>
+      {item.outsideWorkspace === true ? (
+        <span
+          className={warningBadgeClassName}
+          data-testid="permission-doc-edit-badge-outside-workspace"
+        >
+          {intl.formatMessage({ id: "chat.permission.docEdit.badge.outsideWorkspace" })}
+        </span>
+      ) : null}
+      {item.isSymbolicLink === true ? (
+        <span className={warningBadgeClassName} data-testid="permission-doc-edit-badge-symlink">
+          {intl.formatMessage({ id: "chat.permission.docEdit.badge.symbolicLink" })}
+        </span>
+      ) : null}
+      {item.isSecurityConfig === true ? (
+        <span
+          className={cn(badgeClassName, "border-destructive/40 bg-destructive/10 text-destructive")}
+          data-testid="permission-doc-edit-badge-security-config"
+        >
+          {intl.formatMessage({ id: "chat.permission.docEdit.badge.securityConfig" })}
+        </span>
+      ) : null}
+    </>
+  );
+}
+
+/** 单条文件改法的详情折叠区：独立组件持有展开状态，保证多文件清单中各条互不联动。 */
 function DocEditItemDetails({ details, index }: { details: string; index: number }) {
   const { intl } = useZCodeIntl();
   const [open, setOpen] = useState(false);
@@ -95,6 +131,8 @@ function DocEditPathLabel({
   const { intl } = useZCodeIntl();
   const { directory, fileName } = splitDisplayPath(item.displayPath);
   const canPreview = item.action !== "create" && onOpenPreview !== undefined;
+  const previewPath = item.realTargetPath ?? item.path;
+  const fullPathTitle = previewPath === item.path ? item.path : `${item.path}\n${previewPath}`;
   const pathContent = (
     <>
       {directory ? <span className="text-foreground-subtlest">{directory}</span> : null}
@@ -105,7 +143,7 @@ function DocEditPathLabel({
     return (
       <span
         className="min-w-0 break-all font-mono text-ui-sm leading-5"
-        title={item.path}
+        title={fullPathTitle}
         data-testid={`permission-doc-edit-path-${index}`}
       >
         {pathContent}
@@ -116,13 +154,13 @@ function DocEditPathLabel({
   return (
     <button
       type="button"
-      title={`${item.path}\n${previewHint}`}
+      title={`${fullPathTitle}\n${previewHint}`}
       aria-label={`${item.displayPath} — ${previewHint}`}
       data-testid={`permission-doc-edit-path-${index}`}
       onClick={(event) => {
         event.preventDefault();
         event.stopPropagation();
-        onOpenPreview(item.path);
+        onOpenPreview(previewPath);
       }}
       className="flex min-w-0 max-w-full items-center gap-1 rounded-sm text-left font-mono text-ui-sm leading-5 outline-none hover:text-primary focus-visible:ring-2 focus-visible:ring-input-border-focused/30"
     >
@@ -133,8 +171,8 @@ function DocEditPathLabel({
 }
 
 /**
- * Intent 纯文档修改总卡（docs/specs/intent-doc-edit-gate-and-remove-experiments.md §4.3）：
- * 卡面展示顶层整体原因（why）与逐项文件清单（客观动作徽标、相对路径/点击只读预览、改法概要与独立折叠详情）。
+ * Intent 文件编辑授权总卡（docs/specs/intent-doc-edit-gate-and-remove-experiments.md §4.3）：
+ * 卡面展示整体原因与文件清单，包括客观动作、风险、路径/只读预览、改法概要和折叠详情。
  * 复选框选中状态由 PermissionDialog 按 interactionId 隔离管理；本组件只负责渲染与回调。
  */
 export function IntentDocEditPermissionBlock({
@@ -170,6 +208,8 @@ export function IntentDocEditPermissionBlock({
       <div className="space-y-1.5">
         {items.map((item, index) => {
           const details = item.details?.trim() ?? "";
+          const realTargetPath = item.isSymbolicLink ? item.realTargetPath : undefined;
+          const unlinkOnly = item.action === "delete" && item.symlinkUnlinkOnly === true;
           return (
             <div
               key={`${item.path}:${index}`}
@@ -192,8 +232,24 @@ export function IntentDocEditPermissionBlock({
               <div className="min-w-0 flex-1 space-y-1">
                 <div className="flex min-w-0 flex-wrap items-center gap-1.5">
                   <DocEditActionBadge action={item.action} />
-                  <DocEditPathLabel item={item} index={index} onOpenPreview={onOpenPreview} />
+                  <DocEditRiskBadges item={item} />
                 </div>
+                <DocEditPathLabel item={item} index={index} onOpenPreview={onOpenPreview} />
+                {realTargetPath ? (
+                  <p
+                    className="min-w-0 break-all rounded-md border border-warning bg-warning-surface px-2 py-1 font-mono text-ui-xs leading-5 text-warning-surface-foreground"
+                    data-testid={`permission-doc-edit-real-target-${index}`}
+                  >
+                    {intl.formatMessage(
+                      {
+                        id: unlinkOnly
+                          ? "chat.permission.docEdit.symlinkUnlinkTarget"
+                          : "chat.permission.docEdit.realTarget",
+                      },
+                      { path: realTargetPath },
+                    )}
+                  </p>
+                ) : null}
                 <p
                   className="break-words text-ui-sm leading-5 text-foreground-subtle"
                   data-testid={`permission-doc-edit-summary-${index}`}

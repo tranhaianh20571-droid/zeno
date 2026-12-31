@@ -792,9 +792,10 @@ export function persistHighspeedTimingOnTurnTerminal(
     sessionId,
     sourceCommandId: header.sourceCommandId,
     timing: {
-      modelDurationMs: header.modelDurationMs ?? 0,
-      toolDurationMs: header.toolDurationMs ?? 0,
-      otherDurationMs: header.otherDurationMs ?? 0,
+      // 只见工具结果时没有精确模型计时，不能用 0 覆盖转录已有事实或挡住估算。
+      ...(header.modelDurationMs !== undefined ? { modelDurationMs: header.modelDurationMs } : {}),
+      ...(header.toolDurationMs !== undefined ? { toolDurationMs: header.toolDurationMs } : {}),
+      ...(header.otherDurationMs !== undefined ? { otherDurationMs: header.otherDurationMs } : {}),
     },
     ...(header.outputTokens !== undefined ? { outputTokens: header.outputTokens } : {}),
     ...(header.activeMs !== undefined ? { durationMs: header.activeMs } : {}),

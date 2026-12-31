@@ -144,7 +144,11 @@ import type {
   SteerWorkerInput,
   McpStartupPolicy,
 } from "./types.js";
-import type { AgentRuntimeInternal } from "./internal.js";
+import type { AgentRuntimeExternalApprovalConfig, AgentRuntimeInternal } from "./internal.js";
+import {
+  cancelRuntimeDeferredApprovals,
+  clearRuntimePendingContinuationDocEditGrants,
+} from "./execution-state.js";
 import { InMemoryRuntimeTaskRegistry, type RuntimeTaskRegistry } from "../runtime-task/registry.js";
 import type { WorkflowBlockedReminderClock } from "../runtime-task/workflow-blocked-reminder.js";
 import type { BackgroundSubagentStallClock } from "../subagent/background-stall.js";
@@ -317,7 +321,11 @@ export class AgentRuntime {
   private sessionTitleGenerationAttempted = false;
   private agentTelemetry: RuntimeTelemetryFacade;
 
-  constructor(sessionId: SessionId, config: AgentRuntimeConfig, deps: AgentRuntimeDeps) {
+  constructor(
+    sessionId: SessionId,
+    config: AgentRuntimeExternalApprovalConfig,
+    deps: AgentRuntimeDeps,
+  ) {
     const runtime = this as unknown as AgentRuntimeInternal;
     this.sessionId = sessionId;
     this.turnNumber = 0;
@@ -632,6 +640,9 @@ export class AgentRuntime {
     // ExecutionPort.close() 会把后台 Bash 收口为 cancelled；若允许
     // teardown terminal event 再唤醒模型，并与随后关闭的 session store 竞态。
     this.shuttingDown = true;
+    const runtime = this as unknown as AgentRuntimeInternal;
+    cancelRuntimeDeferredApprovals(runtime, "Session runtime closed");
+    clearRuntimePendingContinuationDocEditGrants(runtime);
     this.shutdownController.abort(new Error("Session runtime closed"));
     this.mcpSession?.close();
     // 同一条理由：会话在关，提醒钟不能再到点唤起一轮。
@@ -652,9 +663,7 @@ export interface AgentRuntime {
   lastPermissionGrantId?: string;
   retire(): Promise<void>;
   close(): Promise<void>;
-  releaseSubagentRuntimesUnder(
-    directory: string,
-  ): Promise<{ released: string[]; busy: string[] }>;
+  releaseSubagentRuntimesUnder(directory: string): Promise<{ released: string[]; busy: string[] }>;
   beginShutdown(): void;
   closeBrowserSession(): Promise<void>;
   closeOwnedWork(): Promise<void>;

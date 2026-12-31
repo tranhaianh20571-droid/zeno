@@ -166,6 +166,19 @@ export interface BrowserViewPromoteDraftTabsRequest {
 export const LOCAL_MEDIA_PREVIEW_SCHEME = "zcode-media";
 export const BROWSER_LOCAL_PREVIEW_SCHEME = "zcode-html";
 
+/** Electron IPC 只保留异常消息，Chromium 的正常导航中止可能只剩 (-3) loading。 */
+export function isAbortedNavigationError(error: unknown): boolean {
+  if (error && typeof error === "object") {
+    if (("errno" in error && error.errno === -3) || ("code" in error && error.code === "ERR_ABORTED")) {
+      return true;
+    }
+  }
+  const message = error && typeof error === "object" && "message" in error
+    ? String(error.message)
+    : String(error);
+  return message.includes("ERR_ABORTED") || /\(-3\)\s+loading\b/.test(message);
+}
+
 /** 仅还原展示地址，不验签；外部打开、设计写回等特权动作改用 main 验签的 resolveBrowserPreviewSource。 */
 export function browserPreviewSourceUrl(input: string): string {
   try {
@@ -581,6 +594,7 @@ export interface ScreenInkTargetSession {
   workspacePath: string;
   workspaceIdentity?: string;
   title?: string;
+  projectId?: string;
   isSideChat?: boolean;
   parentSessionId?: string;
 }
@@ -1850,6 +1864,8 @@ export interface IPlatformService {
   }): void;
   /** 获取小浮屏首次打开的默认目标会话（主窗最小化/后台前最后显示的会话）。Desktop only。 */
   getMiniWindowInitialTarget?(): Promise<ScreenInkTargetSession | null>;
+  /** 小浮窗从隐藏变为可见时同步主窗会话或草稿；可见期间不跟踪主窗切换。 */
+  onMiniWindowTargetSync?(handler: (target: ScreenInkTargetSession | null) => void): () => void;
   /** 订阅本机 CUA 活跃任务投影（只读事实，绝不启动驱动）。Desktop only。 */
   onScreenInkCuaTaskChanged?(handler: (task: ScreenInkCuaTaskSnapshot | null) => void): () => void;
   /** 主窗后台/最小化时收到画笔提问回复：唤出后台小浮窗流式展示（Track H 接线）。 */

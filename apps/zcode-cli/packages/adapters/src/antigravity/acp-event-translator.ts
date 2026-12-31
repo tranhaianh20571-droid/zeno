@@ -1,6 +1,7 @@
 import {
   SessionEventType,
   type CollaborationMode,
+  type ExternalTurnExecutionResult,
   type ExternalTurnHost,
   type ModelUsage,
 } from "@zcode/contracts";
@@ -32,6 +33,7 @@ import {
   type ToolCallRecord,
 } from "./acp-event-translator-utils.js";
 import type { AntigravitySubagentToolProjectionResolver } from "./child-work-projector.js";
+import { ZCODE_GENERATE_IMAGE_TOOL, ZCODE_HOST_MCP_SERVER_NAME } from "./zcode-host-mcp-shared.js";
 
 const TODO_TOOL_NAME = "TodoWrite";
 const BASH_TOOL_NAME = "Bash";
@@ -75,6 +77,7 @@ export interface AntigravityAcpEventTranslatorOptions {
 export interface AntigravityAcpTranslationResult {
   readonly response: string;
   readonly toolCallCount: number;
+  readonly hasInteractionOutput: boolean;
   readonly usage?: ModelUsage;
   readonly contextWindowSize?: number;
   readonly contextUsed?: number;
@@ -101,14 +104,33 @@ export function createAntigravityAcpEventTranslator(
   handleServerRequest(method: string, params: unknown, mode: CollaborationMode): Promise<unknown>;
   beginSteeringSegment(): Promise<void>;
   finalize(): Promise<AntigravityAcpTranslationResult>;
+  resetPromptUsage(): void;
+  observeNotification(method: string, params: unknown): void;
+  trackBlocking<T>(run: () => Promise<T>): Promise<T>;
+  markInteractionOutput(): void;
+  promptTiming(
+    startedAt: number,
+    endedAt: number,
+  ): NonNullable<ExternalTurnExecutionResult["modelTiming"]>;
 } {
   const host = options.host;
   const now = options.now ?? (() => Date.now());
   // 同步保存每个 toolCallId 最近一次 tool_call / tool_call_update 的 rawInput（在首个 await 之前写入），
   // 供权限桥在 session/request_permission 的 rawInput 未带 toolSummary 时按 toolCallId 补齐。
   const toolCallRawInputs = new Map<string, Record<string, unknown>>();
+  const toolWindows = new Map<string, { start: number; end?: number }>();
+  const blockingWindows: Array<{ start: number; end?: number }> = [];
+  const contentTimes: number[] = [];
+  const notificationTimes = new WeakMap<Record<string, unknown>, number>();
   const interactionBridge = createAntigravityAcpInteractionBridge({
-    host,
+    host: {
+      ...host,
+      async requestUserInput(input) {
+        const result = await host.requestUserInput(input);
+        hasInteractionOutput = true;
+        return result;
+      },
+    },
     resolveChildAttribution: options.resolveChildAttribution,
     ...(options.zcodeHostTools ? { zcodeHostTools: options.zcodeHostTools } : {}),
     ...(options.platform ? { platform: options.platform } : {}),
@@ -124,6 +146,7 @@ export function createAntigravityAcpEventTranslator(
   const textSegments: string[] = [];
   const segmentTexts: string[] = [""];
   let toolCallCount = 0;
+  let hasInteractionOutput = false;
   let usage: ModelUsage | undefined;
   let contextWindowSize: number | undefined;
   let contextUsed: number | undefined;
@@ -224,7 +247,8 @@ export function createAntigravityAcpEventTranslator(
   };
 
   const handleMessageChunk = async (text: string) => {
-    if (!text) return;
+    // ACP 可能在思考分块间夹带换行；首个非空白正文前不要切断思考段。
+    if (!text || (!activeText && !text.trim())) return;
     await ensureMessageId();
     await closeReasoning();
     if (!activeText) {
@@ -253,7 +277,7 @@ export function createAntigravityAcpEventTranslator(
   };
 
   const persistToolPart = async (record: ToolCallRecord) => {
-    const end = now();
+    const end = Math.max(record.startedAt, toolWindows.get(record.callId)?.end ?? now());
     const partMetadata =
       record.isSubagent || record.partMetadata
         ? {
@@ -369,6 +393,7 @@ export function createAntigravityAcpEventTranslator(
       "";
     const kind = stringValue(update.kind) ?? stringValue(update.toolKind) ?? "";
     const status = normalizeToolStatus(update.status, isUpdate);
+    const receivedAt = notificationTimes.get(update) ?? now();
     const subagentProjection = await options.subagentProjector?.resolveToolCall({
       kind: kind || undefined,
       rawInput,
@@ -436,7 +461,7 @@ export function createAntigravityAcpEventTranslator(
       ...(subagentProjection ? { partMetadata: subagentProjection.metadata } : {}),
       rawInput,
       rawOutput: update.rawOutput ?? update.raw_output,
-      startedAt: now(),
+      startedAt: receivedAt,
       startedEmitted: false,
       status,
       terminalEmitted: false,
@@ -516,6 +541,8 @@ export function createAntigravityAcpEventTranslator(
       }
     }
     if (record.status !== "pending" && !record.startedEmitted) {
+      // pending 可横跨权限审批；执行计时从 ACP 真正报告 running 开始。
+      record.startedAt = notificationTimes.get(update) ?? now();
       record.startedEmitted = true;
       await host.emitEvent(SessionEventType.ToolCallStarted, {
         startedAt: new Date(record.startedAt),
@@ -568,12 +595,23 @@ export function createAntigravityAcpEventTranslator(
       extractRawOutputText(record.rawOutput) || record.contentText || record.outputText;
     const exitCode = record.exitCode;
     const commandFailed = record.status === "failed" || (exitCode !== undefined && exitCode !== 0);
+    const duration = Math.max(0, (toolWindows.get(record.callId)?.end ?? now()) - record.startedAt);
+    if (
+      !commandFailed &&
+      record.status === "completed" &&
+      record.toolName === `mcp__${ZCODE_HOST_MCP_SERVER_NAME}__${ZCODE_GENERATE_IMAGE_TOOL}` &&
+      options.zcodeHostTools?.includes(ZCODE_GENERATE_IMAGE_TOOL) &&
+      !asRecord(record.rawOutput)?.isError &&
+      recordValue(record.outputText).displayedInline === true
+    ) {
+      hasInteractionOutput = true;
+    }
     if (record.isTodo) {
       const todos = extractTodos(record.input.todos);
       record.outputText =
         record.outputText || JSON.stringify({ summary: summarizeTodos(todos), todos });
       await host.emitEvent(SessionEventType.ToolCallResult, {
-        duration: Math.max(0, now() - record.startedAt),
+        duration,
         result: { content: record.outputText, success: true },
         toolCallId: record.callId,
       });
@@ -586,7 +624,7 @@ export function createAntigravityAcpEventTranslator(
       const message = failureMessageOf(record);
       record.status = "failed";
       await host.emitEvent(SessionEventType.ToolCallResult, {
-        duration: Math.max(0, now() - record.startedAt),
+        duration,
         result: {
           content: record.outputText || message,
           error: { message, type: "fault.runtime.toolFailed" },
@@ -597,7 +635,7 @@ export function createAntigravityAcpEventTranslator(
     } else {
       record.status = "completed";
       await host.emitEvent(SessionEventType.ToolCallResult, {
-        duration: Math.max(0, now() - record.startedAt),
+        duration,
         result: {
           content: boundOutput(record.outputText || record.contentText),
           success: true,
@@ -682,8 +720,87 @@ export function createAntigravityAcpEventTranslator(
     params: unknown,
     mode: CollaborationMode,
   ): Promise<unknown> => {
-    return await interactionBridge.handleServerRequest(method, params, mode);
+    // 普通权限或文件请求完成不代表已向用户交付；只在专用问答/卡片路径上标记交付。
+    return trackBlocking(() => interactionBridge.handleServerRequest(method, params, mode));
   };
+
+  function observeNotification(method: string, params: unknown): void {
+    if (method !== "session/update") return;
+    const update = asRecord(asRecord(params)?.update);
+    if (!update) return;
+    const kind = stringValue(update.sessionUpdate) ?? stringValue(update.kind);
+    const at = now();
+    notificationTimes.set(update, at);
+    if (
+      (kind === "agent_thought_chunk" || kind === "agent_message_chunk") &&
+      extractChunkText(update.content ?? update)
+    ) {
+      contentTimes.push(at);
+    }
+    if (kind !== "tool_call" && kind !== "tool_call_update") return;
+    const id = stringValue(update.toolCallId) ?? stringValue(update.tool_call_id);
+    if (!id) return;
+    if (kind === "tool_call") contentTimes.push(at);
+    if (update.status === undefined) return;
+    const status = normalizeToolStatus(update.status, kind === "tool_call_update");
+    const existing = toolWindows.get(id);
+    if (status === "running" && !existing) toolWindows.set(id, { start: at });
+    if (isTerminalStatus(status)) {
+      if (existing) existing.end ??= at;
+      else toolWindows.set(id, { start: at, end: at });
+    }
+  }
+
+  async function trackBlocking<T>(run: () => Promise<T>): Promise<T> {
+    const window: { start: number; end?: number } = { start: now() };
+    blockingWindows.push(window);
+    try {
+      return await run();
+    } finally {
+      window.end = now();
+    }
+  }
+
+  function promptTiming(startedAt: number, endedAt: number) {
+    // 工具与审批可能重叠，按区间并集扣除；仅统计 prompt RPC，不含后台收尾和持久化。
+    const windows = [...blockingWindows, ...toolWindows.values()]
+      .map(({ start, end }) => ({
+        start: Math.max(start, startedAt),
+        end: Math.min(end ?? endedAt, endedAt),
+      }))
+      .filter(({ start, end }) => end > start)
+      .sort((a, b) => a.start - b.start);
+    const samples: number[] = [];
+    let firstTokenAt: number | undefined;
+    let modelDurationMs = 0;
+    let contentIndex = 0;
+    const addModelWindow = (start: number, end: number) => {
+      if (end <= start) return;
+      modelDurationMs += end - start;
+      while (contentIndex < contentTimes.length && contentTimes[contentIndex]! < start)
+        contentIndex++;
+      const at = contentTimes[contentIndex];
+      if (at !== undefined && at <= end) {
+        firstTokenAt ??= at;
+        samples.push(at - start);
+        while (contentIndex < contentTimes.length && contentTimes[contentIndex]! <= end)
+          contentIndex++;
+      }
+    };
+    let cursor = startedAt;
+    for (const window of windows) {
+      addModelWindow(cursor, window.start);
+      cursor = Math.max(cursor, window.end);
+    }
+    addModelWindow(cursor, endedAt);
+    return {
+      startedAt,
+      modelDurationMs,
+      ...(firstTokenAt !== undefined
+        ? { firstTokenAt, modelStepCount: samples.length, ttftSamplesMs: samples }
+        : {}),
+    };
+  }
 
   const beginSteeringSegment = async () => {
     await closeReasoning();
@@ -705,11 +822,27 @@ export function createAntigravityAcpEventTranslator(
     return {
       response,
       toolCallCount,
+      hasInteractionOutput,
       ...(usage ? { usage } : {}),
       ...(contextWindowSize !== undefined ? { contextWindowSize } : {}),
       ...(contextUsed !== undefined ? { contextUsed } : {}),
     };
   };
 
-  return { beginSteeringSegment, finalize, handleNotification, handleServerRequest };
+  return {
+    beginSteeringSegment,
+    finalize,
+    handleNotification,
+    handleServerRequest,
+    observeNotification,
+    promptTiming,
+    trackBlocking,
+    markInteractionOutput: () => {
+      hasInteractionOutput = true;
+    },
+    resetPromptUsage: () => {
+      usage = undefined;
+      contentTimes.length = 0;
+    },
+  };
 }

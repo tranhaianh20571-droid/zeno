@@ -30,9 +30,42 @@ const READONLY_CMDLET_ALIASES: ReadonlyMap<string, string> = new Map(
       ["get-childitem", "gci", "ls", "dir"],
       ["get-content", "gc", "cat", "type"],
       ["get-item", "gi"],
+      ["get-itemproperty", "gp"],
+      ["get-itempropertyvalue", "gpv"],
+      ["get-acl"],
       ["get-location", "gl", "pwd"],
       ["get-date"],
+      ["get-timezone", "gtz"],
+      ["get-culture"],
+      ["get-uiculture"],
+      ["get-host"],
+      ["get-psdrive", "gdr"],
+      ["get-volume"],
+      ["get-alias", "gal"],
+      ["get-history", "h", "ghy"],
+      ["get-command", "gcm"],
+      ["get-member", "gm"],
+      ["get-help"],
+      ["get-filehash"],
+      ["get-process", "gps"],
+      ["get-nettcpconnection"],
+      ["get-netipaddress"],
+      ["get-netroute"],
+      ["get-netudpendpoint"],
+      ["get-service", "gsv"],
+      ["get-module", "gmo"],
+      ["get-ciminstance"],
+      ["group-object", "group"],
+      ["get-unique", "gu"],
+      ["convertfrom-csv"],
+      ["convertto-csv"],
+      ["convertto-json"],
+      ["convertfrom-json"],
+      ["split-path"],
+      ["join-path"],
+      ["compare-object"],
       ["test-path"],
+      ["test-json"],
       ["resolve-path"],
       ["select-string", "sls"],
       ["select-object", "select"],
@@ -41,6 +74,8 @@ const READONLY_CMDLET_ALIASES: ReadonlyMap<string, string> = new Map(
       ["measure-object", "measure"],
       ["format-table", "ft"],
       ["format-list", "fl"],
+      ["format-wide", "fw"],
+      ["format-custom", "fc"],
       ["out-string"],
       ["write-output", "echo", "write"],
     ] as const
@@ -49,6 +84,28 @@ const READONLY_CMDLET_ALIASES: ReadonlyMap<string, string> = new Map(
     return group.map((alias) => [alias, canonical] as const);
   }),
 );
+
+// 同一 cmdlet 在不同 PowerShell 版本中可能支持远程参数；不能仅凭动词 Get 判为本地查询。
+const LOCAL_ONLY_CMDLETS = new Set([
+  "get-nettcpconnection",
+  "get-netipaddress",
+  "get-netroute",
+  "get-netudpendpoint",
+  "get-service",
+  "get-module",
+  "get-ciminstance",
+  "get-process",
+  "get-volume",
+]);
+const REMOTE_CMDLET_PARAMETERS = ["computername", "cimsession", "pssession", "credential"];
+const NON_TERMINAL_HELP_PARAMETERS = ["online", "showwindow"];
+const TEST_JSON_SCHEMA_PARAMETERS = ["schema", "schemafile", "fetchexternalreference"];
+const NON_LOCAL_ARGUMENT_RE = /^(?:[^:]+::)?(?:[\\/]{2}|[a-z][\w+.-]*:\/\/)/i;
+
+function hasParameterPrefix(token: PowerShellToken, parameters: readonly string[]): boolean {
+  const name = /^--?([^:,\s]+)/.exec(token.value.toLowerCase())?.[1];
+  return name !== undefined && parameters.some((parameter) => parameter.startsWith(name));
+}
 
 const REMOVE_ITEM_NAMES = new Set([
   "remove-item",
@@ -122,22 +179,24 @@ const PS_LOCATION_NAMES = new Set([
   "pop-location",
 ]);
 
-const WHERE_COMPARISON_OPERATORS = new Set([
-  "-eq",
-  "-ne",
-  "-gt",
-  "-ge",
-  "-lt",
-  "-le",
-  "-like",
-  "-notlike",
-  "-match",
-  "-notmatch",
-  "-contains",
-  "-notcontains",
-  "-in",
-  "-notin",
-]);
+const WHERE_COMPARISON_OPERATORS = new Set(
+  [
+    "eq",
+    "ne",
+    "gt",
+    "ge",
+    "lt",
+    "le",
+    "like",
+    "notlike",
+    "match",
+    "notmatch",
+    "contains",
+    "notcontains",
+    "in",
+    "notin",
+  ].flatMap((operator) => [`-${operator}`, `-i${operator}`, `-c${operator}`]),
+);
 
 type SyntaxFailure = PermissionIntentCommandRunConfirmReason;
 
@@ -167,17 +226,27 @@ export function analyzePowerShellCommand(
     }
   }
 
-  const statements = splitTopLevelTokens(lex.tokens, (token) => token.kind === "sep");
-  if (statements.length === 0 || statements.some((statement) => statement.length === 0)) {
-    // splitTopLevelTokens 只返回非空段；此处仅兜底无有效语句。
-    if (statements.length === 0) {
-      return { readOnly: false, confirmReason: failure("unknown_command") };
-    }
+  const { groups: statements } = splitTopLevelTokens(lex.tokens, (token) => token.kind === "sep");
+  if (statements.length === 0) {
+    return { readOnly: false, confirmReason: failure("unknown_command") };
   }
 
   for (const statement of statements) {
-    const issue = evaluatePipelineSlice(statement, command, context);
-    if (issue) return { readOnly: false, confirmReason: issue };
+    // && / || 仅在顶层分隔完整管道，空段必须报出相邻的连接符。
+    const { groups: chain, separators } = splitTopLevelTokens(
+      statement,
+      (token) =>
+        (token.kind === "call" && token.value === "&&") ||
+        (token.kind === "pipe" && token.value === "||"),
+      false,
+    );
+    for (const [index, segment] of chain.entries()) {
+      const issue =
+        segment.length === 0
+          ? failure("unsupported_syntax", (separators[index] ?? separators[index - 1])?.value)
+          : evaluatePipelineSlice(segment, command, context);
+      if (issue) return { readOnly: false, confirmReason: issue };
+    }
   }
   return { readOnly: true };
 }
@@ -194,8 +263,9 @@ function splitTopLevelTokens(
   tokens: readonly PowerShellToken[],
   isSeparator: (token: PowerShellToken) => boolean,
   dropEmpty = true,
-): PowerShellToken[][] {
+): { groups: PowerShellToken[][]; separators: PowerShellToken[] } {
   const groups: PowerShellToken[][] = [];
+  const separators: PowerShellToken[] = [];
   let current: PowerShellToken[] = [];
   let depth = 0;
   const flush = () => {
@@ -206,13 +276,14 @@ function splitTopLevelTokens(
     if (token.kind === "lparen") depth++;
     if (token.kind === "rparen") depth = Math.max(0, depth - 1);
     if (depth === 0 && isSeparator(token)) {
+      separators.push(token);
       flush();
       continue;
     }
     current.push(token);
   }
   flush();
-  return groups;
+  return { groups, separators };
 }
 
 function hasNestedTokenKind(
@@ -228,18 +299,16 @@ function evaluatePipelineSlice(
   context: BashReadonlyRuntimeContext | undefined,
 ): SyntaxFailure | undefined {
   // 一个只读管道内部不允许语句分隔（`;` / 换行）或调用运算符（`&`）——括号里也只能是一个只读管道。
-  if (
-    tokens.length === 0 ||
-    hasNestedTokenKind(tokens, "sep") ||
-    hasNestedTokenKind(tokens, "call")
-  ) {
+  if (tokens.length === 0 || hasNestedTokenKind(tokens, "sep")) {
     return failure("unsupported_syntax", ";");
   }
+  const call = tokens.find((token) => token.kind === "call");
+  if (call) return failure("unsupported_syntax", call.value);
   const pipeTokens = tokens.filter((token) => token.kind === "pipe");
   if (pipeTokens.some((token) => token.value === "||")) {
     return failure("unsupported_syntax", "||");
   }
-  const stages = splitTopLevelTokens(tokens, (token) => token.kind === "pipe", false);
+  const { groups: stages } = splitTopLevelTokens(tokens, (token) => token.kind === "pipe", false);
   for (const stage of stages) {
     if (stage.length === 0) return failure("unsupported_syntax", "|");
     const issue = evaluateStageSlice(stage, source, context);
@@ -278,6 +347,7 @@ function evaluateStageSlice(
     return evaluatePipelineSlice(inner, source, context);
   }
 
+  if (first.kind === "safe_redirect") return failure("unsupported_syntax", first.raw);
   if (first.kind !== "word" || first.value.length === 0 || first.value.startsWith("-")) {
     return failure("unknown_command", first.raw || first.value);
   }
@@ -288,6 +358,7 @@ function evaluateStageSlice(
   let hasParenArg = false;
   for (let i = 0; i < argTokens.length; i++) {
     const token = argTokens[i]!;
+    if (token.kind === "safe_redirect") continue;
     if (token.kind === "lparen") {
       hasParenArg = true;
       const closeIndex = findMatchingParen(argTokens, i);
@@ -304,7 +375,7 @@ function evaluateStageSlice(
       if (closeIndex < 0) return failure("unsupported_syntax", "{");
       const blockTokens = argTokens.slice(i + 1, closeIndex);
       const canonical = READONLY_CMDLET_ALIASES.get(first.value.toLowerCase());
-      if (canonical !== "where-object" || !isSafeWhereObjectScriptBlock(blockTokens, source)) {
+      if (canonical !== "where-object" || !isSafeWhereObjectScriptBlock(blockTokens)) {
         return failure("script", "{");
       }
       // 合法的纯字面量 Where-Object { ... } 脚本块，直接标记已通过并跳过块内 token。
@@ -327,6 +398,26 @@ function evaluateStageSlice(
   const lowerName = first.value.toLowerCase();
   const canonicalCmdlet = READONLY_CMDLET_ALIASES.get(lowerName);
   if (canonicalCmdlet) {
+    if (LOCAL_ONLY_CMDLETS.has(canonicalCmdlet)) {
+      const remote = argWordTokens.find((token) =>
+        hasParameterPrefix(token, REMOTE_CMDLET_PARAMETERS),
+      );
+      if (remote) return failure("unsupported_syntax", remote.raw);
+    }
+    if (canonicalCmdlet === "get-help" || canonicalCmdlet === "test-json") {
+      // -Online / -ShowWindow 会打开浏览器或 GUI；旧版 JSON schema 可隐式解析外部引用。
+      // 只接受可静态核验的本地终端帮助和 JSON 语法检查；两者均拒绝显式远程路径。
+      const restrictedParameters =
+        canonicalCmdlet === "get-help" ? NON_TERMINAL_HELP_PARAMETERS : TEST_JSON_SCHEMA_PARAMETERS;
+      const restricted = argWordTokens.find(
+        (token) =>
+          token.dynamic ||
+          hasParameterPrefix(token, restrictedParameters) ||
+          NON_LOCAL_ARGUMENT_RE.test(token.value.replace(/^--?[^:,\s]+:/, "").trimStart()),
+      );
+      if (restricted) return failure("unsupported_syntax", restricted.raw);
+      if (hasParenArg) return failure("unsupported_syntax", "(");
+    }
     if (
       canonicalCmdlet === "where-object" &&
       !argWordTokens.some((word) => word.value === "__safe_where_block__") &&
@@ -370,6 +461,28 @@ function evaluateStageSlice(
     return failure("unknown_command", first.value);
   }
 
+  if (
+    [
+      "git",
+      "systeminfo",
+      "ipconfig",
+      "tasklist",
+      "npm",
+      "pnpm",
+      "pip",
+      "pip3",
+      "reg",
+      "rg",
+    ].includes(programName)
+  ) {
+    // Windows PowerShell 5.1 可将未转义的双引号交给 Win32 CommandLineToArgvW，导致参数分裂；
+    // 单引号不是该解析器的分隔符，允许作为参数字面量。动态求值与成对双引号仍拒绝。
+    const restricted = argWordTokens.find(
+      (token) => token.dynamic || token.raw.includes('""') || token.value.includes('"'),
+    );
+    if (restricted) return failure("unsupported_syntax", restricted.raw);
+  }
+
   const allWordTokens = [first, ...argWordTokens];
   const words = allWordTokens.map((token) => ({
     value: token.value,
@@ -395,9 +508,9 @@ function evaluateStageSlice(
   if (hasKnownBashWriteOption(invocation)) {
     return classifyArgvNonReadOnly(argv, true);
   }
-  if (evaluateBashReadonlyPolicy(invocation) !== true) {
-    return classifyArgvNonReadOnly(argv, false);
-  }
+  const policy = evaluateBashReadonlyPolicy(invocation, context);
+  if (typeof policy === "string") return failure("unsupported_syntax", policy);
+  if (policy !== true) return classifyArgvNonReadOnly(argv, false);
   // git 运行环境检查：不可信 .git / 裸仓库指示目录下不自动判只读（与原生 bash 同源）。
   if (programName === "git" && isGitRuntimeContextUnsafe(context)) {
     return failure("unknown_command", first.value);
@@ -406,7 +519,7 @@ function evaluateStageSlice(
 }
 
 const SAFE_ENV_READ_PREFIX_RE = /^\$env:[A-Za-z_][A-Za-z0-9_]*/i;
-const SAFE_WHERE_PROPERTY_RE = /^\$(?:_|PSItem)\.[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*$/i;
+const SAFE_WHERE_PROPERTY_RE = /^\$(?:_|PSItem)(?:\.[A-Za-z_][A-Za-z0-9_]*)*$/i;
 const SAFE_WHERE_LITERAL_TOKENS = new Set(["$true", "$false", "$null"]);
 const SAFE_WHERE_LOGICAL_OPERATORS = new Set(["-and", "-or"]);
 const SAFE_WHERE_MAX_CLAUSES = 4;
@@ -426,51 +539,43 @@ function findMatchingBrace(tokens: readonly PowerShellToken[], openIndex: number
 
 function isSafeWhereLiteralToken(token: PowerShellToken): boolean {
   if (token.kind !== "word") return false;
-  if (token.raw.startsWith("'") && token.raw.endsWith("'") && token.raw.length >= 2) return true;
-  if (
-    token.raw.startsWith('"') &&
-    token.raw.endsWith('"') &&
-    token.raw.length >= 2 &&
-    !token.dynamic
-  ) {
-    return true;
-  }
+  // 检查整个原词，而不是只看起止引号，避免把中间夹有赋值的拼接误作字面量。
+  if (/^'(?:[^']|'')*'$/.test(token.raw)) return true;
+  if (/^"(?:[^"]|"")*"$/.test(token.raw) && !token.dynamic) return true;
   if (/^-?\d+(?:\.\d+)?$/.test(token.raw)) return true;
   if (SAFE_WHERE_LITERAL_TOKENS.has(token.raw.toLowerCase())) return true;
   return false;
 }
 
 /**
- * 仅允许 1–4 条纯属性字面量比较子句（以 -and / -or 连接）：
- * 例如 `{ $_.Name -notmatch 'foo' -and $_.Length -gt 0 }`。
+ * 仅允许 1–4 条属性比较或布尔子句（以 -and / -or 连接）。
+ * ! 只允许紧贴布尔目标；-not 则作为独立前缀，不允许叠加取反。
  * 拒绝嵌套脚本块、括号、管道、分号、方法调用与任何赋值或动态求值。
  */
-function isSafeWhereObjectScriptBlock(
-  blockTokens: readonly PowerShellToken[],
-  _source: string,
-): boolean {
-  if (blockTokens.length === 0) return false;
-  if (blockTokens.some((token) => token.kind !== "word")) return false;
-  let clauses = 0;
-  let index = 0;
-  while (index < blockTokens.length) {
-    if (clauses > 0) {
-      const connector = blockTokens[index]!;
-      if (!SAFE_WHERE_LOGICAL_OPERATORS.has(connector.value.toLowerCase())) return false;
-      index += 1;
-    }
-    const left = blockTokens[index];
-    const op = blockTokens[index + 1];
-    const right = blockTokens[index + 2];
-    if (!left || !op || !right) return false;
-    if (!SAFE_WHERE_PROPERTY_RE.test(left.raw)) return false;
-    if (!WHERE_COMPARISON_OPERATORS.has(op.value.toLowerCase())) return false;
-    if (!isSafeWhereLiteralToken(right)) return false;
-    clauses += 1;
-    if (clauses > SAFE_WHERE_MAX_CLAUSES) return false;
-    index += 3;
+function isSafeWhereObjectScriptBlock(blockTokens: readonly PowerShellToken[]): boolean {
+  if (blockTokens.length === 0 || blockTokens.some((token) => token.kind !== "word")) {
+    return false;
   }
-  return clauses > 0;
+  let index = 0;
+  for (let clauses = 0; clauses < SAFE_WHERE_MAX_CLAUSES; clauses++) {
+    const hasNot = blockTokens[index]?.raw.toLowerCase() === "-not";
+    if (hasNot) index++;
+    const left = blockTokens[index++]?.raw;
+    if (left === undefined) return false;
+    const hasBang = left.startsWith("!");
+    if (hasBang && hasNot) return false;
+    if (!SAFE_WHERE_PROPERTY_RE.test(hasBang ? left.slice(1) : left)) return false;
+
+    const op = blockTokens[index]?.raw.toLowerCase();
+    if (op !== undefined && WHERE_COMPARISON_OPERATORS.has(op)) {
+      const right = blockTokens[index + 1];
+      if (hasBang || !right || !isSafeWhereLiteralToken(right)) return false;
+      index += 2;
+    }
+    if (index === blockTokens.length) return true;
+    if (!SAFE_WHERE_LOGICAL_OPERATORS.has(blockTokens[index++]!.raw.toLowerCase())) return false;
+  }
+  return false;
 }
 
 /**
@@ -492,15 +597,19 @@ function filterSafePowerShellFailures(
       i === 0 ||
       tokens[i - 1]?.kind === "sep" ||
       tokens[i - 1]?.kind === "pipe" ||
+      tokens[i - 1]?.kind === "call" ||
       tokens[i - 1]?.kind === "lparen";
     if (!isStageHead) continue;
     if (READONLY_CMDLET_ALIASES.get(token.value.toLowerCase()) !== "where-object") continue;
-    const openToken = tokens[i + 1];
+    let openIndex = i + 1;
+    while (tokens[openIndex]?.kind === "safe_redirect") openIndex++;
+    const openToken = tokens[openIndex];
     if (!openToken || openToken.kind !== "op" || openToken.value !== "{") continue;
-    const closeIndex = findMatchingBrace(tokens, i + 1);
+    const closeIndex = findMatchingBrace(tokens, openIndex);
     if (closeIndex < 0) continue;
-    const blockTokens = tokens.slice(i + 2, closeIndex);
-    if (isSafeWhereObjectScriptBlock(blockTokens, source)) {
+    const blockTokens = tokens.slice(openIndex + 1, closeIndex);
+    // 整个块先通过文法验证，才放行块内 $_ / !$_.Property 等形式的 $。
+    if (isSafeWhereObjectScriptBlock(blockTokens)) {
       safeWhereRanges.push({ start: openToken.start, end: tokens[closeIndex]!.end });
       i = closeIndex;
     }
@@ -510,7 +619,11 @@ function filterSafePowerShellFailures(
     safeWhereRanges.some((range) => offset >= range.start && offset < range.end);
 
   const isSafeEnvReadFailure = (failureItem: PowerShellLexFailure): boolean => {
-    if (failureItem.kind !== "script" || failureItem.segment !== "$" || failureItem.start === undefined) {
+    if (
+      failureItem.kind !== "script" ||
+      failureItem.segment !== "$" ||
+      failureItem.start === undefined
+    ) {
       return false;
     }
     const slice = source.slice(failureItem.start);
@@ -533,6 +646,7 @@ function filterSafePowerShellFailures(
       tokenIndex === 0 ||
       tokens[tokenIndex - 1]?.kind === "sep" ||
       tokens[tokenIndex - 1]?.kind === "pipe" ||
+      tokens[tokenIndex - 1]?.kind === "call" ||
       tokens[tokenIndex - 1]?.kind === "lparen";
     if (isStageHead) return false;
     const nextToken = tokens[tokenIndex + 1];
@@ -542,7 +656,10 @@ function filterSafePowerShellFailures(
 
   return failures.filter((item) => {
     if (item.start !== undefined && isInSafeWhereRange(item.start)) {
-      return !(item.kind === "script" && (item.segment === "{" || item.segment === "}" || item.segment === "$"));
+      return !(
+        item.kind === "script" &&
+        (item.segment === "{" || item.segment === "}" || item.segment === "$")
+      );
     }
     if (isSafeEnvReadFailure(item)) return false;
     return true;

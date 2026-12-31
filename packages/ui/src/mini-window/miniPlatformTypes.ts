@@ -55,6 +55,7 @@ export interface MiniWindowIpcBridge {
     mainChatOccludedByFullView?: boolean;
   }): void;
   getMiniWindowInitialTarget?(): Promise<ScreenInkTargetSession | null>;
+  onMiniWindowTargetSync?(handler: (target: ScreenInkTargetSession | null) => void): () => void;
   /** 打开外链（系统浏览器）。 */
   openExternal?(url: string): void;
   /** 可选通知 mini 窗口 renderer 已就绪（Track H 可据此触发 reveal）。 */
@@ -93,4 +94,5 @@ export interface MiniWindowPlatformExtension {
     mainChatOccludedByFullView?: boolean;
   }): void;
   getMiniWindowInitialTarget?(): Promise<ScreenInkTargetSession | null>;
+  onMiniWindowTargetSync?(handler: (target: ScreenInkTargetSession | null) => void): () => void;
 }

@@ -4,6 +4,7 @@ import type {
   CuaHost,
   ExternalTurnAutomationHost,
   ExternalTurnDocEditHost,
+  ExternalTurnHost,
   ExternalTurnPluginDiscoveryHost,
   ExternalTurnSessionControlHost,
   ExternalTurnTopicResourceHost,
@@ -174,6 +175,7 @@ export interface ZcodeHostMemoryContext {
 export interface ZcodeHostRuntimeContext {
   readonly sessionId: string;
   readonly handoffStore: HandoffHistoryStore;
+  readonly readImageAttachment?: ExternalTurnHost["readImageAttachment"];
   readonly sessionEntryStorage?: AntigravitySessionEntryStorage;
   readonly logger?: Logger;
   readonly browserControlPort?: BrowserControlPort;

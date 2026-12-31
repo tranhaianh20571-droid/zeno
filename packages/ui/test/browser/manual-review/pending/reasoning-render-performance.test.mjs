@@ -128,7 +128,8 @@ for (const mobile of [false, true])
             ),
         );
       try {
-        await page.goto(`${origin}?mobile=${mobile}&theme=${theme}`);
+        const baselineQuery = process.env.ZCODE_REASONING_BASELINE_REF ? "&baseline" : "";
+        await page.goto(`${origin}?mobile=${mobile}&theme=${theme}${baselineQuery}`);
         const group = page.locator("[data-consecutive-summary-group]").first();
         const trigger = group.locator("[data-summary-group-trigger]");
         await trigger.waitFor();
@@ -199,6 +200,11 @@ for (const mobile of [false, true])
         await thought.click();
         await settle();
         await group.getByText(/E2E_XSG04_THOUGHT_0/).waitFor();
+        if (!baselineQuery) {
+          // 两条相邻旧行共用一个 trigger；展开它应同时显示两段，而不是需要再展开一条。
+          assert.equal(await group.getByTestId("chat-reasoning-trigger").count(), 1);
+          await group.getByText("E2E_XSG04_LEGACY_SECOND", { exact: true }).waitFor();
+        }
         // 高度动画结束后，吸底滚动仍可能推进；截图等几何稳定，避免把中间帧误判为视觉变化。
         await page.waitForFunction(
           () => {

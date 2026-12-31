@@ -606,6 +606,19 @@ describe("runtime request reminders", () => {
     expect(sparse).toContain("non-blocking card");
     expect(sparse).not.toContain("## Intent mode (intent layer)");
     expect(sparse).not.toContain("<system-reminder>");
+    for (const body of [firstBody, sparse]) {
+      expect(body).toContain("bounded read-only investigation");
+      expect(body).toContain("root cause, scope, key changes, and verification plan");
+      expect(body).toMatch(
+        /brief summary[^\n]*same turn[^\n]*RequestDocEdit[^\n]*Agent[^\n]*without a tool call/,
+      );
+      expect(body).toContain("standalone .html");
+      expect(body).toContain("change or remove the deny rule first");
+      expect(body).toContain("wait for explicit user confirmation");
+      expect(body).toContain("unless the current user message explicitly authorizes proceeding");
+      expect(body).toContain("role, task summary, and prompt");
+      expect(body).toContain("final report and command summaries in the same language");
+    }
 
     const nextFull = buildRuntimeModeReminderBody(
       [
@@ -710,11 +723,12 @@ describe("runtime request reminders", () => {
       governanceMode: "intent",
       genUiOutputDirectory,
     })!;
-    expect(full).toContain("Write, Edit, MultiEdit, or ApplyPatch");
-    expect(full).toContain("Your first action for any project-file change is always to call Agent");
-    expect(full).toContain("do NOT try Write, Edit, MultiEdit, or ApplyPatch even once");
-    expect(full).toContain("Intent mode forbids the main agent from writing project files");
-    expect(full).toContain("switch the input box to Native mode");
+    expect(full).toContain("Never probe with trial Write, Edit, MultiEdit, or ApplyPatch");
+    expect(full).toContain(
+      "Prefer a writable Worker through Agent for large or multi-file engineering changes",
+    );
+    expect(full).toContain("write only after the batch card approves the target");
+    expect(full).toContain("ask them to switch to Native mode");
     expect(full).not.toContain("switch to Build mode");
     expect(full).not.toContain("switch to Execution mode");
     expect(full).not.toContain("<system-reminder>");
@@ -737,10 +751,11 @@ describe("runtime request reminders", () => {
       governanceMode: "intent",
       genUiOutputDirectory,
     })!;
-    expect(sparse).toContain("trial Write, Edit, MultiEdit, or ApplyPatch");
-    expect(sparse).toContain("your first action is always Agent to a writable Worker");
-    expect(sparse).toContain("do not try Write, Edit, MultiEdit, or ApplyPatch even once");
-    expect(sparse).toContain("Intent mode forbids main-agent project-file writes");
+    expect(sparse).toContain("Never probe with trial Write, Edit, MultiEdit, or ApplyPatch");
+    expect(sparse).toContain(
+      "Prefer a writable Worker through Agent for large or multi-file engineering changes",
+    );
+    expect(sparse).toContain("write only after the batch card approves the target");
     expect(sparse).toContain("switch to Native mode");
     expect(sparse).not.toContain("switch to Build mode");
 
@@ -759,7 +774,9 @@ describe("runtime request reminders", () => {
       useMidConversationSystem: false,
     }).messages;
     expect(withoutMcs.every((message) => message.role !== "system")).toBe(true);
-    expect(JSON.stringify(withoutMcs)).toContain("Never probe-fail project file writes");
+    expect(JSON.stringify(withoutMcs)).toContain(
+      "Never probe with trial Write, Edit, MultiEdit, or ApplyPatch",
+    );
     expect(JSON.stringify(withoutMcs.at(-1)?.content)).toContain("帮我修改 src/demo.ts");
 
     const withMcs = buildProviderRequestMessages({
@@ -772,7 +789,9 @@ describe("runtime request reminders", () => {
       withMcs.some(
         (message) =>
           message.role === "system" &&
-          JSON.stringify(message.content).includes("Never probe-fail project file writes"),
+          JSON.stringify(message.content).includes(
+            "Never probe with trial Write, Edit, MultiEdit, or ApplyPatch",
+          ),
       ),
     ).toBe(true);
   });

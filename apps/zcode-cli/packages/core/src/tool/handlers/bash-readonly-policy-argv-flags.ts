@@ -2,25 +2,27 @@ import { XARGS_TARGET_COMMANDS } from "./bash-readonly-policy-callbacks.js";
 import { OPTION_PATTERN } from "./bash-readonly-policy-flags.js";
 import type { BashReadonlyCommandPolicy, SafeFlagValue } from "./bash-readonly-policy-types.js";
 
-export function isArgvAllowedByPolicy(
+export function findDisallowedPolicyArgument(
   argv: readonly string[],
   policy: BashReadonlyCommandPolicy,
   commandName: string,
   startIndex = 1,
-): boolean {
-  if (argv.length === 0) return false;
-  if (policy.allowAnyArgs) return true;
-  if (policy.commandOnly) return argv.length === startIndex;
-  if (policy.safeFlags) return flagsAndPositionalsAllowed(argv, policy, commandName, startIndex);
-  return false;
+): string | undefined {
+  if (argv.length === 0) return commandName;
+  if (policy.allowAnyArgs) return undefined;
+  if (policy.commandOnly && argv.length === startIndex) return undefined;
+  if (!policy.commandOnly && policy.safeFlags) {
+    return findDisallowedFlag(argv, policy, commandName, startIndex);
+  }
+  return argv[startIndex] || commandName;
 }
 
-function flagsAndPositionalsAllowed(
+function findDisallowedFlag(
   argv: readonly string[],
   policy: BashReadonlyCommandPolicy,
   commandName: string,
   startIndex: number,
-): boolean {
+): string | undefined {
   const safeFlags = policy.safeFlags ?? {};
   let index = startIndex;
   while (index < argv.length) {
@@ -32,7 +34,7 @@ function flagsAndPositionalsAllowed(
 
     if (commandName === "xargs" && (!word.startsWith("-") || word === "--")) {
       const targetCommand = word === "--" ? argv[index + 1] : word;
-      if (!targetCommand || !XARGS_TARGET_COMMANDS.has(targetCommand)) return false;
+      if (!targetCommand || !XARGS_TARGET_COMMANDS.has(targetCommand)) return targetCommand || word;
       break;
     }
 
@@ -61,8 +63,8 @@ function flagsAndPositionalsAllowed(
         const shortAttached = parseShortFlagWithAttachedValue(word, safeFlags);
         if (shortAttached) {
           if (!isOptionLikeStringValueAllowed(shortAttached.value, commandName, shortAttached.flag))
-            return false;
-          if (!matchesFlagValueKind(shortAttached.value, shortAttached.kind)) return false;
+            return parsed.flag;
+          if (!matchesFlagValueKind(shortAttached.value, shortAttached.kind)) return parsed.flag;
           index += 1;
           continue;
         }
@@ -70,11 +72,11 @@ function flagsAndPositionalsAllowed(
           index += 1;
           continue;
         }
-        return false;
+        return parsed.flag;
       }
 
       if (flagValue === "none") {
-        if (parsed.hasInlineValue) return false;
+        if (parsed.hasInlineValue) return parsed.flag;
         index += 1;
         continue;
       }
@@ -86,14 +88,14 @@ function flagsAndPositionalsAllowed(
       }
 
       const value = parsed.hasInlineValue ? parsed.inlineValue : argv[index + 1];
-      if (!isUsableFlagValue(value)) return false;
+      if (!isUsableFlagValue(value)) return parsed.flag;
       if (
         flagValue === "string" &&
         !parsed.hasInlineValue &&
         !isOptionLikeStringValueAllowed(value, commandName, parsed.flag)
       )
-        return false;
-      if (!matchesFlagValueKind(value, flagValue)) return false;
+        return parseOptionWord(value).flag;
+      if (!matchesFlagValueKind(value, flagValue)) return parsed.flag;
       index += parsed.hasInlineValue ? 1 : 2;
       continue;
     }
@@ -101,7 +103,7 @@ function flagsAndPositionalsAllowed(
     index += 1;
   }
 
-  return true;
+  return undefined;
 }
 
 function parseShortFlagWithAttachedValue(

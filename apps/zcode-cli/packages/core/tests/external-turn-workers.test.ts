@@ -9,6 +9,7 @@ import {
   type PermissionBrokerResult,
   type SessionEvent,
 } from "@zcode/contracts";
+import { createManualPermissionBroker } from "../src/permission/broker.js";
 import { PermissionService } from "../src/permission/service.js";
 import {
   createBuiltInExploreAgentProfile,
@@ -225,6 +226,124 @@ function createFakeRuntime(options: FakeRuntimeOptions = {}) {
 
   return { brokerRequests, events, host, launch, persistedParts, runtime, sendMessage, tasks };
 }
+
+describe("external Worker approval handoff", () => {
+  const worker = { role: "Reviewer", description: "Review changes", prompt: "Review docs" };
+  const cases = {
+    dispatch: (host: ReturnType<typeof createExternalTurnWorkerHost>, signal: AbortSignal) =>
+      host.dispatch(worker, { signal }),
+    batch: (host: ReturnType<typeof createExternalTurnWorkerHost>, signal: AbortSignal) =>
+      host.dispatchBatch!({ workers: [worker, worker] }, { signal }),
+    message: (host: ReturnType<typeof createExternalTurnWorkerHost>, signal: AbortSignal) =>
+      host.message({ agentId: "agent_1", message: "Continue" }, { signal }),
+  };
+
+  it.each(Object.entries(cases))(
+    "%s keeps its approval alive after the HTTP call ends",
+    async (name, call) => {
+      vi.useFakeTimers();
+      try {
+        const { host, runtime, events, launch, persistedParts, sendMessage, tasks } =
+          createFakeRuntime({ parentSelection: NATIVE_SELECTION });
+        if (name === "message") {
+          await launch({ description: "Existing worker" });
+          tasks.get("agent_1")!.status = "completed";
+          launch.mockClear();
+        }
+        const broker = createManualPermissionBroker();
+        runtime.permissionBroker = broker;
+        runtime.config.externalApprovalSyncTimeoutMs = 10;
+        const http = new AbortController();
+        const pending = call(host, http.signal);
+        await vi.advanceTimersByTimeAsync(10);
+        const request = broker.listPendingRequests()[0]!;
+        expect(request).toBeDefined();
+        expect(await Promise.race([pending, Promise.resolve("not handed off")])).toMatchObject({
+          status: "awaiting_user_approval",
+          requestId: request.requestId,
+        });
+        http.abort();
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(broker.resolvePermission(request.requestId, { decision: "allow" })).toBe(true);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(
+          events.filter((event) => event.type === SessionEventType.PermissionResolved),
+        ).toHaveLength(1);
+        expect(launch).toHaveBeenCalledTimes(name === "batch" ? 2 : name === "dispatch" ? 1 : 0);
+        expect(persistedParts).toHaveLength(launch.mock.calls.length);
+        expect(sendMessage).toHaveBeenCalledTimes(name === "message" ? 1 : 0);
+
+        const before = launch.mock.calls.length;
+        const http2 = new AbortController();
+        const cancelled = call(host, http2.signal);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(broker.listPendingRequests()).toHaveLength(1);
+        http2.abort();
+        expect(await cancelled).toMatchObject({ status: "denied" });
+        expect(events.at(-1)).toMatchObject({
+          type: SessionEventType.PermissionResolved,
+          payload: { decision: "deny" },
+        });
+        expect(broker.listPendingRequests()).toHaveLength(0);
+        expect(launch).toHaveBeenCalledTimes(before);
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+  it.each([
+    ["plain denial", { decision: "deny" }, undefined],
+    [
+      "system cancellation",
+      {
+        decision: "deny",
+        reason: "Cancelled because the user sent a new message.",
+        preserveReasonFormatting: true,
+      },
+      undefined,
+    ],
+    [
+      "written feedback",
+      { decision: "deny", reason: "Use a smaller scope", preserveReasonFormatting: true },
+      "Use a smaller scope",
+    ],
+    ["batch launch failure", { decision: "allow" }, "Launch failed"],
+  ] as const)(
+    "only wakes the main session when needed: %s",
+    async (scenario, decision, expected) => {
+      vi.useFakeTimers();
+      try {
+        const { host, runtime, launch } = createFakeRuntime({ parentSelection: NATIVE_SELECTION });
+        const enqueue = vi.fn<AgentRuntimeInternal["enqueueRuntimeCommand"]>();
+        runtime.enqueueRuntimeCommand = enqueue;
+        const broker = createManualPermissionBroker();
+        runtime.permissionBroker = broker;
+        runtime.config.externalApprovalSyncTimeoutMs = 10;
+        if (scenario === "batch launch failure")
+          launch.mockRejectedValueOnce(new Error("Launch failed"));
+        const result = host.dispatchBatch!({ workers: [worker, worker] });
+        await vi.advanceTimersByTimeAsync(10);
+        const requestId = broker.listPendingRequests()[0]!.requestId;
+        expect(await result).toMatchObject({ status: "awaiting_user_approval", requestId });
+        broker.resolvePermission(requestId, { ...decision });
+        await vi.advanceTimersByTimeAsync(0);
+        if (expected) {
+          expect(enqueue).toHaveBeenCalledExactlyOnceWith(
+            expect.objectContaining({
+              source: "background_task",
+              text: expect.stringContaining(expected),
+            }),
+          );
+        } else {
+          expect(enqueue).not.toHaveBeenCalled();
+        }
+        expect(launch).toHaveBeenCalledTimes(scenario === "batch launch failure" ? 2 : 0);
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+});
 
 describe("extractExternalTurnImages", () => {
   it("extracts base64 image data URLs and skips non-image or invalid entries", () => {

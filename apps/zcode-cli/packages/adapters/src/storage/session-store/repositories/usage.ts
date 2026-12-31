@@ -6,6 +6,7 @@ import type {
   AppUsageModelRow,
   AppUsageQueryInput,
   AppUsageQueryResult,
+  AppUsageSpeedBucketModelRow,
   AppUsageToolRow,
   TaskUsageQueryInput,
   TaskUsageQueryResult,
@@ -571,6 +572,44 @@ export async function queryAppUsage(
     cacheBucketModels = keptRows.sort((a, b) => a.bucketIndex - b.bucketIndex);
   }
 
+  let speedBucketModels: AppUsageSpeedBucketModelRow[] | undefined;
+  const { speedBucketMs } = input;
+  if (
+    speedBucketMs !== undefined &&
+    Number.isInteger(speedBucketMs) &&
+    speedBucketMs >= 60_000 &&
+    speedBucketMs <= 7 * DAY_MS
+  ) {
+    // 按桶而不是按结果行截断，保留边界桶中的全部模型。
+    speedBucketModels = db
+      .prepare(
+        `with samples as (
+           select cast((started_at + ?) / ? as integer) as bucketIndex,
+                  provider_id, model_id, output_tokens, duration_ms,
+                  case when time_to_first_token_ms >= 0 and duration_ms > time_to_first_token_ms
+                       then time_to_first_token_ms end as ttftMs
+           from model_usage
+           where started_at >= ? and started_at <= ?
+             and status = 'completed' and output_tokens > 0 and duration_ms > 0
+         ), ranked as (
+           select bucketIndex, provider_id as providerId, model_id as modelId,
+                  sum(output_tokens) as outputTokens,
+                  sum(duration_ms - coalesce(ttftMs, 0)) as decodeDurationMs,
+                  coalesce(sum(ttftMs), 0) as ttftSumMs,
+                  count(ttftMs) as ttftSampleCount,
+                  count(*) as requestCount,
+                  dense_rank() over (order by bucketIndex desc) as bucketRank
+           from samples
+           group by bucketIndex, provider_id, model_id
+         )
+         select bucketIndex, providerId, modelId, outputTokens, decodeDurationMs,
+                ttftSumMs, ttftSampleCount, requestCount
+         from ranked where bucketRank <= 1000
+         order by bucketIndex, providerId, modelId`,
+      )
+      .all(tzOffsetMs, speedBucketMs, since, until) as unknown as AppUsageSpeedBucketModelRow[];
+  }
+
   return {
     totals: {
       totalTokens: Number(totals.totalTokens ?? 0),
@@ -623,6 +662,7 @@ export async function queryAppUsage(
       requestCount: Number(d.requestCount ?? 0),
     })),
     ...(cacheBucketModels !== undefined ? { cacheBucketModels } : {}),
+    ...(speedBucketModels !== undefined ? { speedBucketModels } : {}),
   };
 }
 

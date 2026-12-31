@@ -26,7 +26,12 @@ import type {
   MiniWindowVoiceInputState,
 } from "./types.js";
 
+import { ChatContextUsage } from "../chat-input-toolbar/contextUsage.js";
+import { useOptionalZCodeIntl } from "../i18n/IntlProvider.js";
+
 export interface MiniWindowComposerProps {
+  readonly taskUsage?: import("react").ComponentProps<typeof ChatContextUsage>["taskUsage"];
+  readonly isConnected?: boolean;
   readonly draft?: string;
   readonly onDraftChange?: (draft: string) => void;
   readonly stagedInkSlot?: ReactNode;
@@ -52,6 +57,8 @@ export interface MiniWindowComposerProps {
 
 export function MiniWindowComposer({
   draft,
+  taskUsage,
+  isConnected = true,
   onDraftChange,
   stagedInkSlot,
   hasStagedInk = false,
@@ -74,6 +81,7 @@ export function MiniWindowComposer({
   sessionId,
 }: MiniWindowComposerProps) {
   void _onOpenInk;
+  const { intl, locale } = useOptionalZCodeIntl();
   const [internalDraft, setInternalDraft] = useState("");
   const composingRef = useRef(false);
   const value = draft !== undefined ? draft : internalDraft;
@@ -93,7 +101,7 @@ export function MiniWindowComposer({
   }, [sessionId, isControlled]);
 
   const voiceBusy = voiceState === "recording" || voiceState === "finishing" || voiceState === "requesting";
-  const canSend = !voiceBusy && (canSubmitMiniWindowDraft(value, voiceBusy) || hasStagedInk);
+  const canSend = isConnected && !voiceBusy && (canSubmitMiniWindowDraft(value, voiceBusy) || hasStagedInk);
 
   const submit = useCallback(() => {
     if (!canSend) return;
@@ -226,6 +234,9 @@ export function MiniWindowComposer({
           ) : null}
 
           <div className="ml-auto flex items-center gap-1">
+            {taskUsage !== undefined && intl ? (
+              <ChatContextUsage taskUsage={taskUsage} showUnavailableUsage intl={intl} locale={locale} />
+            ) : null}
             {isStreaming ? (
               <Button
                 type="button"

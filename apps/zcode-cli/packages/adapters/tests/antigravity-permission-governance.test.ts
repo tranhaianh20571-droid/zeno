@@ -141,7 +141,7 @@ describe("Antigravity 系统提示权限规则同步（T3）", () => {
     );
     expect(text).toContain("Do not modify project files directly");
     expect(text).toContain("asks for permission with three choices");
-    expect(text).toContain("read_file, list_dir, find_by_name, grep_search");
+    expect(text).toContain("current session actually declares");
     expect(text).toContain("toolSummary in the user's conversation language");
     expect(text).toContain(
       "Dangerous commands require a single confirmation only under the Guarded",

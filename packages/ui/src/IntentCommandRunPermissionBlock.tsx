@@ -6,6 +6,7 @@ import {
 } from "@/components/ai-elements/code-block.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { cn } from "@/components/lib/utils.js";
+import { getPathLeaf, isAbsoluteFilePath } from "@/lib/path.js";
 
 export function intentCommandRunEffectMessageId(executionMode: string): string {
   if (executionMode === "yolo") return "chat.permission.commandRun.effect.yolo";
@@ -28,12 +29,7 @@ export function intentCommandRunConfirmReasonMessageId(kind: string): string {
     : CONFIRM_REASON_MESSAGE_IDS.unknown_command;
 }
 
-/**
- * Intent 主 Agent 本轮首次运行非只读命令的确认视图（2026-12-24 信息分层收口）：
- * 卡面只保留「干什么、险不险/为什么不只读、命令是什么」三层重点——用途 + 互斥的单行风险/原因 +
- * 单层命令代码块（去 bash 标签头、仅留内部右上角悬浮复制）。
- * 策略长说明、完整工作目录与命中的 segment 片段统一收进 PermissionDialog 标题旁的 ? 浮层，避免说明书平铺。
- */
+/** 卡面提供决策上下文；完整路径和策略解释仍由标题旁的 ? 浮层展示。 */
 export function IntentCommandRunPermissionBlock({
   context,
   command,
@@ -45,6 +41,17 @@ export function IntentCommandRunPermissionBlock({
   const shownCommand = context.command || command;
   const purpose = context.description?.trim() ?? "";
   const riskNote = context.riskNote?.trim() ?? "";
+  const cwd = context.cwd?.trim();
+  const shortCwd = cwd && isAbsoluteFilePath(cwd) ? getPathLeaf(cwd) : cwd;
+  const confirmSegment = context.confirmReason?.segment?.trim();
+  const segment = confirmSegment ? (
+    <code
+      className="ml-1 rounded bg-accent px-1 font-mono text-ui-xs [overflow-wrap:anywhere]"
+      data-testid="permission-intent-command-segment"
+    >
+      {confirmSegment}
+    </code>
+  ) : null;
   // 风险与原因互斥：优先展示具体风险（模型 riskNote 或危险兜底），无风险时才给一行中性原因。
   const riskText =
     riskNote ||
@@ -76,6 +83,15 @@ export function IntentCommandRunPermissionBlock({
         </div>
       ) : null}
 
+      {shortCwd ? (
+        <p className="min-w-0 text-ui-sm leading-5 text-foreground-subtle [overflow-wrap:anywhere]">
+          {intl.formatMessage({ id: "chat.permission.commandRun.workingDirectory" })}{": "}
+          <code className="font-mono text-ui-xs" data-testid="permission-intent-command-cwd-short">
+            {shortCwd}
+          </code>
+        </p>
+      ) : null}
+
       {riskText ? (
         <p
           className={cn(
@@ -85,7 +101,10 @@ export function IntentCommandRunPermissionBlock({
           data-testid="permission-intent-command-danger-hint"
         >
           <AlertTriangleIcon className="mt-0.5 size-3.5 shrink-0" />
-          <span className="min-w-0 break-words">{riskText}</span>
+          <span className="min-w-0 break-words">
+            {riskText}
+            {segment}
+          </span>
         </p>
       ) : context.confirmReason ? (
         <p
@@ -98,6 +117,7 @@ export function IntentCommandRunPermissionBlock({
             {intl.formatMessage({
               id: intentCommandRunConfirmReasonMessageId(context.confirmReason.kind),
             })}
+            {segment}
           </span>
         </p>
       ) : null}

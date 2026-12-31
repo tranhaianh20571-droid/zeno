@@ -44,7 +44,9 @@ export const RequestDocEditFileSchema = z
       .string()
       .max(REQUEST_DOC_EDIT_MAX_DETAILS_CHARS)
       .optional()
-      .describe("Optional longer outline of the planned change (collapsed by default in the card)."),
+      .describe(
+        "Optional longer outline of the planned change (collapsed by default in the card).",
+      ),
   })
   .strict();
 export type RequestDocEditFile = z.infer<typeof RequestDocEditFileSchema>;
@@ -57,13 +59,13 @@ export const RequestDocEditInputSchema = z
       .min(1)
       .max(REQUEST_DOC_EDIT_MAX_REASON_CHARS)
       .describe(
-        "1-2 sentence overall reason why these documents need to change, in the user's language.",
+        "1-2 sentence overall reason why these files need to change, in the user's language.",
       ),
     files: z
       .array(RequestDocEditFileSchema)
       .min(1)
       .max(REQUEST_DOC_EDIT_MAX_FILES)
-      .describe("1-20 workspace documents to create, modify, or delete after one batch approval."),
+      .describe("1-20 files to create, modify, or delete after one batch approval."),
   })
   .strict();
 export type RequestDocEditInput = z.infer<typeof RequestDocEditInputSchema>;
@@ -74,13 +76,16 @@ export const RequestDocEditOutputSchema = z
     status: z.enum(["approved", "partially_approved", "denied", "unavailable", "rejected"]),
     message: z.string(),
     deletedPaths: z.array(z.string()).optional(),
-    failedDeletes: z
-      .array(z.object({ path: z.string(), message: z.string() }).strict())
-      .optional(),
+    failedDeletes: z.array(z.object({ path: z.string(), message: z.string() }).strict()).optional(),
     approvedUpsertPaths: z.array(z.string()).optional(),
     rejectedPaths: z.array(z.string()).optional(),
     feedback: z.string().optional(),
   })
   .strict();
-export type RequestDocEditOutput = z.infer<typeof RequestDocEditOutputSchema>;
+// 交接结果只走外部 MCP 宿主契约，不扩展原生工具的运行时/模型 Schema。
+type SyncRequestDocEditOutput = z.infer<typeof RequestDocEditOutputSchema>;
+export type RequestDocEditOutput = Omit<SyncRequestDocEditOutput, "status"> & {
+  status: SyncRequestDocEditOutput["status"] | "awaiting_user_approval";
+  requestId?: string;
+};
 export const RequestDocEditOutputJsonSchema = toToolJsonSchema(RequestDocEditOutputSchema);

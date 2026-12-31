@@ -121,6 +121,7 @@ export const GIT_READONLY_SUBCOMMAND_POLICY_ENTRIES_HISTORY = [
     "git rev-parse",
     {
       safeFlags: {
+        "-q": "none",
         "--abbrev-ref": "none",
         "--absolute-git-dir": "none",
         "--git-common-dir": "none",
@@ -131,6 +132,7 @@ export const GIT_READONLY_SUBCOMMAND_POLICY_ENTRIES_HISTORY = [
         "--is-shallow-repository": "none",
         "--is-shallow-update": "none",
         "--path-prefix": "none",
+        "--quiet": "none",
         "--short": "string",
         "--show-cdup": "none",
         "--show-prefix": "none",

@@ -17,6 +17,7 @@ interface RecordMainTurnModelUsageInput {
   model: Model;
   modelTraceContext: TraceContext;
   networkEventStartIndex: number;
+  timing?: ReturnType<typeof import("./usage-observability.js").measureModelTiming>;
   result?: RuntimeModelTextResult;
   startedAt: number;
   status: "completed" | "error" | "cancelled";
@@ -42,6 +43,7 @@ export async function recordMainTurnModelUsage(
     // 就会把旧请求的 token 归到新模型。这里只消费 model step 开始时的不可变快照。
     model: input.model,
     networkEventStartIndex: input.networkEventStartIndex,
+    timing: input.timing,
     parentUserMessageId: state.currentUserMessageId,
     querySource: querySourceForTask(runtime.config.taskType),
     result: input.result,

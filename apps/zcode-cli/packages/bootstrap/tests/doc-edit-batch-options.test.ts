@@ -83,8 +83,18 @@ describe("interaction-broker doc-edit-batch approvedPaths extraction", () => {
         reason: "why",
         workspaceRoot: "/workspace",
         items: [
-          { path: "/workspace/docs/a.md", displayPath: "docs/a.md", action: "modify", summary: "s" },
-          { path: "/workspace/docs/b.md", displayPath: "docs/b.md", action: "delete", summary: "d" },
+          {
+            path: "/workspace/docs/a.md",
+            displayPath: "docs/a.md",
+            action: "modify",
+            summary: "s",
+          },
+          {
+            path: "/workspace/docs/b.md",
+            displayPath: "docs/b.md",
+            action: "delete",
+            summary: "d",
+          },
         ],
       },
       input: { reason: "why", files: [] },
@@ -115,7 +125,10 @@ describe("interaction-broker doc-edit-batch approvedPaths extraction", () => {
     expect(result.grantTurnCommandRun).toBeUndefined();
     expect(result.grantTurnWorkerDispatch).toBeUndefined();
     // Legacy v3 options list was degraded to two options without allowTurn/allowAlways.
-    expect(h.legacyOptionsSeen[0]!.map((option) => option.optionId)).toEqual(["allow_once", "deny"]);
+    expect(h.legacyOptionsSeen[0]!.map((option) => option.optionId)).toEqual([
+      "allow_once",
+      "deny",
+    ]);
   });
 
   it("treats absent approvedPaths as full selection and malformed structures as empty selection", async () => {
@@ -135,7 +148,10 @@ describe("interaction-broker doc-edit-batch approvedPaths extraction", () => {
   });
 
   it("never attaches approvedDocPaths on deny and rejects forged allowAlways / allowTurn", async () => {
-    const deny = harness({ optionId: "deny", content: { approvedPaths: ["/workspace/docs/a.md"] } });
+    const deny = harness({
+      optionId: "deny",
+      content: { approvedPaths: ["/workspace/docs/a.md"] },
+    });
     const denyResult = await deny.broker.requestPermission(deny.request);
     expect(denyResult.decision).toBe("deny");
     expect(denyResult.approvedDocPaths).toBeUndefined();
@@ -169,6 +185,17 @@ describe("product-projection docEdit payload", () => {
     };
     push(SessionEventType.SessionCreated, { mode: "default", contextWindow: 200_000 });
     push(SessionEventType.TurnStarted, { turnNumber: 1, input: "update docs" }, "turn-1");
+    const riskyItem = {
+      path: "/workspace/docs/old.md",
+      displayPath: "docs/old.md",
+      action: "delete",
+      summary: "删除链接",
+      outsideWorkspace: true,
+      isSymbolicLink: true,
+      realTargetPath: "/outside/.git/config",
+      symlinkUnlinkOnly: true,
+      isSecurityConfig: true,
+    };
     push(
       SessionEventType.PermissionRequested,
       {
@@ -186,9 +213,20 @@ describe("product-projection docEdit payload", () => {
           reason: "整理文档",
           workspaceRoot: "/workspace",
           items: [
-            { path: "/workspace/docs/a.md", displayPath: "docs/a.md", action: "modify", summary: "修改", details: "提纲" },
-            { path: "/workspace/docs/new.md", displayPath: "docs/new.md", action: "create", summary: "新建" },
-            { path: "/workspace/docs/old.md", displayPath: "docs/old.md", action: "delete", summary: "删除" },
+            {
+              path: "/workspace/docs/a.md",
+              displayPath: "docs/a.md",
+              action: "modify",
+              summary: "修改",
+              details: "提纲",
+            },
+            {
+              path: "/workspace/docs/new.md",
+              displayPath: "docs/new.md",
+              action: "create",
+              summary: "新建",
+            },
+            riskyItem,
           ],
         },
       },
@@ -203,9 +241,20 @@ describe("product-projection docEdit payload", () => {
       reason: "整理文档",
       workspaceRoot: "/workspace",
       items: [
-        { path: "/workspace/docs/a.md", displayPath: "docs/a.md", action: "modify", summary: "修改", details: "提纲" },
-        { path: "/workspace/docs/new.md", displayPath: "docs/new.md", action: "create", summary: "新建" },
-        { path: "/workspace/docs/old.md", displayPath: "docs/old.md", action: "delete", summary: "删除" },
+        {
+          path: "/workspace/docs/a.md",
+          displayPath: "docs/a.md",
+          action: "modify",
+          summary: "修改",
+          details: "提纲",
+        },
+        {
+          path: "/workspace/docs/new.md",
+          displayPath: "docs/new.md",
+          action: "create",
+          summary: "新建",
+        },
+        riskyItem,
       ],
     });
     expect(pending.options.map((option) => option.optionId)).toEqual(["allowOnce", "deny"]);

@@ -15,7 +15,11 @@ import {
   type ToolDefinition,
   type ZcodeHostRuntimeContext,
 } from "./zcode-host-mcp-shared.js";
-import type { HandoffHistoryEntry, HandoffHistoryEntryKind } from "./handoff-builder.js";
+import {
+  readBudgetedHandoffImages,
+  type HandoffHistoryEntry,
+  type HandoffHistoryEntryKind,
+} from "./handoff-builder.js";
 
 /** Read-only handoff history readback with pagination and a hard 8 KB cap. */
 export function buildZcodeHostHandoffTool(context: ZcodeHostRuntimeContext): ToolDefinition {
@@ -23,15 +27,20 @@ export function buildZcodeHostHandoffTool(context: ZcodeHostRuntimeContext): Too
     annotations: { readOnlyHint: true },
     description:
       "Read Zeno's read-only handoff history. Pass entryId to page through an omitted entry with offset/limit; responses are capped at 8 KB.",
-    execute: async (args) => {
+    execute: async (args, options) => {
       await context.ensureHandoffIndexLoaded();
-      return await readHandoffHistory(context, args);
+      return await readHandoffHistory(context, args, options?.signal);
     },
     inputSchema: {
       additionalProperties: false,
       properties: {
         cursor: { description: "List cursor from a previous listing.", type: "string" },
-        entryId: { description: "Handoff entry ID from the omitted list.", type: "string" },
+        entryId: { description: "Handoff entry ID from a list or attachment marker.", type: "string" },
+        includeImages: {
+          description: "Return available image attachments as image blocks when reading an entry.",
+          type: "boolean",
+          default: false,
+        },
         kind: {
           description: "Optional entry kind filter for listings.",
           enum: ["dialogue", "summary", "command", "error", "file_change"],
@@ -57,6 +66,7 @@ export function buildZcodeHostHandoffTool(context: ZcodeHostRuntimeContext): Too
 async function readHandoffHistory(
   context: ZcodeHostRuntimeContext,
   args: Record<string, unknown>,
+  signal?: AbortSignal,
 ): Promise<ToolCallResult> {
   const sessionId = context.sessionId;
   const entryId = readTrimmedString(args.entryId);
@@ -75,7 +85,21 @@ async function readHandoffHistory(
         },
       };
     }
-    return { payload: buildHandoffEntrySlice(entry, args, sessionId) };
+    const payload = buildHandoffEntrySlice(entry, args, sessionId);
+    if (args.includeImages !== true || !context.readImageAttachment || !entry.attachments) {
+      return { payload };
+    }
+    const { images } = await readBudgetedHandoffImages(
+      entry.attachments,
+      context.readImageAttachment,
+      { allowRebuildable: true, ...(signal ? { signal } : {}) },
+    );
+    return {
+      payload,
+      ...(images.length > 0
+        ? { images: images.map(({ dataBase64, mimeType }) => ({ base64: dataBase64, mimeType })) }
+        : {}),
+    };
   }
   return { payload: buildHandoffList(context, args) };
 }
@@ -100,6 +124,19 @@ function buildHandoffEntrySlice(
     ...(entry.timestamp !== undefined ? { timestamp: entry.timestamp } : {}),
     totalBytes,
   };
+  if (entry.attachments?.length) {
+    // 摘要也计入文本上限，为正文分页保留空间；图片块使用独立预算。
+    const summary = [];
+    let summaryBytes = 0;
+    for (const attachment of entry.attachments) {
+      const bytes = utf8ByteLength(JSON.stringify(attachment)) + 1;
+      if (summaryBytes + bytes > MAX_TOOL_TEXT_BYTES / 2) break;
+      summary.push(attachment);
+      summaryBytes += bytes;
+    }
+    baseFields.attachments = summary;
+    if (summary.length < entry.attachments.length) baseFields.attachmentsTruncated = true;
+  }
   const buildPayload = (end: number, hasMore: boolean) => {
     const slice = text.slice(offset, end);
     return {

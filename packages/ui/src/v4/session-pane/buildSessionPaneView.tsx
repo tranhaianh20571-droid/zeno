@@ -55,6 +55,7 @@ import { buildSessionComposer } from "./buildSessionComposer.js";
 import { buildSessionPaneContent } from "./buildSessionPaneContent.js";
 import { buildSessionStatusPanel } from "./buildSessionStatusPanel.js";
 import { buildSharePopoverContent } from "./buildSharePopoverContent.js";
+import { SubagentSidePaneFooter } from "./SubagentSidePaneFooter.js";
 
 export interface BuildSessionPaneViewArgs {
   paneId: string;
@@ -72,6 +73,7 @@ export interface BuildSessionPaneViewArgs {
   focused: boolean;
   readOnly: boolean;
   readOnlyReason?: string;
+  subagentSidePane: boolean;
   selectionSideChat: boolean;
   telemetryVisible: boolean;
   conversationTelemetryForegroundEnabled: boolean;
@@ -373,12 +375,27 @@ export function buildSessionPaneView(args: BuildSessionPaneViewArgs): ReactNode 
     intl: args.intl,
   });
 
+  const observedChild = args.snapshot?.sessionId === args.sessionId ? args.snapshot : null;
   const conversationBottomDock = buildSessionBottomDock({
     readOnly: args.readOnly,
     isFloatingPresentation: presentation.isFloatingPresentation,
     sessionId: args.sessionId,
     statusCapsules,
     readOnlyReason: args.readOnlyReason,
+    subagentFooter: args.subagentSidePane && args.sessionId ? (
+      <SubagentSidePaneFooter
+        key={args.sessionId}
+        childSessionId={args.sessionId}
+        rootSessionId={args.rootSessionId}
+        workspaceKey={args.workspaceKey}
+        remoteSessionId={args.remoteSessionId}
+        controlsAvailable={args.remoteAvailable && !args.readOnlyReason}
+        config={observedChild?.config}
+        contextWindow={observedChild?.usage.contextWindow}
+        snapshot={observedChild}
+        modelSelectionDisplayView={args.modelSelectionDisplayView}
+      />
+    ) : null,
     showQuotaBanner,
     quotaBanner: errorBanner.quotaBanner,
     billingDiscount: args.billingDiscount,
@@ -469,7 +486,7 @@ export function buildSessionPaneView(args: BuildSessionPaneViewArgs): ReactNode 
     handleAssistantFeedback: turnActions.handleAssistantFeedback,
     editActionsEnabled: args.editActionsEnabled,
     onEdit: composerEditRouting.composerEdit.beginUserQueryEdit,
-    onRecall: composerEditRouting.composerEdit.recallUserQuery,
+    onRecall: composerEditRouting.composerEdit.refillUserQueryToComposer,
     handleLoadOlder: runtimeControls.handleLoadOlder,
     handleLoadAllOlder: runtimeControls.handleLoadAllOlder,
     conversationBottomDock,

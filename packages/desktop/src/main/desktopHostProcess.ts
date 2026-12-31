@@ -197,6 +197,7 @@ export function spawnHostProcess(
     taskRealtimeBus?: TaskRealtimeBus;
     windowHostProcessMap: Map<number, ElectronUtilityProcess>;
     hostRunningTaskCountMap: Map<ElectronUtilityProcess, number>;
+    onAgentRunningTaskCountChanged?: () => void;
     /** 每个 Host 当前阻止退出的事项（docs/git/worktree.md §6.4）；空集合时删除条目。 */
     hostQuitBlockersMap: Map<ElectronUtilityProcess, HostQuitBlocker[]>;
     onDataBaseDirUpdateResult?: (
@@ -764,6 +765,7 @@ export function spawnHostProcess(
       dependencies.logger.info(
         `[app-quit] host running agent sessions updated (${label}) count=${result.data.runningTaskCount}`,
       );
+      dependencies.onAgentRunningTaskCountChanged?.();
       return;
     }
 

@@ -146,6 +146,7 @@ export function resolveSubagentSelection(input: {
 export interface WorkerModelResolutionInput {
   explicitModel?: string;
   explicitReasoningEffort?: string;
+  agentLabel?: "worker" | "subagent";
   /** 只给 reasoning_effort 时作为基底的模型：设置页覆盖（未选跟随主模型时）或主会话模型。 */
   baseSelection?: ModelSelection | null;
   catalog?: Pick<ModelCatalogPort, "listModels">;
@@ -192,10 +193,12 @@ function resolveExplicit(
   explicitModel: string | undefined,
   explicitReasoningEffort: string | undefined,
 ): WorkerModelResolutionResult {
+  const label = input.agentLabel ?? "worker";
   const entries = input.catalog?.listModels();
   if (!entries) {
+    const fallback = label === "subagent" ? "configured default" : "configured Worker default";
     throw resolutionError(
-      "Cannot resolve the explicitly requested worker model: this host does not provide a model catalog. Omit `model` and `reasoning_effort` to use the configured Worker default or inherit the session model.",
+      `Cannot resolve the explicitly requested ${label} model: this host does not provide a model catalog. Omit \`model\` and \`reasoning_effort\` to use the ${fallback} or inherit the session model.`,
     );
   }
 
@@ -223,7 +226,7 @@ function resolveExplicit(
       );
       const resolution = resolveModelReference(explicitModel, nativeEntries);
       if (!resolution.ok) {
-        throw resolutionError(`Cannot start worker: ${resolution.message}`);
+        throw resolutionError(`Cannot start ${label}: ${resolution.message}`);
       }
       selection = cloneModelSelection(resolution.selection);
       entry = resolution.entry;
@@ -232,12 +235,12 @@ function resolveExplicit(
     const base = input.baseSelection ? cloneModelSelection(input.baseSelection) : undefined;
     if (!base) {
       throw resolutionError(
-        "Cannot start worker with an explicit reasoning_effort: no base model is available. Pass `model` as well.",
+        `Cannot start ${label} with an explicit reasoning_effort: no base model is available. Pass \`model\` as well.`,
       );
     }
     const resolution = resolveModelReference(`${base.providerId}/${base.modelId}`, entries);
     if (!resolution.ok) {
-      throw resolutionError(`Cannot start worker: ${resolution.message}`);
+      throw resolutionError(`Cannot start ${label}: ${resolution.message}`);
     }
     entry = resolution.entry;
     selection = {
@@ -260,7 +263,7 @@ function resolveExplicit(
           ? `Available reasoning efforts for ${entry.providerId}/${entry.modelId}: ${entry.reasoningLevels.join(", ")}.`
           : `${entry.providerId}/${entry.modelId} has no reasoning efforts; omit \`reasoning_effort\`.`;
       throw resolutionError(
-        `Cannot start worker: reasoning effort "${explicitReasoningEffort}" is not supported. ${candidates}`,
+        `Cannot start ${label}: reasoning effort "${explicitReasoningEffort}" is not supported. ${candidates}`,
       );
     }
     selection = {
@@ -308,6 +311,8 @@ export function resolveSubagentChildModelSelection(input: SubagentChildModelReso
       explicitReasoningEffort: input.explicitReasoningEffort,
     })
       ? resolveWorkerModelSelection({
+          // 两种内置子代理共用显式校验，但 Native general-purpose 不应被称为 Worker。
+          agentLabel: builtInWorker ? "worker" : "subagent",
           explicitModel: input.explicitModel,
           explicitReasoningEffort: input.explicitReasoningEffort,
           baseSelection:

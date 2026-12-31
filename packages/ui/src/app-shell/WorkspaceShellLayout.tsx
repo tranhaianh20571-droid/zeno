@@ -1991,6 +1991,11 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
   const lastReportedSideChatIdRef = useRef<string | null>(null);
   const wasWorkspaceVisibleRef = useRef(isWorkspaceVisible);
   const activeFullViewSurface = activeFullView?.surface ?? null;
+  const sideChatId = isSidePaneVisible ? activeSelectionSideChatSessionId : null;
+  // 自动聚焦可能晚于全视图切换；捕获事件和 effect 必须共用遮挡事实，不能将 true 冲回 false。
+  const mainChatOccludedByFullView =
+    !isWorkspaceVisible || workspaceMainView !== "chat" ||
+    (isFullView && activeFullViewSurface !== "conversation" && !sideChatId);
   // 所见即所得：
   // 1) 主窗切离聊天页（设置/自动化/插件商店）或侧边栏全视图展示非对话页遮住主聊天时，
   //    上报 mainChatOccludedByFullView=true，使打开画笔联动唤出小浮屏；
@@ -2002,6 +2007,7 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
       workspacePath: workspaceAbsPath,
       ...(workspaceIdentity ? { workspaceIdentity } : {}),
       ...(activeTaskTitle?.trim() ? { title: activeTaskTitle.trim() } : {}),
+      ...(!activeTaskId && draftProjectId ? { projectId: draftProjectId } : {}),
     };
     if (!isWorkspaceVisible) {
       if (wasWorkspaceVisibleRef.current) {
@@ -2011,25 +2017,19 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
         platform?.reportDisplayedSession?.({
           surface: "main",
           target: mainTarget,
-          mainChatOccludedByFullView: true,
+          mainChatOccludedByFullView,
         });
       }
       return;
     }
     wasWorkspaceVisibleRef.current = true;
-    const isSideTabVisible =
-      isSidePaneVisible && Boolean(activeSelectionSideChatTab?.childSessionId);
-    const sideChatId = isSideTabVisible ? (activeSelectionSideChatTab?.childSessionId ?? null) : null;
-    const mainChatOccludedByFullView =
-      workspaceMainView !== "chat" ||
-      (isFullView && activeFullViewSurface !== "conversation" && !isSideTabVisible);
-    const identity = `${workspaceAbsPath}|${workspaceIdentity ?? ""}|${activeTaskId ?? ""}|${sideChatId ?? ""}|${mainChatOccludedByFullView ? "occ" : "vis"}`;
+    const identity = `${workspaceAbsPath}|${workspaceIdentity ?? ""}|${activeTaskId ?? ""}|${draftProjectId ?? ""}|${activeTaskTitle ?? ""}|${sideChatId ?? ""}|${mainChatOccludedByFullView ? "occ" : "vis"}`;
     if (lastDisplayedInkIdentityRef.current === identity) return;
     const sideTabChanged = sideChatId !== lastReportedSideChatIdRef.current;
     lastDisplayedInkIdentityRef.current = identity;
     lastReportedSideChatIdRef.current = sideChatId;
     const sideTarget =
-      isSideTabVisible && activeSelectionSideChatTab
+      sideChatId && activeSelectionSideChatTab
         ? {
             sessionId: activeSelectionSideChatTab.childSessionId,
             workspacePath: activeSelectionSideChatTab.workspacePath,
@@ -2054,18 +2054,30 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
       mainChatOccludedByFullView,
     });
   }, [
-    activeFullViewSurface,
     activeSelectionSideChatTab,
     activeTaskId,
     activeTaskTitle,
+    draftProjectId,
     isFullView,
-    isSidePaneVisible,
     isWorkspaceVisible,
+    mainChatOccludedByFullView,
     platform,
+    sideChatId,
     workspaceAbsPath,
     workspaceIdentity,
-    workspaceMainView,
   ]);
+  const reportMainChatActive = () => {
+    if (!isWorkspaceVisible) return;
+    const target = {
+      sessionId: activeTaskId ?? null,
+      workspacePath: workspaceAbsPath,
+      ...(workspaceIdentity ? { workspaceIdentity } : {}),
+      ...(activeTaskTitle?.trim() ? { title: activeTaskTitle.trim() } : {}),
+      ...(!activeTaskId && draftProjectId ? { projectId: draftProjectId } : {}),
+    };
+    setDisplayedMainScreenInkTarget(target);
+    platform?.reportDisplayedSession?.({ surface: "main", target, mainChatOccludedByFullView });
+  };
   const handleOpenSelectionSideConversationLauncher = useCallback(() => {
     if (!activeTaskId) return;
     const requested = requestSelectionSideChatOpen(
@@ -2947,40 +2959,8 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
                               ) : (
                                 <div
                                   className="contents"
-                                  onPointerDownCapture={() => {
-                                    if (!isWorkspaceVisible) return;
-                                    const mainTarget = {
-                                      sessionId: activeTaskId ?? null,
-                                      workspacePath: workspaceAbsPath,
-                                      ...(workspaceIdentity ? { workspaceIdentity } : {}),
-                                      ...(activeTaskTitle?.trim()
-                                        ? { title: activeTaskTitle.trim() }
-                                        : {}),
-                                    };
-                                    setDisplayedMainScreenInkTarget(mainTarget);
-                                    platform?.reportDisplayedSession?.({
-                                      surface: "main",
-                                      target: mainTarget,
-                                      mainChatOccludedByFullView: false,
-                                    });
-                                  }}
-                                  onFocusCapture={() => {
-                                    if (!isWorkspaceVisible) return;
-                                    const mainTarget = {
-                                      sessionId: activeTaskId ?? null,
-                                      workspacePath: workspaceAbsPath,
-                                      ...(workspaceIdentity ? { workspaceIdentity } : {}),
-                                      ...(activeTaskTitle?.trim()
-                                        ? { title: activeTaskTitle.trim() }
-                                        : {}),
-                                    };
-                                    setDisplayedMainScreenInkTarget(mainTarget);
-                                    platform?.reportDisplayedSession?.({
-                                      surface: "main",
-                                      target: mainTarget,
-                                      mainChatOccludedByFullView: false,
-                                    });
-                                  }}
+                                  onPointerDownCapture={reportMainChatActive}
+                                  onFocusCapture={reportMainChatActive}
                                 >
                                 <V4WorkspaceChatArea
                                   allowEscapeStopOutsidePane={

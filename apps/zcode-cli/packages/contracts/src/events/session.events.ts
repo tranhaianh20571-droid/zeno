@@ -914,6 +914,10 @@ export interface NetworkRequestStatusPayload {
 }
 
 export interface ModelCompletePayload {
+  /** Native / ACP 共用的模型用时事实；旧 producer 缺省。 */
+  modelTiming?: import("../model/index.js").ModelExecutionTiming;
+  /** 冷恢复独立还原每步时间，不参与可见内容、用量或续写归约。 */
+  timingOnly?: true;
   cacheHit?: {
     inputTokens: number;
     cacheReadTokens: number;

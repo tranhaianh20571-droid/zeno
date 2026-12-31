@@ -99,7 +99,7 @@ export interface RuntimeTaskSnapshot extends SubagentTaskSnapshot {
   /** 内存执行归属；重启不会恢复闲时后台任务。 */
   offPeakExecutionId?: string;
   offPeakCancelled?: boolean;
-  /** task 注册时所属 active conversation branch；用于迟到 completion fencing。 */
+  /** 当前所属的 active conversation branch；用于迟到 completion fencing。 */
   branchGeneration?: number;
   /** local_bash 登记时的命令原文；compaction 补回运行中的后台命令时用。 */
   command?: string;
@@ -140,6 +140,7 @@ export interface RuntimeTaskRegistry {
   setOffPeakExecutionId?(executionId: string | undefined): void;
   all(): Record<string, RuntimeTaskSnapshot>;
   get(id: string): RuntimeTaskSnapshot | undefined;
+  migrateBranchGenerationForTasks(taskIds: ReadonlySet<string>, branchGeneration: number): void;
   register(task: RuntimeTaskSnapshot): void;
   remove(id: string): void;
   /**
@@ -216,6 +217,16 @@ export class InMemoryRuntimeTaskRegistry implements RuntimeTaskRegistry {
 
   setActiveBranchGeneration(generation: number): void {
     this.activeBranchGeneration = generation;
+  }
+
+  migrateBranchGenerationForTasks(taskIds: ReadonlySet<string>, branchGeneration: number): void {
+    if (taskIds.size === 0) return;
+    for (const taskId of taskIds) {
+      const task = this.tasks.get(taskId);
+      if (task) this.tasks.set(taskId, { ...task, branchGeneration });
+    }
+    // 一次性通知订阅者，避免停滞钟把尚未迁移的保留任务误判为离开活跃分支。
+    this.changed();
   }
 
   update(

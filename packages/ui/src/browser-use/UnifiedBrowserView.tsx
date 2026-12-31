@@ -4,7 +4,7 @@ import type {
   BrowserViewScreenshotSurfacePreparePayload,
   EmbeddedBrowserViewportPreference,
 } from "@zcode/shared";
-import { EmbeddedBrowserWebviewChannels } from "@zcode/shared";
+import { EmbeddedBrowserWebviewChannels, isAbortedNavigationError } from "@zcode/shared";
 import { cn } from "@/components/lib/utils.js";
 import { usePlatform } from "@/hooks/usePlatform.js";
 import { useWebElementPicker } from "@/hooks/useWebElementPicker.js";
@@ -714,6 +714,18 @@ export function UnifiedBrowserView({
       if (pending) {
         const pendingCompletion = pendingGuestNavigationCompletionRef.current;
         pendingUrlRef.current = null;
+        // 恢复 guest 的首次导航由 Main 发起；同一地址重复 loadURL 会取消历史恢复。
+        const committed = safeWebviewCall(() => webview.getURL(), "");
+        const sameTarget = (url: string | null | undefined) =>
+          Boolean(url && displayBrowserUrl(url) === displayBrowserUrl(pending));
+        if (isResidencyRestore && (sameTarget(committed) || sameTarget(automaticRestoreUrl))) {
+          // 恢复中的 bootstrap 不是提交页；不要把它通过 settleRestorableUrl 写回标签。
+          guestRecoveryInProgressRef.current = false;
+          if (sameTarget(committed)) syncBrowserState(webview);
+          else setBrowserState((prev) => ({ ...prev, isReady: true }));
+          completePendingGuestNavigation(pendingCompletion);
+          return;
+        }
         setBrowserState((prev) => ({ ...prev, isReady: true }));
         void (async () => {
           try {
@@ -721,7 +733,7 @@ export function UnifiedBrowserView({
           } catch (loadError: unknown) {
             const message = loadError instanceof Error ? loadError.message : String(loadError);
             if (
-              !message.includes("ERR_ABORTED") &&
+              !isAbortedNavigationError(loadError) &&
               !isDownloadNavigationFailure(pending, message)
             ) {
               setBrowserState((prev) => ({
@@ -952,7 +964,9 @@ export function UnifiedBrowserView({
     completePendingGuestNavigation,
     detachBrowserGuestBeforeReplacement,
     intl,
+    automaticRestoreUrl,
     isResidencyRestore,
+    isResponsiveMode,
     isDownloadNavigationFailure,
     isSelected,
     platform,
@@ -1138,7 +1152,7 @@ export function UnifiedBrowserView({
         await loadBrowserUrl(webview, nextUrl);
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
-        if (message.includes("ERR_ABORTED") || isDownloadNavigationFailure(nextUrl, message))
+        if (isAbortedNavigationError(error) || isDownloadNavigationFailure(nextUrl, message))
           return;
         setBrowserState((prev) => ({
           ...prev,

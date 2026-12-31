@@ -5,7 +5,7 @@ import { open, realpath, stat, type FileHandle } from "node:fs/promises";
 import { basename, dirname, extname, isAbsolute, relative, resolve, sep } from "node:path";
 import { Readable } from "node:stream";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { BROWSER_LOCAL_PREVIEW_SCHEME, PlatformChannels } from "@zcode/shared";
+import { BROWSER_LOCAL_PREVIEW_SCHEME, isAbortedNavigationError, PlatformChannels } from "@zcode/shared";
 import type { BrowserLocalPreviewContract } from "@desktop/main/browser-local-preview/contract.js";
 
 export const BROWSER_LOCAL_PREVIEW_PRIVILEGES = {
@@ -260,6 +260,7 @@ export function createBrowserLocalPreview(
 export function installBrowserLocalPreview(
   browserSession: Session,
   warn?: (message: string) => void,
+  debug?: (message: string) => void,
 ): void {
   // 只作用于内置浏览器 partition；先封住原始 file，初始化失败也不得退回不受限的 loader。
   browserSession.protocol.handle("file", () => Response.error());
@@ -305,7 +306,14 @@ export function installBrowserLocalPreview(
     try {
       const url = await preview.resolveNavigation(payload.url);
       // 文件 IO 可能晚于下一次导航完成，旧结果不得把用户带回旧页面。
-      if (isCurrent()) await guest.loadURL(url);
+      if (!isCurrent()) return;
+      try {
+        await guest.loadURL(url);
+      } catch (error) {
+        // 历史恢复或后续导航正常中止当前加载；IPC 会丢失错误码，不能将它当成页面失败回传。
+        if (!isAbortedNavigationError(error)) throw error;
+        debug?.("[browser-local-preview] navigation superseded");
+      }
     } catch (error) {
       // 被新导航取代的文件错误也不能回写 UI，避免新页面已经成功却被旧错误覆盖。
       if (isCurrent()) throw error;

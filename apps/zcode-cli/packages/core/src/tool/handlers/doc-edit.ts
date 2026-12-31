@@ -2,7 +2,7 @@
 // Intent Document Edit Batch Tool Handler — RequestDocEdit
 // ============================================================
 //
-// 唯一入口：Intent 模式下先报总卡（why + 1-20 项纯文档清单），获批后才允许修改或由 Core 物理删除。
+// 唯一入口：Intent 模式下先报总卡（why + 1-20 项文件清单），获批后才允许修改或由 Core 物理删除。
 // 工具列表静态注册（Native ↔ Intent 切换 tools schema 字节不变），运行期按模式返回可恢复提示。
 
 import {
@@ -20,16 +20,15 @@ import type { ToolEntry, ToolExecutionContext } from "../types.js";
 const MAX_REQUEST_DOC_EDIT_MODEL_BYTES = 100_000;
 
 export const REQUEST_DOC_EDIT_DESCRIPTION = [
-  "Request one batch approval card from the user before creating, modifying, or deleting workspace documents in Intent mode.",
+  "Request one batch approval card from the user before creating, modifying, or deleting files in Intent mode.",
   "",
   "When to use:",
-  "- ONLY in Intent mode, for workspace document files with extensions .md, .mdx, .txt, .mmd, or .mermaid.",
-  "- You MUST call this tool FIRST before Write, Edit, MultiEdit, or ApplyPatch on any workspace document; direct unapproved document edits are denied.",
-  "- Do NOT use this tool for source code, HTML prototypes (use the session Gen UI directory), JSON/YAML/TOML configs, or files outside the workspace: delegate those to an execution Worker with Agent.",
+  "- Use for documents, standalone HTML deliverables, configs, and targeted edits to regular files, including files outside the workspace.",
+  "- Call this FIRST before Write, Edit, MultiEdit, or ApplyPatch outside the session Gen UI directory. Use Gen UI for interactive previews; prefer an execution Worker through Agent for large or multi-file engineering changes.",
   "",
   "How it works:",
   "- Pass an overall reason (1-2 sentences in the user's language) and 1-20 files, each with path, operation (upsert/delete), summary, and optional details.",
-  "- The host verifies every path (workspace-internal, document extension, duplicate check, disk state, project deny rules) before showing ONE confirmation card with checkboxes.",
+  "- The host checks disk state, duplicate targets, and project deny rules on declared and real paths before showing ONE confirmation card. Change or remove a matching deny rule first.",
   "- After approval, you may use Write/Edit on the approved upsert files for the rest of this turn. Approved delete files are removed directly by the host; do not run shell delete commands for them.",
   "- If the user denies or partially approves, do NOT repeat the same RequestDocEdit in the same turn without a new user message; work only on approved items or adjust based on feedback.",
 ].join("\n");
@@ -77,17 +76,19 @@ export function formatRequestDocEditModelContent(output: unknown): string {
   if (result.rejectedPaths?.length) {
     lines.push(`Not approved paths: ${result.rejectedPaths.join(", ")}`);
   }
+  for (const { path, message } of result.failedDeletes ?? []) {
+    lines.push(`Could not delete ${path}: ${message}`);
+  }
   if (result.feedback) lines.push(`User feedback: ${result.feedback}`);
   return lines.join("\n");
 }
 
 export const requestDocEditToolEntry: ToolEntry = {
-  capability:
-    "Request batch approval before creating, modifying, or deleting workspace documents in Intent mode",
+  capability: "Request batch approval before creating, modifying, or deleting files in Intent mode",
   metadata: {
     alwaysLoad: true,
     name: REQUEST_DOC_EDIT_TOOL_NAME,
-    searchHint: "request batch approval for workspace document edits in Intent mode",
+    searchHint: "request batch approval for file edits in Intent mode",
     description: REQUEST_DOC_EDIT_DESCRIPTION,
     readOnly: false,
     destructive: false,
@@ -106,7 +107,7 @@ export const requestDocEditToolEntry: ToolEntry = {
   runtimeOutputSchema: RequestDocEditOutputSchema,
   permission: {
     permission: "intent.docEdit",
-    reason: "RequestDocEdit shows a batch approval card before any document change is applied",
+    reason: "RequestDocEdit shows a batch approval card before applying file changes",
     riskLevel: "medium",
     sideEffectScope: "workspace",
     needsApproval: false,

@@ -13,6 +13,7 @@ import {
   ProviderRegistry,
 } from "@zcode/provider";
 import {
+  CoreErrorType,
   SESSION_ENTRY_ANTIGRAVITY_SESSION_BINDINGS,
   type ExternalTurnExecutionRequest,
   type ExternalTurnHost,
@@ -80,6 +81,7 @@ interface FakeManager {
   newSessionCalls: Array<Record<string, unknown>>;
   resumeSessionCalls: Array<Record<string, unknown>>;
   promptCalls: string[];
+  promptBlocks: Record<string, unknown>[][];
   handlers?: {
     onNotification(method: string, params: unknown): void;
     onServerRequest(method: string, params: unknown): Promise<unknown>;
@@ -95,7 +97,7 @@ interface FakeManager {
   setConfigOption(): Promise<Record<string, never>>;
   setHandlersForTurn(handlers: FakeManager["handlers"]): void;
   clearHandlersForTurn(): void;
-  prompt(params: { sessionId: string; prompt: Array<{ text: string }> }): Promise<unknown>;
+  prompt(params: { sessionId: string; prompt: Record<string, unknown>[] }): Promise<unknown>;
   cancel(): Promise<void>;
   terminate(): Promise<void>;
 }
@@ -210,6 +212,7 @@ async function createExecutorFixture(
     processPool?: Record<string, unknown>;
     hasRunningWorkersBySession?: Map<string, () => boolean>;
     promptImpl?: PromptImpl;
+    supportsPromptImage?: boolean;
   } = {},
 ) {
   const root = await mkdtemp(join(tmpdir(), "zcode-agy-pool-test-"));
@@ -222,6 +225,13 @@ async function createExecutorFixture(
   let nextManagerId = 1;
   const createProcessManager = (): AntigravityAcpProcessManager => {
     const id = nextManagerId++;
+    const initialize = {
+      ...INITIALIZE_INFO,
+      capabilities: {
+        ...INITIALIZE_INFO.capabilities,
+        supportsPromptImage: options.supportsPromptImage,
+      },
+    };
     const fake: FakeManager = {
       id,
       alive: true,
@@ -229,9 +239,10 @@ async function createExecutorFixture(
       newSessionCalls: [],
       resumeSessionCalls: [],
       promptCalls: [],
-      initialized: INITIALIZE_INFO,
+      promptBlocks: [],
+      initialized: initialize,
       async initialize() {
-        return INITIALIZE_INFO;
+        return initialize;
       },
       async newSession(params: Record<string, unknown>) {
         fake.newSessionCalls.push(params);
@@ -253,6 +264,7 @@ async function createExecutorFixture(
       async prompt(params) {
         const text = params.prompt.map((p) => p.text).join("\n");
         fake.promptCalls.push(text);
+        fake.promptBlocks.push(params.prompt);
         if (options.promptImpl) return options.promptImpl(fake, params.sessionId, text);
         fake.handlers?.onNotification("session/update", {
           sessionId: params.sessionId,
@@ -358,7 +370,14 @@ async function createExecutorFixture(
     return host;
   }
 
-  async function runTurn(sessionId: string, input = "hello") {
+  async function runTurn(
+    sessionId: string,
+    input = "hello",
+    overrides: {
+      host?: Partial<ExternalTurnHost>;
+      images?: ExternalTurnExecutionRequest["images"];
+    } = {},
+  ) {
     const typedSessionId = sessionId as SessionId;
     const request: ExternalTurnExecutionRequest = {
       sessionId: typedSessionId,
@@ -376,7 +395,8 @@ async function createExecutorFixture(
       governanceMode: "intent",
       abortSignal: new AbortController().signal,
       input,
-      host: makeHost(sessionId),
+      host: { ...makeHost(sessionId), ...overrides.host },
+      ...(overrides.images ? { images: overrides.images } : {}),
     } as unknown as ExternalTurnExecutionRequest;
     return executor.executeTurn(request);
   }
@@ -397,6 +417,313 @@ async function createExecutorFixture(
     runTurn,
   };
 }
+
+describe("Antigravity historical image handoff", () => {
+  it.each([true, false])(
+    "keeps image-only history and gates inlining by capability (%s)",
+    async (supportsPromptImage) => {
+      const fixture = await createExecutorFixture({ supportsPromptImage });
+      const image = { dataBase64: "YQ==", mimeType: "image/png", bytes: 1 };
+      const readImageAttachment = vi.fn(async () => image);
+      const ref = "zcode-artifact://handoff-image/history";
+      const canonical = [
+        {
+          info: { id: "msg-image", role: "user", time: { created: 1 } },
+          parts: [{ type: "file", url: ref, mime: "image/png", filename: "history.png" }],
+        },
+      ] as unknown as MessageWithParts[];
+      const options = {
+        host: { readCanonicalMessages: async () => canonical, readImageAttachment },
+        images: [{ ...image, dataBase64: "Yg==" }],
+      };
+      await fixture.runTurn("handoff-image", "First request", options);
+      const manager = fixture.managers[0]!;
+      expect(manager.promptCalls[0]).toContain(
+        "[Image attachment: history.png (image/png), entry=msg-image]",
+      );
+      expect(
+        manager.promptBlocks[0]?.filter(({ type }) => type === "image").map(({ data }) => data),
+      ).toEqual(supportsPromptImage ? ["YQ==", "Yg=="] : []);
+      expect(readImageAttachment).toHaveBeenCalledTimes(supportsPromptImage ? 1 : 0);
+      if (supportsPromptImage) expect(readImageAttachment).toHaveBeenCalledWith(ref);
+
+      await fixture.runTurn("handoff-image", "Next request", options);
+      expect(manager.promptCalls[1]).not.toContain("[Historical handoff context]");
+      expect(
+        manager.promptBlocks[1]?.filter(({ type }) => type === "image").map(({ data }) => data),
+      ).toEqual(supportsPromptImage ? ["Yg=="] : []);
+      expect(readImageAttachment).toHaveBeenCalledTimes(supportsPromptImage ? 1 : 0);
+    },
+  );
+});
+
+describe("Antigravity empty turn recovery", () => {
+  function chunk(manager: FakeManager, sessionId: string, text: string) {
+    manager.handlers?.onNotification("session/update", {
+      sessionId,
+      update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text } },
+    });
+  }
+
+  it("nudges once on the same ACP session and does not replay the prompt", async () => {
+    const sessions: string[] = [];
+    const fixture = await createExecutorFixture({
+      async promptImpl(manager, sessionId) {
+        sessions.push(sessionId);
+        chunk(manager, sessionId, sessions.length === 1 ? "\n" : "Recovered reply");
+        return { stopReason: "end_turn", usage: { inputTokens: 2, outputTokens: 1 } };
+      },
+    });
+    const result = fixture.runTurn("session-empty-retry", "Original request", {
+      images: [{ dataBase64: "YQ==", mimeType: "image/png" }],
+    });
+    await expect(result).resolves.toMatchObject({
+      response: "Recovered reply",
+      stopReason: "end_turn",
+      usage: { inputTokens: 4, outputTokens: 2, totalTokens: 6 },
+    });
+    expect(sessions).toEqual([sessions[0], sessions[0]]);
+    const manager = fixture.managers[0]!;
+    expect(manager.promptBlocks[0]?.map(({ type }) => type)).toEqual(["text", "image"]);
+    expect(manager.promptBlocks[1]?.map(({ type }) => type)).toEqual(["text"]);
+    expect(manager.promptCalls[1]).not.toContain("Original request");
+  });
+
+  const worker = { role: "Reviewer", description: "Review", prompt: "Check links" };
+  it.each([
+    [
+      "zcode_request_doc_edit",
+      {
+        reason: "Fix docs",
+        files: [{ path: "doc.md", summary: "Fix links", operation: "upsert" }],
+      },
+    ],
+    ["zcode_worker_dispatch", worker],
+    ["zcode_worker_dispatch", { workers: [worker, worker] }],
+    ["zcode_worker_message", { agentId: "agent_1", message: "Continue" }],
+  ] as const)("does not nudge an empty reply after %s hands off approval", async (name, args) => {
+    const resolveApproval = vi.fn(async (_input: unknown, _options?: { signal?: AbortSignal }) => ({
+      status: "awaiting_user_approval" as const,
+      requestId: "perm_pending",
+      message: "Approval remains open.",
+      agentId: "agent_1",
+      role: "Reviewer",
+    }));
+    const fixture = await createExecutorFixture({
+      async promptImpl(manager) {
+        const servers = manager.newSessionCalls[0]?.mcpServers as Array<{
+          name: string;
+          url: string;
+          headers: { name: string; value: string }[];
+        }>;
+        const server = servers.find((item) => item.name === "zcode-host")!;
+        const response = await fetch(server.url, {
+          method: "POST",
+          headers: {
+            accept: "application/json, text/event-stream",
+            "content-type": "application/json",
+            ...Object.fromEntries(server.headers.map((header) => [header.name, header.value])),
+          },
+          body: JSON.stringify({
+            jsonrpc: "2.0",
+            id: 1,
+            method: "tools/call",
+            params: { name, arguments: args },
+          }),
+        });
+        expect(await response.text()).toContain("awaiting_user_approval");
+        return { stopReason: "end_turn" };
+      },
+    });
+    await expect(
+      fixture.runTurn("pending-approval", "Request an approval", {
+        host: {
+          docEdit: { requestDocEdit: resolveApproval },
+          workers: {
+            dispatch: resolveApproval,
+            dispatchBatch: resolveApproval,
+            message: resolveApproval,
+            listModels: async () => [],
+            status: async () => ({ workers: [], total: 0, truncated: false }),
+          },
+        },
+      }),
+    ).resolves.toMatchObject({ response: "", stopReason: "end_turn" });
+    expect(resolveApproval).toHaveBeenCalledWith(expect.anything(), {
+      signal: expect.any(AbortSignal),
+    });
+    expect(fixture.managers[0]?.promptCalls).toHaveLength(1);
+  });
+
+  it.each([false, true])(
+    "reports a retryable error if recovery fails (RPC error: %s)",
+    async (reject) => {
+      const fixture = await createExecutorFixture({
+        async promptImpl(manager, sessionId) {
+          if (reject && manager.promptCalls.length === 2) throw new Error("RPC unavailable");
+          chunk(manager, sessionId, "\n");
+          return { stopReason: "end_turn" };
+        },
+      });
+      await expect(fixture.runTurn("session-empty-error")).rejects.toMatchObject({
+        type: CoreErrorType.ModelError,
+        retryable: true,
+        recoverable: true,
+      });
+      expect(fixture.managers[0]?.promptCalls).toHaveLength(2);
+    },
+  );
+
+  it.each([true, false])(
+    "nudges after read_file and rg leave only whitespace (recovered: %s)",
+    async (recover) => {
+      const allowed = vi.fn(async () => ({ decision: "allow" as const }));
+      const fixture = await createExecutorFixture({
+        async promptImpl(manager, sessionId) {
+          if (manager.promptCalls.length === 1) {
+            for (const [name, kind] of [
+              ["read_file", "read"],
+              ["run_command", "execute"],
+            ]) {
+              const call = {
+                name,
+                kind,
+                toolCallId: name,
+                title: name === "run_command" ? "rg needle src" : "read_file",
+              };
+              manager.handlers?.onNotification("session/update", {
+                sessionId,
+                update: { ...call, sessionUpdate: "tool_call", status: "pending" },
+              });
+              if (name === "run_command") {
+                await manager.handlers?.onServerRequest("session/request_permission", {
+                  toolCall: call,
+                  options: [{ optionId: "allow", kind: "allow_once", name: "Allow" }],
+                });
+              }
+              manager.handlers?.onNotification("session/update", {
+                sessionId,
+                update: {
+                  sessionUpdate: "tool_call_update",
+                  toolCallId: name,
+                  status: "completed",
+                },
+              });
+            }
+          }
+          chunk(
+            manager,
+            sessionId,
+            recover && manager.promptCalls.length === 2 ? "Final findings" : "\n",
+          );
+          return { stopReason: "end_turn" };
+        },
+      });
+      const result = fixture.runTurn("post-tool-whitespace", "Inspect the source", {
+        host: { requestPermission: allowed },
+      });
+      if (recover)
+        await expect(result).resolves.toMatchObject({
+          response: "Final findings",
+          toolCallCount: 2,
+        });
+      else
+        await expect(result).rejects.toMatchObject({
+          type: CoreErrorType.ModelError,
+          retryable: true,
+        });
+      expect(allowed).toHaveBeenCalledTimes(1);
+      expect(fixture.managers[0]?.promptCalls).toHaveLength(2);
+    },
+  );
+
+  it("excludes parallel tool execution and overlapping permission time from ACP model timing", async () => {
+    const fixture = await createExecutorFixture({
+      async promptImpl(manager, sessionId) {
+        const notify = (update: Record<string, unknown>) =>
+          manager.handlers?.onNotification("session/update", { sessionId, update });
+        fixture.advance(100);
+        notify({
+          sessionUpdate: "tool_call",
+          toolCallId: "read",
+          name: "read_file",
+          kind: "read",
+          status: "in_progress",
+        });
+        fixture.advance(20);
+        notify({
+          sessionUpdate: "tool_call",
+          toolCallId: "run",
+          name: "run_command",
+          kind: "execute",
+          status: "pending",
+        });
+        await manager.handlers?.onServerRequest("session/request_permission", {
+          toolCall: { toolCallId: "run", name: "run_command", kind: "execute" },
+          options: [{ optionId: "allow", kind: "allow_once", name: "Allow" }],
+        });
+        notify({ sessionUpdate: "tool_call_update", toolCallId: "run", status: "in_progress" });
+        fixture.advance(380);
+        notify({ sessionUpdate: "tool_call_update", toolCallId: "read", status: "completed" });
+        notify({ sessionUpdate: "tool_call_update", toolCallId: "run", status: "completed" });
+        fixture.advance(60);
+        chunk(manager, sessionId, "Result");
+        fixture.advance(140);
+        return { stopReason: "end_turn" };
+      },
+    });
+    const result = await fixture.runTurn("segmented-timing", "Use two tools", {
+      host: {
+        requestPermission: async () => {
+          fixture.advance(100_000);
+          return { decision: "allow" };
+        },
+      },
+    });
+    expect(result.modelTiming).toMatchObject({
+      modelDurationMs: 300,
+      modelStepCount: 2,
+      ttftSamplesMs: [100, 60],
+    });
+  });
+
+  it("keeps a completed interaction without forcing a text reply or counting user wait", async () => {
+    const fixture = await createExecutorFixture({
+      async promptImpl(manager, sessionId) {
+        fixture.advance(100);
+        chunk(manager, sessionId, "\n");
+        await manager.handlers?.onServerRequest("elicitation/create", { message: "Pick a value" });
+        fixture.advance(50);
+        return { stopReason: "end_turn" };
+      },
+    });
+    await expect(
+      fixture.runTurn("session-interaction-only", undefined, {
+        host: {
+          requestUserInput: async () => {
+            fixture.advance(60_000);
+            return { action: "accept" };
+          },
+        },
+      }),
+    ).resolves.toMatchObject({
+      modelTiming: { modelDurationMs: 150, modelStepCount: 1, ttftSamplesMs: [100] },
+    });
+    expect(fixture.managers[0]?.promptCalls).toHaveLength(1);
+  });
+
+  it("does not nudge for a standalone slash command", async () => {
+    const fixture = await createExecutorFixture({
+      async promptImpl() {
+        return { stopReason: "end_turn" };
+      },
+    });
+    await expect(fixture.runTurn("session-slash-command", "/compact")).resolves.toMatchObject({
+      response: "",
+    });
+    expect(fixture.managers[0]?.promptCalls).toHaveLength(1);
+  });
+});
 
 describe("Antigravity process pool pure policy", () => {
   it("defaults to maxWarmProcesses=3 and idleTtlMs=30 minutes", () => {

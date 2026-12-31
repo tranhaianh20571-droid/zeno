@@ -794,7 +794,8 @@ function synthesizeReasoningPart(
   push: PushEvent,
   turnId: string,
 ): void {
-  if (part.text.length === 0) return;
+  // 合成时间戳只用于排序兜底，不能拿它算思考耗时；把持久化段时间交给 live 同一 reducer。
+  const { start, end = start } = part.time;
   push(
     SessionEventType.ModelStreaming,
     {
@@ -805,21 +806,21 @@ function synthesizeReasoningPart(
       partId: part.id,
     },
     turnId,
+    start,
   );
-  push(
-    SessionEventType.ModelStreaming,
-    {
-      kind: "reasoning_delta",
-      delta: part.text,
-      done: false,
-      partId: part.id,
-    },
-    turnId,
-  );
+  if (part.text.length > 0) {
+    push(
+      SessionEventType.ModelStreaming,
+      { kind: "reasoning_delta", delta: part.text, done: false, partId: part.id },
+      turnId,
+      end,
+    );
+  }
   push(
     SessionEventType.ModelStreaming,
     { kind: "reasoning_end", delta: "", done: false, partId: part.id },
     turnId,
+    end,
   );
 }
 
@@ -1656,6 +1657,23 @@ function collectTurnOutput(options: {
       push,
       turnId,
     );
+    const modelTiming = message.info.metadata?.modelTiming;
+    if (modelTiming && typeof modelTiming === "object" && !Array.isArray(modelTiming)) {
+      // 旧消息的 created/completed 可能横跨工具/审批；只能恢复 runtime 落盘的真实模型样本。
+      push(
+        SessionEventType.ModelComplete,
+        {
+          content: "",
+          querySource: "main_turn",
+          stopReason: "end_turn",
+          usage: {},
+          timingOnly: true,
+          modelTiming,
+        },
+        turnId,
+        messageEnd,
+      );
+    }
     resultType = normalizeTurnResult(resultType, synthesized.resultType);
     toolCallCount += synthesized.toolCallCount;
     if (
@@ -2331,5 +2349,12 @@ export function eventsCoverTranscript(
     return true;
   }
   const sessionId = String(messages[0]?.info.sessionID ?? events[0]?.sessionId ?? "unknown");
+  if (expected.reasoningTexts.length > 0) {
+    // 转录按 part 计数会把合法的合并行误判为丢失；用同一 reducer 取得预期行边界。
+    expected.reasoningTexts = projectionFootprint(
+      synthesizeEventsFromMessages(messages, { sessionId, ...options }),
+      sessionId,
+    ).reasoningTexts.filter((text) => text.length > 0);
+  }
   return footprintCovered(expected, projectionFootprint(events, sessionId));
 }

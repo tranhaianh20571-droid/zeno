@@ -1,4 +1,4 @@
-// zcode-host Eager MCP 的静态纯文档修改总卡桥接工具 zcode_request_doc_edit。
+// zcode-host Eager MCP 的静态文件修改总卡桥接工具 zcode_request_doc_edit。
 // 只做参数解析、静态 schema 与 8 KB UTF-8 预算；预检、磁盘 stat、弹唯一总卡、获批物理删除与
 // 本轮内存白名单的唯一所有者都是 Zeno Core（经 ExternalTurnHost.docEdit 契约调用）。
 // schema 在模块加载时构造一次并冻结引用，绝不随治理模式切换增删或改写，保护 agy 云端 Prompt Cache。
@@ -43,7 +43,8 @@ const DOC_EDIT_FILE_SCHEMA: Record<string, unknown> = Object.freeze({
     details: {
       type: "string",
       maxLength: MAX_DETAILS_CHARS,
-      description: "Optional longer outline of the planned change (collapsed by default in the card).",
+      description:
+        "Optional longer outline of the planned change (collapsed by default in the card).",
     },
   },
   required: ["path", "operation", "summary"],
@@ -59,13 +60,13 @@ export const ZCODE_REQUEST_DOC_EDIT_INPUT_SCHEMA: Record<string, unknown> = Obje
       minLength: 1,
       maxLength: MAX_REASON_CHARS,
       description:
-        "1-2 sentence overall reason why these documents need to change, in the user's language.",
+        "1-2 sentence overall reason why these files need to change, in the user's language.",
     },
     files: {
       type: "array",
       minItems: 1,
       maxItems: MAX_DOC_EDIT_FILES,
-      description: "1-20 workspace documents to create, modify, or delete after one batch approval.",
+      description: "1-20 files to create, modify, or delete after one batch approval.",
       items: DOC_EDIT_FILE_SCHEMA,
     },
   },
@@ -74,7 +75,7 @@ export const ZCODE_REQUEST_DOC_EDIT_INPUT_SCHEMA: Record<string, unknown> = Obje
 });
 
 const ZCODE_REQUEST_DOC_EDIT_DESCRIPTION =
-  "Request one batch approval card from the user before creating, modifying, or deleting workspace documents in Intent mode. Call this FIRST before Write/Edit on any .md/.mdx/.txt/.mmd/.mermaid workspace document; unapproved document edits are denied. Do NOT use for source code, HTML prototypes (use the session Gen UI directory), configs, or files outside the workspace. Pass a 1-2 sentence overall reason and 1-20 files with path, operation (upsert/delete), summary, and optional details. After approval, edit only the approved upsert paths for the rest of this turn; approved delete files are removed by Zeno directly.";
+  "Request one batch approval card before creating, modifying, or deleting files in Intent mode. Use it for documents, standalone HTML deliverables, configs, and targeted edits to regular files, including files outside the workspace. Call this FIRST before write_file or edit_file outside the session Gen UI directory; use Gen UI for interactive previews and prefer an execution Worker through zcode_worker_dispatch for large or multi-file engineering changes. Change or remove a matching project deny rule first. Pass a 1-2 sentence overall reason and 1-20 files with path, operation (upsert/delete), summary, and optional details. After approval, edit only approved upsert paths for the rest of this turn; Zeno removes approved delete files directly. Do not repeat the same request after denial without a new user message.";
 
 function clipUtf8Bytes(text: string, maxBytes: number): string {
   if (utf8ByteLength(text) <= maxBytes) return text;
@@ -129,6 +130,7 @@ function boundDocEditPayload(payload: Record<string, unknown>): Record<string, u
   }
   return {
     status: typeof bounded.status === "string" ? bounded.status : "partially_approved",
+    ...(typeof bounded.requestId === "string" ? { requestId: bounded.requestId } : {}),
     message: clip(bounded.message ?? "Document edit batch result truncated.", 512),
     truncated: true,
   };
@@ -141,7 +143,9 @@ interface ParsedDocEditFile {
   details?: string;
 }
 
-function parseDocEditArguments(args: Record<string, unknown>):
+function parseDocEditArguments(
+  args: Record<string, unknown>,
+):
   | { ok: true; input: { reason: string; files: ParsedDocEditFile[] } }
   | { ok: false; message: string } {
   const reason = readTrimmedString(args.reason);
@@ -167,12 +171,16 @@ function parseDocEditArguments(args: Record<string, unknown>):
     const operation = record.operation;
     if (!path) return { ok: false, message: `files[${index}].path must be a non-empty string.` };
     if (path.length > MAX_PATH_CHARS) {
-      return { ok: false, message: `files[${index}].path must be at most ${MAX_PATH_CHARS} characters.` };
+      return {
+        ok: false,
+        message: `files[${index}].path must be at most ${MAX_PATH_CHARS} characters.`,
+      };
     }
     if (operation !== "upsert" && operation !== "delete") {
       return { ok: false, message: `files[${index}].operation must be "upsert" or "delete".` };
     }
-    if (!summary) return { ok: false, message: `files[${index}].summary must be a non-empty string.` };
+    if (!summary)
+      return { ok: false, message: `files[${index}].summary must be a non-empty string.` };
     if (summary.length > MAX_SUMMARY_CHARS) {
       return {
         ok: false,
@@ -205,7 +213,7 @@ export function buildZcodeHostDocEditTools(context: ZcodeHostRuntimeContext): To
     description: ZCODE_REQUEST_DOC_EDIT_DESCRIPTION,
     inputSchema: ZCODE_REQUEST_DOC_EDIT_INPUT_SCHEMA,
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
-    async execute(args): Promise<ToolCallResult> {
+    async execute(args, execOptions): Promise<ToolCallResult> {
       const parsed = parseDocEditArguments(args);
       if (!parsed.ok) {
         return {
@@ -221,7 +229,8 @@ export function buildZcodeHostDocEditTools(context: ZcodeHostRuntimeContext): To
           },
         };
       }
-      const result = await host.requestDocEdit(parsed.input);
+      // 交接前 HTTP 断连必须撤卡；短小的交接载荷直接走下方原样返回分支。
+      const result = await host.requestDocEdit(parsed.input, { signal: execOptions?.signal });
       return { payload: boundDocEditPayload(result as unknown as Record<string, unknown>) };
     },
   };

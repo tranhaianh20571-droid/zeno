@@ -191,6 +191,7 @@ export function resolveInitialMiniWindowBounds(
 export function shouldRevealMiniWindowForBackgroundReply(input: {
   mainWindowVisible: boolean;
   mainWindowMinimized?: boolean;
+  mainChatOccludedByFullView?: boolean;
 }): boolean {
-  return !input.mainWindowVisible || input.mainWindowMinimized === true;
+  return !input.mainWindowVisible || input.mainWindowMinimized === true || input.mainChatOccludedByFullView === true;
 }

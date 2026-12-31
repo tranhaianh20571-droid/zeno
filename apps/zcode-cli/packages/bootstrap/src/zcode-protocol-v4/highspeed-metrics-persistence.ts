@@ -38,9 +38,9 @@ export interface PersistHighspeedTimingInput {
   sessionId: string;
   sourceCommandId: string;
   timing: {
-    modelDurationMs: number;
-    toolDurationMs: number;
-    otherDurationMs: number;
+    modelDurationMs?: number;
+    toolDurationMs?: number;
+    otherDurationMs?: number;
   };
   outputTokens?: number;
   durationMs?: number;

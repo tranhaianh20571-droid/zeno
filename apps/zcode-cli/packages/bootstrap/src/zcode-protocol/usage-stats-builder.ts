@@ -4,6 +4,7 @@ import type {
   AppUsageHeatmap,
   AppUsageHeatmapCell,
   AppUsageHeatmapWeek,
+  AppUsageOutputSpeedTrendBucket,
   AppUsageRange,
   AppUsageSnapshot,
 } from "@zcode/shared";
@@ -18,6 +19,7 @@ export interface BuildAppUsageOptions {
   since: number;
   until: number;
   cacheBucketMs?: number;
+  speedBucketMs?: number;
   resolveProviderName?: (providerId: string) => string | undefined;
 }
 
@@ -344,6 +346,31 @@ export function buildAppUsageSnapshot(
       }));
   }
 
+  let outputSpeedTrendBuckets: AppUsageOutputSpeedTrendBucket[] | undefined;
+  if (opts.speedBucketMs !== undefined && result.speedBucketModels !== undefined) {
+    const bucketMs = opts.speedBucketMs;
+    const bucketMap = new Map<number, AppUsageOutputSpeedTrendBucket>();
+    for (const row of result.speedBucketModels) {
+      const bucket = bucketMap.get(row.bucketIndex) ?? {
+        bucketStart: row.bucketIndex * bucketMs - opts.tzOffsetMs,
+        bucketMs,
+        models: [],
+      };
+      const { providerId, modelId, requestCount, outputTokens, decodeDurationMs } = row;
+      bucket.models.push({
+        providerId,
+        modelId,
+        requestCount,
+        outputTokens,
+        decodeDurationMs,
+        outputTps: decodeDurationMs > 0 ? outputTokens / (decodeDurationMs / 1000) : null,
+        avgTtftMs: row.ttftSampleCount > 0 ? row.ttftSumMs / row.ttftSampleCount : null,
+      });
+      bucketMap.set(row.bucketIndex, bucket);
+    }
+    outputSpeedTrendBuckets = [...bucketMap.values()].sort((a, b) => a.bucketStart - b.bucketStart);
+  }
+
   return {
     range: opts.range,
     ...(opts.range !== "all" ? { startTime: opts.since, endTime: opts.until } : {}),
@@ -375,6 +402,7 @@ export function buildAppUsageSnapshot(
     heatmap,
     dailyModelUsage,
     ...(cacheTrendBuckets !== undefined ? { cacheTrendBuckets } : {}),
+    ...(outputSpeedTrendBuckets !== undefined ? { outputSpeedTrendBuckets } : {}),
     models,
     tools,
   };

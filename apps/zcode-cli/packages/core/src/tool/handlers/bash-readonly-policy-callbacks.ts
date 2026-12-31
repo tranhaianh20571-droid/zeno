@@ -416,6 +416,56 @@ export function unzipCommandIsDangerous(_commandText: string, args: readonly str
 
 const FINDSTR_VALUE_SWITCH = /^\/([acdfg]):(.*)$/is;
 
+const TASKLIST_LOCAL_SWITCHES = new Set(["/NH", "/SVC", "/V", "/APPS"]);
+
+export function tasklistCommandIsDangerous(
+  _commandText: string,
+  args: readonly string[],
+): false | string {
+  for (let index = 0; index < args.length; index++) {
+    const arg = args[index]!;
+    const flag = arg.toUpperCase();
+    if (TASKLIST_LOCAL_SWITCHES.has(flag)) continue;
+    const value = args[index + 1];
+    const isValue = value !== undefined && value.length > 0 && !/^[/-]|["\r\n]/.test(value);
+    if (flag === "/M") {
+      if (isValue) index++;
+    } else if (flag === "/FI" || flag === "/FO") {
+      // 不能把紧接着的远程开关吞作查询参数。
+      if (!isValue) return value || arg;
+      index++;
+    } else {
+      return arg || "tasklist";
+    }
+  }
+  return false;
+}
+
+// Windows 的本地查询不使用 POSIX 开关；逐个检查 / 参数，避免把远程开关吞成值。
+export function systeminfoCommandIsDangerous(
+  _commandText: string,
+  args: readonly string[],
+): false | string {
+  for (let index = 0; index < args.length; index++) {
+    const arg = args[index]!;
+    const flag = arg.toUpperCase();
+    if (flag === "/NH" || flag === "/?") continue;
+    if (flag !== "/FO") return arg || "systeminfo";
+    const value = args[++index];
+    if (!value || !/^(?:TABLE|LIST|CSV)$/i.test(value)) return value || arg;
+  }
+  return false;
+}
+
+export function ipconfigCommandIsDangerous(
+  _commandText: string,
+  args: readonly string[],
+): false | string {
+  if (args.length === 0) return false;
+  if (args[0]?.toLowerCase() !== "/all") return args[0] || "ipconfig";
+  return args.length === 1 ? false : args[1] || "ipconfig";
+}
+
 export function findstrCommandIsDangerous(_commandText: string, args: readonly string[]): boolean {
   // findstr 没有写文件的开关；/F: /G: /D: 会去读文件或目录，值是 UNC 路径时会访问网络共享。
   return args.some((arg) => {

@@ -494,6 +494,9 @@ export function normalizeScreenInkTargetSession(raw: unknown): ScreenInkTargetSe
     ...(typeof candidate.title === "string" && candidate.title.trim()
       ? { title: candidate.title.trim() }
       : {}),
+    ...(typeof candidate.projectId === "string" && candidate.projectId.trim()
+      ? { projectId: candidate.projectId.trim() }
+      : {}),
     ...(candidate.isSideChat === true ? { isSideChat: true } : {}),
     ...(typeof candidate.parentSessionId === "string" && candidate.parentSessionId.trim()
       ? { parentSessionId: candidate.parentSessionId.trim() }
@@ -502,30 +505,33 @@ export function normalizeScreenInkTargetSession(raw: unknown): ScreenInkTargetSe
 }
 
 /** 主窗与小浮屏当前显示会话独立追踪器（唯一所有者，互不覆盖）。 */
-export function createScreenInkDisplayedTargetTracker() {
-  let lastDisplayedMainTarget: ScreenInkTargetSession | null = null;
+export function createScreenInkDisplayedTargetTracker(resolveMainWindowId?: () => number | undefined) {
+  // 多主窗各有自己的 Host，后台 renderer 不能覆盖实际将与小浮窗共享 Host 的主窗目标。
+  const mainReports = new Map<number, { target: ScreenInkTargetSession | null; occluded: boolean }>();
+  const readMain = () => mainReports.get(resolveMainWindowId?.() ?? 0);
   let lastDisplayedMiniTarget: ScreenInkTargetSession | null = null;
-  let mainChatOccludedByFullView = false;
   return {
     report: (
       surface: "main" | "mini",
       rawTarget: unknown,
-      options?: { mainChatOccludedByFullView?: boolean },
+      options?: { mainChatOccludedByFullView?: boolean; mainWindowId?: number },
     ) => {
       const next = normalizeScreenInkTargetSession(rawTarget);
       if (surface === "main") {
-        lastDisplayedMainTarget = next;
-        if (typeof options?.mainChatOccludedByFullView === "boolean") {
-          mainChatOccludedByFullView = options.mainChatOccludedByFullView;
-        }
+        const id = options?.mainWindowId ?? 0;
+        mainReports.set(id, {
+          target: next,
+          occluded: options?.mainChatOccludedByFullView ?? mainReports.get(id)?.occluded ?? false,
+        });
       } else {
         lastDisplayedMiniTarget = next;
       }
     },
-    isMainChatOccludedByFullView: () => mainChatOccludedByFullView,
-    getMainTarget: () => lastDisplayedMainTarget,
-    resolveDefault: (isBackground: boolean): ScreenInkTargetSession | null =>
-      isBackground ? (lastDisplayedMiniTarget ?? lastDisplayedMainTarget) : lastDisplayedMainTarget,
+    isMainChatOccludedByFullView: () => readMain()?.occluded ?? false,
+    getMainTarget: () => readMain()?.target ?? null,
+    forgetMainWindow: (id: number) => mainReports.delete(id),
+    resolveDefault: (useMini: boolean): ScreenInkTargetSession | null =>
+      (useMini ? lastDisplayedMiniTarget : null) ?? readMain()?.target ?? null,
   };
 }
 
@@ -570,6 +576,10 @@ export function registerScreenInkDraftAndTargetIpc(
     isSenderPenWindow: (event: unknown) => boolean;
     stagedDraft: ReturnType<typeof createScreenInkStagedDraftManager>;
     displayedTargets: ReturnType<typeof createScreenInkDisplayedTargetTracker>;
+    getMainSenderId?: (event: unknown) => number | undefined;
+    getMiniSenderId?: (event: unknown) => number | undefined;
+    onMainDisplayReport?: () => void;
+    getMiniWindowInitialTarget?: () => ScreenInkTargetSession | null;
   },
 ): void {
   ipcMain.handle(PlatformChannels.GetScreenInkStagedDraft, (event) => {
@@ -600,18 +610,23 @@ export function registerScreenInkDraftAndTargetIpc(
       mainChatOccludedByFullView?: unknown;
     };
     if (payload.surface !== "main" && payload.surface !== "mini") return;
-    input.displayedTargets.report(
-      payload.surface,
-      payload.target,
-      typeof payload.mainChatOccludedByFullView === "boolean"
-        ? { mainChatOccludedByFullView: payload.mainChatOccludedByFullView }
+    const mainWindowId = input.getMainSenderId?.(event);
+    if (payload.surface === "main" && input.getMainSenderId && mainWindowId === undefined) return;
+    if (payload.surface === "mini" && input.getMiniSenderId && input.getMiniSenderId(event) === undefined) return;
+    input.displayedTargets.report(payload.surface, payload.target, {
+      mainWindowId,
+      mainChatOccludedByFullView: typeof payload.mainChatOccludedByFullView === "boolean"
+        ? payload.mainChatOccludedByFullView
         : undefined,
-    );
+    });
+    if (payload.surface === "main") input.onMainDisplayReport?.();
   });
 
   ipcMain.handle(PlatformChannels.GetMiniWindowInitialTarget, (event) => {
-    if (!input.isAuthorizedDraftSender(event)) return null;
-    return input.displayedTargets.getMainTarget();
+    if (!input.isAuthorizedDraftSender(event) || (input.getMiniSenderId && input.getMiniSenderId(event) === undefined)) return null;
+    return input.getMiniWindowInitialTarget
+      ? input.getMiniWindowInitialTarget()
+      : input.displayedTargets.getMainTarget();
   });
 
   ipcMain.handle(InternalChannels.ScreenInkSendStagedRequest, (event, raw: unknown) => {

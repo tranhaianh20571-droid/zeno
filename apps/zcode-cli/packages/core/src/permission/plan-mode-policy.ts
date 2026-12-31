@@ -10,8 +10,8 @@ import { isSelectionSideChatReadOnlyAllowedTool } from "../runtime/helpers/tool-
 // ============================================================
 //
 // 设计原因：
-// - Intent 模式下只有会话 Gen UI 目录内的写/改/删免审批（以及经文档修改总卡获批的纯文档路径，
-//   见 doc-edit-policy.ts）；项目源码与其他目录的写入在权限层直接 deny（不再保留任何可配置的
+// - Intent 模式下只有会话 Gen UI 目录内的写/改/删免审批（以及经文件总卡获批的精确路径，
+//   见 doc-edit-policy.ts）；未经批准的项目及其他文件写入在权限层直接 deny（不再保留任何可配置的
 //   「规划文档目录」白名单、外部实验目录或意图租约）。
 // - 权限层必须防路径穿越与符号链接/Windows 联接点逃逸，所以不能只做字符串前缀比较：
 //   先规范化目标路径，再对目标或最近已存在的祖先做 realpath，最后用白名单根的 realpath
@@ -59,22 +59,6 @@ export function isIntentFileMutationToolName(toolName: string): boolean {
   return PLAN_ARTIFACT_WRITE_TOOL_NAMES.has(toolName);
 }
 
-/** 提取文件写入工具（含 ApplyPatch 补丁内全部目标）的规范化绝对目标路径；无法解析返回空。 */
-export function extractFileMutationTargets(
-  toolName: string,
-  input: unknown,
-  workingDirectory: string,
-): string[] {
-  const rawTargets = extractWriteTargets(toolName, input);
-  if (!rawTargets) return [];
-  return rawTargets.map((target) => {
-    if (target.includes("\0")) return target;
-    return nodePath.normalize(
-      nodePath.isAbsolute(target) ? target : nodePath.resolve(workingDirectory, target),
-    );
-  });
-}
-
 export interface IntentAllowedWriteRoot {
   realPath: string;
   allowGenUiExtensions: boolean;
@@ -120,7 +104,7 @@ export function classifyIntentAllowedWrite(
     genUiOutputDirectory: input.genUiOutputDirectory,
   });
   if (roots.length === 0) return undefined;
-  const targets = extractWriteTargets(input.toolName, input.input);
+  const targets = extractFileMutationTargets(input.toolName, input.input);
   if (!targets || targets.length === 0) return undefined;
   let matched: IntentAllowedWriteScope | undefined;
   for (const target of targets) {
@@ -337,7 +321,8 @@ function refreshPlanReviewArtifactHashes(
   return { ...record, reviewGate: { ...gateRecord, artifacts: refreshed } };
 }
 
-function extractWriteTargets(toolName: string, input: unknown): string[] | null {
+/** 保留每个目标的原始写法，含补丁的源路径和移动目标，供项目 deny 检查。 */
+export function extractFileMutationTargets(toolName: string, input: unknown): string[] | null {
   if (!input || typeof input !== "object") return null;
   const record = input as Record<string, unknown>;
   if (toolName === "Write" || toolName === "Edit" || toolName === "MultiEdit") {

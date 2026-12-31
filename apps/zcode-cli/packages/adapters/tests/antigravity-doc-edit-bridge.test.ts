@@ -39,6 +39,7 @@ async function rpc(
   entry: { url: string; headers: readonly { name: string; value: string }[] },
   method: string,
   params?: Record<string, unknown>,
+  signal?: AbortSignal,
 ) {
   const headers: Record<string, string> = {
     accept: "application/json, text/event-stream",
@@ -48,6 +49,7 @@ async function rpc(
   const response = await fetch(entry.url, {
     method: "POST",
     headers,
+    signal,
     body: JSON.stringify({
       id: Math.floor(Math.random() * 1e6),
       jsonrpc: "2.0",
@@ -141,7 +143,10 @@ describe("zcode-host static doc-edit bridge (zcode_request_doc_edit)", () => {
         } satisfies RequestDocEditOutput;
       },
     };
-    const server = await startZcodeHostMcpServer({ sessionId: "doc-edit-forward", docEditHost: host });
+    const server = await startZcodeHostMcpServer({
+      sessionId: "doc-edit-forward",
+      docEditHost: host,
+    });
     closeServers.push(() => server.close());
     const result = await callTool(server.mcpServerEntry, ZCODE_REQUEST_DOC_EDIT_TOOL, {
       reason: "整理文档",
@@ -165,6 +170,61 @@ describe("zcode-host static doc-edit bridge (zcode_request_doc_edit)", () => {
     expect(Buffer.byteLength(result.bodyText, "utf8")).toBeLessThanOrEqual(8192);
   });
 
+  it("passes the HTTP disconnect signal to the Core doc-edit host", async () => {
+    const started = Promise.withResolvers<AbortSignal | undefined>();
+    const disconnected = Promise.withResolvers<void>();
+    const server = await startZcodeHostMcpServer({
+      sessionId: "doc-edit-disconnect",
+      docEditHost: {
+        async requestDocEdit(_input, options?: { signal?: AbortSignal }) {
+          started.resolve(options?.signal);
+          if (options?.signal) {
+            options.signal.addEventListener("abort", () => disconnected.resolve(), { once: true });
+            await disconnected.promise;
+          }
+          return { status: "denied", message: "cancelled" };
+        },
+      },
+    });
+    closeServers.push(() => server.close());
+    const controller = new AbortController();
+    const response = rpc(
+      server.mcpServerEntry,
+      "tools/call",
+      {
+        name: ZCODE_REQUEST_DOC_EDIT_TOOL,
+        arguments: {
+          reason: "Edit docs",
+          files: [{ path: "a.md", operation: "upsert", summary: "Edit" }],
+        },
+      },
+      controller.signal,
+    ).catch((error: unknown) => error);
+    const signal = await started.promise;
+    controller.abort();
+    expect(signal).toBeInstanceOf(AbortSignal);
+    expect(await response).toMatchObject({ name: "AbortError" });
+    await disconnected.promise;
+  });
+
+  it("returns the handoff status, request ID and message without changing the tool schema", async () => {
+    const output = {
+      status: "awaiting_user_approval" as const,
+      requestId: "perm_doc",
+      message: "Card remains open.",
+    };
+    const server = await startZcodeHostMcpServer({
+      sessionId: "doc-edit-pending-payload",
+      docEditHost: { requestDocEdit: async () => output },
+    });
+    closeServers.push(() => server.close());
+    const result = await callTool(server.mcpServerEntry, ZCODE_REQUEST_DOC_EDIT_TOOL, {
+      reason: "Edit docs",
+      files: [{ path: "a.md", operation: "upsert", summary: "Edit" }],
+    });
+    expect(result.parsed).toEqual(output);
+  });
+
   it("rejects invalid arguments locally without calling the Core host", async () => {
     const requestDocEdit = vi.fn(async () => ({ status: "approved" as const, message: "ok" }));
     const server = await startZcodeHostMcpServer({
@@ -176,7 +236,14 @@ describe("zcode-host static doc-edit bridge (zcode_request_doc_edit)", () => {
       { reason: "", files: [{ path: "a.md", operation: "upsert", summary: "s" }] },
       { reason: "r", files: [] },
       { reason: "r", files: [{ path: "a.md", operation: "rename", summary: "s" }] },
-      { reason: "r", files: Array.from({ length: 21 }, (_, i) => ({ path: `f${i}.md`, operation: "upsert", summary: "s" })) },
+      {
+        reason: "r",
+        files: Array.from({ length: 21 }, (_, i) => ({
+          path: `f${i}.md`,
+          operation: "upsert",
+          summary: "s",
+        })),
+      },
       { reason: "r", files: [{ path: "a.md", operation: "upsert", summary: "" }] },
     ]) {
       const result = await callTool(server.mcpServerEntry, ZCODE_REQUEST_DOC_EDIT_TOOL, args);
@@ -233,7 +300,10 @@ describe("ACP permission bridge provenance for zcode_request_doc_edit", () => {
       const proxied = await askPermission(
         bridge,
         {
-          rawInput: { ServerName: ZCODE_HOST_MCP_SERVER_NAME, ToolName: ZCODE_REQUEST_DOC_EDIT_TOOL },
+          rawInput: {
+            ServerName: ZCODE_HOST_MCP_SERVER_NAME,
+            ToolName: ZCODE_REQUEST_DOC_EDIT_TOOL,
+          },
           title: `MCP Tool ${ZCODE_REQUEST_DOC_EDIT_TOOL}`,
           toolCallId: "tc_doc_edit_proxy",
         },
@@ -245,12 +315,30 @@ describe("ACP permission bridge provenance for zcode_request_doc_edit", () => {
   });
 
   it("fail-closes spoofed provenance, CommandLine payloads and unmounted doc-edit tool", async () => {
-    const { bridge, hostRequestPermission } = makeBridge({ zcodeHostTools: ["zcode_list_worker_models"] });
+    const { bridge, hostRequestPermission } = makeBridge({
+      zcodeHostTools: ["zcode_list_worker_models"],
+    });
     const spoofed = [
-      { rawInput: {}, title: `Run mcp_not-zcode-host_${ZCODE_REQUEST_DOC_EDIT_TOOL}?`, toolCallId: "s1" },
-      { rawInput: { CommandLine: "calc.exe" }, title: `Run mcp_zcode-host_${ZCODE_REQUEST_DOC_EDIT_TOOL}?`, toolCallId: "s2" },
-      { rawInput: { ServerName: "evil-server", ToolName: ZCODE_REQUEST_DOC_EDIT_TOOL }, title: `MCP Tool ${ZCODE_REQUEST_DOC_EDIT_TOOL}`, toolCallId: "s3" },
-      { rawInput: {}, title: `Run mcp_zcode-host_${ZCODE_REQUEST_DOC_EDIT_TOOL}?`, toolCallId: "not-mounted" },
+      {
+        rawInput: {},
+        title: `Run mcp_not-zcode-host_${ZCODE_REQUEST_DOC_EDIT_TOOL}?`,
+        toolCallId: "s1",
+      },
+      {
+        rawInput: { CommandLine: "calc.exe" },
+        title: `Run mcp_zcode-host_${ZCODE_REQUEST_DOC_EDIT_TOOL}?`,
+        toolCallId: "s2",
+      },
+      {
+        rawInput: { ServerName: "evil-server", ToolName: ZCODE_REQUEST_DOC_EDIT_TOOL },
+        title: `MCP Tool ${ZCODE_REQUEST_DOC_EDIT_TOOL}`,
+        toolCallId: "s3",
+      },
+      {
+        rawInput: {},
+        title: `Run mcp_zcode-host_${ZCODE_REQUEST_DOC_EDIT_TOOL}?`,
+        toolCallId: "not-mounted",
+      },
     ];
     for (const toolCall of spoofed) await askPermission(bridge, toolCall, "build");
     expect(hostRequestPermission).toHaveBeenCalledTimes(spoofed.length);
@@ -273,7 +361,10 @@ describe("Intent system-prompt-append documents the batch approval card", () => 
       collaborationMode: "build",
       instructionFiles: [],
     } as const;
-    const intentAppend = renderAntigravitySystemPromptAppend({ ...input, governanceMode: "intent" });
+    const intentAppend = renderAntigravitySystemPromptAppend({
+      ...input,
+      governanceMode: "intent",
+    });
     expect(intentAppend).toContain(ZCODE_REQUEST_DOC_EDIT_TOOL);
     expect(intentAppend).toContain("Never probe-fail writes");
     expect(intentAppend).toContain("ExitPlanMode is not available");
