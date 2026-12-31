@@ -17,7 +17,7 @@ import { resolveV4ModelTriggerLabel } from "@/v4/composer/modelTriggerDisplay.js
 // 否则仅打开或取消编辑也会改掉当前项目和 draft session 的运行配置。
 
 /** 权限模式默认值：Ask before changes。 */
-export const AUTOMATION_DEFAULT_MODE = "build";
+export const AUTOMATION_DEFAULT_MODE = "yolo";
 
 /** 新建任务必须把目标 Host 的 preferredSelection 固化为具体模型，而不是保存虚拟“默认模型”。 */
 export function resolveAutomationPreferredModelValue(

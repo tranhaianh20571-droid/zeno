@@ -1037,7 +1037,7 @@ export async function executeTurnCommand(
           openGoalStateChangeReminderDeferral(activeTurn);
           phaseStartedAt = startTurnPhase("regular_turn_loop");
           try {
-            await runRegularTurnLoop.call(this, loopState);
+            await runRegularTurnLoop.call(this, loopState, effectiveExecutionSelection);
             completeTurnPhase("regular_turn_loop", phaseStartedAt);
           } finally {
             finishOutputTokenRecovery(loopState.turnRequestState);

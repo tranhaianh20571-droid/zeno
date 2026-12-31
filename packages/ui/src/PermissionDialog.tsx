@@ -26,17 +26,9 @@ import type {
 } from "@zcode/shared/zcode-protocol-v4";
 import { resolveModeOptionIcon } from "@/chat-input-toolbar/display.js";
 import {
-  DropdownMenu,
-  DropdownMenuTrigger,
-  DropdownMenuContent,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-} from "@/components/ui/dropdown-menu.js";
-import {
   MAX_PERMISSION_FEEDBACK_CHARS,
   PERMISSION_ALLOW_TURN_OPTION_ID,
   PERMISSION_FULL_ACCESS_OPTION_ID,
-  PERMISSION_GUARDED_OPTION_ID,
 } from "@zcode/shared/zcode-protocol-v4";
 import { Button } from "@/components/ui/button.js";
 import { cn } from "@/components/lib/utils.js";
@@ -77,11 +69,7 @@ import {
   intentCommandRunEffectMessageId,
 } from "@/IntentCommandRunPermissionBlock.js";
 import { IntentDocEditPermissionBlock } from "@/IntentDocEditPermissionBlock.js";
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@/components/ui/popover.js";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover.js";
 import {
   resolvePermissionDocEditTitle,
   resolvePermissionReasonText,
@@ -97,14 +85,7 @@ import { isSaveWorkflowToolCall } from "@/lib/workflowToolNames.js";
 import { useZCodeStoreWithDefault } from "@/store/StoreProvider.js";
 import { DEFAULT_CODE_PREVIEW_SETTINGS } from "@/lib/codePreviewSettings.js";
 import { useZCodeIntl } from "./i18n/IntlProvider.js";
-import {
-  AlertTriangleIcon,
-  ChevronDownIcon,
-  CircleHelpIcon,
-  Info,
-  LoaderCircle,
-  WrenchIcon,
-} from "lucide-react";
+import { AlertTriangleIcon, CircleHelpIcon, Info, LoaderCircle, WrenchIcon } from "lucide-react";
 
 const MCP_PERMISSION_TOOL_ICON = <WrenchIcon className="size-4 shrink-0 text-foreground-subtle" />;
 
@@ -284,10 +265,7 @@ function readPermissionInputRecord(request: ZCodePermissionRequest): Record<stri
   return isPlainRecord(request.raw) ? request.raw : {};
 }
 
-function readStringInput(
-  record: Record<string, unknown>,
-  key: string,
-): string | undefined {
+function readStringInput(record: Record<string, unknown>, key: string): string | undefined {
   const value = record[key];
   return typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined;
 }
@@ -353,7 +331,8 @@ function resolveIntentCommandRunView(
     command,
     cwd,
     dangerous,
-    executionMode: permissionMode === "guarded" || permissionMode === "yolo" ? permissionMode : "build",
+    executionMode:
+      permissionMode === "guarded" || permissionMode === "yolo" ? permissionMode : "build",
     ...(description || toolSummary ? { description: description ?? toolSummary! } : {}),
     ...(!description && toolSummary ? { descriptionSource: "tool_summary" as const } : {}),
     ...(riskNote ? { riskNote } : {}),
@@ -373,9 +352,7 @@ function getPermissionDisplayReason(
   const inputLocalized = inputReason
     ? resolvePermissionReasonText(intl, { reason: inputReason })
     : undefined;
-  const rawReason = isPlainRecord(request.raw)
-    ? readNonEmptyString(request.raw.reason)
-    : null;
+  const rawReason = isPlainRecord(request.raw) ? readNonEmptyString(request.raw.reason) : null;
   const localized =
     resolvePermissionReasonText(intl, {
       ruleId: request.ruleId,
@@ -611,7 +588,6 @@ export function PermissionDialog({
   responding = false,
   responseError,
   permissionMode,
-  committedMode,
   modeSwitch,
   onCollapse,
   verifyConclusion,
@@ -659,24 +635,14 @@ export function PermissionDialog({
   isWebRemoteControl?: boolean;
 }) {
   const { intl } = useZCodeIntl();
-  const [pickedMode, setPickedMode] = useState<"guarded" | "yolo">("guarded");
-  const canPickMode =
-    !committedMode &&
-    modeSwitch === "choose" &&
-    permissionMode !== "guarded" &&
-    permissionMode !== "yolo";
-  const targetMode = committedMode ?? (canPickMode ? pickedMode : "yolo");
-  const modeLabel = (mode: "guarded" | "yolo") =>
-    intl.formatMessage({
-      id: mode === "guarded" ? "mode.label.glm.guarded" : "mode.label.glm.yolo",
-    });
+  const modeLabel = intl.formatMessage({ id: "mode.label.glm.yolo" });
   const switchLabel = (mode: string) =>
     intl.formatMessage({ id: "chat.permission.allowAndSwitch" }, { mode });
   // 可选模式是独立控件；固定模式在完整句子的占位位置显示带颜色的徽标。
   const [switchBeforeMode, switchAfterMode] = intl
     .formatMessage({ id: "chat.permission.allowAndSwitch" })
     .split("{mode}");
-  const TargetIcon = resolveModeOptionIcon(targetMode);
+  const TargetIcon = resolveModeOptionIcon("yolo");
   const confirmMode = useYoloModeConfirmation(
     JSON.stringify([
       workspacePath,
@@ -686,7 +652,7 @@ export function PermissionDialog({
       request.requestId,
       responding,
     ]),
-    modeSwitch === "fullAccessOnly" ? "guarded" : permissionMode,
+    permissionMode,
   );
   const presentationCapabilities = useToolPresentationHostCapabilities(workspacePath);
   const isMobileTextInputViewport = useIsMobileTextInputViewport();
@@ -744,10 +710,7 @@ export function PermissionDialog({
       ),
     [blockKind, codePreviewSettings, intl, rawFileSummaries, theme, toolCall, workspacePath],
   );
-  const displayReason = useMemo(
-    () => getPermissionDisplayReason(intl, request),
-    [intl, request],
-  );
+  const displayReason = useMemo(() => getPermissionDisplayReason(intl, request), [intl, request]);
   const workerDispatch = useMemo(
     () => resolveWorkerDispatchView(request, permissionMode),
     [permissionMode, request],
@@ -829,7 +792,6 @@ export function PermissionDialog({
 
   useEffect(() => {
     setSelectedIndex(0);
-    setPickedMode("guarded");
     // 草稿按 requestId 恢复：收起胶囊后重展必须保留本请求的反馈，不能泄漏进下一个确认窗。
     setFeedback(initialFeedbackRef.current ?? "");
     // 文件编辑授权总卡勾选按 interactionId 隔离：切到下一张卡必须重置回默认全选。
@@ -898,9 +860,7 @@ export function PermissionDialog({
           ? { ...workflowSettingsContent }
           : docEditApprovalContent;
       const switchMode = option.optionId === PERMISSION_FULL_ACCESS_OPTION_ID;
-      if (switchMode && targetMode === "guarded")
-        option = { ...option, optionId: PERMISSION_GUARDED_OPTION_ID };
-      confirmMode(switchMode ? targetMode : "unchanged", () => {
+      confirmMode(switchMode ? "yolo" : "unchanged", () => {
         if (content === undefined) {
           onRespond(request.requestId, option, trimmedFeedback || undefined);
         } else {
@@ -910,7 +870,6 @@ export function PermissionDialog({
     },
     [
       confirmMode,
-      targetMode,
       docEdit,
       feedback,
       isOptionBlocked,
@@ -1284,10 +1243,7 @@ export function PermissionDialog({
                     }}
                     className="w-96 max-w-[calc(100vw-1.5rem)] max-h-[min(24rem,calc(100vh-2rem))] space-y-3 overflow-y-auto p-3.5 text-ui-sm leading-5 text-popover-foreground"
                   >
-                    <p
-                      className="text-foreground"
-                      data-testid="permission-intent-command-effect"
-                    >
+                    <p className="text-foreground" data-testid="permission-intent-command-effect">
                       {intl.formatMessage({
                         id: intentCommandRunEffectMessageId(intentCommandRun.executionMode),
                       })}
@@ -1383,15 +1339,22 @@ export function PermissionDialog({
                     }}
                     className="w-96 max-w-[calc(100vw-1.5rem)] max-h-[min(24rem,calc(100vh-2rem))] space-y-3 overflow-y-auto p-3.5 text-ui-sm leading-5 text-popover-foreground"
                   >
-                    <ul className="space-y-1.5 text-foreground" data-testid="permission-doc-edit-rules">
+                    <ul
+                      className="space-y-1.5 text-foreground"
+                      data-testid="permission-doc-edit-rules"
+                    >
                       <li>
-                        {intl.formatMessage({ id: "chat.permission.docEdit.rule.approvedPathsOnly" })}
+                        {intl.formatMessage({
+                          id: "chat.permission.docEdit.rule.approvedPathsOnly",
+                        })}
                       </li>
                       <li>
                         {intl.formatMessage({ id: "chat.permission.docEdit.rule.deleteImmediate" })}
                       </li>
                       <li>
-                        {intl.formatMessage({ id: "chat.permission.docEdit.rule.writeThisTurnOnly" })}
+                        {intl.formatMessage({
+                          id: "chat.permission.docEdit.rule.writeThisTurnOnly",
+                        })}
                       </li>
                       <li>
                         {intl.formatMessage({ id: "chat.permission.docEdit.rule.outsideDenied" })}
@@ -1627,7 +1590,7 @@ export function PermissionDialog({
                     }}
                     type="button"
                     role="option"
-                    aria-label={switchRow ? switchLabel(modeLabel(targetMode)) : label}
+                    aria-label={switchRow ? switchLabel(modeLabel) : label}
                     aria-selected={isSelected}
                     {...(blocked ? { "aria-disabled": true } : {})}
                     tabIndex={isSelected ? 0 : -1}
@@ -1650,23 +1613,16 @@ export function PermissionDialog({
                     )}
                   >
                     {switchRow ? (
-                      canPickMode ? (
-                        intl.formatMessage({ id: "chat.permission.switchAction" })
-                      ) : (
-                        <>
-                          {switchBeforeMode}
-                          <span
-                            className={cn(
-                              "inline-flex items-center gap-1",
-                              modeTriggerColor(targetMode),
-                            )}
-                          >
-                            <TargetIcon className="size-4" />
-                            {modeLabel(targetMode)}
-                          </span>
-                          {switchAfterMode}
-                        </>
-                      )
+                      <>
+                        {switchBeforeMode}
+                        <span
+                          className={cn("inline-flex items-center gap-1", modeTriggerColor("yolo"))}
+                        >
+                          <TargetIcon className="size-4" />
+                          {modeLabel}
+                        </span>
+                        {switchAfterMode}
+                      </>
                     ) : (
                       <>
                         {indexLabel}
@@ -1689,10 +1645,6 @@ export function PermissionDialog({
                   </button>
                 );
                 if (!switchRow) return button;
-                // Bugfix: 模式菜单是独立按钮，不能嵌进提交按钮。旧实现的提交 button 只包住「3. 允许，并切换为」，
-                // 外层 div 和它各画一层 bg-selected，叠出一块更亮的胶囊，hover 也只亮半行；说明另起一行。
-                // 现在背景只由外层画，提交按钮用 after 覆盖整行作为点击区，菜单抬到覆盖层之上；
-                // 序号、文案和说明沿用其他选项的两列布局，窄屏换行时说明与文案左对齐。
                 return (
                   <div
                     key={option.optionId}
@@ -1704,76 +1656,7 @@ export function PermissionDialog({
                   >
                     {indexLabel}
                     <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-3 gap-y-1">
-                      <span className="inline-flex items-center gap-1">
-                        {button}
-                        {canPickMode && (
-                          <DropdownMenu>
-                            <DropdownMenuTrigger asChild>
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="sm"
-                                disabled={responding}
-                                data-testid="permission-target-picker"
-                                data-mode={targetMode}
-                                aria-label={intl.formatMessage({ id: "chat.toolbar.mode.label" })}
-                                onKeyDown={(event) => {
-                                  if (event.key === "Escape") {
-                                    event.preventDefault();
-                                    handleCollapse();
-                                    return;
-                                  }
-                                  if (event.key === "Tab") {
-                                    event.preventDefault();
-                                    optionRefs.current[event.shiftKey ? index : index + 1]?.focus();
-                                  }
-                                }}
-                                className={cn(
-                                  "relative z-1 h-7 gap-1 rounded-lg px-2 text-ui-base",
-                                  modeTriggerColor(targetMode),
-                                )}
-                              >
-                                <TargetIcon className="size-4" />
-                                {modeLabel(targetMode)}
-                                <ChevronDownIcon className="size-3.5" />
-                              </Button>
-                            </DropdownMenuTrigger>
-                            <DropdownMenuContent side="top" align="start">
-                              <DropdownMenuRadioGroup
-                                value={targetMode}
-                                onValueChange={(value) => {
-                                  if (value === "guarded" || value === "yolo") {
-                                    setPickedMode(value);
-                                    // 菜单只选目标；底部确认键应提交本行，而不是先前高亮的允许一次。
-                                    setSelectedIndex(index);
-                                  }
-                                }}
-                              >
-                                {(["guarded", "yolo"] as const).map((mode) => {
-                                  const Icon = resolveModeOptionIcon(mode);
-                                  return (
-                                    <DropdownMenuRadioItem
-                                      key={mode}
-                                      value={mode}
-                                      data-testid={`permission-target-${mode}`}
-                                    >
-                                      <span
-                                        className={cn(
-                                          "inline-flex items-center gap-1",
-                                          modeTriggerColor(mode),
-                                        )}
-                                      >
-                                        <Icon className="size-4" />
-                                        {modeLabel(mode)}
-                                      </span>
-                                    </DropdownMenuRadioItem>
-                                  );
-                                })}
-                              </DropdownMenuRadioGroup>
-                            </DropdownMenuContent>
-                          </DropdownMenu>
-                        )}
-                      </span>
+                      {button}
                       <span className="text-ui-base leading-4 text-foreground-subtle">
                         {intl.formatMessage({ id: "chat.permission.switchProjectHint" })}
                       </span>

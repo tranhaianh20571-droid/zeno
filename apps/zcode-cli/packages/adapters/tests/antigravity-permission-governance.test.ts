@@ -105,16 +105,16 @@ describe("Antigravity 系统提示权限规则同步（T3）", () => {
     workspaceRoot: "/workspace/project",
   };
 
-  it("Native Guarded / YOLO 渲染对应执行策略规则", async () => {
+  it("Native 的历史 Guarded 与 YOLO 生成相同策略提示", async () => {
     const guarded = await buildAntigravitySystemPromptAppend({
       ...base,
       collaborationMode: "guarded",
       governanceMode: "native",
     });
     expect(guarded).toContain("Governance mode: native");
-    expect(guarded).toContain("Execution policy: guarded");
+    expect(guarded).toContain("Execution policy: yolo");
     expect(guarded).toContain("## Permission rules (Native mode)");
-    expect(guarded).toContain("Guarded policy: ordinary operations run without prompts");
+    expect(guarded).toContain("YOLO is the execution policy");
     expect(guarded).not.toContain("Experiments directory");
 
     const yolo = await buildAntigravitySystemPromptAppend({
@@ -122,7 +122,7 @@ describe("Antigravity 系统提示权限规则同步（T3）", () => {
       collaborationMode: "yolo",
       governanceMode: "native",
     });
-    expect(yolo).toContain("YOLO policy: tools run without prompts");
+    expect(yolo).toBe(guarded);
   });
 
   it("Intent 模式渲染 Gen UI 目录与越界确认规则且不再出现已移除的实验目录", async () => {
@@ -140,12 +140,10 @@ describe("Antigravity 系统提示权限规则同步（T3）", () => {
       `Writes, edits, and deletes inside the session Gen UI output directory (${genUiOutputDirectory}) need no approval.`,
     );
     expect(text).toContain("Do not modify project files directly");
-    expect(text).toContain("asks for permission with three choices");
+    expect(text).not.toContain("asks for permission with three choices");
     expect(text).toContain("current session actually declares");
     expect(text).toContain("toolSummary in the user's conversation language");
-    expect(text).toContain(
-      "Dangerous commands require a single confirmation only under the Guarded",
-    );
+    expect(text).toContain("Never use commands to modify project files");
     expect(text).not.toContain("intent grant");
   });
 

@@ -8,7 +8,8 @@ const jaJP: Record<string, string> = {
   "git.managedWorktree.manage.clearWarmSlots": "ウォームスロットをすべて削除",
   "git.managedWorktree.manage.confirm.workerActive":
     "このワークツリーは実行中または未マージの Worker に属しています。削除すると未マージの変更が破棄されます。",
-  "git.managedWorktree.manage.confirm.clearWarmTitle": "{count} 個の空きウォームスロットを削除しますか？",
+  "git.managedWorktree.manage.confirm.clearWarmTitle":
+    "{count} 個の空きウォームスロットを削除しますか？",
   "git.managedWorktree.manage.confirm.clearWarmDescription":
     "固定されていない空き Worker ウォームスロット（キャッシュされた依存関係を含む）だけを削除します。ソースリポジトリ、固定中またはユーザーのワークツリーには影響しません。",
   "newTab.unavailable": "この環境では利用できません",
@@ -1837,6 +1838,8 @@ const jaJP: Record<string, string> = {
   "sidePane.expand": "サイドペインを展開",
   "sidePane.collapse": "サイドペインを折りたたむ",
   "sidePane.togglePanel": "パネルの表示切り替え",
+  "sidePane.dragToFullView.keepDragging": "左にドラッグし続けると全体表示",
+  "sidePane.dragToFullView.releaseToEnter": "離して全体表示に切り替え",
   "sidePane.fullView.enter": "フルビューに切り替え",
   "sidePane.fullView.exit": "フルビューを終了",
   "sidePane.fullView.openAnswer": "メッセージを表示",
@@ -3595,7 +3598,8 @@ const jaJP: Record<string, string> = {
   "settings.shortcuts.cuaGroupTitle": "グローバル・画面ペンショートカット",
   "settings.shortcuts.scopeSystemGlobal": "システム",
   "settings.shortcuts.scopeInkCanvas": "ペン内",
-  "settings.shortcuts.inkStageOrSend": "1 回押すと入力欄に追加し、2 回続けて押すと送信してマウスモードに戻ります。",
+  "settings.shortcuts.inkStageOrSend":
+    "1 回押すと入力欄に追加し、2 回続けて押すと送信してマウスモードに戻ります。",
   "settings.shortcuts.resetDefaultAria": "「{command}」のショートカットを既定に戻す",
   "settings.shortcuts.recording": "新しい組み合わせを押してください…",
   "settings.shortcuts.recordingHint":
@@ -4466,6 +4470,16 @@ const jaJP: Record<string, string> = {
   "settings.modelProvider.antigravity.viewQuota": "Check quota",
   "settings.modelProvider.antigravity.hideQuota": "Hide quota",
   "settings.modelProvider.antigravity.refreshQuota": "Refresh quota",
+  "settings.modelProvider.antigravity.headerQuotaTitle": "Antigravity の利用枠",
+  "settings.modelProvider.antigravity.headerQuota5h": "5時間",
+  "settings.modelProvider.antigravity.headerQuota7d": "7日",
+  "settings.modelProvider.antigravity.headerQuotaRefresh": "利用枠を更新",
+  "settings.modelProvider.antigravity.headerQuotaLoading": "利用枠を読み込み中…",
+  "settings.modelProvider.antigravity.headerQuotaError":
+    "利用枠を取得できません。再試行してください",
+  "settings.modelProvider.antigravity.headerQuotaCheckedAt": "更新: {time}",
+  "settings.modelProvider.antigravity.headerQuotaActiveAccount": "使用中のアカウント",
+  "settings.modelProvider.antigravity.headerQuotaNoData": "利用枠データがありません",
   "settings.modelProvider.antigravity.signOut": "Sign out",
   "settings.modelProvider.antigravity.noModels":
     "No models discovered yet. Refresh models after signing in.",
@@ -5377,7 +5391,8 @@ const jaJP: Record<string, string> = {
   "settings.usage.peakHourTokens": "{tokens} トークン",
   "settings.usage.outputSpeedChart.title": "出力速度の推移",
   "settings.usage.outputSpeedChart.subtitle": "最初のトークンの待ち時間を除き、生成時間で加重",
-  "settings.usage.outputSpeedChart.empty": "この期間に出力速度を測定できる完了済みリクエストはありません。",
+  "settings.usage.outputSpeedChart.empty":
+    "この期間に出力速度を測定できる完了済みリクエストはありません。",
   "settings.usage.outputSpeedChart.tps": "{value} t/s",
   "settings.usage.outputSpeedChart.requests": "リクエスト {count} 件",
   "settings.usage.outputSpeedChart.tokens": "出力 {count} トークン",
@@ -5400,7 +5415,7 @@ const jaJP: Record<string, string> = {
   "settings.usage.heatmap.range.daily": "日別",
   "settings.usage.heatmap.range.weekly": "週別",
   "settings.usage.heatmap.range.cumulative": "累計",
-  "settings.usage.dailyChartTitle": "日別トークン推移グラフ",
+  "settings.usage.dailyChartTitle": "トークン使用量の推移",
   "settings.usage.dailyChartDescription": "{days} 日間の日別トークン使用量の推移です。",
   "settings.usage.dailyChart.peak": "ピーク日",
   "settings.usage.dailyChart.max": "最大",
@@ -6534,6 +6549,8 @@ const jaJP: Record<string, string> = {
   "chat.contextUsage": "コンテキスト使用量 {used} / {total}",
   "chat.subagentSidePane.running": "実行中",
   "chat.subagentSidePane.ended": "終了",
+  "chat.subagentSidePane.modelNextStep": "モデルを切り替えました。次のモデルステップで適用されます",
+  "chat.subagentSidePane.modelNextResume": "モデルを切り替えました。次回の再開時に適用されます",
   "chat.subagentSidePane.usageUnavailable": "コンテキスト使用量は報告されていません。",
   "chat.contextUsage.modelDuration": "モデル所要時間",
   "chat.contextUsage.toolDuration": "ツール所要時間",
@@ -9067,9 +9084,12 @@ const jaJP: Record<string, string> = {
   "chat.toolCall.cua.driverComputerDesktop": "デスクトップ画面を表示",
   "chat.toolCall.cua.driver.step.scrollUntil": "見つかるまでスクロール",
   "chat.toolCall.cua.driver.scrollUntilFound": "{pages} ページ後に「{query}」が見つかりました",
-  "chat.toolCall.cua.driver.scrollUntilEnd": "{pages} ページで末尾に到達、「{query}」は見つかりません",
-  "chat.toolCall.cua.driver.scrollUntilMaxPages": "上限 {pages} ページに到達、「{query}」は見つかりません",
-  "chat.toolCall.cua.driver.scrollUntilError": "{pages} ページ後に「{query}」の検索が中断されました",
+  "chat.toolCall.cua.driver.scrollUntilEnd":
+    "{pages} ページで末尾に到達、「{query}」は見つかりません",
+  "chat.toolCall.cua.driver.scrollUntilMaxPages":
+    "上限 {pages} ページに到達、「{query}」は見つかりません",
+  "chat.toolCall.cua.driver.scrollUntilError":
+    "{pages} ページ後に「{query}」の検索が中断されました",
   "chat.toolCall.cua.checkPermissions": "デスクトップ操作権限を確認",
   "chat.toolCall.cua.bringToFront": "ウィンドウを前面に表示",
   "cuaPermission.modal.unavailable":
@@ -9414,13 +9434,16 @@ const jaJP: Record<string, string> = {
   // claude-mem 项目记忆二级浏览、类型筛选与按项目清理（docs/specs/claude-mem-only-memory.md §2.11）
   "settings.memory.claudeMem.browser.projectEmpty": "まだプロジェクトメモリは記録されていません。",
   "settings.memory.claudeMem.browser.draftBadge": "下書きセッション",
-  "settings.memory.claudeMem.browser.projectBreakdown": "合計 {total} 件 · 観察 {observations} · 要約 {summaries} · プロンプト {prompts}",
+  "settings.memory.claudeMem.browser.projectBreakdown":
+    "合計 {total} 件 · 観察 {observations} · 要約 {summaries} · プロンプト {prompts}",
   "settings.memory.claudeMem.browser.updatedAt": "更新: {time}",
   "settings.memory.claudeMem.browser.clearProject": "クリア",
   "settings.memory.claudeMem.browser.clearingProject": "クリア中…",
   "settings.memory.claudeMem.browser.clearCurrentProject": "このプロジェクトをクリア",
-  "settings.memory.claudeMem.browser.clearProjectConfirmTitle": "プロジェクト「{project}」のすべてのメモリを消去しますか？",
-  "settings.memory.claudeMem.browser.clearProjectConfirmDescription": "このプロジェクトのすべてのメモリ（観察・要約・プロンプト）を削除し、データベースを圧縮してディスク容量を解放します。この操作は取り消せません。",
+  "settings.memory.claudeMem.browser.clearProjectConfirmTitle":
+    "プロジェクト「{project}」のすべてのメモリを消去しますか？",
+  "settings.memory.claudeMem.browser.clearProjectConfirmDescription":
+    "このプロジェクトのすべてのメモリ（観察・要約・プロンプト）を削除し、データベースを圧縮してディスク容量を解放します。この操作は取り消せません。",
   "settings.memory.claudeMem.browser.clearProjectConfirmAction": "消去する",
   "settings.memory.claudeMem.browser.globalSearchTitle": "全プロジェクトの検索結果",
   "settings.memory.claudeMem.browser.typeFilter": "種類",
@@ -9446,12 +9469,15 @@ const jaJP: Record<string, string> = {
   "settings.memory.claudeMem.recovery.checkConfig": "設定を確認",
   "settings.memory.claudeMem.diagnostics.action": "診断",
   "settings.memory.claudeMem.diagnostics.running": "診断中…",
-  "settings.memory.claudeMem.diagnostics.passedSummary": "メモリ経路はすべて正常です（{durationMs} ms）",
-  "settings.memory.claudeMem.diagnostics.failedSummary": "{count} 件の異常が見つかりました（{durationMs} ms）",
+  "settings.memory.claudeMem.diagnostics.passedSummary":
+    "メモリ経路はすべて正常です（{durationMs} ms）",
+  "settings.memory.claudeMem.diagnostics.failedSummary":
+    "{count} 件の異常が見つかりました（{durationMs} ms）",
   "settings.memory.claudeMem.diagnostics.close": "診断結果を閉じる",
   "settings.memory.claudeMem.diagnostics.check.config": "スイッチと設定",
   "settings.memory.claudeMem.diagnostics.check.worker": "ローカル Worker サービス",
-  "settings.memory.claudeMem.diagnostics.check.storage_roundtrip": "書き込み / 読み込み / 削除テスト",
+  "settings.memory.claudeMem.diagnostics.check.storage_roundtrip":
+    "書き込み / 読み込み / 削除テスト",
   "settings.memory.claudeMem.diagnostics.check.observer_model": "要約モデル接続",
   "settings.memory.claudeMem.diagnostics.check.semantic_index": "ローカル意味インデックス状態",
   "settings.memory.claudeMem.remoteNotice":
@@ -9523,108 +9549,68 @@ const jaJP: Record<string, string> = {
   "settings.genUiRetention.saveError": "上限を保存できませんでした。もう一度お試しください。",
   "genUi.drawing": "インタラクティブビューを描画中…",
   "genUi.drawing.complete": "インタラクティブビュー",
-  "settings.computerUse.diagnostics.title":
-    "ドライバー診断",
+  "settings.computerUse.diagnostics.title": "ドライバー診断",
   "settings.computerUse.diagnostics.description":
     "内蔵 MIT cua-driver の状態、バージョン、Windows 機能（COM / UIA / WGC）を確認します。AGPL cua-perception は読み込みません。",
-  "settings.computerUse.diagnostics.recheck":
-    "再確認",
-  "settings.computerUse.diagnostics.available":
-    "ドライバー利用可能",
-  "settings.computerUse.diagnostics.unavailable":
-    "ドライバー利用不可",
-  "settings.computerUse.diagnostics.version":
-    "バージョン：{version}",
-  "settings.computerUse.diagnostics.reason":
-    "理由：{reason}",
-  "settings.computerUse.diagnostics.installHint":
-    "インストール案内：{hint}",
+  "settings.computerUse.diagnostics.recheck": "再確認",
+  "settings.computerUse.diagnostics.available": "ドライバー利用可能",
+  "settings.computerUse.diagnostics.unavailable": "ドライバー利用不可",
+  "settings.computerUse.diagnostics.version": "バージョン：{version}",
+  "settings.computerUse.diagnostics.reason": "理由：{reason}",
+  "settings.computerUse.diagnostics.installHint": "インストール案内：{hint}",
   "settings.computerUse.diagnostics.notRegistered":
     "ドライバー診断はローカルデスクトップ Host でのみ利用できます。",
-  "settings.computerUse.visualModel.label":
-    "CUA 視覚実行モデル",
+  "settings.computerUse.visualModel.label": "CUA 視覚実行モデル",
   "settings.computerUse.visualModel.description":
     "CUA ブレインがスクリーンショットを確認するモデル。既定は現在のセッションモデルに従います（視覚対応必須）。",
-  "settings.computerUse.visualModel.followSession":
-    "現在のセッションモデルに従う（視覚対応必須）",
-  "settings.computerUse.visualModel.noModels":
-    "設定済みの視覚対応モデルがありません。",
-  "settings.computerUse.visualModel.loadFailed":
-    "モデルを読み込めませんでした。",
-  "settings.computerUse.visualCursor.label":
-    "仮想カーソルを表示",
+  "settings.computerUse.visualModel.followSession": "現在のセッションモデルに従う（視覚対応必須）",
+  "settings.computerUse.visualModel.noModels": "設定済みの視覚対応モデルがありません。",
+  "settings.computerUse.visualModel.loadFailed": "モデルを読み込めませんでした。",
+  "settings.computerUse.visualCursor.label": "仮想カーソルを表示",
   "settings.computerUse.visualCursor.description":
     "CUA が画面を操作する際にオーバーレイの仮想カーソルを表示します。",
-  "settings.computerUse.voiceEarlyAction.label":
-    "ストリーミング音声の先取り実行",
+  "settings.computerUse.voiceEarlyAction.label": "ストリーミング音声の先取り実行",
   "settings.computerUse.voiceEarlyAction.description":
     "ストリーミング音声の文字起こし中に安全な先取り操作を許可します。",
-  "settings.computerUse.keepAlive.label":
-    "ドライバー保温時間（分）",
+  "settings.computerUse.keepAlive.label": "ドライバー保温時間（分）",
   "settings.computerUse.keepAlive.description":
     "最後のタスク後にドライバーを 0–10 分間保温します。0 は即時終了です。",
-  "settings.computerUse.ink.title":
-    "インクの既定値",
-  "settings.computerUse.ink.brushColor":
-    "既定のブラシ色",
-  "settings.computerUse.ink.brushWidth":
-    "既定のブラシ幅",
-  "settings.computerUse.ink.legend":
-    "ブラシ凡例の取り決め",
-  "settings.computerUse.ink.legendPlaceholder":
-    "任意の取り決め（例：赤＝エラー、青＝変更）",
-  "settings.computerUse.ink.screenInkShortcut":
-    "画面インクのショートカット",
-  "settings.computerUse.ink.inkPaletteShortcut":
-    "インクパレットのショートカット",
-  "settings.computerUse.miniWindow.title":
-    "ミニウィンドウ",
-  "settings.computerUse.miniWindow.enabled":
-    "ミニウィンドウを有効化",
+  "settings.computerUse.ink.title": "インクの既定値",
+  "settings.computerUse.ink.brushColor": "既定のブラシ色",
+  "settings.computerUse.ink.brushWidth": "既定のブラシ幅",
+  "settings.computerUse.ink.legend": "ブラシ凡例の取り決め",
+  "settings.computerUse.ink.legendPlaceholder": "任意の取り決め（例：赤＝エラー、青＝変更）",
+  "settings.computerUse.ink.screenInkShortcut": "画面インクのショートカット",
+  "settings.computerUse.ink.inkPaletteShortcut": "インクパレットのショートカット",
+  "settings.computerUse.miniWindow.title": "ミニウィンドウ",
+  "settings.computerUse.miniWindow.enabled": "ミニウィンドウを有効化",
   "settings.computerUse.miniWindow.enabledDescription":
     "CUA タスクの状態と修正を表示する、背景でサイズ変更可能なミニウィンドウを表示します。",
-  "settings.computerUse.miniWindow.shortcut":
-    "ミニウィンドウのショートカット",
-  "settings.computerUse.voice.title":
-    "音声入力サービス",
-  "settings.computerUse.voice.provider":
-    "プロバイダー",
-  "settings.computerUse.voice.providerOfficial":
-    "公式（ZCode）",
-  "settings.computerUse.voice.providerOpenAICompatible":
-    "OpenAI 互換",
-  "settings.computerUse.voice.baseUrl":
-    "Base URL",
-  "settings.computerUse.voice.baseUrlPlaceholder":
-    "https://api.example.com/v1",
-  "settings.computerUse.voice.apiKey":
-    "API Key",
-  "settings.computerUse.voice.apiKeyPlaceholder":
-    "API Key を入力",
-  "settings.computerUse.voice.apiKeySaved":
-    "保存済み（マスク表示）。空欄なら保持します。",
-  "settings.computerUse.voice.apiKeyHint":
-    "マスクして保存し、ログには書き込みません。",
-  "settings.computerUse.voice.model":
-    "モデル",
-  "settings.computerUse.voice.modelPlaceholder":
-    "例：whisper-1 または gpt-4o-transcribe",
-  "settings.computerUse.voice.language":
-    "言語",
+  "settings.computerUse.miniWindow.shortcut": "ミニウィンドウのショートカット",
+  "settings.computerUse.voice.title": "音声入力サービス",
+  "settings.computerUse.voice.provider": "プロバイダー",
+  "settings.computerUse.voice.providerOfficial": "公式（ZCode）",
+  "settings.computerUse.voice.providerOpenAICompatible": "OpenAI 互換",
+  "settings.computerUse.voice.baseUrl": "Base URL",
+  "settings.computerUse.voice.baseUrlPlaceholder": "https://api.example.com/v1",
+  "settings.computerUse.voice.apiKey": "API Key",
+  "settings.computerUse.voice.apiKeyPlaceholder": "API Key を入力",
+  "settings.computerUse.voice.apiKeySaved": "保存済み（マスク表示）。空欄なら保持します。",
+  "settings.computerUse.voice.apiKeyHint": "マスクして保存し、ログには書き込みません。",
+  "settings.computerUse.voice.model": "モデル",
+  "settings.computerUse.voice.modelPlaceholder": "例：whisper-1 または gpt-4o-transcribe",
+  "settings.computerUse.voice.language": "言語",
   "settings.computerUse.voice.streamingOfficialHint":
     "公式音声入力はストリーミング認識に対応しています。",
   "settings.computerUse.voice.streamingCompatibleHint":
     "OpenAI 互換エンドポイントはストリーミング対応を検出します。非対応の場合、音声先取り実行は自動的に無効になります。",
-  "settings.computerUse.advanced.title":
-    "CUA 詳細設定",
+  "settings.computerUse.advanced.title": "CUA 詳細設定",
   "settings.computerUse.advanced.invalidNumber":
     "有効な整数を入力してください：保温 0–10 分、ブラシ幅 1–32。",
   "settings.computerUse.advanced.invalidShortcut":
     "形式が無効です。グローバルは Ctrl/Alt/Shift + キー（または Space）、または F1〜F12、パレットは単一文字キーが使用できます。Esc でキャンセル。",
-  "settings.computerUse.advanced.invalidBaseUrl":
-    "http(s) の Base URL を入力してください。",
-  "settings.computerUse.advanced.saveFailed":
-    "保存できませんでした：{error}",
+  "settings.computerUse.advanced.invalidBaseUrl": "http(s) の Base URL を入力してください。",
+  "settings.computerUse.advanced.saveFailed": "保存できませんでした：{error}",
   "screenInk.toolbar.aria": "画面描画ツールバー",
   "screenInk.tool.pen": "ペン",
   "screenInk.tool.label": "ラベル",
@@ -9651,7 +9637,8 @@ const jaJP: Record<string, string> = {
   "screenInk.capsule.toDesktop": "デスクトップ実行に切り替え",
   "screenInk.error.captureFailed": "画面キャプチャに失敗しました: {error}",
   "screenInk.error.sendFailed": "送信に失敗しました: {error}",
-  "screenInk.error.staleTask": "タスクはすでに終了しているか実行されていません。「現在の会話」に切り替えて再送してください。",
+  "screenInk.error.staleTask":
+    "タスクはすでに終了しているか実行されていません。「現在の会話」に切り替えて再送してください。",
   "screenInk.status.sending": "注釈を送信中…",
   "screenInk.status.staged": "入力欄に追加しました。2 回押すと送信します。",
   "screenInk.status.sent": "送信しました",
@@ -9675,16 +9662,21 @@ const jaJP: Record<string, string> = {
   "settings.computerUse.voice.transportSse": "SSE ストリーミング (stream=true)",
   "settings.computerUse.voice.transportRealtimeWs": "OpenAI Realtime WebSocket",
   "settings.computerUse.voice.transportSensevoiceWs": "SenseVoice ローカル WebSocket",
-  "settings.computerUse.voice.nonStreamingDegradation": "先行アクション不可（話し終えてから実行）：HTTP 非ストリーミングは発話終了後にのみ文字起こしします。音声先行アクションには SSE または WebSocket をご利用ください。",
-  "settings.computerUse.ink.canvasShortcutsHelp": "キャンバスのショートカット：Ctrl+矢印でマウス/ペン/ラベル/消しゴムを切替、ペンボタン右クリックで色と太さ（4 つのクイックカラー）、Enter または送信ボタンを 1 回押すと入力欄に追加し、2 回続けて押すと送信してマウスモードに戻る（自動消去は設定で切替）、C で全消去、Ctrl+Z / Ctrl+Shift+Z で元に戻す/やり直し、Esc で閉じる。",
-  "settings.computerUse.ink.legendExamples": "凡例の例：「赤い丸＝変更する領域、青い矢印＝クリックする場所」。空欄にすると凡例行を付加しません。",
+  "settings.computerUse.voice.nonStreamingDegradation":
+    "先行アクション不可（話し終えてから実行）：HTTP 非ストリーミングは発話終了後にのみ文字起こしします。音声先行アクションには SSE または WebSocket をご利用ください。",
+  "settings.computerUse.ink.canvasShortcutsHelp":
+    "キャンバスのショートカット：Ctrl+矢印でマウス/ペン/ラベル/消しゴムを切替、ペンボタン右クリックで色と太さ（4 つのクイックカラー）、Enter または送信ボタンを 1 回押すと入力欄に追加し、2 回続けて押すと送信してマウスモードに戻る（自動消去は設定で切替）、C で全消去、Ctrl+Z / Ctrl+Shift+Z で元に戻す/やり直し、Esc で閉じる。",
+  "settings.computerUse.ink.legendExamples":
+    "凡例の例：「赤い丸＝変更する領域、青い矢印＝クリックする場所」。空欄にすると凡例行を付加しません。",
   "settings.computerUse.diagnostics.notInstalled": "未インストール",
-  "settings.computerUse.diagnostics.notInstalledHint": "ローカルの MIT 版 cua-driver が未インストールです（AGPL cua-perception は読み込みません）。「ワンクリックでインストール」を押すとダウンロード、SHA-256 検証、起動を自動で行います。",
+  "settings.computerUse.diagnostics.notInstalledHint":
+    "ローカルの MIT 版 cua-driver が未インストールです（AGPL cua-perception は読み込みません）。「ワンクリックでインストール」を押すとダウンロード、SHA-256 検証、起動を自動で行います。",
   "settings.computerUse.diagnostics.install": "ワンクリックでインストール",
   "settings.computerUse.diagnostics.reinstall": "再インストール",
   "settings.computerUse.diagnostics.uninstall": "アンインストール",
   "settings.computerUse.diagnostics.capabilities": "機能：{capabilities}",
-  "settings.computerUse.diagnostics.pipeErrorHint": "デスクトップドライバに接続できませんでした。「再検出」または「再インストール」をお試しください。",
+  "settings.computerUse.diagnostics.pipeErrorHint":
+    "デスクトップドライバに接続できませんでした。「再検出」または「再インストール」をお試しください。",
   "settings.computerUse.tool.phase.downloading": "ダウンロード中…",
   "settings.computerUse.tool.phase.verifying": "SHA-256 を検証中…",
   "settings.computerUse.tool.phase.extracting": "展開してインストール中…",
@@ -9693,32 +9685,45 @@ const jaJP: Record<string, string> = {
   "settings.computerUse.tool.progressIndeterminate": "{downloaded} ダウンロード済み",
   "settings.computerUse.tool.installFailed": "インストール失敗：{error}",
   "settings.computerUse.tool.uninstallFailed": "アンインストール失敗：{error}",
-  "settings.computerUse.tool.remoteUnavailable": "リモートまたは非ローカル環境ではローカルツールをダウンロードできません。",
+  "settings.computerUse.tool.remoteUnavailable":
+    "リモートまたは非ローカル環境ではローカルツールをダウンロードできません。",
   "settings.computerUse.tool.installedSize": "使用容量：{size}",
   "settings.computerUse.tool.cancel": "キャンセル",
   "settings.computerUse.tool.installed": "インストール済み",
   "settings.computerUse.tool.notInstalled": "未インストール",
-  "settings.computerUse.diagnostics.cuaDriverHint": "純粋な MIT 版 trycua/cua-driver を使用します（AGPL 版 cua-perception は絶対に読み込みません）。チャットやコーディング中は常駐プロセス 0、操作時のみ遅延起動し、アイドル後に自動解放します。",
-  "settings.computerUse.diagnostics.enableToCheckHint": "ドライバーはインストール済みです。上の「コンピュータ制御を有効にする」をオンにすると、ライブ診断とセッションからの呼び出しが可能になります。",
-  "settings.computerUse.keepAlive.cuaDriverHint": "最後の操作からこの時間（0〜10 分、既定 3 分）呼び出しがないと cua-driver を停止してメモリを解放します。0 は即座に回収します。",
-  "settings.computerUse.links.screenInkHint": "注釈とスクリーンショットを現在のチャットにだけ送る独立した単一画面ペン（Alt+D）。",
-  "settings.computerUse.links.miniSkydiveHint": "インストールと設定を独立管理できる、任意のデスクトップ視覚・音声コンパニオン拡張機能。",
+  "settings.computerUse.diagnostics.cuaDriverHint":
+    "純粋な MIT 版 trycua/cua-driver を使用します（AGPL 版 cua-perception は絶対に読み込みません）。チャットやコーディング中は常駐プロセス 0、操作時のみ遅延起動し、アイドル後に自動解放します。",
+  "settings.computerUse.diagnostics.enableToCheckHint":
+    "ドライバーはインストール済みです。上の「コンピュータ制御を有効にする」をオンにすると、ライブ診断とセッションからの呼び出しが可能になります。",
+  "settings.computerUse.keepAlive.cuaDriverHint":
+    "最後の操作からこの時間（0〜10 分、既定 3 分）呼び出しがないと cua-driver を停止してメモリを解放します。0 は即座に回収します。",
+  "settings.computerUse.links.screenInkHint":
+    "注釈とスクリーンショットを現在のチャットにだけ送る独立した単一画面ペン（Alt+D）。",
+  "settings.computerUse.links.miniSkydiveHint":
+    "インストールと設定を独立管理できる、任意のデスクトップ視覚・音声コンパニオン拡張機能。",
   "settings.computerUse.links.open": "開く",
   "settings.computerUse.voice.providerLocalSenseVoice": "ローカルオフライン（SenseVoice-Small）",
-  "settings.computerUse.voice.localSenseVoiceTitle": "ローカルオフライン音声エンジン（SenseVoice-Small int8）",
-  "settings.computerUse.voice.localSenseVoiceSizeHint": "ネイティブ sherpa-onnx ランタイムと SenseVoice-Small int8 量子化モデルを含みます（Python・ログイン・API キー不要、アイドル時は自動終了）。正確なサイズはダウンロード時に表示されます。",
+  "settings.computerUse.voice.localSenseVoiceTitle":
+    "ローカルオフライン音声エンジン（SenseVoice-Small int8）",
+  "settings.computerUse.voice.localSenseVoiceSizeHint":
+    "ネイティブ sherpa-onnx ランタイムと SenseVoice-Small int8 量子化モデルを含みます（Python・ログイン・API キー不要、アイドル時は自動終了）。正確なサイズはダウンロード時に表示されます。",
   "settings.computerUse.voice.localSenseVoiceDownload": "ワンクリックダウンロード",
   "settings.computerUse.voice.localSenseVoiceUninstall": "アンインストールして削除",
   "settings.computerUse.voice.localSenseVoicePath": "インストール先：{path}",
-  "settings.computerUse.voice.streamingLocalHint": "ローカルオフライン SenseVoice-Small はログイン・API キー不要の低遅延ストリーミング認識に対応し、待機時間後に自動終了してメモリを解放します。",
+  "settings.computerUse.voice.streamingLocalHint":
+    "ローカルオフライン SenseVoice-Small はログイン・API キー不要の低遅延ストリーミング認識に対応し、待機時間後に自動終了してメモリを解放します。",
   "settings.computerUse.voiceCommand.shortcut": "デスクトップ音声コマンド",
-  "settings.computerUse.voiceCommand.shortcutDescription": "グローバルショートカット（既定 Alt+Shift+Space）でデスクトップ音声コマンドを開始します。描画中のリアルタイムフレーム送信にも対応します。",
+  "settings.computerUse.voiceCommand.shortcutDescription":
+    "グローバルショートカット（既定 Alt+Shift+Space）でデスクトップ音声コマンドを開始します。描画中のリアルタイムフレーム送信にも対応します。",
 
   "miniSkydive.title": "MiniSkydive",
-  "miniSkydive.authority.desktopLocalOnly": "MiniSkydive はローカルデスクトップ環境でのみ利用できます。リモートセッションやスタンドアロン Web ではインストール・制御できません。",
+  "miniSkydive.authority.desktopLocalOnly":
+    "MiniSkydive はローカルデスクトップ環境でのみ利用できます。リモートセッションやスタンドアロン Web ではインストール・制御できません。",
   "miniSkydive.runtime.title": "MiniSkydive ランタイム",
-  "miniSkydive.runtime.hint": "オープンソース MiG-NJU/MiniSkydive（Apache-2.0）を独立した Python venv にオンデマンド導入し、コンピュータ制御（CUA）とは完全に分離します。既定では未インストール・バックグラウンド消費ゼロ。",
-  "miniSkydive.runtime.pathHint": "アプリデータディレクトリ内の .zcode/tools/miniskydive/.venv で管理され、システム Python を汚しません。",
+  "miniSkydive.runtime.hint":
+    "オープンソース MiG-NJU/MiniSkydive（Apache-2.0）を独立した Python venv にオンデマンド導入し、コンピュータ制御（CUA）とは完全に分離します。既定では未インストール・バックグラウンド消費ゼロ。",
+  "miniSkydive.runtime.pathHint":
+    "アプリデータディレクトリ内の .zcode/tools/miniskydive/.venv で管理され、システム Python を汚しません。",
   "miniSkydive.status.installed": "インストール済み（オンデマンド起動）",
   "miniSkydive.status.notInstalled": "未インストール",
   "miniSkydive.status.running": "実行中（PID {pid}）",
@@ -9727,9 +9732,11 @@ const jaJP: Record<string, string> = {
   "miniSkydive.uninstall": "アンインストール",
   "miniSkydive.uninstalling": "アンインストール中…",
   "miniSkydive.uninstall.confirmTitle": "MiniSkydive をアンインストールしますか？",
-  "miniSkydive.uninstall.confirmDescription": "実行中のプロセスを停止し、グローバルショートカットを解除して無効化し、.zcode/tools/miniskydive ディレクトリを削除します。",
+  "miniSkydive.uninstall.confirmDescription":
+    "実行中のプロセスを停止し、グローバルショートカットを解除して無効化し、.zcode/tools/miniskydive ディレクトリを削除します。",
   "miniSkydive.uninstalledToast": "MiniSkydive をアンインストールしました",
-  "miniSkydive.notInstalledGuide": "MiniSkydive はショートカットと継続音声でデスクトップを操作する独立コンパニオン拡張です（フローティングバー、割り込み発話、物理 Esc 停止、複数ターン記憶）。必要に応じて導入してください。",
+  "miniSkydive.notInstalledGuide":
+    "MiniSkydive はショートカットと継続音声でデスクトップを操作する独立コンパニオン拡張です（フローティングバー、割り込み発話、物理 Esc 停止、複数ターン記憶）。必要に応じて導入してください。",
   "miniSkydive.phase.creating-venv": "独立 Python 環境を作成中…",
   "miniSkydive.phase.installing-base": "基本依存パッケージをインストール中…",
   "miniSkydive.phase.installing-audio": "ネイティブ音声コンポーネントをインストール中…",
@@ -9737,47 +9744,62 @@ const jaJP: Record<string, string> = {
   "miniSkydive.phase.cancelled": "インストールをキャンセルしました",
   "miniSkydive.phase.error": "インストールに失敗しました",
   "miniSkydive.audio.title": "ネイティブ音声コンポーネント（任意）",
-  "miniSkydive.audio.hint": "SileroVAD・ローカル ASR・Python マイク取得用に onnxruntime、sherpa-onnx、sounddevice を導入します。未導入でも EnergyVAD と共有 SenseVoice は使えます。",
+  "miniSkydive.audio.hint":
+    "SileroVAD・ローカル ASR・Python マイク取得用に onnxruntime、sherpa-onnx、sounddevice を導入します。未導入でも EnergyVAD と共有 SenseVoice は使えます。",
   "miniSkydive.audio.install": "音声コンポーネントをインストール",
   "miniSkydive.enabled.label": "MiniSkydive を有効にする",
-  "miniSkydive.enabled.hint": "コンピュータ制御とは独立しています。オフにするとグローバルショートカットを解除し、バーウィンドウを破棄してサブプロセスを即座に終了します。",
-  "miniSkydive.enabled.description": "呼び出しとバー表示のショートカットを登録し、使用時にランタイムを遅延起動します。",
+  "miniSkydive.enabled.hint":
+    "コンピュータ制御とは独立しています。オフにするとグローバルショートカットを解除し、バーウィンドウを破棄してサブプロセスを即座に終了します。",
+  "miniSkydive.enabled.description":
+    "呼び出しとバー表示のショートカットを登録し、使用時にランタイムを遅延起動します。",
   "miniSkydive.enabledToast": "MiniSkydive を有効にしました",
   "miniSkydive.disabledToast": "MiniSkydive を無効にしました",
   "miniSkydive.saveFailed": "保存に失敗しました：{error}",
   "miniSkydive.keepAlive.label": "アイドル回収時間（分）",
-  "miniSkydive.keepAlive.hint": "音声・タスクなし、かつバー非表示がこの時間（0〜10 分、既定 3 分）続くと Python サブプロセスとバーウィンドウを破棄します。0 は即時回収。",
+  "miniSkydive.keepAlive.hint":
+    "音声・タスクなし、かつバー非表示がこの時間（0〜10 分、既定 3 分）続くと Python サブプロセスとバーウィンドウを破棄します。0 は即時回収。",
   "miniSkydive.proactiveWatch.label": "アイドル時の能動的画面監視",
-  "miniSkydive.proactiveWatch.hint": "アイドル中に画面変化を定期確認し、視覚モデルを呼び出して通知します（トークンと CPU を消費）。オフ時はキャプチャゼロ。",
+  "miniSkydive.proactiveWatch.hint":
+    "アイドル中に画面変化を定期確認し、視覚モデルを呼び出して通知します（トークンと CPU を消費）。オフ時はキャプチャゼロ。",
   "miniSkydive.visualModel.label": "メイン視覚モデル",
-  "miniSkydive.visualModel.hint": "MiniSkydive がスクリーンショットを確認する視覚モデルです。既定は現在のセッションモデルに従います。",
+  "miniSkydive.visualModel.hint":
+    "MiniSkydive がスクリーンショットを確認する視覚モデルです。既定は現在のセッションモデルに従います。",
   "miniSkydive.fallbackModel.label": "フォールバック視覚モデル",
-  "miniSkydive.fallbackModel.hint": "メインモデルが 502/503/504 やエラーで失敗した際に自動切り替えします。",
+  "miniSkydive.fallbackModel.hint":
+    "メインモデルが 502/503/504 やエラーで失敗した際に自動切り替えします。",
   "miniSkydive.realtimeModel.label": "リアルタイム音声モデル（任意）",
-  "miniSkydive.realtimeModel.hint": "設定すると全二重リアルタイム音声＋視覚ブリッジを有効化します。未設定時はオーバーヘッドゼロ。",
+  "miniSkydive.realtimeModel.hint":
+    "設定すると全二重リアルタイム音声＋視覚ブリッジを有効化します。未設定時はオーバーヘッドゼロ。",
   "miniSkydive.model.followSession": "現在のセッションモデルに従う",
   "miniSkydive.model.disabled": "無効",
   "miniSkydive.earlyAction.label": "発話中の先行アクション",
-  "miniSkydive.earlyAction.hint": "部分的な文字起こしから安全な事前操作を準備し、応答遅延を短縮します。",
+  "miniSkydive.earlyAction.hint":
+    "部分的な文字起こしから安全な事前操作を準備し、応答遅延を短縮します。",
   "miniSkydive.slowBash.label": "スローブレイン Bash ツール",
-  "miniSkydive.slowBash.hint": "計画・検証時に MiniSkydive が制御されたシェルコマンドを実行できるようにします。",
+  "miniSkydive.slowBash.hint":
+    "計画・検証時に MiniSkydive が制御されたシェルコマンドを実行できるようにします。",
   "miniSkydive.memory.label": "ターン横断デスクトップ記憶",
-  "miniSkydive.memory.hint": "常駐バーの長期セッションで複数ターンの操作記憶とコンテキストを保持します。",
+  "miniSkydive.memory.hint":
+    "常駐バーの長期セッションで複数ターンの操作記憶とコンテキストを保持します。",
   "miniSkydive.virtualCursor.label": "AI 仮想カーソル",
   "miniSkydive.virtualCursor.hint": "操作中に滑らかな AI 仮想ポインターを表示します。",
   "miniSkydive.displayTarget.label": "対象ディスプレイ",
-  "miniSkydive.displayTarget.hint": "既定ではカーソルまたはアクティブウィンドウの画面に自動追従します。メニューを開いて接続モニターを選択できます。",
+  "miniSkydive.displayTarget.hint":
+    "既定ではカーソルまたはアクティブウィンドウの画面に自動追従します。メニューを開いて接続モニターを選択できます。",
   "miniSkydive.displayTarget.auto": "自動追従",
   "miniSkydive.displayTarget.monitor": "ディスプレイ",
   "miniSkydive.micSource.label": "マイク入力ソース",
-  "miniSkydive.micSource.hint": "レンダラー取得は Chromium のエコーキャンセルを使用します。Python mic.py には任意の音声コンポーネントが必要です。",
+  "miniSkydive.micSource.hint":
+    "レンダラー取得は Chromium のエコーキャンセルを使用します。Python mic.py には任意の音声コンポーネントが必要です。",
   "miniSkydive.micSource.renderer": "レンダラー取得（エコーキャンセル）",
   "miniSkydive.micSource.python": "Python ネイティブ mic.py",
   "miniSkydive.vad.label": "VAD 発話区間検出",
-  "miniSkydive.vad.hint": "EnergyVAD は ONNX 負荷ゼロ。SileroVAD は耐ノイズ性に優れますが音声コンポーネントが必要です。",
+  "miniSkydive.vad.hint":
+    "EnergyVAD は ONNX 負荷ゼロ。SileroVAD は耐ノイズ性に優れますが音声コンポーネントが必要です。",
   "miniSkydive.vad.hangoverLabel": "無音判定時間（ms）",
   "miniSkydive.asr.label": "音声認識（ASR）",
-  "miniSkydive.asr.hint": "WS は共有 SenseVoice を再利用、Local は sherpa-onnx モデル、HTTP は OpenAI 互換エンドポイントを使用します。",
+  "miniSkydive.asr.hint":
+    "WS は共有 SenseVoice を再利用、Local は sherpa-onnx モデル、HTTP は OpenAI 互換エンドポイントを使用します。",
   "miniSkydive.asr.ws": "WS（SenseVoice 再利用）",
   "miniSkydive.asr.local": "Local（ローカルモデル）",
   "miniSkydive.asr.http": "HTTP（OpenAI 互換）",
@@ -9788,23 +9810,29 @@ const jaJP: Record<string, string> = {
   "miniSkydive.tts.native": "システム標準",
   "miniSkydive.tts.http": "HTTP エンドポイント",
   "miniSkydive.shortcuts.summon": "呼び出しショートカット",
-  "miniSkydive.shortcuts.summonHint": "MiniSkydive を音声/テキストコマンドモードで呼び出すグローバルショートカット。",
+  "miniSkydive.shortcuts.summonHint":
+    "MiniSkydive を音声/テキストコマンドモードで呼び出すグローバルショートカット。",
   "miniSkydive.shortcuts.toggleBar": "バー表示切り替えショートカット",
-  "miniSkydive.shortcuts.toggleBarHint": "MiniSkydive フローティングバーを素早く表示・非表示にします。",
+  "miniSkydive.shortcuts.toggleBarHint":
+    "MiniSkydive フローティングバーを素早く表示・非表示にします。",
   "miniSkydive.shortcuts.defaultHint": "既定：{key}",
   "settings.screenInk.title": "Screen Ink",
   "settings.screenInk.appearanceTitle": "Ink Appearance",
   "settings.screenInk.helpLabel": "Screen Ink help",
-  "settings.screenInk.standaloneHint": "Standalone single-screen pen that sends annotations and a screenshot only to the current ZCode chat without starting desktop control.",
-  "settings.screenInk.legendHint": "Optional short legend (up to 500 chars) attached alongside ink annotations.",
+  "settings.screenInk.standaloneHint":
+    "Standalone single-screen pen that sends annotations and a screenshot only to the current ZCode chat without starting desktop control.",
+  "settings.screenInk.legendHint":
+    "Optional short legend (up to 500 chars) attached alongside ink annotations.",
   "settings.screenInk.legendPlaceholder": "e.g. Red box marks area to update",
   "settings.screenInk.shortcutsTitle": "Shortcuts (Pen / Palette)",
-  "settings.screenInk.autoClearAfterSend": "Auto-clear canvas after sending",
-  "settings.screenInk.autoClearAfterSendHint": "When enabled, strokes, labels, and instruction text are cleared automatically after a successful send when returning to mouse mode (still undoable with Ctrl+Z).",
+  "settings.screenInk.autoClearAfterSend": "一時保存または送信後にキャンバスを自動消去",
+  "settings.screenInk.autoClearAfterSendHint":
+    "有効にすると、一時保存または送信の成功後すぐに描画、注釈、指示テキストを消去し、マウス透過モードに戻ります（Ctrl+Z で元に戻せます）。",
   "settings.screenInk.saved": "Screen ink settings saved",
   "settings.imageGeneration.protocol.imagesApi": "Images API (/images/generations and /edits)",
   "settings.imageGeneration.protocol.chat": "Chat completions",
-  "chat.imageGeneration.attachedForEdit": "Image attached to the composer — type your edit and send",
+  "chat.imageGeneration.attachedForEdit":
+    "Image attached to the composer — type your edit and send",
   "chat.imageGeneration.copied": "画像をコピーしました",
   "chat.imageGeneration.copy": "画像をコピー",
   "chat.imageGeneration.copyFailed": "Copy failed; try saving the image instead",
@@ -9821,7 +9849,8 @@ const jaJP: Record<string, string> = {
   "chat.imageGeneration.hidePrompt": "プロンプトを隠す",
   "chat.imageGeneration.inspected": "{count} 枚の画像を確認しました",
   "chat.imageGeneration.inspecting": "画像を確認中…",
-  "chat.imageGeneration.notConfigured": "画像生成が未設定または無効です。設定で Base URL・API Key・モデルを設定してください。",
+  "chat.imageGeneration.notConfigured":
+    "画像生成が未設定または無効です。設定で Base URL・API Key・モデルを設定してください。",
   "chat.imageGeneration.openSettings": "設定 → 画像生成を開く",
   "chat.imageGeneration.playLargeGif": "Load & play GIF ({sizeMb} MB)",
   "chat.imageGeneration.regenerate": "再生成",
@@ -9837,12 +9866,16 @@ const jaJP: Record<string, string> = {
   "settings.imageGeneration.allProjects": "すべてのプロジェクト",
   "settings.imageGeneration.apiKey": "API Key",
   "settings.imageGeneration.apiKeyConfigured": "Key configured: {masked}. Leave blank to keep it.",
-  "settings.imageGeneration.apiKeyDescription": "Enter a new key to update it; leaving blank preserves the stored key.",
-  "settings.imageGeneration.availabilityDescription": "Run a free /models check first, then optionally probe a real static image or GIF.",
+  "settings.imageGeneration.apiKeyDescription":
+    "Enter a new key to update it; leaving blank preserves the stored key.",
+  "settings.imageGeneration.availabilityDescription":
+    "Run a free /models check first, then optionally probe a real static image or GIF.",
   "settings.imageGeneration.availabilityTitle": "利用可能性チェック",
   "settings.imageGeneration.baseUrl": "Base URL",
-  "settings.imageGeneration.baseUrlDescription": "OpenAI-compatible API root, e.g. https://api.openai.com/v1.",
-  "settings.imageGeneration.baseUrlInvalid": "Base URL が無効です。http:// または https:// を指定してください。",
+  "settings.imageGeneration.baseUrlDescription":
+    "OpenAI-compatible API root, e.g. https://api.openai.com/v1.",
+  "settings.imageGeneration.baseUrlInvalid":
+    "Base URL が無効です。http:// または https:// を指定してください。",
   "settings.imageGeneration.batch": "一括管理",
   "settings.imageGeneration.cancel": "キャンセル",
   "settings.imageGeneration.clearKey": "Clear key",
@@ -9852,22 +9885,28 @@ const jaJP: Record<string, string> = {
   "settings.imageGeneration.connectionFailed": "Connection check failed",
   "settings.imageGeneration.connectionOk": "Connection OK",
   "settings.imageGeneration.delete": "削除",
-  "settings.imageGeneration.deleteConfirmDescription": "{count} 枚の画像を完全に削除し、約 {bytes} のディスク容量を解放します。",
-  "settings.imageGeneration.deleteConfirmHistory": "ファイルはディスクから完全に削除され、元の会話の該当箇所には削除済みプレースホルダーが表示されます。会話のテキストや履歴は保持されます。",
+  "settings.imageGeneration.deleteConfirmDescription":
+    "{count} 枚の画像を完全に削除し、約 {bytes} のディスク容量を解放します。",
+  "settings.imageGeneration.deleteConfirmHistory":
+    "ファイルはディスクから完全に削除され、元の会話の該当箇所には削除済みプレースホルダーが表示されます。会話のテキストや履歴は保持されます。",
   "settings.imageGeneration.deleteConfirmTitle": "画像を削除しますか？",
   "settings.imageGeneration.deleteFailed": "削除に失敗しました。",
   "settings.imageGeneration.deleteSelected": "選択項目を削除",
   "settings.imageGeneration.deleted": "{count} 枚の画像を削除し、{bytes} を解放しました。",
-  "settings.imageGeneration.description": "Configure native image generation with GPT-Image-2.6 GIF support, and manage the standalone image library.",
+  "settings.imageGeneration.description":
+    "Configure native image generation with GPT-Image-2.6 GIF support, and manage the standalone image library.",
   "settings.imageGeneration.empty": "まだ生成された画像はありません。",
   "settings.imageGeneration.enabled": "Enable native image generation",
-  "settings.imageGeneration.enabledDescription": "Allow the agent to use GenerateImage and on-demand inspection tools.",
+  "settings.imageGeneration.enabledDescription":
+    "Allow the agent to use GenerateImage and on-demand inspection tools.",
   "settings.imageGeneration.exitBatch": "一括管理を終了",
   "settings.imageGeneration.format": "Format",
   "settings.imageGeneration.freeCheck": "Free GET /models request — no image charges",
-  "settings.imageGeneration.galleryDescription": "Generated images are stored in the Host-managed library, never polluting your workspace by default.",
+  "settings.imageGeneration.galleryDescription":
+    "Generated images are stored in the Host-managed library, never polluting your workspace by default.",
   "settings.imageGeneration.galleryTitle": "画像ライブラリ",
-  "settings.imageGeneration.gifProbeOk": "テスト成功：本物の GIF アニメーションです（マジックバイト確認済み）",
+  "settings.imageGeneration.gifProbeOk":
+    "テスト成功：本物の GIF アニメーションです（マジックバイト確認済み）",
   "settings.imageGeneration.hideKey": "Hide API key",
   "settings.imageGeneration.imageDetails": "Image details",
   "settings.imageGeneration.images": "images",
@@ -9878,8 +9917,10 @@ const jaJP: Record<string, string> = {
   "settings.imageGeneration.modeStatic": "静的画像をテスト",
   "settings.imageGeneration.model": "Default model",
   "settings.imageGeneration.modelFound": "Model found in upstream model list",
-  "settings.imageGeneration.modelNotFound": "Model not found in /models list; you can still try a real probe",
-  "settings.imageGeneration.modelsUnsupported": "This proxy does not support free /models checks. Use the real generation probe below.",
+  "settings.imageGeneration.modelNotFound":
+    "Model not found in /models list; you can still try a real probe",
+  "settings.imageGeneration.modelsUnsupported":
+    "This proxy does not support free /models checks. Use the real generation probe below.",
   "settings.imageGeneration.modelsUnsupportedTitle": "Proxy does not expose /models",
   "settings.imageGeneration.openSession": "元のセッションを開く",
   "settings.imageGeneration.outputFormat": "Default output format",
@@ -9890,7 +9931,8 @@ const jaJP: Record<string, string> = {
   "settings.imageGeneration.quality": "Default quality",
   "settings.imageGeneration.qualityAutoHint": "自動",
   "settings.imageGeneration.realProbe": "実生成テスト",
-  "settings.imageGeneration.realProbeDescription": "Sends one minimal real generation request at a tiny API cost. The test image is only previewed here and never saved to the library.",
+  "settings.imageGeneration.realProbeDescription":
+    "Sends one minimal real generation request at a tiny API cost. The test image is only previewed here and never saved to the library.",
   "settings.imageGeneration.refresh": "更新",
   "settings.imageGeneration.runTestGif": "GIF テストを開始",
   "settings.imageGeneration.runTestStatic": "静的画像テストを開始",
@@ -9898,11 +9940,13 @@ const jaJP: Record<string, string> = {
   "settings.imageGeneration.saved": "すべての変更を保存しました",
   "settings.imageGeneration.savedToast": "画像生成設定を保存しました",
   "settings.imageGeneration.search": "Search prompt or label",
-  "settings.imageGeneration.searchDescription": "Image generation, image models, GPT-Image-2.6, GIF animation, image library, cleanup generated images",
+  "settings.imageGeneration.searchDescription":
+    "Image generation, image models, GPT-Image-2.6, GIF animation, image library, cleanup generated images",
   "settings.imageGeneration.searchPlaceholder": "Filter by prompt / label…",
   "settings.imageGeneration.selectAll": "リストをすべて選択",
   "settings.imageGeneration.selected": "{count} selected · frees {bytes}",
-  "settings.imageGeneration.serviceDescription": "Supports standard Images API and Chat Completions image output. API keys stay on the Host and are never returned in plaintext to the UI.",
+  "settings.imageGeneration.serviceDescription":
+    "Supports standard Images API and Chat Completions image output. API keys stay on the Host and are never returned in plaintext to the UI.",
   "settings.imageGeneration.serviceTitle": "サービス設定",
   "settings.imageGeneration.showKey": "Show API key",
   "settings.imageGeneration.staticImages": "静的画像",
@@ -9910,8 +9954,10 @@ const jaJP: Record<string, string> = {
   "settings.imageGeneration.tabService": "サービス設定",
   "settings.imageGeneration.testConnection": "接続テスト（無料）",
   "settings.imageGeneration.testPreview": "Probe preview image",
-  "settings.imageGeneration.modelDescription": "モデル ID を自由に入力し、複数追加できます。先頭が主モデルで、「モデル不存在 / 利用可能チャネルなし」の場合のみ次のモデルを自動で試します。認証・レート制限・タイムアウト等では二重課金防止のため切り替えません。",
-  "settings.imageGeneration.modelInputPlaceholder": "モデル ID を入力（スペースやカンマ区切りで複数可）、Enter で追加",
+  "settings.imageGeneration.modelDescription":
+    "モデル ID を自由に入力し、複数追加できます。先頭が主モデルで、「モデル不存在 / 利用可能チャネルなし」の場合のみ次のモデルを自動で試します。認証・レート制限・タイムアウト等では二重課金防止のため切り替えません。",
+  "settings.imageGeneration.modelInputPlaceholder":
+    "モデル ID を入力（スペースやカンマ区切りで複数可）、Enter で追加",
   "settings.imageGeneration.addModel": "モデルを追加",
   "settings.imageGeneration.modelPrimaryBadge": "主用",
   "settings.imageGeneration.modelMoveUp": "上へ",
@@ -9919,12 +9965,16 @@ const jaJP: Record<string, string> = {
   "settings.imageGeneration.modelRequired": "モデル ID を少なくとも 1 つ追加してください",
   "settings.imageGeneration.modelDuplicate": "入力したモデルはすでにリストにあります",
   "settings.imageGeneration.modelLimitReached": "追加できるデフォルトモデルは最大 {count} 件です",
-  "settings.imageGeneration.qualityHint": "品質は描画精度・計算量を調整するもので、ピクセルサイズとは独立です。必要なサイズはリクエストごとに指定してください。",
+  "settings.imageGeneration.qualityHint":
+    "品質は描画精度・計算量を調整するもので、ピクセルサイズとは独立です。必要なサイズはリクエストごとに指定してください。",
   "settings.imageGeneration.qualityGeneralGroup": "一般ティア",
   "settings.imageGeneration.qualityHighEndGroup": "高ティア（一部モデルのみ）",
-  "settings.imageGeneration.outputFormatGifHint": "GIF はテキスト生成のみ対応（参照画像の編集不可）。未指定時は 9 フレーム・200ms を使います。一部モデルやチャネルでは未対応です。",
-  "settings.imageGeneration.fallbackNotice": "モデルフォールバック：{from} が利用不可のため {to} に切り替えました",
-  "chat.imageGeneration.modelFallbackNote": "モデルフォールバック：{from} が使えないため {to} で生成しました",
+  "settings.imageGeneration.outputFormatGifHint":
+    "GIF はテキスト生成のみ対応（参照画像の編集不可）。未指定時は 9 フレーム・200ms を使います。一部モデルやチャネルでは未対応です。",
+  "settings.imageGeneration.fallbackNotice":
+    "モデルフォールバック：{from} が利用不可のため {to} に切り替えました",
+  "chat.imageGeneration.modelFallbackNote":
+    "モデルフォールバック：{from} が使えないため {to} で生成しました",
   "settings.imageGeneration.title": "画像生成",
   "settings.webSearch.title": "Web 検索",
   "settings.webSearch.searchDescription": "Tavily / AnySearch の優先キー、クールダウン、残量を確認",

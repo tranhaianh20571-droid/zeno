@@ -72,9 +72,7 @@ export const cuaIntegrityLevelSchema = z.enum([
 ]);
 export type CuaIntegrityLevel = z.infer<typeof cuaIntegrityLevelSchema>;
 
-export const cuaPointSchema = z
-  .object({ x: z.number().finite(), y: z.number().finite() })
-  .strict();
+export const cuaPointSchema = z.object({ x: z.number().finite(), y: z.number().finite() }).strict();
 export type CuaPoint = z.infer<typeof cuaPointSchema>;
 
 export const cuaPhysicalRectSchema = z
@@ -216,7 +214,12 @@ export const cuaForegroundGrantRequestSchema = z
     actionKey: z.string().min(1).max(256),
     stepIndex: z.number().int().nonnegative(),
     reason: cuaForegroundGrantReasonSchema.default("action_confirm"),
-    ttlMs: z.number().int().positive().max(30 * 60_000).optional(),
+    ttlMs: z
+      .number()
+      .int()
+      .positive()
+      .max(30 * 60_000)
+      .optional(),
   })
   .strict();
 export type CuaForegroundGrantRequest = z.infer<typeof cuaForegroundGrantRequestSchema>;
@@ -474,7 +477,12 @@ export const cuaTaskRequestSchema = z
     origin: cuaTaskOriginSchema.optional(),
     steer: cuaTaskSteerInputSchema.optional(),
     maxSteps: z.number().int().positive().max(512).optional(),
-    maxDurationMs: z.number().int().positive().max(24 * 60 * 60_000).optional(),
+    maxDurationMs: z
+      .number()
+      .int()
+      .positive()
+      .max(24 * 60 * 60_000)
+      .optional(),
   })
   .strict();
 export type CuaTaskRequest = z.infer<typeof cuaTaskRequestSchema>;
@@ -1102,9 +1110,7 @@ export function buildCuaScreenAnnotationPayloadFromInk(input: {
       ...(stroke.region ? { region: stroke.region.slice(0, 128) } : {}),
     })),
     ...(legend ? { legend: legend.slice(0, 500) } : {}),
-    ...(input.userInstruction
-      ? { userInstruction: input.userInstruction.slice(0, 8000) }
-      : {}),
+    ...(input.userInstruction ? { userInstruction: input.userInstruction.slice(0, 8000) } : {}),
   });
 }
 
@@ -1155,7 +1161,7 @@ export interface CuaMiniWindowGeometry {
   pinned: boolean;
 }
 
-export const CUA_MINI_WINDOW_MIN_WIDTH = 320;
+export const CUA_MINI_WINDOW_MIN_WIDTH = 240;
 export const CUA_MINI_WINDOW_MIN_HEIGHT = 240;
 
 export const cuaMiniWindowGeometrySchema = z
@@ -1198,7 +1204,9 @@ export function resolveLegacyCuaEnabledMigration(
 }
 
 /** 关闭总开关时的结构化 disabled 结果（fail-closed）。 */
-export function createCuaDisabledError(reason = "Computer Use is disabled (cuaEnabled=false)."): CuaError {
+export function createCuaDisabledError(
+  reason = "Computer Use is disabled (cuaEnabled=false).",
+): CuaError {
   return { code: CUA_DISABLED_ERROR_CODE, message: reason };
 }
 
@@ -1352,7 +1360,6 @@ export function resolveCuaClearKeyMatch(binding: string | null | undefined): {
   const key = rawKey === "Space" ? " " : rawKey.toLowerCase();
   return { key, ctrl, alt, shift };
 }
-
 
 // ============================================================================
 // 原版 trycua/cua-driver 懒启 MCP 桥共享常量（desktop Main 与 UI 共用）

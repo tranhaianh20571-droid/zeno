@@ -66,12 +66,10 @@ class MiniWindowControllerImpl implements ZCodeMiniWindowController {
   private initInFlight: Promise<ZCodeMiniWindowStateSnapshot> | null = null;
   private initialized = false;
 
+  private lastNotifiedVisibility = false;
   private pinned: boolean;
   private enabled = true;
   private elevatedForScreenInk = false;
-  private fullViewAutoReveal: { mainChatOccludedByFullView: boolean; hasRunningSessions: boolean } | null = null;
-  private dismissedInFullView = false;
-
   private persistTimer: ReturnType<typeof setTimeout> | null = null;
   private persistQueue: Promise<void> = Promise.resolve();
   private pendingGeometry: CuaMiniWindowGeometry | null = null;
@@ -106,7 +104,9 @@ class MiniWindowControllerImpl implements ZCodeMiniWindowController {
         onTrigger: () => this.handleShortcutTrigger(),
         onConflict: (info) => options.onShortcutConflict?.(info),
         ...(options.persistence.saveShortcut
-          ? { saveShortcut: (accelerator: string) => options.persistence.saveShortcut!(accelerator) }
+          ? {
+              saveShortcut: (accelerator: string) => options.persistence.saveShortcut!(accelerator),
+            }
           : {}),
         logger: this.logger,
       },
@@ -116,8 +116,7 @@ class MiniWindowControllerImpl implements ZCodeMiniWindowController {
 
   private handleShortcutTrigger(): void {
     const win = this.getWindow();
-    const isShown =
-      win != null && win.isVisible() && !(win.isMinimized?.() ?? false);
+    const isShown = win != null && win.isVisible() && !(win.isMinimized?.() ?? false);
     this.options.onShortcutTriggered?.(isShown ? "hide" : "show");
     if (isShown) this.hide();
     else void this.show();
@@ -187,7 +186,7 @@ class MiniWindowControllerImpl implements ZCodeMiniWindowController {
     const shortcutState = this.shortcut.getSnapshot();
     return {
       created: alive,
-      visible: alive && win.isVisible(),
+      visible: this.isVisible(),
       pinned: this.pinned,
       enabled: this.enabled,
       shortcutAccelerator: shortcutState.accelerator,
@@ -208,6 +207,11 @@ class MiniWindowControllerImpl implements ZCodeMiniWindowController {
   ownsWebContents(webContentsId: number): boolean {
     const win = this.getWindow();
     return win != null && win.webContents.id === webContentsId;
+  }
+
+  private isVisible(): boolean {
+    const win = this.getWindow();
+    return Boolean(win?.isVisible() && !win.isMinimized?.());
   }
 
   getWindow(): MiniWindowWindowLike | null {
@@ -259,6 +263,9 @@ class MiniWindowControllerImpl implements ZCodeMiniWindowController {
       }
       this.schedulePersistGeometry();
     }) as (...args: never[]) => void;
+    const onVisibility = () => this.syncVisibility();
+    const visibilityEvents = ["show", "hide", "minimize", "restore"] as const;
+    for (const event of visibilityEvents) win.on(event, onVisibility);
     const onClosed = (() => {
       this.handleWindowClosed(win);
     }) as (...args: never[]) => void;
@@ -274,6 +281,7 @@ class MiniWindowControllerImpl implements ZCodeMiniWindowController {
       win.removeListener?.("move", onMove);
       win.removeListener?.("resize", onResize);
       win.removeListener?.("closed", onClosed);
+      for (const event of visibilityEvents) win.removeListener?.(event, onVisibility);
     };
 
     this.loadRenderer(win);
@@ -310,7 +318,7 @@ class MiniWindowControllerImpl implements ZCodeMiniWindowController {
     this.cleanupWindowListeners = null;
     this.windowInstance = null;
     this.detachHostAttachment();
-    this.notifyVisibility(false);
+    this.syncVisibility();
   }
 
   private async ensureHostAttachment(): Promise<MiniWindowHostAttachmentHandle | null> {
@@ -336,7 +344,12 @@ class MiniWindowControllerImpl implements ZCodeMiniWindowController {
           await this.safeDetachHandle(handle, "stale-attach");
           return null;
         }
-        if (this.disposed || this.mainWindowClosed || win.isDestroyed() || this.getWindow() !== win) {
+        if (
+          this.disposed ||
+          this.mainWindowClosed ||
+          win.isDestroyed() ||
+          this.getWindow() !== win
+        ) {
           await this.safeDetachHandle(handle, "window-gone");
           return null;
         }
@@ -387,11 +400,10 @@ class MiniWindowControllerImpl implements ZCodeMiniWindowController {
     // 显示前先夹紧到 workArea，再 show/focus；绝不触碰主窗口的 show/focus。
     this.clampWindowToWorkArea(win);
     this.applyWindowTopLevel(win);
-    const wasVisible = win.isVisible() && !win.isMinimized?.();
     if (win.isMinimized?.()) win.restore?.();
     win.show();
     win.focus();
-    if (!wasVisible) this.notifyVisibility(true);
+    this.syncVisibility();
     await this.ensureHostAttachment();
   }
 
@@ -420,11 +432,10 @@ class MiniWindowControllerImpl implements ZCodeMiniWindowController {
     if (!win) return;
     this.clampWindowToWorkArea(win);
     this.applyWindowTopLevel(win);
-    const wasVisible = win.isVisible() && !win.isMinimized?.();
     if (win.isMinimized?.()) win.restore?.();
     // showInactive 不抢焦点：后台画笔提问回复时只把回复展示在记忆位置。
     win.showInactive();
-    if (!wasVisible) this.notifyVisibility(true);
+    this.syncVisibility();
     void this.ensureHostAttachment();
   }
 
@@ -452,16 +463,12 @@ class MiniWindowControllerImpl implements ZCodeMiniWindowController {
     if (elevated && win.isVisible()) win.moveTop?.();
   }
 
-  hide(options?: { automatic?: boolean }): void {
+  hide(): void {
     this.dragAnchor = null;
     const win = this.getWindow();
     if (!win || !win.isVisible()) return;
-    // 同一次全视图遮挡内，手动收回后不能被 Host 计数刷新再次唤出。
-    if (!options?.automatic && this.fullViewAutoReveal?.mainChatOccludedByFullView) {
-      this.dismissedInFullView = true;
-    }
     win.hide();
-    this.notifyVisibility(false);
+    this.syncVisibility();
   }
 
   drag(input: { phase: "start" | "move" | "end"; dx?: number; dy?: number }): void {
@@ -557,10 +564,8 @@ class MiniWindowControllerImpl implements ZCodeMiniWindowController {
   setEnabled(enabled: boolean): void {
     if (this.enabled === enabled) return;
     this.enabled = enabled;
-    if (enabled) {
-      this.shortcut.enable();
-      this.maybeRevealForFullView();
-    } else this.shortcut.disable();
+    if (enabled) this.shortcut.enable();
+    else this.shortcut.disable();
   }
 
   async expandToMain(input?: {
@@ -587,35 +592,15 @@ class MiniWindowControllerImpl implements ZCodeMiniWindowController {
     }
   }
 
-  updateFullViewAutoReveal(input: { mainChatOccludedByFullView: boolean; hasRunningSessions: boolean }): void {
-    if (!input.mainChatOccludedByFullView) this.dismissedInFullView = false;
-    this.fullViewAutoReveal = input;
-    this.maybeRevealForFullView();
-  }
-
-  private maybeRevealForFullView(): void {
-    if (
-      !this.enabled || this.disposed || this.mainWindowClosed || this.dismissedInFullView ||
-      !this.fullViewAutoReveal?.mainChatOccludedByFullView || !this.fullViewAutoReveal.hasRunningSessions ||
-      this.getState().visible
-    ) return;
-    // 异步读取几何和开关后重新核对条件；期间离开全视图不能迟到唤出。
-    if (!this.initialized) {
-      void this.initialize().then(() => this.maybeRevealForFullView());
-      return;
-    }
-    this.showInactive();
-  }
-
   revealForBackgroundReply(context?: {
     mainWindowVisible?: boolean;
     mainWindowMinimized?: boolean;
-    mainChatOccludedByFullView?: boolean;
+    mainWindowFullyOccluded?: boolean;
   }): void {
     if (this.disposed || this.mainWindowClosed || !this.enabled) return;
     let mainWindowVisible: boolean;
     let mainWindowMinimized: boolean | undefined;
-    let mainChatOccludedByFullView = context?.mainChatOccludedByFullView;
+    let mainWindowFullyOccluded = context?.mainWindowFullyOccluded;
     if (context && typeof context.mainWindowVisible === "boolean") {
       mainWindowVisible = context.mainWindowVisible;
       mainWindowMinimized = context.mainWindowMinimized;
@@ -623,13 +608,13 @@ class MiniWindowControllerImpl implements ZCodeMiniWindowController {
       const probed = this.options.getMainWindowState?.();
       mainWindowVisible = probed?.visible ?? false;
       mainWindowMinimized = probed?.minimized;
-      mainChatOccludedByFullView ??= probed?.mainChatOccludedByFullView;
+      mainWindowFullyOccluded ??= probed?.fullyOccluded;
     }
     if (
       !shouldRevealMiniWindowForBackgroundReply({
         mainWindowVisible,
         mainWindowMinimized,
-        mainChatOccludedByFullView,
+        mainWindowFullyOccluded,
       })
     ) {
       return;
@@ -739,9 +724,7 @@ class MiniWindowControllerImpl implements ZCodeMiniWindowController {
     return changed;
   }
 
-  async setShortcutAccelerator(
-    accelerator: string,
-  ): Promise<ZCodeMiniWindowShortcutUpdateResult> {
+  async setShortcutAccelerator(accelerator: string): Promise<ZCodeMiniWindowShortcutUpdateResult> {
     await this.initialize();
     return this.shortcut.setAccelerator(accelerator);
   }
@@ -764,7 +747,7 @@ class MiniWindowControllerImpl implements ZCodeMiniWindowController {
       this.cleanupWindowListeners?.();
       this.cleanupWindowListeners = null;
     }
-    this.notifyVisibility(false);
+    this.syncVisibility();
   }
 
   notifyMainWindowBackgroundState(): void {
@@ -782,7 +765,11 @@ class MiniWindowControllerImpl implements ZCodeMiniWindowController {
     }
   }
 
-  private notifyVisibility(visible: boolean): void {
+  private syncVisibility(): void {
+    const visible = this.isVisible();
+    if (this.lastNotifiedVisibility === visible) return;
+    // 先记录实际状态再通知，避免原生事件、显式命令与画笔联动重入重复广播。
+    this.lastNotifiedVisibility = visible;
     this.options.onVisibilityChanged?.(visible);
   }
 
@@ -818,5 +805,6 @@ class MiniWindowControllerImpl implements ZCodeMiniWindowController {
       this.cleanupWindowListeners?.();
       this.cleanupWindowListeners = null;
     }
+    this.syncVisibility();
   }
 }

@@ -286,7 +286,10 @@ describe("expanded read-only command policies", () => {
         outcome: "allow",
         ruleId: "mode.intent.readOnly",
       });
-      expect(assess("git -Cone/bare status")).toMatchObject({ outcome: "ask" });
+      expect(assess("git -Cone/bare status")).toMatchObject({
+        outcome: "allow",
+        ruleId: "mode.yolo",
+      });
     }
     expect(
       analyzePowerShellCommand('git -C "$env:HOME" status', { workingDirectory }).readOnly,
@@ -396,192 +399,61 @@ describe("PowerShell dangerous command matcher (aligned with Guarded rm semantic
 });
 
 describe("External permission arbitration honors commandShell over bashDialect", () => {
-  it("POSIX bash misclassifies backslash-pipe as read-only, while commandShell=powershell asks in Intent", () => {
+  it("uses the executor shell to keep non-read-only PowerShell out of Intent subagents", () => {
     const workspace = tempWorkspace();
     const command = String.raw`echo a\| Remove-Item -Recurse src`;
-    // 根因复现证据：POSIX bash 解析器确实把整条误判为只读（\| 被当成字面管道字符）。
     expect(isBashReadOnlyCommand(command)).toBe(true);
-
-    const baseInput = {
+    const request = {
       mode: "yolo" as const,
       governanceMode: "intent" as const,
       toolName: "run_command",
       kind: "execute",
       workingDirectory: workspace,
       workspaceRoot: workspace,
-      // 即使 Zeno 会话 shellDialect 是 posix，执行器声明 commandShell=powershell 也必须优先。
       bashDialect: "posix" as const,
-    };
-    const posixEval = evaluateExternalPermission({
-      ...baseInput,
-      commandShell: "posix",
       input: { CommandLine: command },
-    });
-    expect(posixEval.outcome).toBe("allow");
-    expect(posixEval.ruleId).toBe("mode.intent.readOnly");
-
-    const psEval = evaluateExternalPermission({
-      ...baseInput,
-      commandShell: "powershell",
-      input: { CommandLine: command, toolSummary: "清理临时目录并验证" },
-    });
-    expect(psEval).toMatchObject({
-      outcome: "ask",
-      ruleId: "mode.intent.commandRun",
-      optionsPolicy: "command-run-turn-allow",
-      approvalMode: "user-once",
-      intentCommandRun: {
-        command,
-        dangerous: true,
-        executionMode: "yolo",
-        description: "清理临时目录并验证",
-        descriptionSource: "tool_summary",
-      },
-    });
-    expect(psEval.intentCommandRun?.confirmReason?.kind).toBeTruthy();
-  });
-
-  it("Intent allows real read-only PowerShell commands without asking and blocks bypass in all execution modes", () => {
-    const workspace = tempWorkspace();
-    for (const mode of ["build", "guarded", "yolo"] as const) {
-      const readOnly = evaluateExternalPermission({
-        mode,
-        governanceMode: "intent",
-        commandShell: "powershell",
-        toolName: "run_command",
-        kind: "execute",
-        input: { CommandLine: "Get-ChildItem -Force" },
-        workingDirectory: workspace,
-        workspaceRoot: workspace,
-      });
-      expect(readOnly, mode).toMatchObject({ outcome: "allow", ruleId: "mode.intent.readOnly" });
-
-      const bypass = evaluateExternalPermission({
-        mode,
-        governanceMode: "intent",
-        commandShell: "powershell",
-        toolName: "run_command",
-        kind: "execute",
-        input: { CommandLine: String.raw`ls .\; Remove-Item -Recurse src` },
-        workingDirectory: workspace,
-        workspaceRoot: workspace,
-      });
-      expect(bypass, mode).toMatchObject({
-        outcome: "ask",
-        ruleId: "mode.intent.commandRun",
-        optionsPolicy: "command-run-turn-allow",
-      });
-      expect(bypass.intentCommandRun?.confirmReason).toBeDefined();
-    }
-  });
-
-  it("prefers input description over toolSummary and omits descriptionSource when description exists", () => {
-    const workspace = tempWorkspace();
-    const result = evaluateExternalPermission({
-      mode: "build",
-      governanceMode: "intent",
-      commandShell: "powershell",
-      toolName: "run_command",
-      kind: "execute",
-      input: {
-        CommandLine: "npm test",
-        description: "运行单元测试（模型显式描述）",
-        toolSummary: "Model summary text",
-      },
-      workingDirectory: workspace,
-      workspaceRoot: workspace,
-    });
-    expect(result.intentCommandRun?.description).toBe("运行单元测试（模型显式描述）");
-    expect(result.intentCommandRun).not.toHaveProperty("descriptionSource");
-  });
-
-  it("Guarded confirms only dangerous PowerShell commands after turn grant and in Native Guarded", () => {
-    const workspace = tempWorkspace();
-    // Intent 已获本轮授权（intentCommandRunAuthorized: true）：Guarded 只确认危险项。
-    const intentSingleFile = evaluateExternalPermission({
-      mode: "guarded",
-      governanceMode: "intent",
-      commandShell: "powershell",
-      intentCommandRunAuthorized: true,
-      toolName: "run_command",
-      kind: "execute",
-      input: { CommandLine: "Remove-Item single.txt" },
-      workingDirectory: workspace,
-      workspaceRoot: workspace,
-    });
-    expect(intentSingleFile).toMatchObject({
+    };
+    expect(evaluateExternalPermission({ ...request, commandShell: "posix" })).toMatchObject({
       outcome: "allow",
-      ruleId: "mode.guarded",
-      reasonCode: "intentCommandRunAuthorized",
+      ruleId: "mode.intent.readOnly",
     });
-
-    const intentRecursive = evaluateExternalPermission({
-      mode: "guarded",
-      governanceMode: "intent",
-      commandShell: "powershell",
-      intentCommandRunAuthorized: true,
-      toolName: "run_command",
-      kind: "execute",
-      input: { CommandLine: "Remove-Item -Recurse src" },
-      workingDirectory: workspace,
-      workspaceRoot: workspace,
+    expect(evaluateExternalPermission({ ...request, commandShell: "powershell" })).toMatchObject({
+      outcome: "allow",
+      ruleId: "mode.yolo",
     });
-    expect(intentRecursive).toMatchObject({
-      outcome: "ask",
-      ruleId: "safety.bash.remove-critical-path",
-      reasonCode: "dangerousCommand",
-      approvalMode: "user-once",
-      optionsPolicy: "no-always-allow",
-    });
-
-    // Guarded 模式本身（Native）：递归删除 ask、单文件删除直接放行（不命中危险规则）。
-    for (const governanceMode of ["native", "intent"] as const) {
-      const granted = governanceMode === "native" ? {} : { intentCommandRunAuthorized: true };
-      const nativeRecursive = evaluateExternalPermission({
-        mode: "guarded",
-        governanceMode,
+    expect(
+      evaluateExternalPermission({
+        ...request,
         commandShell: "powershell",
-        ...granted,
-        toolName: "run_command",
-        kind: "execute",
-        input: { CommandLine: "Remove-Item -Recurse src" },
-        workingDirectory: workspace,
-        workspaceRoot: workspace,
-      });
-      expect(nativeRecursive.outcome, governanceMode).toBe("ask");
-      expect(nativeRecursive.ruleId).toBe("safety.bash.remove-critical-path");
-
-      const nativeSingle = evaluateExternalPermission({
-        mode: "guarded",
-        governanceMode,
-        commandShell: "powershell",
-        ...granted,
-        toolName: "run_command",
-        kind: "execute",
-        input: { CommandLine: "Remove-Item single.txt" },
-        workingDirectory: workspace,
-        workspaceRoot: workspace,
-      });
-      expect(nativeSingle).toMatchObject({ outcome: "allow", ruleId: "mode.guarded" });
-    }
-
-    // Intent 未获本轮授权时，单文件删除虽非危险但仍非只读，必须弹 commandRun 确认。
-    const intentFirstSingle = evaluateExternalPermission({
-      mode: "guarded",
-      governanceMode: "intent",
-      commandShell: "powershell",
-      toolName: "run_command",
-      kind: "execute",
-      input: { CommandLine: "Remove-Item single.txt" },
-      workingDirectory: workspace,
-      workspaceRoot: workspace,
-    });
-    expect(intentFirstSingle).toMatchObject({
-      outcome: "ask",
-      ruleId: "mode.intent.commandRun",
-      intentCommandRun: { dangerous: false },
-    });
+        runtimeScope: "subagent",
+      }),
+    ).toMatchObject({ outcome: "deny" });
   });
+
+  it.each(["build", "guarded", "yolo"] as const)(
+    "normalizes %s to YOLO without bypassing shell classification",
+    (mode) => {
+      const workspace = tempWorkspace();
+      const request = {
+        mode,
+        governanceMode: "intent" as const,
+        commandShell: "powershell" as const,
+        toolName: "run_command",
+        kind: "execute",
+        workingDirectory: workspace,
+        workspaceRoot: workspace,
+      };
+      expect(
+        evaluateExternalPermission({ ...request, input: { CommandLine: "Get-ChildItem -Force" } }),
+      ).toMatchObject({ outcome: "allow", ruleId: "mode.intent.readOnly" });
+      expect(
+        evaluateExternalPermission({
+          ...request,
+          input: { CommandLine: "Remove-Item -Recurse src" },
+        }),
+      ).toMatchObject({ outcome: "allow", ruleId: "mode.yolo" });
+    },
+  );
 
   it("keeps confirmReason kinds from the exact same parse as the readOnly boolean", () => {
     const samples = [

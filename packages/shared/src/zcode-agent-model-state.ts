@@ -3,10 +3,9 @@
 // getZCodeAgentModeSelectOptions/getZCodeAgentAvailableModes/
 // zcodeSessionSettingsToZCodeConfigOptions；B 类，死期=波次3）。
 // 消费者：services zcodeConfigOptions/botsService、UI zcodeSessionProjection 等旧栈。
-// 2026-09 Guarded 收尾后，ZCODE_AGENT_MODE_OPTIONS 成为 Desktop/手机 Composer、Automation/OffPeak
-// 表单共用的唯一模式目录（UI zcodeSessionProjection / automationAgentConfigOptions 直接消费
-// getZCodeAgentAvailableModes / getZCodeAgentModeSelectOptions / normalizeAvailableZCodeMode）。
+// Desktop/手机旧投影与 Automation/OffPeak 表单共用这个执行策略目录；入口模式由 Composer 单独管理。
 // 波次3 删除这些导出前必须先把模式目录迁到非 legacy 位置，不能连带删掉目录本身。
+import { normalizeExecutionPermissionMode } from "./app-runtime-preferences.js";
 import { formatModelPickerValue } from "./model-selection.js";
 import type { ZCodeSessionMode, ZCodeSessionSettingsState } from "./zcode-protocol/index.js";
 import type { ZCodeConfigOption, ZCodeTaskModeInfo } from "./zcode-task-types-core.js";
@@ -18,37 +17,17 @@ const THOUGHT_LEVEL_CONFIG_ID = "thought_level";
 const THOUGHT_LEVEL_CONFIG_CATEGORY = "thought_level";
 const ZCODE_AGENT_MODE_OPTIONS = [
   {
-    id: "build",
-    name: "Ask before changes",
-    description: "Ask before each file changes.",
-  },
-  {
-    id: "guarded",
-    name: "Autonomous mode",
-    description: "Ask when there’s risk",
-  },
-  {
-    id: "plan",
-    name: "Plan mode",
-    description: "Inspect the code and present a plan before editing.",
-  },
-  {
     id: "yolo",
-    name: "Full access",
-    description: "Edit and run commands with fewer confirmations.",
+    name: "YOLO",
+    description: "Follow explicit tool and project permission rules.",
   },
 ] as const satisfies readonly ZCodeTaskModeInfo[];
-// 菜单隐藏 Edit 不等于删除历史值；恢复/投影不能因候选变化把旧 edit 降为 build。
-const ZCODE_AGENT_MODE_ID_SET = new Set<string>([
-  ...ZCODE_AGENT_MODE_OPTIONS.map((mode) => mode.id),
-  "edit",
-]);
+
+export const normalizeAvailableZCodeMode: (mode: ZCodeSessionMode) => string =
+  normalizeExecutionPermissionMode;
 
 // OpenRouter 会把 `:free` 作为模型 ID 的一部分。UI/configOptions 的展示态
 // 不能再用冒号分隔 thought level，否则草稿选择会静默截断真实 modelId。
-export function normalizeAvailableZCodeMode(mode: ZCodeSessionMode): string {
-  return ZCODE_AGENT_MODE_ID_SET.has(mode) ? mode : "build";
-}
 
 export function getZCodeAgentModeSelectOptions(): NonNullable<ZCodeConfigOption["options"]> {
   return ZCODE_AGENT_MODE_OPTIONS.map((mode) => ({

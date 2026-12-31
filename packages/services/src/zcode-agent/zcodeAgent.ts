@@ -26,7 +26,7 @@ import type {
 import type { RemoteConversationTelemetryEvent } from "@zcode/shared/conversation-telemetry";
 import type { Event, IDisposable } from "@zcode/rpc";
 import { ServiceChannels } from "@zcode/shared";
-import type { AppUsageRange, AppUsageSnapshot, ZCodeTaskTokenUsageResult } from "@zcode/shared";
+import type { AppUsageRequest, AppUsageSnapshot, ZCodeTaskTokenUsageResult } from "@zcode/shared";
 import type {
   DefaultGovernanceMode,
   DefaultPermissionMode,
@@ -307,14 +307,7 @@ export interface ZCodeAgentListSessionSubagentsParams extends ZCodeAgentSessionT
   remoteSessionId?: string;
 }
 
-export interface ZCodeAgentAppUsageParams {
-  range: AppUsageRange;
-  timeZone?: string;
-  since?: number;
-  until?: number;
-  cacheBucketMs?: number;
-  speedBucketMs?: number;
-}
+export type ZCodeAgentAppUsageParams = AppUsageRequest;
 
 export interface ZCodeAgentTaskTokenUsageParams extends ZCodeAgentSessionTarget {}
 

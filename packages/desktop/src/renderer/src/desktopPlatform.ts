@@ -19,7 +19,16 @@ import { createDesktopGenUiSandboxPlatform } from "./plugin-sandbox/desktopGenUi
 export function createDesktopPlatform(options: {
   isLocalDevelopmentRuntime: boolean;
 }): IPlatformService {
+  const overlayVisibilityBridge: Window["zcode"] &
+    Pick<
+      IPlatformService,
+      "getDesktopFloatingOverlayVisibility" | "onDesktopFloatingOverlayVisibilityChanged"
+    > = window.zcode;
   return {
+    getDesktopFloatingOverlayVisibility:
+      overlayVisibilityBridge.getDesktopFloatingOverlayVisibility,
+    onDesktopFloatingOverlayVisibilityChanged:
+      overlayVisibilityBridge.onDesktopFloatingOverlayVisibilityChanged,
     onAppControlNavigation: (handler) =>
       registerAppControlNavigationHandler(
         {
@@ -292,8 +301,7 @@ export function createDesktopPlatform(options: {
       window.zcode.setScreenInkMousePassThrough?.(ignore) ?? Promise.resolve(),
     setScreenInkMouseChromeRegions: (rects) =>
       window.zcode.setScreenInkMouseChromeRegions?.(rects) ?? Promise.resolve(),
-    onScreenInkResult: (handler) =>
-      window.zcode.onScreenInkResult?.(handler) ?? (() => {}),
+    onScreenInkResult: (handler) => window.zcode.onScreenInkResult?.(handler) ?? (() => {}),
     getScreenInkStagedDraft: () =>
       window.zcode.getScreenInkStagedDraft?.() ??
       Promise.resolve({ revision: 0, entries: [], formattedText: "" }),
@@ -317,8 +325,7 @@ export function createDesktopPlatform(options: {
     revealMiniWindowForBackgroundReply: (options) =>
       window.zcode.revealMiniWindowForBackgroundReply?.(options) ??
       Promise.resolve({ revealed: false, reason: "mini_window_unavailable" }),
-    toggleMiniWindow: () =>
-      window.zcode.toggleMiniWindow?.() ?? Promise.resolve(),
+    toggleMiniWindow: () => window.zcode.toggleMiniWindow?.() ?? Promise.resolve(),
     getMiniSkydiveStatus: () =>
       window.zcode.getMiniSkydiveStatus?.() ??
       Promise.resolve({
@@ -364,14 +371,10 @@ export function createDesktopPlatform(options: {
       Promise.resolve({ displayTarget: "auto", displays: [] }),
     setMiniSkydiveDisplay: (displayTarget) =>
       window.zcode.setMiniSkydiveDisplay?.(displayTarget) ?? Promise.resolve(),
-    toggleMiniSkydiveBar: () =>
-      window.zcode.toggleMiniSkydiveBar?.() ?? Promise.resolve(false),
-    showMiniSkydiveBar: () =>
-      window.zcode.showMiniSkydiveBar?.() ?? Promise.resolve(),
-    hideMiniSkydiveBar: () =>
-      window.zcode.hideMiniSkydiveBar?.() ?? Promise.resolve(),
-    stopMiniSkydiveTask: () =>
-      window.zcode.stopMiniSkydiveTask?.() ?? Promise.resolve(),
+    toggleMiniSkydiveBar: () => window.zcode.toggleMiniSkydiveBar?.() ?? Promise.resolve(false),
+    showMiniSkydiveBar: () => window.zcode.showMiniSkydiveBar?.() ?? Promise.resolve(),
+    hideMiniSkydiveBar: () => window.zcode.hideMiniSkydiveBar?.() ?? Promise.resolve(),
+    stopMiniSkydiveTask: () => window.zcode.stopMiniSkydiveTask?.() ?? Promise.resolve(),
     setMiniWindowPinned: (pinned) =>
       window.zcode.setMiniWindowPinned?.(pinned) ?? Promise.resolve(),
     expandMiniWindowToMain: (options) =>

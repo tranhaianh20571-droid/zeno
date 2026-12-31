@@ -27,11 +27,14 @@ export const APP_USAGE_TREND_CHART_MARGIN = {
   left: 24,
 } as const;
 
+const DAY_MS = 86_400_000;
+
 type DailyModelChartRow = {
-  label: string;
-  tooltipLabel: string;
+  bucketStart?: number;
+  label?: string;
+  tooltipLabel?: string;
   total: number;
-} & Record<string, number | string>;
+} & Record<string, number | string | undefined>;
 
 type ModelChartKey = {
   identityKey: string;
@@ -84,6 +87,74 @@ function createEmptyChartRow(label: string, tooltipLabel: string, modelKeys: Mod
   return row;
 }
 
+function isSameCalendarDay(startMs: number, endMs: number): boolean {
+  const s = new Date(startMs);
+  const e = new Date(endMs);
+  return (
+    s.getFullYear() === e.getFullYear() &&
+    s.getMonth() === e.getMonth() &&
+    s.getDate() === e.getDate()
+  );
+}
+
+// 与 AppUsageDailyCacheTrendChart 的 formatBucketLabel 保持同一套规则：
+// 短桶只看 bucketMs 会让跨日范围的「昨天 14:00」与「今天 14:00」都显示成裸 HH:mm 无法区分，
+// 因此 < 1 天的桶再按查询范围是否跨自然日决定是否带月日；≥ 1 天的桶显示短日期。
+function formatTokenBucketAxisLabel(
+  locale: string,
+  timestamp: number,
+  bucketMs: number,
+  sameLocalDay: boolean,
+): string {
+  const date = new Date(timestamp);
+  if (bucketMs >= DAY_MS) {
+    // zh 下用 long 月份 + numeric 日得到自然的「12月31日」；day: "2-digit" 会产出不完整的「12月31」。
+    // 其它语言保持数字短日期（12/31），与缓存趋势图一致，避免轴上出现 December 这类长月份名。
+    const chineseLocale = locale.toLowerCase().startsWith("zh");
+    return new Intl.DateTimeFormat(locale, {
+      month: chineseLocale ? "long" : "numeric",
+      day: "numeric",
+    }).format(date);
+  }
+  if (sameLocalDay) {
+    return new Intl.DateTimeFormat(locale, {
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    }).format(date);
+  }
+  return new Intl.DateTimeFormat(locale, {
+    month: "numeric",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).format(date);
+}
+
+// Tooltip 始终带完整月日时分，hover 时无需依赖轴标签也能定位到具体日期。
+function formatTokenBucketTooltipLabel(
+  locale: string,
+  timestamp: number,
+  bucketMs: number,
+): string {
+  const date = new Date(timestamp);
+  if (bucketMs >= DAY_MS) {
+    return new Intl.DateTimeFormat(locale, {
+      year: "numeric",
+      month: "numeric",
+      day: "numeric",
+    }).format(date);
+  }
+  return new Intl.DateTimeFormat(locale, {
+    month: "numeric",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).format(date);
+}
+
 function buildDailyModelChartData({
   snapshot,
   locale,
@@ -95,6 +166,30 @@ function buildDailyModelChartData({
   modelKeys: ModelChartKey[];
   modelKeyByIdentity: Map<string, string>;
 }): DailyModelChartRow[] {
+  if (snapshot.tokenTrendBuckets !== undefined) {
+    const buckets = [...snapshot.tokenTrendBuckets].sort((a, b) => a.bucketStart - b.bucketStart);
+    const rows: DailyModelChartRow[] = [];
+    for (const [index, bucket] of buckets.entries()) {
+      const previous = buckets[index - 1]?.bucketStart;
+      const bucketMs = snapshot.tokenBucketMs ?? bucket.bucketMs;
+      // 数值时间轴保留真实间距；用一个无值标记断线，不补造零用量桶。
+      if (previous !== undefined && bucket.bucketStart - previous > bucketMs) {
+        rows.push({ bucketStart: previous + bucketMs, total: 0 });
+      }
+      const row: DailyModelChartRow = {
+        bucketStart: bucket.bucketStart,
+        total: 0,
+      };
+      for (const model of bucket.models) {
+        const key = modelKeyByIdentity.get(resolveProviderModelKey(model));
+        if (key) row[key] = Number(row[key] ?? 0) + model.totalTokens;
+        row.total += model.totalTokens;
+      }
+      rows.push(row);
+    }
+    return rows;
+  }
+
   const rows = new Map<string, DailyModelChartRow>();
 
   for (const day of snapshot.dailyModelUsage) {
@@ -187,6 +282,43 @@ export function AppUsageDailyModelTrendChart({ snapshot }: { snapshot: AppUsageS
     () => buildAppUsageDailyModelChartViewModel({ intl, locale, snapshot }),
     [intl, locale, snapshot],
   );
+  const bucketMs = snapshot.tokenBucketMs ?? snapshot.tokenTrendBuckets?.[0]?.bucketMs;
+  const tokenTrendBuckets = snapshot.tokenTrendBuckets;
+  const bucketTicks = useMemo(
+    () => tokenTrendBuckets?.map(({ bucketStart }) => bucketStart).sort((a, b) => a - b),
+    [tokenTrendBuckets],
+  );
+  const firstBucketStart = bucketTicks?.[0];
+  const lastBucketStart = bucketTicks?.at(-1);
+  // 跨日判定以查询范围首尾为准，与缓存趋势图共用 isSameCalendarDay；只在 < 1 天的短桶下生效。
+  const sameLocalDay =
+    bucketMs !== undefined &&
+    bucketMs < DAY_MS &&
+    firstBucketStart !== undefined &&
+    lastBucketStart !== undefined &&
+    isSameCalendarDay(
+      Math.min(snapshot.startTime ?? firstBucketStart, firstBucketStart),
+      Math.max(snapshot.endTime ?? lastBucketStart, lastBucketStart),
+    );
+  const formatBucket = useCallback(
+    (timestamp: number) =>
+      bucketMs === undefined
+        ? ""
+        : formatTokenBucketAxisLabel(locale, timestamp, bucketMs, sameLocalDay === true),
+    [bucketMs, locale, sameLocalDay],
+  );
+  const formatBucketTooltip = useCallback(
+    (timestamp: number) =>
+      bucketMs === undefined ? "" : formatTokenBucketTooltipLabel(locale, timestamp, bucketMs),
+    [bucketMs, locale],
+  );
+  const domain: [number, number] | undefined =
+    firstBucketStart !== undefined && lastBucketStart !== undefined
+      ? [
+          Math.min(snapshot.startTime ?? firstBucketStart, firstBucketStart),
+          Math.max(snapshot.endTime ?? lastBucketStart, lastBucketStart),
+        ]
+      : undefined;
   const visibleMaxTokens = useMemo(() => {
     let max = 0;
     for (const row of chartData) {
@@ -209,13 +341,15 @@ export function AppUsageDailyModelTrendChart({ snapshot }: { snapshot: AppUsageS
     (_: unknown, payload: readonly { payload?: unknown }[]) => {
       const row = payload[0]?.payload as DailyModelChartRow | undefined;
       const total = typeof row?.total === "number" ? row.total : 0;
-      return `${row?.tooltipLabel ?? ""} - ${formatCompactTokenUsage(locale, total)} ${intl.formatMessage(
-        {
-          id: "settings.usage.tokenUnit",
-        },
-      )}`;
+      const label =
+        typeof row?.bucketStart === "number"
+          ? formatBucketTooltip(row.bucketStart)
+          : row?.tooltipLabel;
+      return `${label ?? ""} - ${formatCompactTokenUsage(locale, total)} ${intl.formatMessage({
+        id: "settings.usage.tokenUnit",
+      })}`;
     },
-    [intl, locale],
+    [formatBucketTooltip, intl, locale],
   );
   const tokenUnit = intl.formatMessage({ id: "settings.usage.tokenUnit" });
   const formatTooltipItem = useCallback(
@@ -256,7 +390,11 @@ export function AppUsageDailyModelTrendChart({ snapshot }: { snapshot: AppUsageS
   );
 
   return (
-    <section className="space-y-3 rounded-xl bg-surface p-4">
+    <section
+      className="space-y-3 rounded-xl bg-surface p-4"
+      data-testid="app-usage-token-trend"
+      data-bucket-ms={bucketTicks === undefined ? undefined : bucketMs}
+    >
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
         <h3 className="text-ui-base font-medium text-foreground">
           {intl.formatMessage({ id: "settings.usage.dailyChartTitle" })}
@@ -308,7 +446,11 @@ export function AppUsageDailyModelTrendChart({ snapshot }: { snapshot: AppUsageS
             <LineChart accessibilityLayer data={chartData} margin={APP_USAGE_TREND_CHART_MARGIN}>
               <CartesianGrid vertical={false} strokeDasharray="3 3" />
               <XAxis
-                dataKey="label"
+                dataKey={bucketTicks === undefined ? "label" : "bucketStart"}
+                type={bucketTicks === undefined ? "category" : "number"}
+                domain={domain}
+                ticks={bucketTicks}
+                tickFormatter={bucketTicks === undefined ? undefined : formatBucket}
                 tickLine={false}
                 axisLine={false}
                 interval="preserveStartEnd"
@@ -325,8 +467,10 @@ export function AppUsageDailyModelTrendChart({ snapshot }: { snapshot: AppUsageS
                     type="monotone"
                     stroke={`var(--color-${model.key})`}
                     strokeWidth={2}
-                    dot={chartData.length <= 2 ? { r: 3 } : false}
+                    connectNulls={false}
+                    dot={bucketTicks !== undefined || chartData.length <= 2 ? { r: 3 } : false}
                     activeDot={{ r: 4 }}
+                    isAnimationActive={bucketTicks === undefined}
                   />
                 ),
               )}

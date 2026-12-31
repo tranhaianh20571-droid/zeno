@@ -15,8 +15,16 @@ import type {
   ModelSelection,
   ScreenInkTargetSession,
 } from "@zcode/shared";
-import { mergeComposerTextWithScreenInkSegment, type ScreenInkStagedDraftSnapshot } from "@zcode/shared";
-import { isSameMiniSessionOption, reconcileMiniWindowSelection, useMiniWindowTarget } from "./useMiniWindowTarget.js";
+import {
+  mergeComposerTextWithScreenInkSegment,
+  type ScreenInkStagedDraftSnapshot,
+} from "@zcode/shared";
+import {
+  isSameMiniSessionOption,
+  reconcileMiniWindowSelection,
+  useMiniWindowTarget,
+  useMiniWindowScreenInkTarget,
+} from "./useMiniWindowTarget.js";
 import type { ConversationSnapshot } from "@zcode/shared/zcode-protocol-v4";
 import { useSessionOutputSpeed } from "../../../../ui/src/chat-input-toolbar/sessionOutputSpeed.js";
 import { useServices } from "../../../../ui/src/hooks/useServices.js";
@@ -49,8 +57,6 @@ import {
   createMiniWindowSession,
   loadMiniWindowProjectsAndSessions,
   moveMiniWindowSessionToProject,
-  sendMiniWindowDirectScreenInk,
-  sendMiniWindowStagedScreenInk,
   subscribeMiniWindowSession,
 } from "./miniAttachmentReader.js";
 import { sessionOptionToSessionRef } from "./miniProjection.js";
@@ -84,27 +90,44 @@ export function MiniWindowSessionHost({
   const [pinned, setPinned] = useState(true);
   const [governanceMode, setGovernanceMode] = useState<"native" | "intent">("native");
   const { selection, setSelection } = useMiniWindowTarget({
-    initialSessionId, initialWorkspacePath, initialWorkspaceIdentity,
-    platform, settingService: services.settingService, setPinned, setGovernanceMode,
+    initialSessionId,
+    initialWorkspacePath,
+    initialWorkspaceIdentity,
+    platform,
+    settingService: services.settingService,
+    setPinned,
+    setGovernanceMode,
   });
   const activeSession = selection?.kind === "session" ? selection.session : null;
   const activeDraftTarget = selection?.kind === "draft" ? selection : null;
-  const selectSession = useCallback((next: MiniWindowSessionOption) => {
-    setSelection((current) => current?.kind === "session" && isSameMiniSessionOption(current.session, next)
-      ? current : { kind: "session", session: next });
-  }, [setSelection]);
-  const [conversationSnapshot, setConversationSnapshot] = useState<ConversationSnapshot | null>(null);
-  const activeSnapshot = activeSession?.id && conversationSnapshot?.sessionId === activeSession.id
-    ? conversationSnapshot : null;
+  const selectSession = useCallback(
+    (next: MiniWindowSessionOption) => {
+      setSelection((current) =>
+        current?.kind === "session" && isSameMiniSessionOption(current.session, next)
+          ? current
+          : { kind: "session", session: next },
+      );
+    },
+    [setSelection],
+  );
+  const [conversationSnapshot, setConversationSnapshot] = useState<ConversationSnapshot | null>(
+    null,
+  );
+  const activeSnapshot =
+    activeSession?.id && conversationSnapshot?.sessionId === activeSession.id
+      ? conversationSnapshot
+      : null;
   const speed = useSessionOutputSpeed(activeSnapshot);
   const contextWindow = activeSnapshot?.usage.contextWindow;
-  const taskUsage = activeSnapshot ? {
-    used: contextWindow?.usedTokens ?? 0,
-    size: contextWindow?.maxTokens ?? 0,
-    cache: contextWindow?.cache,
-    breakdown: contextWindow?.breakdown,
-    speed,
-  } : null;
+  const taskUsage = activeSnapshot
+    ? {
+        used: contextWindow?.usedTokens ?? 0,
+        size: contextWindow?.maxTokens ?? 0,
+        cache: contextWindow?.cache,
+        breakdown: contextWindow?.breakdown,
+        speed,
+      }
+    : null;
   const [messages, setMessages] = useState<MiniWindowMessageItem[]>([]);
   const [isStreaming, setIsStreaming] = useState(false);
   const [workingStartedAt, setWorkingStartedAt] = useState<number | null>(null);
@@ -211,13 +234,24 @@ export function MiniWindowSessionHost({
         );
         return pendingItems.length > 0 ? [...pendingItems, ...loaded.sessions] : loaded.sessions;
       });
-      setSelection((current) => reconcileMiniWindowSelection(
-        current, loaded.sessions, previouslyListed, pendingCreatedSessionIdsRef.current,
-      ));
+      setSelection((current) =>
+        reconcileMiniWindowSelection(
+          current,
+          loaded.sessions,
+          previouslyListed,
+          pendingCreatedSessionIdsRef.current,
+        ),
+      );
     } catch (error) {
       logger.warn("[mini-window] failed to load project/session list", error);
     }
-  }, [intl, services.projectService, services.taskGroupService, services.zcodeTaskService, setSelection]);
+  }, [
+    intl,
+    services.projectService,
+    services.taskGroupService,
+    services.zcodeTaskService,
+    setSelection,
+  ]);
 
   useEffect(() => {
     void refreshProjectsAndSessions();
@@ -230,13 +264,15 @@ export function MiniWindowSessionHost({
   useEffect(() => {
     const first = sessions[0];
     if (selection !== null || !first) return;
-    setSelection((current) => current === null ? { kind: "session", session: first } : current);
+    setSelection((current) => (current === null ? { kind: "session", session: first } : current));
   }, [selection, sessions, setSelection]);
 
   // 当前会话投影：快照 + 流式订阅 + 迟到保护（仅在会话身份字段变更时重建，避免标题/项目/列表刷新清空草稿）
   const activeSessionId = activeSession?.id ?? null;
-  const activeWorkspacePath = activeSession?.workspacePath ?? activeDraftTarget?.workspacePath ?? null;
-  const activeWorkspaceIdentity = activeSession?.workspaceIdentity ?? activeDraftTarget?.workspaceIdentity;
+  const activeWorkspacePath =
+    activeSession?.workspacePath ?? activeDraftTarget?.workspacePath ?? null;
+  const activeWorkspaceIdentity =
+    activeSession?.workspaceIdentity ?? activeDraftTarget?.workspaceIdentity;
   const activeSessionTitle = activeSession?.title ?? activeDraftTarget?.title;
 
   // 独立向 Main 上报小浮屏当前显示会话（与主窗完全分开计算，互不覆盖）。
@@ -244,15 +280,14 @@ export function MiniWindowSessionHost({
     const miniExtension = platform as typeof platform & MiniWindowPlatformExtension;
     miniExtension.reportDisplayedSession?.({
       surface: "mini",
-      target:
-        activeWorkspacePath
-          ? {
-              sessionId: activeSessionId,
-              workspacePath: activeWorkspacePath,
-              ...(activeWorkspaceIdentity ? { workspaceIdentity: activeWorkspaceIdentity } : {}),
-              ...(activeSessionTitle ? { title: activeSessionTitle } : {}),
-            }
-          : null,
+      target: activeWorkspacePath
+        ? {
+            sessionId: activeSessionId,
+            workspacePath: activeWorkspacePath,
+            ...(activeWorkspaceIdentity ? { workspaceIdentity: activeWorkspaceIdentity } : {}),
+            ...(activeSessionTitle ? { title: activeSessionTitle } : {}),
+          }
+        : null,
     });
   }, [activeSessionId, activeSessionTitle, activeWorkspaceIdentity, activeWorkspacePath, platform]);
 
@@ -371,16 +406,29 @@ export function MiniWindowSessionHost({
   );
 
   const activeDraftProject = activeDraftTarget
-    ? projects.find((project) => activeDraftTarget.projectId ? project.id === activeDraftTarget.projectId : project.primaryRoot === activeDraftTarget.workspacePath)
+    ? projects.find((project) =>
+        activeDraftTarget.projectId
+          ? project.id === activeDraftTarget.projectId
+          : project.primaryRoot === activeDraftTarget.workspacePath,
+      )
     : undefined;
   const createSessionInProject = useCallback(
-    async (targetProjectId?: string | null, initialTitle?: string, explicitDraft?: ScreenInkTargetSession): Promise<MiniWindowSessionOption | null> => {
+    async (
+      targetProjectId?: string | null,
+      initialTitle?: string,
+      explicitDraft?: ScreenInkTargetSession,
+    ): Promise<MiniWindowSessionOption | null> => {
       const preferredDraft = explicitDraft
         ? { ...explicitDraft, kind: "draft" as const }
-        : !targetProjectId ? activeDraftTarget ?? undefined : undefined;
-      const projectId = targetProjectId ?? preferredDraft?.projectId ?? (preferredDraft
-        ? projects.find((project) => project.primaryRoot === preferredDraft.workspacePath)?.id
-        : undefined);
+        : !targetProjectId
+          ? (activeDraftTarget ?? undefined)
+          : undefined;
+      const projectId =
+        targetProjectId ??
+        preferredDraft?.projectId ??
+        (preferredDraft
+          ? projects.find((project) => project.primaryRoot === preferredDraft.workspacePath)?.id
+          : undefined);
       const option = await createMiniWindowSession({
         projectService: services.projectService,
         zcodeTaskService: services.zcodeTaskService,
@@ -535,26 +583,20 @@ export function MiniWindowSessionHost({
   useEffect(() => {
     const miniExtension = platform as typeof platform & MiniWindowPlatformExtension;
     if (!miniExtension.onMiniWindowSelectSession) return;
-    return miniExtension.onMiniWindowSelectSession(
-      (payload: MiniWindowSelectSessionPayload) => {
-        const existing = sessionsRef.current.find((item) => item.id === payload.sessionId);
-        const next: MiniWindowSessionOption = existing ?? {
-          id: payload.sessionId,
-          title: payload.sessionId,
-          ...(payload.workspacePath ? { workspacePath: payload.workspacePath } : {}),
-          ...(payload.workspaceIdentity
-            ? { workspaceIdentity: payload.workspaceIdentity }
-            : {}),
-        };
-        setSessions((prev) =>
-          prev.some((item) => item.id === next.id) ? prev : [next, ...prev],
-        );
-        if (syncSnapshotRef.current?.sessionId === payload.sessionId) {
-          syncSnapshotRef.current.sync({ keepStreamingTail: true });
-        }
-        selectSession(next);
-      },
-    );
+    return miniExtension.onMiniWindowSelectSession((payload: MiniWindowSelectSessionPayload) => {
+      const existing = sessionsRef.current.find((item) => item.id === payload.sessionId);
+      const next: MiniWindowSessionOption = existing ?? {
+        id: payload.sessionId,
+        title: payload.sessionId,
+        ...(payload.workspacePath ? { workspacePath: payload.workspacePath } : {}),
+        ...(payload.workspaceIdentity ? { workspaceIdentity: payload.workspaceIdentity } : {}),
+      };
+      setSessions((prev) => (prev.some((item) => item.id === next.id) ? prev : [next, ...prev]));
+      if (syncSnapshotRef.current?.sessionId === payload.sessionId) {
+        syncSnapshotRef.current.sync({ keepStreamingTail: true });
+      }
+      selectSession(next);
+    });
   }, [platform, selectSession]);
 
   const handleDismiss = useCallback(async () => {
@@ -565,134 +607,24 @@ export function MiniWindowSessionHost({
 
   const activeSessionRef = useRef(activeSession);
   activeSessionRef.current = activeSession;
-  const stagedSendingRef = useRef(false);
-
-  const sendStagedForCurrentSession = useCallback(
-    async (
-      snapshot: ScreenInkStagedDraftSnapshot,
-      rawText: string,
-      entrySource: "alt-d" | "correction-bar",
-      explicitTarget?: ScreenInkTargetSession | null,
-    ): Promise<boolean> => {
-      if (stagedSendingRef.current || snapshot.entries.length === 0) return false;
-      const agent = services.zcodeAgentService;
-      if (!agent) return false;
-      stagedSendingRef.current = true;
-      try {
-        const explicitSessionId = explicitTarget?.sessionId;
-        let target =
-          activeSessionRef.current &&
-          (!explicitTarget || activeSessionRef.current.id === explicitSessionId)
-            ? activeSessionRef.current
-            : sessionsRef.current.find((item) => item.id === explicitSessionId) ?? null;
-        if (!target && explicitTarget?.sessionId) {
-          target = {
-            id: explicitTarget.sessionId,
-            title: explicitTarget.title ?? explicitTarget.sessionId,
-            workspacePath: explicitTarget.workspacePath,
-            workspaceIdentity: explicitTarget.workspaceIdentity,
-          };
-        }
-        if (!target) {
-          target = await createSessionInProject(null, rawText || snapshot.formattedText, explicitTarget?.sessionId === null ? explicitTarget : undefined);
-          if (!target) return false;
-        }
-        if (target.id !== activeSessionRef.current?.id) selectSession(target);
-        const result = await sendMiniWindowStagedScreenInk({
-          agent,
-          snapshot,
-          rawText,
-          entrySource,
-          target,
-          planEnabled: governanceMode === "intent",
-        });
-        if (!result.ok) {
-          logger.warn("[mini-window] staged screen-ink send failed", { error: result.error });
-          return false;
-        }
-        if (result.sentStageIds && result.sentStageIds.length > 0) {
-          await clearStagedInkDraft(result.sentStageIds);
-        }
-        setDraft("");
-        lastSyncedInkSegmentRef.current = "";
-        setIsStreaming(true);
-        setWorkingStartedAt((current) => current ?? Date.now());
-        syncSnapshotRef.current?.sync({ keepStreamingTail: true });
-        return true;
-      } catch (error) {
-        logger.warn("[mini-window] staged screen-ink send threw", error);
-        return false;
-      } finally {
-        stagedSendingRef.current = false;
-      }
-    },
-    [clearStagedInkDraft, createSessionInProject, governanceMode, selectSession, services.zcodeAgentService],
-  );
-
-  // Main 在后台直接发送画笔时将 ScreenInkOverlayResult 路由到此，直接发送而不写入输入框。
-  useEffect(() => {
-    const miniExtension = platform as typeof platform & MiniWindowPlatformExtension;
-    if (!miniExtension.onScreenInkResult) return;
-    return miniExtension.onScreenInkResult((event) => {
-      if (event.kind !== "send" || event.target !== "current-chat") return;
-      const agent = services.zcodeAgentService;
-      if (!agent) return;
-      const explicitTarget = event.targetSession;
-      const fallback = activeSessionRef.current;
-      const workspacePath = explicitTarget?.workspacePath ?? fallback?.workspacePath;
-      if (!workspacePath) return;
-      const workspaceIdentity = explicitTarget?.workspaceIdentity ?? fallback?.workspaceIdentity;
-      const activeSessionId = explicitTarget ? explicitTarget.sessionId : (fallback?.id ?? null);
-      void sendMiniWindowDirectScreenInk({
-        agent,
-        event,
-        target: {
-          workspacePath,
-          ...(workspaceIdentity ? { workspaceIdentity } : {}),
-          activeSessionId,
-        },
-      })
-        .then((result) => {
-          if (!result.ok) {
-            logger.warn("[mini-window] direct screen-ink send failed", { error: result.error });
-            return;
-          }
-          if (result.sessionId && result.sessionId !== activeSessionRef.current?.id) {
-            const existing = sessionsRef.current.find((item) => item.id === result.sessionId);
-            const nextSession: MiniWindowSessionOption = existing ?? {
-              id: result.sessionId,
-              title: explicitTarget?.title?.trim() || event.instruction?.slice(0, 40) || result.sessionId,
-              workspacePath,
-              ...(workspaceIdentity ? { workspaceIdentity } : {}),
-            };
-            setSessions((prev) =>
-              prev.some((item) => item.id === nextSession.id) ? prev : [nextSession, ...prev],
-            );
-            selectSession(nextSession);
-          }
-          setIsStreaming(true);
-          setWorkingStartedAt((current) => current ?? Date.now());
-          syncSnapshotRef.current?.sync({ keepStreamingTail: true });
-        })
-        .catch((error) => {
-          logger.warn("[mini-window] direct screen-ink send threw", error);
-        });
-    });
-  }, [platform, selectSession, services.zcodeAgentService]);
-
-  // Main 在小浮屏可见时把画笔连按两次 Enter 的 send-staged 路由到此，尊重显式目标会话。
-  useEffect(() => {
-    const miniExtension = platform as typeof platform & MiniWindowPlatformExtension;
-    if (!miniExtension.onScreenInkSendStagedDraft) return;
-    return miniExtension.onScreenInkSendStagedDraft((event) => {
-      void sendStagedForCurrentSession(
-        event.snapshot,
-        draftRef.current,
-        event.entrySource,
-        event.targetSession,
-      );
-    });
-  }, [platform, sendStagedForCurrentSession]);
+  const sendStagedForCurrentSession = useMiniWindowScreenInkTarget({
+    activeSessionRef,
+    agent: services.zcodeAgentService,
+    clearStagedInkDraft,
+    createSessionInProject,
+    draftRef,
+    governanceMode,
+    lastSyncedInkSegmentRef,
+    lastSyncedInkSnapshotRef,
+    platform,
+    selectSession,
+    sessionsRef,
+    setDraft,
+    setIsStreaming,
+    setSessions,
+    setWorkingStartedAt,
+    syncSnapshotRef,
+  });
 
   const handleToggleGovernanceMode = useCallback(async () => {
     const next: "native" | "intent" = governanceMode === "intent" ? "native" : "intent";
@@ -717,18 +649,15 @@ export function MiniWindowSessionHost({
   const handleSend = useCallback(
     async (payload: { text: string; sessionId?: string }) => {
       if (stagedInkRef.current.entries.length > 0) {
-        await sendStagedForCurrentSession(
-          stagedInkRef.current,
-          payload.text,
-          "alt-d",
-        );
+        await sendStagedForCurrentSession(stagedInkRef.current, payload.text, "alt-d");
         return;
       }
       const text = payload.text.trim();
       if (!text) return;
-      let target = activeSession && (!payload.sessionId || activeSession.id === payload.sessionId)
-        ? activeSession
-        : sessions.find((item) => item.id === payload.sessionId) ?? null;
+      let target =
+        activeSession && (!payload.sessionId || activeSession.id === payload.sessionId)
+          ? activeSession
+          : (sessions.find((item) => item.id === payload.sessionId) ?? null);
 
       if (!target) {
         target = await createSessionInProject(null, text);
@@ -746,7 +675,11 @@ export function MiniWindowSessionHost({
         content: text,
       };
       const pendingList = pendingLocalMessagesRef.current?.list;
-      if (pendingList && (!pendingLocalMessagesRef.current || pendingLocalMessagesRef.current.epoch === selectionEpochRef.current)) {
+      if (
+        pendingList &&
+        (!pendingLocalMessagesRef.current ||
+          pendingLocalMessagesRef.current.epoch === selectionEpochRef.current)
+      ) {
         pendingList.push({ id: optimisticId, content: text });
       }
       setMessages((prev) => [...prev, optimisticMessage]);
@@ -772,7 +705,14 @@ export function MiniWindowSessionHost({
         logger.warn("[mini-window] sendPrompt failed", error);
       }
     },
-    [activeSession, createSessionInProject, selectSession, sendStagedForCurrentSession, services.zcodeTaskService, sessions],
+    [
+      activeSession,
+      createSessionInProject,
+      selectSession,
+      sendStagedForCurrentSession,
+      services.zcodeTaskService,
+      sessions,
+    ],
   );
 
   const handleStopGeneration = useCallback(async () => {
@@ -800,9 +740,19 @@ export function MiniWindowSessionHost({
     <ZCodeMiniWindowView
       locale={locale}
       theme={theme}
-      sessions={activeSession && !sessions.some((item) => item.id === activeSession.id) ? [activeSession, ...sessions] : sessions}
+      sessions={
+        activeSession && !sessions.some((item) => item.id === activeSession.id)
+          ? [activeSession, ...sessions]
+          : sessions
+      }
       activeSessionId={activeSession?.id ?? null}
-      draftProjectName={activeDraftTarget ? activeDraftProject?.name ?? activeDraftTarget.title ?? activeDraftTarget.workspacePath.replaceAll("\\", "/").split("/").filter(Boolean).at(-1) : undefined}
+      draftProjectName={
+        activeDraftTarget
+          ? (activeDraftProject?.name ??
+            activeDraftTarget.title ??
+            activeDraftTarget.workspacePath.replaceAll("\\", "/").split("/").filter(Boolean).at(-1))
+          : undefined
+      }
       taskUsage={taskUsage}
       onSelectSession={handleSelectSession}
       projects={services.projectService ? projects : undefined}

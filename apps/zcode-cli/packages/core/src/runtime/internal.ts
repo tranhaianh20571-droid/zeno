@@ -181,6 +181,7 @@ export interface AgentRuntimeInternal
   /** 最近一次应用快照时的 server 状态分类；ToolSearch 公告与请求工具投影读它。 */
   mcpServerStatusFacts?: McpServerStatusFacts;
   subagentPort?: SubagentPort;
+  ownedSubagentRuntimes: Map<AgentRuntime, string>;
   getAgentDefinitions: NonNullable<AgentRuntimeDeps["getAgentDefinitions"]>;
   prepareAgentDefinitions: (input: {
     signal: AbortSignal;

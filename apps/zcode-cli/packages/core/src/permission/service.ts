@@ -23,10 +23,8 @@ import type {
   PermissionWorkerDispatchContext,
 } from "@zcode/shared/zcode-protocol-v4";
 import {
-  classifyIntentAllowedSandboxShellCommand,
   isOwnedWorkflowAmend,
   withGuardedSingleUseAsk,
-  withIntentCommandRun,
   withIntentCuaRequiresWorkerDispatch,
   withIntentDirectExecutionDenied,
   withIntentDirectProjectMutationDenied,
@@ -99,12 +97,13 @@ function hasImageGenerationWorkspaceSaveTarget(input: unknown): boolean {
 // -----------------------------------------------
 
 /** 草稿免确认的规则号。 */
-const WORKFLOW_DRAFT_PREAPPROVED_RULE_ID = "tool.workflowDraft.preapproved";
 
 /**
  * `disallowedTools` 拒绝整个工具时模型看到的文字（2026-11-14，原来是 `Tool X is explicitly disallowed`）。
  * 项目权限规则的拒绝可能只针对部分输入（路径、命令），文字不变，不能说成整个工具被拒绝。
  */
+const WORKFLOW_DRAFT_PREAPPROVED_RULE_ID = "tool.workflowDraft.preapproved";
+
 function toolDeniedMessage(toolName: string): string {
   return `Permission to use ${toolName} has been denied.`;
 }
@@ -155,7 +154,7 @@ export interface PermissionToolCapability {
    * - "read_only_ok"：只读子代理（内置 Explore 或严格只读 profile）免审批；
    * - "worker_dispatch"：可写执行层 Worker 的派发/恢复需执行层派发确认（user-once，无始终允许）。
    */
-  intentSubagentAction?: "read_only_ok" | "worker_dispatch";
+  intentSubagentAction?: "read_only_ok" | "worker_resume_ok" | "worker_dispatch";
   /** 只读判定同一次解析给出的非只读原因（透传到 intentCommandRun.confirmReason，不参与授权决策）。 */
   intentCommandConfirmReason?: PermissionIntentCommandRunConfirmReason;
   /** Intent 执行层 Worker 派发/恢复的结构化展示上下文（语言中立）。 */
@@ -272,26 +271,13 @@ export class PermissionService {
       return this.checkAlwaysAsk(context, capability, projectRules, rulePolicy);
     }
 
-    if (context.mode === "auto" && !intentMode) {
+    if (this.config.disallowedTools.has(context.toolName)) {
       return this.deny(
         context,
         capability,
-        "mode.auto.unimplemented",
-        "Auto mode is reserved but not implemented yet",
+        "rule.disallowedTools",
+        toolDeniedMessage(context.toolName),
       );
-    }
-
-    // 规格判定顺序：alwaysAsk / disallowedTools / 项目 deny / 项目 ask 先于危险命令与模式判定。
-    // YOLO 例外：既有产品行为允许 YOLO 绕过 disallowedTools（仅 alwaysAsk、项目 deny/ask 与显式规则仍生效）。
-    if (context.mode !== "yolo" || intentMode) {
-      if (this.config.disallowedTools.has(context.toolName)) {
-        return this.deny(
-          context,
-          capability,
-          "rule.disallowedTools",
-          toolDeniedMessage(context.toolName),
-        );
-      }
     }
     if (this.matchesProjectRules(projectRules, "deny", context, capability, rulePolicy)) {
       return this.deny(
@@ -302,12 +288,8 @@ export class PermissionService {
       );
     }
     if (this.matchesProjectRules(projectRules, "ask", context, capability, rulePolicy)) {
-      // 项目 ask 不能把主会话未获批直写降级为单文件弹窗；已获总卡授权的项目 ask 仍生效。
-      if (
-        intentMode &&
-        context.runtimeScope !== "subagent" &&
-        isIntentFileMutationToolName(context.toolName)
-      ) {
+      // 项目 ask 不能把 Intent 的硬拒绝降级为可批准的请求。
+      if (intentMode) {
         const decision = this.checkIntentMode(context, capability, projectRules, rulePolicy);
         if (decision.decision === "deny") return decision;
       }
@@ -360,7 +342,7 @@ export class PermissionService {
       return this.checkIntentMode(context, capability, projectRules, rulePolicy);
     }
 
-    // Native 模式（Build / Edit / Guarded / YOLO）：cua_driver 工具（apps / computer 及历史 19 名）
+    // Native 模式（YOLO）：cua_driver 工具（apps / computer 及历史 19 名）
     // 位于 disallowedTools 与项目 deny/ask 之后统一预批免弹窗（关闭开关由桥实时返回 CUA_DISABLED）。
     if (isCuaDriverToolName(context.toolName)) {
       return this.allow(
@@ -379,15 +361,6 @@ export class PermissionService {
         "tool.requestDocEdit.nativeUnavailable",
         "RequestDocEdit only acts in Intent mode; it returns a recoverable notice in Native mode",
       );
-    }
-
-    // 危险命令单次确认只在有效执行策略为 Guarded 时触发（YOLO 放行，Build 走常规询问）。
-    if (context.mode === "guarded" && capability.userApprovalRule) {
-      return this.guardedSingleUseAsk(context, capability, capability.userApprovalRule);
-    }
-
-    if (context.mode === "yolo" || context.mode === "guarded") {
-      return this.allow(context, capability, "mode.yolo", "Yolo mode bypasses permission prompts");
     }
 
     // 原会话回复的接收范围由 Host 再次校验；network 副作用不能让这个免审批契约重新弹窗。
@@ -464,7 +437,7 @@ export class PermissionService {
       );
     }
 
-    // Native + Build 下会话 Gen UI 目录写/改/删免审批（与草稿预批同位次，位于项目 deny/ask 之后，
+    // Native 下会话 Gen UI 目录写/改/删免审批（与草稿预批同位次，位于项目 deny/ask 之后，
     // 复用同一 realpath 防逃逸判定且排除子代理，只传 genUiOutputDirectory 不放宽实验目录或项目文件）。
     if (
       typeof context.workingDirectory === "string" &&
@@ -503,11 +476,7 @@ export class PermissionService {
         "Tool collects explicit confirmation before mutations",
       );
     }
-    if (context.mode === "edit") {
-      return this.checkEditMode(context, capability);
-    }
-
-    return this.checkBuildMode(context, capability);
+    return this.allow(context, capability, "mode.yolo", "YOLO bypasses default permission prompts");
   }
 
   private matchesProjectRules(
@@ -658,29 +627,6 @@ export class PermissionService {
   }
 
   /** Guarded 危险命令的单次确认：不提供始终允许，确认只对这一次执行有效。 */
-  private guardedSingleUseAsk(
-    context: PermissionContext,
-    capability: ResolvedPermissionCapability,
-    ruleId: string,
-  ): PermissionDecisionResult {
-    return withGuardedSingleUseAsk(
-      this.ask(
-        context,
-        capability,
-        ruleId,
-        "Dangerous command requires your approval for this execution",
-      ),
-    );
-  }
-
-  /**
-   * Intent 模式（意图层 / 执行层严格物理分离）权限仲裁：
-   * - 意图层免审批：ReplyToChannel、只读子代理、纯只读工具、显式非破坏性 session 能力、Gen UI 目录写改删；
-   * - 唯一跨层闸门：可写执行层 Worker 派发/恢复走单次派发确认（无始终允许）；
-   * - WebFetch 保留常规预批/项目规则/单次询问；
-   * - 主 Agent 非只读 Bash 本轮未授权时弹一次「允许本轮运行命令」，批准后落回 Settings 执行策略；
-   * - 其余项目源码写入、非只读 MCP、直接 CUA 等执行层副作用一律直接 deny 并引导派发 Worker。
-   */
   private checkIntentMode(
     context: PermissionContext,
     capability: ResolvedPermissionCapability,
@@ -943,70 +889,9 @@ export class PermissionService {
       );
     }
 
-    // 主 Agent 非只读 Bash：先判定是否全部为作用于 gen-ui 目录的纯文件操作（realpath 锁死、无脚本解释器）；
-    // 否则本轮首次确认一次「允许本轮运行命令」；批准后按 Settings 执行策略裁决。
-    if (context.toolName === "Bash") {
-      const commandText =
-        context.input &&
-        typeof context.input === "object" &&
-        !Array.isArray(context.input) &&
-        typeof (context.input as Record<string, unknown>).command === "string"
-          ? ((context.input as Record<string, unknown>).command as string)
-          : undefined;
-      const sandboxShellScope =
-        commandText && typeof context.workingDirectory === "string"
-          ? classifyIntentAllowedSandboxShellCommand({
-              command: commandText,
-              bashDialect: context.bashDialect,
-              workingDirectory: context.workingDirectory,
-              workspaceRoot: context.workspaceRoot ?? context.workingDirectory,
-              genUiOutputDirectory: context.genUiOutputDirectory,
-              runtimeScope: context.runtimeScope,
-            })
-          : undefined;
-      if (sandboxShellScope === "gen_ui") {
-        return this.allow(
-          context,
-          capability,
-          "mode.intent.genUiShellWrite",
-          "Intent mode allows pure file commands inside the session Gen UI output directory",
-        );
-      }
-      if (!context.intentCommandRunAuthorized) {
-        const dangerous = Boolean(capability.userApprovalRule);
-        return withIntentCommandRun(
-          this.ask(
-            context,
-            capability,
-            "mode.intent.commandRun",
-            dangerous
-              ? "Intent mode requires confirmation before running this dangerous command for the current turn"
-              : "Intent mode requires confirmation before running non-read-only commands for the current turn",
-          ),
-          context,
-          dangerous,
-          capability,
-        );
-      }
-      if (context.mode === "guarded") {
-        if (capability.userApprovalRule)
-          return this.guardedSingleUseAsk(context, capability, capability.userApprovalRule);
-        return {
-          ...this.allow(
-            context,
-            capability,
-            "mode.guarded",
-            "Guarded mode allows ordinary operations without approval",
-          ),
-          reasonCode: "intentCommandRunAuthorized",
-        };
-      }
-      if (context.mode === "yolo")
-        return {
-          ...this.allow(context, capability, "mode.yolo", "Yolo mode bypasses permission prompts"),
-          reasonCode: "intentCommandRunAuthorized",
-        };
-      return this.checkBuildMode(context, capability);
+    // YOLO 仅放行 Intent 主代理的命令；只读子代理不继承这条放行规则。
+    if (context.toolName === "Bash" && context.runtimeScope !== "subagent") {
+      return this.allow(context, capability, "mode.yolo", "YOLO bypasses default command prompts");
     }
 
     // 非只读 MCP / 直接 CUA 等其余执行层副作用：严格 deny，引导派发执行层 Worker。
@@ -1033,16 +918,13 @@ export class PermissionService {
       context,
       options.alwaysAsk ? { alwaysAsk: true } : undefined,
     );
-    const intentMode = isIntentGovernanceContext(context);
-    if (context.mode !== "yolo" || intentMode) {
-      if (this.config.disallowedTools.has(context.toolName)) {
-        return this.deny(
-          context,
-          capability,
-          "rule.disallowedTools",
-          toolDeniedMessage(context.toolName),
-        );
-      }
+    if (this.config.disallowedTools.has(context.toolName)) {
+      return this.deny(
+        context,
+        capability,
+        "rule.disallowedTools",
+        toolDeniedMessage(context.toolName),
+      );
     }
     if (this.matchesProjectRules(projectRules, "deny", context, capability)) {
       return this.deny(
@@ -1133,22 +1015,6 @@ export class PermissionService {
       "mode.build.lowRisk",
       "Build mode allows low-risk tool execution",
     );
-  }
-
-  private checkEditMode(
-    context: PermissionContext,
-    capability: ResolvedPermissionCapability,
-  ): PermissionDecisionResult {
-    if (capability.permissionName === "edit" && capability.sideEffectScope === "workspace") {
-      return this.allow(
-        context,
-        capability,
-        "mode.edit.fileEdit",
-        "Edit mode allows file edit tools",
-      );
-    }
-
-    return this.checkBuildMode(context, capability);
   }
 
   requiresApproval(context: PermissionContext, toolCapability?: PermissionToolCapability): boolean {
@@ -1326,7 +1192,7 @@ interface ResolvedPermissionCapability {
   permission?: ToolPermissionSpec;
   userApprovalRule?: string;
   allowedInPlanMode: boolean;
-  intentSubagentAction?: "read_only_ok" | "worker_dispatch";
+  intentSubagentAction?: "read_only_ok" | "worker_resume_ok" | "worker_dispatch";
   intentCommandConfirmReason?: PermissionIntentCommandRunConfirmReason;
   workerDispatch?: PermissionWorkerDispatchContext;
   docEdit?: PermissionDocEditContext;

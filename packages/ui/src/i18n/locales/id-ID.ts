@@ -2255,6 +2255,8 @@ const idID: Record<string, string> = {
   "sidePane.expand": "Perluas panel samping",
   "sidePane.collapse": "Ciutkan panel samping",
   "sidePane.togglePanel": "Tampilkan/sembunyikan panel",
+  "sidePane.dragToFullView.keepDragging": "Terus seret ke kiri untuk tampilan penuh",
+  "sidePane.dragToFullView.releaseToEnter": "Lepas untuk masuk ke tampilan penuh",
   "sidePane.fullView.enter": "Masuk ke tampilan penuh",
   "sidePane.fullView.exit": "Keluar dari tampilan penuh",
   "sidePane.fullView.openAnswer": "Tampilkan pesan",
@@ -4005,7 +4007,8 @@ const idID: Record<string, string> = {
   "settings.shortcuts.cuaGroupTitle": "Pintasan global & pena layar",
   "settings.shortcuts.scopeSystemGlobal": "Sistem",
   "settings.shortcuts.scopeInkCanvas": "Di pena",
-  "settings.shortcuts.inkStageOrSend": "Tekan sekali untuk menambahkan ke draf. Tekan dua kali untuk mengirim dan kembali ke mode mouse.",
+  "settings.shortcuts.inkStageOrSend":
+    "Tekan sekali untuk menambahkan ke draf. Tekan dua kali untuk mengirim dan kembali ke mode mouse.",
   "settings.shortcuts.resetDefaultAria": "Atur ulang pintasan default untuk {command}",
   "settings.shortcuts.recording": "Tekan kombinasi tombol baru…",
   "settings.shortcuts.recordingHint":
@@ -4870,6 +4873,15 @@ const idID: Record<string, string> = {
   "settings.modelProvider.antigravity.viewQuota": "Check quota",
   "settings.modelProvider.antigravity.hideQuota": "Hide quota",
   "settings.modelProvider.antigravity.refreshQuota": "Refresh quota",
+  "settings.modelProvider.antigravity.headerQuotaTitle": "Kuota Antigravity",
+  "settings.modelProvider.antigravity.headerQuota5h": "5 jam",
+  "settings.modelProvider.antigravity.headerQuota7d": "7 hari",
+  "settings.modelProvider.antigravity.headerQuotaRefresh": "Segarkan kuota",
+  "settings.modelProvider.antigravity.headerQuotaLoading": "Memuat kuota…",
+  "settings.modelProvider.antigravity.headerQuotaError": "Kuota tidak tersedia. Coba lagi",
+  "settings.modelProvider.antigravity.headerQuotaCheckedAt": "Diperbarui {time}",
+  "settings.modelProvider.antigravity.headerQuotaActiveAccount": "Akun aktif",
+  "settings.modelProvider.antigravity.headerQuotaNoData": "Data kuota tidak tersedia",
   "settings.modelProvider.antigravity.signOut": "Sign out",
   "settings.modelProvider.antigravity.noModels":
     "No models discovered yet. Refresh models after signing in.",
@@ -5797,8 +5809,10 @@ const idID: Record<string, string> = {
   "settings.usage.peakHour": "Jam tersibuk",
   "settings.usage.peakHourTokens": "{tokens} token",
   "settings.usage.outputSpeedChart.title": "Tren kecepatan output",
-  "settings.usage.outputSpeedChart.subtitle": "Dibobot menurut waktu pembuatan, tanpa waktu tunggu token pertama",
-  "settings.usage.outputSpeedChart.empty": "Tidak ada permintaan selesai dengan kecepatan output terukur dalam rentang ini.",
+  "settings.usage.outputSpeedChart.subtitle":
+    "Dibobot menurut waktu pembuatan, tanpa waktu tunggu token pertama",
+  "settings.usage.outputSpeedChart.empty":
+    "Tidak ada permintaan selesai dengan kecepatan output terukur dalam rentang ini.",
   "settings.usage.outputSpeedChart.tps": "{value} t/s",
   "settings.usage.outputSpeedChart.requests": "{count} permintaan",
   "settings.usage.outputSpeedChart.tokens": "{count} token output",
@@ -5820,7 +5834,7 @@ const idID: Record<string, string> = {
   "settings.usage.heatmap.range.daily": "Harian",
   "settings.usage.heatmap.range.weekly": "Mingguan",
   "settings.usage.heatmap.range.cumulative": "Kumulatif",
-  "settings.usage.dailyChartTitle": "Grafik tren penggunaan token harian",
+  "settings.usage.dailyChartTitle": "Tren penggunaan token",
   "settings.usage.dailyChartDescription": "Tren penggunaan token per hari selama {days} hari.",
   "settings.usage.dailyChart.peak": "Hari dengan penggunaan tertinggi",
   "settings.usage.dailyChart.max": "Maksimum",
@@ -6977,6 +6991,8 @@ const idID: Record<string, string> = {
   "chat.contextUsage": "Penggunaan konteks: {used} dari {total}",
   "chat.subagentSidePane.running": "Berjalan",
   "chat.subagentSidePane.ended": "Berakhir",
+  "chat.subagentSidePane.modelNextStep": "Model diganti; berlaku pada langkah model berikutnya",
+  "chat.subagentSidePane.modelNextResume": "Model diganti; berlaku saat sesi dilanjutkan",
   "chat.subagentSidePane.usageUnavailable": "Penggunaan konteks tidak dilaporkan.",
   "chat.contextUsage.modelDuration": "Waktu model",
   "chat.contextUsage.toolDuration": "Waktu alat",
@@ -9482,10 +9498,13 @@ const idID: Record<string, string> = {
   "chat.toolCall.cua.driverAppsSetFrame": "Atur ukuran jendela {app}",
   "chat.toolCall.cua.driverComputerDesktop": "Lihat layar desktop",
   "chat.toolCall.cua.driver.step.scrollUntil": "Gulir hingga ketemu",
-  "chat.toolCall.cua.driver.scrollUntilFound": "Menemukan \"{query}\" setelah {pages} halaman",
-  "chat.toolCall.cua.driver.scrollUntilEnd": "Sampai akhir setelah {pages} halaman; \"{query}\" tidak ditemukan",
-  "chat.toolCall.cua.driver.scrollUntilMaxPages": "Berhenti di {pages} halaman; \"{query}\" tidak ditemukan",
-  "chat.toolCall.cua.driver.scrollUntilError": "Pencarian \"{query}\" terhenti setelah {pages} halaman",
+  "chat.toolCall.cua.driver.scrollUntilFound": 'Menemukan "{query}" setelah {pages} halaman',
+  "chat.toolCall.cua.driver.scrollUntilEnd":
+    'Sampai akhir setelah {pages} halaman; "{query}" tidak ditemukan',
+  "chat.toolCall.cua.driver.scrollUntilMaxPages":
+    'Berhenti di {pages} halaman; "{query}" tidak ditemukan',
+  "chat.toolCall.cua.driver.scrollUntilError":
+    'Pencarian "{query}" terhenti setelah {pages} halaman',
   "chat.toolCall.cua.checkPermissions": "Periksa izin desktop",
   "chat.toolCall.cua.bringToFront": "Tampilkan jendela ke depan",
   "cuaPermission.modal.unavailable":
@@ -9847,7 +9866,7 @@ const idID: Record<string, string> = {
   "settings.memory.claudeMem.storage.prunedToast":
     "{observations} memori dan {toolUses} log alat dibersihkan ({before} → {after}).",
   "settings.memory.claudeMem.storage.clearedProjectToast":
-    "Membersihkan {count} memori proyek \"{project}\" dan membebaskan {reclaimed} ({before} → {after}).",
+    'Membersihkan {count} memori proyek "{project}" dan membebaskan {reclaimed} ({before} → {after}).',
   "settings.memory.claudeMem.drawer.versionLabel": "Versi claude-mem: {version}",
   "settings.memory.claudeMem.drawer.versionUnknown": "Tidak diketahui",
   "settings.memory.claudeMem.drawer.checkUpdate": "Periksa pembaruan",
@@ -9884,13 +9903,16 @@ const idID: Record<string, string> = {
   // claude-mem 项目记忆二级浏览、类型筛选与按项目清理（docs/specs/claude-mem-only-memory.md §2.11）
   "settings.memory.claudeMem.browser.projectEmpty": "Belum ada memori proyek yang tercatat.",
   "settings.memory.claudeMem.browser.draftBadge": "Sesi draf",
-  "settings.memory.claudeMem.browser.projectBreakdown": "Total {total} · Observasi {observations} · Ringkasan {summaries} · Prompt {prompts}",
+  "settings.memory.claudeMem.browser.projectBreakdown":
+    "Total {total} · Observasi {observations} · Ringkasan {summaries} · Prompt {prompts}",
   "settings.memory.claudeMem.browser.updatedAt": "Diperbarui {time}",
   "settings.memory.claudeMem.browser.clearProject": "Bersihkan",
   "settings.memory.claudeMem.browser.clearingProject": "Membersihkan…",
   "settings.memory.claudeMem.browser.clearCurrentProject": "Bersihkan proyek ini",
-  "settings.memory.claudeMem.browser.clearProjectConfirmTitle": "Hapus semua memori proyek \"{project}\"?",
-  "settings.memory.claudeMem.browser.clearProjectConfirmDescription": "Semua memori proyek ini (observasi, ringkasan, dan prompt) akan dihapus dan basis data akan dipadatkan untuk membebaskan ruang disk. Tindakan ini tidak dapat dibatalkan.",
+  "settings.memory.claudeMem.browser.clearProjectConfirmTitle":
+    'Hapus semua memori proyek "{project}"?',
+  "settings.memory.claudeMem.browser.clearProjectConfirmDescription":
+    "Semua memori proyek ini (observasi, ringkasan, dan prompt) akan dihapus dan basis data akan dipadatkan untuk membebaskan ruang disk. Tindakan ini tidak dapat dibatalkan.",
   "settings.memory.claudeMem.browser.clearProjectConfirmAction": "Hapus",
   "settings.memory.claudeMem.browser.globalSearchTitle": "Hasil pencarian semua proyek",
   "settings.memory.claudeMem.browser.typeFilter": "Jenis",
@@ -9917,11 +9939,13 @@ const idID: Record<string, string> = {
   "settings.memory.claudeMem.diagnostics.action": "Uji",
   "settings.memory.claudeMem.diagnostics.running": "Menguji…",
   "settings.memory.claudeMem.diagnostics.passedSummary": "Jalur memori sehat ({durationMs} ms)",
-  "settings.memory.claudeMem.diagnostics.failedSummary": "{count} masalah ditemukan ({durationMs} ms)",
+  "settings.memory.claudeMem.diagnostics.failedSummary":
+    "{count} masalah ditemukan ({durationMs} ms)",
   "settings.memory.claudeMem.diagnostics.close": "Tutup diagnostik",
   "settings.memory.claudeMem.diagnostics.check.config": "Sakelar & konfigurasi",
   "settings.memory.claudeMem.diagnostics.check.worker": "Layanan Worker lokal",
-  "settings.memory.claudeMem.diagnostics.check.storage_roundtrip": "Siklus tulis / baca / bersihkan",
+  "settings.memory.claudeMem.diagnostics.check.storage_roundtrip":
+    "Siklus tulis / baca / bersihkan",
   "settings.memory.claudeMem.diagnostics.check.observer_model": "Konektivitas model ringkasan",
   "settings.memory.claudeMem.diagnostics.check.semantic_index": "Status indeks semantik lokal",
   "settings.memory.claudeMem.remoteNotice":
@@ -9994,108 +10018,69 @@ const idID: Record<string, string> = {
   "settings.genUiRetention.saveError": "Gagal menyimpan batas. Coba lagi.",
   "genUi.drawing": "Menggambar tampilan interaktif…",
   "genUi.drawing.complete": "Tampilan interaktif",
-  "settings.computerUse.diagnostics.title":
-    "Diagnostik driver",
+  "settings.computerUse.diagnostics.title": "Diagnostik driver",
   "settings.computerUse.diagnostics.description":
     "Memeriksa status, versi, dan kemampuan Windows (COM / UIA / WGC) cua-driver MIT tertanam. AGPL cua-perception tidak pernah dimuat.",
-  "settings.computerUse.diagnostics.recheck":
-    "Periksa lagi",
-  "settings.computerUse.diagnostics.available":
-    "Driver tersedia",
-  "settings.computerUse.diagnostics.unavailable":
-    "Driver tidak tersedia",
-  "settings.computerUse.diagnostics.version":
-    "Versi: {version}",
-  "settings.computerUse.diagnostics.reason":
-    "Alasan: {reason}",
-  "settings.computerUse.diagnostics.installHint":
-    "Panduan pemasangan: {hint}",
+  "settings.computerUse.diagnostics.recheck": "Periksa lagi",
+  "settings.computerUse.diagnostics.available": "Driver tersedia",
+  "settings.computerUse.diagnostics.unavailable": "Driver tidak tersedia",
+  "settings.computerUse.diagnostics.version": "Versi: {version}",
+  "settings.computerUse.diagnostics.reason": "Alasan: {reason}",
+  "settings.computerUse.diagnostics.installHint": "Panduan pemasangan: {hint}",
   "settings.computerUse.diagnostics.notRegistered":
     "Diagnostik driver hanya tersedia di Host desktop lokal.",
-  "settings.computerUse.visualModel.label":
-    "Model visual eksekusi CUA",
+  "settings.computerUse.visualModel.label": "Model visual eksekusi CUA",
   "settings.computerUse.visualModel.description":
     "Dipakai otak CUA untuk memeriksa tangkapan layar. Default mengikuti model sesi saat ini (harus mendukung visi).",
-  "settings.computerUse.visualModel.followSession":
-    "Ikuti model sesi saat ini (perlu visi)",
-  "settings.computerUse.visualModel.noModels":
-    "Tidak ada model bervisi yang dikonfigurasi.",
-  "settings.computerUse.visualModel.loadFailed":
-    "Gagal memuat model.",
-  "settings.computerUse.visualCursor.label":
-    "Tampilkan kursor virtual",
+  "settings.computerUse.visualModel.followSession": "Ikuti model sesi saat ini (perlu visi)",
+  "settings.computerUse.visualModel.noModels": "Tidak ada model bervisi yang dikonfigurasi.",
+  "settings.computerUse.visualModel.loadFailed": "Gagal memuat model.",
+  "settings.computerUse.visualCursor.label": "Tampilkan kursor virtual",
   "settings.computerUse.visualCursor.description":
     "Menampilkan kursor virtual overlay saat CUA bertindak di layar.",
-  "settings.computerUse.voiceEarlyAction.label":
-    "Aksi dini suara streaming",
+  "settings.computerUse.voiceEarlyAction.label": "Aksi dini suara streaming",
   "settings.computerUse.voiceEarlyAction.description":
     "Mengizinkan aksi dini yang aman saat suara streaming masih ditranskripsikan.",
-  "settings.computerUse.keepAlive.label":
-    "Pertahankan driver hangat (menit)",
+  "settings.computerUse.keepAlive.label": "Pertahankan driver hangat (menit)",
   "settings.computerUse.keepAlive.description":
     "Menjaga driver hangat 0–10 menit setelah tugas terakhir; 0 menghentikan segera.",
-  "settings.computerUse.ink.title":
-    "Default tinta",
-  "settings.computerUse.ink.brushColor":
-    "Warna kuas default",
-  "settings.computerUse.ink.brushWidth":
-    "Ketebalan kuas default",
-  "settings.computerUse.ink.legend":
-    "Konvensi legenda kuas",
-  "settings.computerUse.ink.legendPlaceholder":
-    "Opsional, mis. merah = galat, biru = perubahan",
-  "settings.computerUse.ink.screenInkShortcut":
-    "Pintasan tinta layar",
-  "settings.computerUse.ink.inkPaletteShortcut":
-    "Pintasan palet tinta",
-  "settings.computerUse.miniWindow.title":
-    "Jendela mini",
-  "settings.computerUse.miniWindow.enabled":
-    "Aktifkan jendela mini",
+  "settings.computerUse.ink.title": "Default tinta",
+  "settings.computerUse.ink.brushColor": "Warna kuas default",
+  "settings.computerUse.ink.brushWidth": "Ketebalan kuas default",
+  "settings.computerUse.ink.legend": "Konvensi legenda kuas",
+  "settings.computerUse.ink.legendPlaceholder": "Opsional, mis. merah = galat, biru = perubahan",
+  "settings.computerUse.ink.screenInkShortcut": "Pintasan tinta layar",
+  "settings.computerUse.ink.inkPaletteShortcut": "Pintasan palet tinta",
+  "settings.computerUse.miniWindow.title": "Jendela mini",
+  "settings.computerUse.miniWindow.enabled": "Aktifkan jendela mini",
   "settings.computerUse.miniWindow.enabledDescription":
     "Menampilkan jendela mini yang dapat diubah ukurannya di latar belakang untuk status dan koreksi tugas CUA.",
-  "settings.computerUse.miniWindow.shortcut":
-    "Pintasan jendela mini",
-  "settings.computerUse.voice.title":
-    "Layanan input suara",
-  "settings.computerUse.voice.provider":
-    "Penyedia",
-  "settings.computerUse.voice.providerOfficial":
-    "Resmi (ZCode)",
-  "settings.computerUse.voice.providerOpenAICompatible":
-    "Kompatibel OpenAI",
-  "settings.computerUse.voice.baseUrl":
-    "Base URL",
-  "settings.computerUse.voice.baseUrlPlaceholder":
-    "https://api.example.com/v1",
-  "settings.computerUse.voice.apiKey":
-    "API Key",
-  "settings.computerUse.voice.apiKeyPlaceholder":
-    "Masukkan API Key",
+  "settings.computerUse.miniWindow.shortcut": "Pintasan jendela mini",
+  "settings.computerUse.voice.title": "Layanan input suara",
+  "settings.computerUse.voice.provider": "Penyedia",
+  "settings.computerUse.voice.providerOfficial": "Resmi (ZCode)",
+  "settings.computerUse.voice.providerOpenAICompatible": "Kompatibel OpenAI",
+  "settings.computerUse.voice.baseUrl": "Base URL",
+  "settings.computerUse.voice.baseUrlPlaceholder": "https://api.example.com/v1",
+  "settings.computerUse.voice.apiKey": "API Key",
+  "settings.computerUse.voice.apiKeyPlaceholder": "Masukkan API Key",
   "settings.computerUse.voice.apiKeySaved":
     "Tersimpan (disamarkan). Biarkan kosong untuk mempertahankannya.",
-  "settings.computerUse.voice.apiKeyHint":
-    "Disimpan disamarkan dan tidak pernah ditulis ke log.",
-  "settings.computerUse.voice.model":
-    "Model",
-  "settings.computerUse.voice.modelPlaceholder":
-    "mis. whisper-1 atau gpt-4o-transcribe",
-  "settings.computerUse.voice.language":
-    "Bahasa",
+  "settings.computerUse.voice.apiKeyHint": "Disimpan disamarkan dan tidak pernah ditulis ke log.",
+  "settings.computerUse.voice.model": "Model",
+  "settings.computerUse.voice.modelPlaceholder": "mis. whisper-1 atau gpt-4o-transcribe",
+  "settings.computerUse.voice.language": "Bahasa",
   "settings.computerUse.voice.streamingOfficialHint":
     "Input suara resmi mendukung pengenalan streaming.",
   "settings.computerUse.voice.streamingCompatibleHint":
     "Endpoint kompatibel OpenAI diperiksa untuk dukungan streaming; tanpa streaming, aksi dini suara dimatikan otomatis.",
-  "settings.computerUse.advanced.title":
-    "Pengaturan lanjutan CUA",
+  "settings.computerUse.advanced.title": "Pengaturan lanjutan CUA",
   "settings.computerUse.advanced.invalidNumber":
     "Masukkan bilangan bulat valid: hangat 0–10 menit, ketebalan kuas 1–32.",
   "settings.computerUse.advanced.invalidShortcut":
     "Format tidak valid. Pintasan global memerlukan Ctrl/Alt/Shift + tombol (atau Space) atau F1–F12; palet dapat berupa satu huruf. Esc untuk batal.",
-  "settings.computerUse.advanced.invalidBaseUrl":
-    "Masukkan Base URL http(s).",
-  "settings.computerUse.advanced.saveFailed":
-    "Gagal menyimpan: {error}",
+  "settings.computerUse.advanced.invalidBaseUrl": "Masukkan Base URL http(s).",
+  "settings.computerUse.advanced.saveFailed": "Gagal menyimpan: {error}",
   "screenInk.toolbar.aria": "Bilah alat coretan layar",
   "screenInk.tool.pen": "Pena",
   "screenInk.tool.label": "Label",
@@ -10109,7 +10094,8 @@ const idID: Record<string, string> = {
   "screenInk.correction.hint": "Jeda tugas desktop yang berjalan dan beralih ke eksekusi desktop",
   "screenInk.label.delete": "Hapus label",
   "screenInk.label.inputPlaceholder": "Ketik anotasi…",
-  "screenInk.input.instructionPlaceholder": "Tambah instruksi (Enter untuk simpan ke draf, tekan dua kali untuk kirim)…",
+  "screenInk.input.instructionPlaceholder":
+    "Tambah instruksi (Enter untuk simpan ke draf, tekan dua kali untuk kirim)…",
   "screenInk.palette.aria": "Palet kuas",
   "screenInk.palette.colors": "Warna",
   "screenInk.palette.widths": "Ketebalan garis",
@@ -10122,7 +10108,8 @@ const idID: Record<string, string> = {
   "screenInk.capsule.toDesktop": "Beralih ke eksekusi desktop",
   "screenInk.error.captureFailed": "Tangkapan layar gagal: {error}",
   "screenInk.error.sendFailed": "Gagal mengirim: {error}",
-  "screenInk.error.staleTask": "Tugas sudah selesai atau tidak lagi berjalan. Beralih ke \"Percakapan saat ini\" untuk mengirim ulang.",
+  "screenInk.error.staleTask":
+    'Tugas sudah selesai atau tidak lagi berjalan. Beralih ke "Percakapan saat ini" untuk mengirim ulang.',
   "screenInk.status.sending": "Mengirim anotasi…",
   "screenInk.status.staged": "Ditambahkan ke draf. Tekan dua kali untuk mengirim.",
   "screenInk.status.sent": "Terkirim",
@@ -10140,22 +10127,28 @@ const idID: Record<string, string> = {
   "screenInk.bar.continuePlaceholder": "Ketik instruksi lanjutan, Enter untuk kirim",
   "screenInk.bar.startPlaceholder": "Ketik perintah desktop, Enter untuk kirim",
   "screenInk.bar.hint": "Ketik atau ucapkan untuk mengarahkan, Enter untuk kirim",
-  "voiceInput.earlyAction.unavailableHint": "Aksi dini tidak tersedia (dijalankan setelah selesai bicara)",
+  "voiceInput.earlyAction.unavailableHint":
+    "Aksi dini tidak tersedia (dijalankan setelah selesai bicara)",
   "settings.computerUse.voice.transport": "Transport",
   "settings.computerUse.voice.transportHttp": "HTTP non-streaming (transkripsi setelah bicara)",
   "settings.computerUse.voice.transportSse": "Streaming SSE (stream=true)",
   "settings.computerUse.voice.transportRealtimeWs": "OpenAI Realtime WebSocket",
   "settings.computerUse.voice.transportSensevoiceWs": "WebSocket lokal SenseVoice",
-  "settings.computerUse.voice.nonStreamingDegradation": "Aksi dini tidak tersedia (dijalankan setelah selesai bicara): mode HTTP non-streaming hanya mentranskripsi setelah suara berakhir. Gunakan SSE atau WebSocket untuk aksi dini suara.",
-  "settings.computerUse.ink.canvasShortcutsHelp": "Pintasan kanvas: Ctrl+Panah mengganti Mouse/Pena/Label/Penghapus; klik kanan tombol Pena membuka warna & ketebalan (4 warna cepat); Tekan Enter atau klik Kirim sekali untuk menambahkan ke draf, dua kali untuk mengirim dan kembali ke mode mouse (hapus otomatis dapat diatur); C membersihkan; Ctrl+Z / Ctrl+Shift+Z urungkan/ulangi; Esc menutup.",
-  "settings.computerUse.ink.legendExamples": "Contoh legenda: \"Lingkaran merah = area yang diubah, panah biru = tempat mengklik.\" Kosongkan untuk menghilangkan baris legenda.",
+  "settings.computerUse.voice.nonStreamingDegradation":
+    "Aksi dini tidak tersedia (dijalankan setelah selesai bicara): mode HTTP non-streaming hanya mentranskripsi setelah suara berakhir. Gunakan SSE atau WebSocket untuk aksi dini suara.",
+  "settings.computerUse.ink.canvasShortcutsHelp":
+    "Pintasan kanvas: Ctrl+Panah mengganti Mouse/Pena/Label/Penghapus; klik kanan tombol Pena membuka warna & ketebalan (4 warna cepat); Tekan Enter atau klik Kirim sekali untuk menambahkan ke draf, dua kali untuk mengirim dan kembali ke mode mouse (hapus otomatis dapat diatur); C membersihkan; Ctrl+Z / Ctrl+Shift+Z urungkan/ulangi; Esc menutup.",
+  "settings.computerUse.ink.legendExamples":
+    'Contoh legenda: "Lingkaran merah = area yang diubah, panah biru = tempat mengklik." Kosongkan untuk menghilangkan baris legenda.',
   "settings.computerUse.diagnostics.notInstalled": "Belum terpasang",
-  "settings.computerUse.diagnostics.notInstalledHint": "cua-driver MIT lokal belum terpasang (AGPL cua-perception tidak pernah dimuat). Klik Pasang sekali klik untuk mengunduh, memverifikasi SHA-256, dan menjalankannya.",
+  "settings.computerUse.diagnostics.notInstalledHint":
+    "cua-driver MIT lokal belum terpasang (AGPL cua-perception tidak pernah dimuat). Klik Pasang sekali klik untuk mengunduh, memverifikasi SHA-256, dan menjalankannya.",
   "settings.computerUse.diagnostics.install": "Pasang sekali klik",
   "settings.computerUse.diagnostics.reinstall": "Pasang ulang",
   "settings.computerUse.diagnostics.uninstall": "Hapus pemasangan",
   "settings.computerUse.diagnostics.capabilities": "Kemampuan: {capabilities}",
-  "settings.computerUse.diagnostics.pipeErrorHint": "Gagal terhubung ke driver desktop. Coba periksa ulang atau pasang ulang.",
+  "settings.computerUse.diagnostics.pipeErrorHint":
+    "Gagal terhubung ke driver desktop. Coba periksa ulang atau pasang ulang.",
   "settings.computerUse.tool.phase.downloading": "Mengunduh…",
   "settings.computerUse.tool.phase.verifying": "Memverifikasi SHA-256…",
   "settings.computerUse.tool.phase.extracting": "Mengekstrak dan memasang…",
@@ -10164,32 +10157,45 @@ const idID: Record<string, string> = {
   "settings.computerUse.tool.progressIndeterminate": "{downloaded} diunduh",
   "settings.computerUse.tool.installFailed": "Pemasangan gagal: {error}",
   "settings.computerUse.tool.uninstallFailed": "Gagal menghapus: {error}",
-  "settings.computerUse.tool.remoteUnavailable": "Pengunduhan alat lokal tidak tersedia di lingkungan jarak jauh atau non-desktop.",
+  "settings.computerUse.tool.remoteUnavailable":
+    "Pengunduhan alat lokal tidak tersedia di lingkungan jarak jauh atau non-desktop.",
   "settings.computerUse.tool.installedSize": "Ukuran disk: {size}",
   "settings.computerUse.tool.cancel": "Batal",
   "settings.computerUse.tool.installed": "Terpasang",
   "settings.computerUse.tool.notInstalled": "Belum terpasang",
-  "settings.computerUse.diagnostics.cuaDriverHint": "Menggunakan trycua/cua-driver berlisensi MIT murni (AGPL cua-perception tidak pernah dimuat). Nol proses saat mengobrol atau coding; dimulai saat dibutuhkan dan melepas memori saat menganggur.",
-  "settings.computerUse.diagnostics.enableToCheckHint": "Driver terpasang. Aktifkan kontrol komputer di atas untuk menjalankan diagnostik langsung.",
-  "settings.computerUse.keepAlive.cuaDriverHint": "Menghentikan proses cua-driver setelah sekian menit menganggur (0–10, bawaan 3); 0 segera menutupnya.",
-  "settings.computerUse.links.screenInkHint": "Pena layar mandiri (Alt+D) yang mengirim anotasi dan tangkapan layar hanya ke obrolan saat ini.",
-  "settings.computerUse.links.miniSkydiveHint": "Ekstensi pendamping visi & suara desktop opsional dengan instalasi dan pengaturan terpisah.",
+  "settings.computerUse.diagnostics.cuaDriverHint":
+    "Menggunakan trycua/cua-driver berlisensi MIT murni (AGPL cua-perception tidak pernah dimuat). Nol proses saat mengobrol atau coding; dimulai saat dibutuhkan dan melepas memori saat menganggur.",
+  "settings.computerUse.diagnostics.enableToCheckHint":
+    "Driver terpasang. Aktifkan kontrol komputer di atas untuk menjalankan diagnostik langsung.",
+  "settings.computerUse.keepAlive.cuaDriverHint":
+    "Menghentikan proses cua-driver setelah sekian menit menganggur (0–10, bawaan 3); 0 segera menutupnya.",
+  "settings.computerUse.links.screenInkHint":
+    "Pena layar mandiri (Alt+D) yang mengirim anotasi dan tangkapan layar hanya ke obrolan saat ini.",
+  "settings.computerUse.links.miniSkydiveHint":
+    "Ekstensi pendamping visi & suara desktop opsional dengan instalasi dan pengaturan terpisah.",
   "settings.computerUse.links.open": "Buka",
   "settings.computerUse.voice.providerLocalSenseVoice": "Offline lokal (SenseVoice-Small)",
-  "settings.computerUse.voice.localSenseVoiceTitle": "Mesin suara offline lokal (SenseVoice-Small int8)",
-  "settings.computerUse.voice.localSenseVoiceSizeHint": "Berisi runtime sherpa-onnx asli dan model terkuantisasi SenseVoice-Small int8 (tanpa Python, tanpa masuk, tanpa kunci API; otomatis berhenti saat menganggur). Ukuran pasti tampil saat mengunduh.",
+  "settings.computerUse.voice.localSenseVoiceTitle":
+    "Mesin suara offline lokal (SenseVoice-Small int8)",
+  "settings.computerUse.voice.localSenseVoiceSizeHint":
+    "Berisi runtime sherpa-onnx asli dan model terkuantisasi SenseVoice-Small int8 (tanpa Python, tanpa masuk, tanpa kunci API; otomatis berhenti saat menganggur). Ukuran pasti tampil saat mengunduh.",
   "settings.computerUse.voice.localSenseVoiceDownload": "Unduh sekali klik",
   "settings.computerUse.voice.localSenseVoiceUninstall": "Hapus & bersihkan",
   "settings.computerUse.voice.localSenseVoicePath": "Folder pemasangan: {path}",
-  "settings.computerUse.voice.streamingLocalHint": "SenseVoice-Small offline lokal mendukung pengenalan streaming latensi rendah tanpa masuk atau kunci API, lalu otomatis mengosongkan memori saat menganggur.",
+  "settings.computerUse.voice.streamingLocalHint":
+    "SenseVoice-Small offline lokal mendukung pengenalan streaming latensi rendah tanpa masuk atau kunci API, lalu otomatis mengosongkan memori saat menganggur.",
   "settings.computerUse.voiceCommand.shortcut": "Perintah suara desktop",
-  "settings.computerUse.voiceCommand.shortcutDescription": "Pintasan global (default Alt+Shift+Space) untuk mengaktifkan mode perintah suara desktop; mendukung pengiriman bingkai coretan secara langsung.",
+  "settings.computerUse.voiceCommand.shortcutDescription":
+    "Pintasan global (default Alt+Shift+Space) untuk mengaktifkan mode perintah suara desktop; mendukung pengiriman bingkai coretan secara langsung.",
 
   "miniSkydive.title": "MiniSkydive",
-  "miniSkydive.authority.desktopLocalOnly": "MiniSkydive hanya tersedia di lingkungan desktop lokal. Sesi jarak jauh dan Web mandiri tidak dapat memasang atau mengontrolnya.",
+  "miniSkydive.authority.desktopLocalOnly":
+    "MiniSkydive hanya tersedia di lingkungan desktop lokal. Sesi jarak jauh dan Web mandiri tidak dapat memasang atau mengontrolnya.",
   "miniSkydive.runtime.title": "Runtime MiniSkydive",
-  "miniSkydive.runtime.hint": "Ditenagai MiG-NJU/MiniSkydive sumber terbuka (Apache-2.0) di venv Python terisolasi, terpisah penuh dari Kontrol Komputer (CUA). Tidak terpasang dan nol penggunaan latar belakang secara bawaan.",
-  "miniSkydive.runtime.pathHint": "Dikelola di .zcode/tools/miniskydive/.venv dalam direktori data aplikasi tanpa mengubah Python sistem.",
+  "miniSkydive.runtime.hint":
+    "Ditenagai MiG-NJU/MiniSkydive sumber terbuka (Apache-2.0) di venv Python terisolasi, terpisah penuh dari Kontrol Komputer (CUA). Tidak terpasang dan nol penggunaan latar belakang secara bawaan.",
+  "miniSkydive.runtime.pathHint":
+    "Dikelola di .zcode/tools/miniskydive/.venv dalam direktori data aplikasi tanpa mengubah Python sistem.",
   "miniSkydive.status.installed": "Terpasang (sesuai permintaan)",
   "miniSkydive.status.notInstalled": "Belum terpasang",
   "miniSkydive.status.running": "Berjalan (PID {pid})",
@@ -10198,9 +10204,11 @@ const idID: Record<string, string> = {
   "miniSkydive.uninstall": "Hapus instalasi",
   "miniSkydive.uninstalling": "Menghapus…",
   "miniSkydive.uninstall.confirmTitle": "Hapus instalasi MiniSkydive?",
-  "miniSkydive.uninstall.confirmDescription": "Ini akan menghentikan proses berjalan, menghapus pintasan global, menonaktifkan MiniSkydive, dan menghapus direktori .zcode/tools/miniskydive.",
+  "miniSkydive.uninstall.confirmDescription":
+    "Ini akan menghentikan proses berjalan, menghapus pintasan global, menonaktifkan MiniSkydive, dan menghapus direktori .zcode/tools/miniskydive.",
   "miniSkydive.uninstalledToast": "MiniSkydive berhasil dihapus",
-  "miniSkydive.notInstalledGuide": "MiniSkydive adalah pendamping desktop mandiri untuk pintasan dan kontrol suara berkelanjutan (bilah mengambang, barge-in, Esc fisik darurat, memori multi-giliran). Pasang sesuai kebutuhan.",
+  "miniSkydive.notInstalledGuide":
+    "MiniSkydive adalah pendamping desktop mandiri untuk pintasan dan kontrol suara berkelanjutan (bilah mengambang, barge-in, Esc fisik darurat, memori multi-giliran). Pasang sesuai kebutuhan.",
   "miniSkydive.phase.creating-venv": "Membuat lingkungan Python terisolasi…",
   "miniSkydive.phase.installing-base": "Memasang dependensi dasar…",
   "miniSkydive.phase.installing-audio": "Memasang komponen audio bawaan…",
@@ -10208,74 +10216,97 @@ const idID: Record<string, string> = {
   "miniSkydive.phase.cancelled": "Pemasangan dibatalkan",
   "miniSkydive.phase.error": "Pemasangan gagal",
   "miniSkydive.audio.title": "Ekstra audio bawaan (opsional)",
-  "miniSkydive.audio.hint": "Memasang onnxruntime, sherpa-onnx, dan sounddevice untuk SileroVAD, ASR lokal, dan tangkapan mikrofon Python. EnergyVAD dan SenseVoice bersama tetap berjalan tanpanya.",
+  "miniSkydive.audio.hint":
+    "Memasang onnxruntime, sherpa-onnx, dan sounddevice untuk SileroVAD, ASR lokal, dan tangkapan mikrofon Python. EnergyVAD dan SenseVoice bersama tetap berjalan tanpanya.",
   "miniSkydive.audio.install": "Pasang audio",
   "miniSkydive.enabled.label": "Aktifkan MiniSkydive",
-  "miniSkydive.enabled.hint": "Terpisah dari Kontrol Komputer. Mematikannya segera menghapus pintasan global, menghancurkan jendela bilah, dan menghentikan subproses.",
-  "miniSkydive.enabled.description": "Mendaftarkan pintasan panggil dan bilah; memulai runtime sesuai permintaan.",
+  "miniSkydive.enabled.hint":
+    "Terpisah dari Kontrol Komputer. Mematikannya segera menghapus pintasan global, menghancurkan jendela bilah, dan menghentikan subproses.",
+  "miniSkydive.enabled.description":
+    "Mendaftarkan pintasan panggil dan bilah; memulai runtime sesuai permintaan.",
   "miniSkydive.enabledToast": "MiniSkydive diaktifkan",
   "miniSkydive.disabledToast": "MiniSkydive dinonaktifkan",
   "miniSkydive.saveFailed": "Gagal menyimpan: {error}",
   "miniSkydive.keepAlive.label": "Batas waktu pelepasan menganggur (menit)",
-  "miniSkydive.keepAlive.hint": "Menghentikan subproses Python dan menghancurkan bilah mengambang setelah sekian menit menganggur (0–10, bawaan 3); 0 segera melepaskan.",
+  "miniSkydive.keepAlive.hint":
+    "Menghentikan subproses Python dan menghancurkan bilah mengambang setelah sekian menit menganggur (0–10, bawaan 3); 0 segera melepaskan.",
   "miniSkydive.proactiveWatch.label": "Pemantauan layar proaktif saat menganggur",
-  "miniSkydive.proactiveWatch.hint": "Memeriksa perubahan layar saat menganggur dan memanggil model visi (menggunakan token dan CPU). Nonaktif berarti nol tangkapan.",
+  "miniSkydive.proactiveWatch.hint":
+    "Memeriksa perubahan layar saat menganggur dan memanggil model visi (menggunakan token dan CPU). Nonaktif berarti nol tangkapan.",
   "miniSkydive.visualModel.label": "Model visi utama",
-  "miniSkydive.visualModel.hint": "Model visi yang digunakan MiniSkydive untuk memeriksa tangkapan layar; bawaan mengikuti model sesi saat ini.",
+  "miniSkydive.visualModel.hint":
+    "Model visi yang digunakan MiniSkydive untuk memeriksa tangkapan layar; bawaan mengikuti model sesi saat ini.",
   "miniSkydive.fallbackModel.label": "Model visi cadangan",
-  "miniSkydive.fallbackModel.hint": "Digunakan otomatis jika model utama mengembalikan 502/503/504 atau gagal.",
+  "miniSkydive.fallbackModel.hint":
+    "Digunakan otomatis jika model utama mengembalikan 502/503/504 atau gagal.",
   "miniSkydive.realtimeModel.label": "Model suara waktu nyata (opsional)",
-  "miniSkydive.realtimeModel.hint": "Mengaktifkan jembatan suara + visi dupleks penuh saat dikonfigurasi; nol beban jika kosong.",
+  "miniSkydive.realtimeModel.hint":
+    "Mengaktifkan jembatan suara + visi dupleks penuh saat dikonfigurasi; nol beban jika kosong.",
   "miniSkydive.model.followSession": "Ikuti model sesi saat ini",
   "miniSkydive.model.disabled": "Nonaktif",
   "miniSkydive.earlyAction.label": "Tindakan dini saat berbicara",
-  "miniSkydive.earlyAction.hint": "Menyiapkan tindakan awal aman dari transkrip parsial untuk menurunkan latensi.",
+  "miniSkydive.earlyAction.hint":
+    "Menyiapkan tindakan awal aman dari transkrip parsial untuk menurunkan latensi.",
   "miniSkydive.slowBash.label": "Alat Bash otak lambat",
-  "miniSkydive.slowBash.hint": "Mengizinkan otak lambat MiniSkydive menjalankan perintah shell terkendali saat merencanakan atau memverifikasi.",
+  "miniSkydive.slowBash.hint":
+    "Mengizinkan otak lambat MiniSkydive menjalankan perintah shell terkendali saat merencanakan atau memverifikasi.",
   "miniSkydive.memory.label": "Memori desktop lintas giliran",
-  "miniSkydive.memory.hint": "Menyimpan memori multi-giliran dan konteks hangat di sesi bilah mengambang permanen.",
+  "miniSkydive.memory.hint":
+    "Menyimpan memori multi-giliran dan konteks hangat di sesi bilah mengambang permanen.",
   "miniSkydive.virtualCursor.label": "Kursor virtual AI",
-  "miniSkydive.virtualCursor.hint": "Menampilkan indikator penunjuk virtual AI yang halus saat bertindak.",
+  "miniSkydive.virtualCursor.hint":
+    "Menampilkan indikator penunjuk virtual AI yang halus saat bertindak.",
   "miniSkydive.displayTarget.label": "Layar target",
-  "miniSkydive.displayTarget.hint": "Mengikuti kursor atau jendela aktif secara otomatis; buka menu untuk memilih monitor terhubung.",
+  "miniSkydive.displayTarget.hint":
+    "Mengikuti kursor atau jendela aktif secara otomatis; buka menu untuk memilih monitor terhubung.",
   "miniSkydive.displayTarget.auto": "Ikuti otomatis",
   "miniSkydive.displayTarget.monitor": "Monitor",
   "miniSkydive.micSource.label": "Sumber mikrofon",
-  "miniSkydive.micSource.hint": "Tangkapan renderer memakai peredam gema Chromium; mic.py Python memerlukan ekstra audio opsional.",
+  "miniSkydive.micSource.hint":
+    "Tangkapan renderer memakai peredam gema Chromium; mic.py Python memerlukan ekstra audio opsional.",
   "miniSkydive.micSource.renderer": "Renderer (peredam gema)",
   "miniSkydive.micSource.python": "Python asli mic.py",
   "miniSkydive.vad.label": "Akhir bicara otomatis (VAD)",
-  "miniSkydive.vad.hint": "EnergyVAD tanpa beban ONNX; SileroVAD lebih tahan bising tetapi memerlukan ekstra audio.",
+  "miniSkydive.vad.hint":
+    "EnergyVAD tanpa beban ONNX; SileroVAD lebih tahan bising tetapi memerlukan ekstra audio.",
   "miniSkydive.vad.hangoverLabel": "Jeda senyap (ms)",
   "miniSkydive.asr.label": "Pengenalan suara (ASR)",
-  "miniSkydive.asr.hint": "WS memakai ulang SenseVoice bersama; Local memakai sherpa-onnx; HTTP memakai endpoint kompatibel OpenAI.",
+  "miniSkydive.asr.hint":
+    "WS memakai ulang SenseVoice bersama; Local memakai sherpa-onnx; HTTP memakai endpoint kompatibel OpenAI.",
   "miniSkydive.asr.ws": "WS (pakai ulang SenseVoice)",
   "miniSkydive.asr.local": "Local (model lokal)",
   "miniSkydive.asr.http": "HTTP (kompatibel OpenAI)",
   "miniSkydive.asr.profileLabel": "Model ASR lokal",
   "miniSkydive.tts.label": "Output suara (TTS)",
-  "miniSkydive.tts.hint": "Mati secara bawaan; membacakan balasan saat aktif dan mendukung interupsi suara.",
+  "miniSkydive.tts.hint":
+    "Mati secara bawaan; membacakan balasan saat aktif dan mendukung interupsi suara.",
   "miniSkydive.tts.modeLabel": "Mode TTS",
   "miniSkydive.tts.native": "Bawaan sistem",
   "miniSkydive.tts.http": "Endpoint HTTP",
   "miniSkydive.shortcuts.summon": "Pintasan panggil",
-  "miniSkydive.shortcuts.summonHint": "Pintasan global untuk memanggil MiniSkydive ke mode perintah suara/teks.",
+  "miniSkydive.shortcuts.summonHint":
+    "Pintasan global untuk memanggil MiniSkydive ke mode perintah suara/teks.",
   "miniSkydive.shortcuts.toggleBar": "Pintasan bilah mengambang",
-  "miniSkydive.shortcuts.toggleBarHint": "Menampilkan atau menyembunyikan bilah mengambang MiniSkydive dengan cepat.",
+  "miniSkydive.shortcuts.toggleBarHint":
+    "Menampilkan atau menyembunyikan bilah mengambang MiniSkydive dengan cepat.",
   "miniSkydive.shortcuts.defaultHint": "Bawaan: {key}",
   "settings.screenInk.title": "Screen Ink",
   "settings.screenInk.appearanceTitle": "Ink Appearance",
   "settings.screenInk.helpLabel": "Screen Ink help",
-  "settings.screenInk.standaloneHint": "Standalone single-screen pen that sends annotations and a screenshot only to the current ZCode chat without starting desktop control.",
-  "settings.screenInk.legendHint": "Optional short legend (up to 500 chars) attached alongside ink annotations.",
+  "settings.screenInk.standaloneHint":
+    "Standalone single-screen pen that sends annotations and a screenshot only to the current ZCode chat without starting desktop control.",
+  "settings.screenInk.legendHint":
+    "Optional short legend (up to 500 chars) attached alongside ink annotations.",
   "settings.screenInk.legendPlaceholder": "e.g. Red box marks area to update",
   "settings.screenInk.shortcutsTitle": "Shortcuts (Pen / Palette)",
-  "settings.screenInk.autoClearAfterSend": "Auto-clear canvas after sending",
-  "settings.screenInk.autoClearAfterSendHint": "When enabled, strokes, labels, and instruction text are cleared automatically after a successful send when returning to mouse mode (still undoable with Ctrl+Z).",
+  "settings.screenInk.autoClearAfterSend": "Hapus kanvas setelah disimpan sementara atau dikirim",
+  "settings.screenInk.autoClearAfterSendHint":
+    "Jika aktif, coretan, anotasi, dan teks instruksi langsung dihapus setelah berhasil disimpan sementara atau dikirim, lalu kembali ke mode mouse tembus (tetap dapat dibatalkan dengan Ctrl+Z).",
   "settings.screenInk.saved": "Screen ink settings saved",
   "settings.imageGeneration.protocol.imagesApi": "Images API (/images/generations and /edits)",
   "settings.imageGeneration.protocol.chat": "Chat completions",
-  "chat.imageGeneration.attachedForEdit": "Image attached to the composer — type your edit and send",
+  "chat.imageGeneration.attachedForEdit":
+    "Image attached to the composer — type your edit and send",
   "chat.imageGeneration.copied": "Gambar disalin",
   "chat.imageGeneration.copy": "Salin gambar",
   "chat.imageGeneration.copyFailed": "Copy failed; try saving the image instead",
@@ -10292,7 +10323,8 @@ const idID: Record<string, string> = {
   "chat.imageGeneration.hidePrompt": "Hide prompt",
   "chat.imageGeneration.inspected": "Inspected {count} image(s)",
   "chat.imageGeneration.inspecting": "Inspecting images…",
-  "chat.imageGeneration.notConfigured": "Image generation is not enabled or configured yet. Configure Base URL, API Key and model in Settings.",
+  "chat.imageGeneration.notConfigured":
+    "Image generation is not enabled or configured yet. Configure Base URL, API Key and model in Settings.",
   "chat.imageGeneration.openSettings": "Open Settings → Image Generation",
   "chat.imageGeneration.playLargeGif": "Load & play GIF ({sizeMb} MB)",
   "chat.imageGeneration.regenerate": "Buat ulang",
@@ -10308,11 +10340,14 @@ const idID: Record<string, string> = {
   "settings.imageGeneration.allProjects": "All projects",
   "settings.imageGeneration.apiKey": "API Key",
   "settings.imageGeneration.apiKeyConfigured": "Key configured: {masked}. Leave blank to keep it.",
-  "settings.imageGeneration.apiKeyDescription": "Enter a new key to update it; leaving blank preserves the stored key.",
-  "settings.imageGeneration.availabilityDescription": "Run a free /models check first, then optionally probe a real static image or GIF.",
+  "settings.imageGeneration.apiKeyDescription":
+    "Enter a new key to update it; leaving blank preserves the stored key.",
+  "settings.imageGeneration.availabilityDescription":
+    "Run a free /models check first, then optionally probe a real static image or GIF.",
   "settings.imageGeneration.availabilityTitle": "Periksa ketersediaan",
   "settings.imageGeneration.baseUrl": "Base URL",
-  "settings.imageGeneration.baseUrlDescription": "OpenAI-compatible API root, e.g. https://api.openai.com/v1.",
+  "settings.imageGeneration.baseUrlDescription":
+    "OpenAI-compatible API root, e.g. https://api.openai.com/v1.",
   "settings.imageGeneration.baseUrlInvalid": "Invalid Base URL. Use an http:// or https:// URL.",
   "settings.imageGeneration.batch": "Kelola massal",
   "settings.imageGeneration.cancel": "Batal",
@@ -10323,22 +10358,28 @@ const idID: Record<string, string> = {
   "settings.imageGeneration.connectionFailed": "Connection check failed",
   "settings.imageGeneration.connectionOk": "Connection OK",
   "settings.imageGeneration.delete": "Hapus",
-  "settings.imageGeneration.deleteConfirmDescription": "{count} gambar akan dihapus permanen dan membebaskan sekitar {bytes} ruang disk.",
-  "settings.imageGeneration.deleteConfirmHistory": "Berkas gambar akan dihapus permanen dari disk. Slotnya di percakapan lama akan tampil sebagai placeholder terhapus, sementara teks percakapan tetap utuh.",
+  "settings.imageGeneration.deleteConfirmDescription":
+    "{count} gambar akan dihapus permanen dan membebaskan sekitar {bytes} ruang disk.",
+  "settings.imageGeneration.deleteConfirmHistory":
+    "Berkas gambar akan dihapus permanen dari disk. Slotnya di percakapan lama akan tampil sebagai placeholder terhapus, sementara teks percakapan tetap utuh.",
   "settings.imageGeneration.deleteConfirmTitle": "Hapus gambar yang dibuat?",
   "settings.imageGeneration.deleteFailed": "Delete failed. Please try again.",
   "settings.imageGeneration.deleteSelected": "Hapus terpilih",
   "settings.imageGeneration.deleted": "Deleted {count} image(s), freed {bytes}.",
-  "settings.imageGeneration.description": "Configure native image generation with GPT-Image-2.6 GIF support, and manage the standalone image library.",
+  "settings.imageGeneration.description":
+    "Configure native image generation with GPT-Image-2.6 GIF support, and manage the standalone image library.",
   "settings.imageGeneration.empty": "No generated images yet.",
   "settings.imageGeneration.enabled": "Enable native image generation",
-  "settings.imageGeneration.enabledDescription": "Allow the agent to use GenerateImage and on-demand inspection tools.",
+  "settings.imageGeneration.enabledDescription":
+    "Allow the agent to use GenerateImage and on-demand inspection tools.",
   "settings.imageGeneration.exitBatch": "Exit batch mode",
   "settings.imageGeneration.format": "Format",
   "settings.imageGeneration.freeCheck": "Free GET /models request — no image charges",
-  "settings.imageGeneration.galleryDescription": "Generated images are stored in the Host-managed library, never polluting your workspace by default.",
+  "settings.imageGeneration.galleryDescription":
+    "Generated images are stored in the Host-managed library, never polluting your workspace by default.",
   "settings.imageGeneration.galleryTitle": "Pustaka gambar",
-  "settings.imageGeneration.gifProbeOk": "Probe succeeded: real animated GIF returned (magic bytes verified)",
+  "settings.imageGeneration.gifProbeOk":
+    "Probe succeeded: real animated GIF returned (magic bytes verified)",
   "settings.imageGeneration.hideKey": "Hide API key",
   "settings.imageGeneration.imageDetails": "Image details",
   "settings.imageGeneration.images": "images",
@@ -10349,8 +10390,10 @@ const idID: Record<string, string> = {
   "settings.imageGeneration.modeStatic": "Uji gambar statis",
   "settings.imageGeneration.model": "Default model",
   "settings.imageGeneration.modelFound": "Model found in upstream model list",
-  "settings.imageGeneration.modelNotFound": "Model not found in /models list; you can still try a real probe",
-  "settings.imageGeneration.modelsUnsupported": "This proxy does not support free /models checks. Use the real generation probe below.",
+  "settings.imageGeneration.modelNotFound":
+    "Model not found in /models list; you can still try a real probe",
+  "settings.imageGeneration.modelsUnsupported":
+    "This proxy does not support free /models checks. Use the real generation probe below.",
   "settings.imageGeneration.modelsUnsupportedTitle": "Proxy does not expose /models",
   "settings.imageGeneration.openSession": "Buka sesi asli",
   "settings.imageGeneration.outputFormat": "Default output format",
@@ -10361,7 +10404,8 @@ const idID: Record<string, string> = {
   "settings.imageGeneration.quality": "Default quality",
   "settings.imageGeneration.qualityAutoHint": "otomatis",
   "settings.imageGeneration.realProbe": "Uji pembuatan nyata",
-  "settings.imageGeneration.realProbeDescription": "Sends one minimal real generation request at a tiny API cost. The test image is only previewed here and never saved to the library.",
+  "settings.imageGeneration.realProbeDescription":
+    "Sends one minimal real generation request at a tiny API cost. The test image is only previewed here and never saved to the library.",
   "settings.imageGeneration.refresh": "Refresh",
   "settings.imageGeneration.runTestGif": "Run GIF probe",
   "settings.imageGeneration.runTestStatic": "Run static probe",
@@ -10369,11 +10413,13 @@ const idID: Record<string, string> = {
   "settings.imageGeneration.saved": "Semua perubahan disimpan",
   "settings.imageGeneration.savedToast": "Image generation settings saved",
   "settings.imageGeneration.search": "Search prompt or label",
-  "settings.imageGeneration.searchDescription": "Image generation, image models, GPT-Image-2.6, GIF animation, image library, cleanup generated images",
+  "settings.imageGeneration.searchDescription":
+    "Image generation, image models, GPT-Image-2.6, GIF animation, image library, cleanup generated images",
   "settings.imageGeneration.searchPlaceholder": "Filter by prompt / label…",
   "settings.imageGeneration.selectAll": "Select all in list",
   "settings.imageGeneration.selected": "{count} selected · frees {bytes}",
-  "settings.imageGeneration.serviceDescription": "Supports standard Images API and Chat Completions image output. API keys stay on the Host and are never returned in plaintext to the UI.",
+  "settings.imageGeneration.serviceDescription":
+    "Supports standard Images API and Chat Completions image output. API keys stay on the Host and are never returned in plaintext to the UI.",
   "settings.imageGeneration.serviceTitle": "Konfigurasi layanan",
   "settings.imageGeneration.showKey": "Show API key",
   "settings.imageGeneration.staticImages": "Static images",
@@ -10381,24 +10427,32 @@ const idID: Record<string, string> = {
   "settings.imageGeneration.tabService": "Layanan",
   "settings.imageGeneration.testConnection": "Cek koneksi (gratis)",
   "settings.imageGeneration.testPreview": "Probe preview image",
-  "settings.imageGeneration.modelDescription": "Masukkan ID model sendiri (boleh lebih dari satu). Model pertama adalah utama; hanya saat model tidak ditemukan atau tidak ada kanal tersedia, model berikutnya dicoba otomatis. Kesalahan autentikasi, batas laju, waktu habis, atau konten tidak dialihkan agar tidak terkena biaya ganda.",
-  "settings.imageGeneration.modelInputPlaceholder": "Masukkan ID model, pisahkan dengan spasi atau koma, lalu Enter",
+  "settings.imageGeneration.modelDescription":
+    "Masukkan ID model sendiri (boleh lebih dari satu). Model pertama adalah utama; hanya saat model tidak ditemukan atau tidak ada kanal tersedia, model berikutnya dicoba otomatis. Kesalahan autentikasi, batas laju, waktu habis, atau konten tidak dialihkan agar tidak terkena biaya ganda.",
+  "settings.imageGeneration.modelInputPlaceholder":
+    "Masukkan ID model, pisahkan dengan spasi atau koma, lalu Enter",
   "settings.imageGeneration.addModel": "Tambah model",
   "settings.imageGeneration.modelPrimaryBadge": "Utama",
   "settings.imageGeneration.modelMoveUp": "Naik",
   "settings.imageGeneration.modelMoveDown": "Turun",
   "settings.imageGeneration.modelRequired": "Tambahkan setidaknya satu ID model",
   "settings.imageGeneration.modelDuplicate": "Model yang dimasukkan sudah ada di daftar",
-  "settings.imageGeneration.modelLimitReached": "Anda dapat menambahkan hingga {count} model default",
-  "settings.imageGeneration.qualityHint": "Kualitas mengatur detail dan beban komputasi, bukan ukuran piksel. Tentukan ukuran atau rasio per permintaan bila perlu.",
+  "settings.imageGeneration.modelLimitReached":
+    "Anda dapat menambahkan hingga {count} model default",
+  "settings.imageGeneration.qualityHint":
+    "Kualitas mengatur detail dan beban komputasi, bukan ukuran piksel. Tentukan ukuran atau rasio per permintaan bila perlu.",
   "settings.imageGeneration.qualityGeneralGroup": "Tingkat umum",
   "settings.imageGeneration.qualityHighEndGroup": "Tingkat tinggi (hanya model tertentu)",
-  "settings.imageGeneration.outputFormatGifHint": "GIF hanya untuk teks ke gambar (tanpa gambar referensi) dan memakai default 9 frame pada 200 ms. Beberapa model atau kanal tidak menyediakan GIF.",
-  "settings.imageGeneration.fallbackNotice": "Model cadangan: {from} tidak tersedia, beralih ke {to}",
-  "chat.imageGeneration.modelFallbackNote": "Model cadangan: {from} tidak tersedia; dibuat oleh {to}",
+  "settings.imageGeneration.outputFormatGifHint":
+    "GIF hanya untuk teks ke gambar (tanpa gambar referensi) dan memakai default 9 frame pada 200 ms. Beberapa model atau kanal tidak menyediakan GIF.",
+  "settings.imageGeneration.fallbackNotice":
+    "Model cadangan: {from} tidak tersedia, beralih ke {to}",
+  "chat.imageGeneration.modelFallbackNote":
+    "Model cadangan: {from} tidak tersedia; dibuat oleh {to}",
   "settings.imageGeneration.title": "Pembuatan Gambar",
   "settings.webSearch.title": "Pencarian Web",
-  "settings.webSearch.searchDescription": "Atur prioritas kunci, cooldown, dan kuota Tavily / AnySearch",
+  "settings.webSearch.searchDescription":
+    "Atur prioritas kunci, cooldown, dan kuota Tavily / AnySearch",
   "settings.imageGeneration.unavailable": "Image generation service is unavailable on this Host.",
   "settings.imageGeneration.uncategorizedProject": "Uncategorized",
   "settings.imageGeneration.unsavedChanges": "Ada perubahan yang belum disimpan",

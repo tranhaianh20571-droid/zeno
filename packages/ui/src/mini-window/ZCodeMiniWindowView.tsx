@@ -6,7 +6,13 @@
  * - 顶部精简栏 / CUA 任务条 / 流式对话区 / 底部精简输入框，全部回调经 props 注入；
  * - 外链优先走注入的 `onOpenExternalUrl`，未注入时回退到 `useOptionalPlatform().openExternal`（绝不直触 window.zcode）。
  */
-import { useCallback, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import {
+  useCallback,
+  useMemo,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
 import { useOptionalPlatform } from "../hooks/usePlatform.js";
 import { useOptionalZCodeIntl } from "../i18n/IntlProvider.js";
 import { cn } from "../components/lib/utils.js";
@@ -51,8 +57,7 @@ export function MiniWindowResizeHandles({
   const sessionRef = useRef<ActiveResizeSession | null>(null);
 
   const startResize =
-    (direction: MiniWindowResizeDirection) =>
-    (event: ReactPointerEvent<HTMLDivElement>) => {
+    (direction: MiniWindowResizeDirection) => (event: ReactPointerEvent<HTMLDivElement>) => {
       if (event.button !== 0) return;
       event.preventDefault();
       sessionRef.current = {
@@ -94,8 +99,8 @@ export function MiniWindowResizeHandles({
 
   const startWindowBoundsRef = useRef<MiniWindowRect | null>(null);
 
-  const onPointerDownWithSnapshot = (direction: MiniWindowResizeDirection) =>
-    (event: ReactPointerEvent<HTMLDivElement>) => {
+  const onPointerDownWithSnapshot =
+    (direction: MiniWindowResizeDirection) => (event: ReactPointerEvent<HTMLDivElement>) => {
       if (event.button !== 0) return;
       startWindowBoundsRef.current = {
         x: window.screenX,
@@ -171,9 +176,7 @@ export function ZCodeMiniWindowView(props: ZCodeMiniWindowViewProps) {
       activeSessionId
         ? {
             sessionId: activeSessionId,
-            ...(activeSession?.workspacePath
-              ? { workspacePath: activeSession.workspacePath }
-              : {}),
+            ...(activeSession?.workspacePath ? { workspacePath: activeSession.workspacePath } : {}),
             ...(activeSession?.workspaceIdentity
               ? { workspaceIdentity: activeSession.workspaceIdentity }
               : {}),
@@ -199,7 +202,7 @@ export function ZCodeMiniWindowView(props: ZCodeMiniWindowViewProps) {
       data-theme={props.theme ?? "system"}
       data-pinned={pinned ? "true" : "false"}
       className={cn(
-        "relative flex h-full w-full min-h-60 min-w-80 flex-col overflow-hidden bg-background text-foreground",
+        "relative flex h-full w-full min-h-60 min-w-0 flex-col overflow-hidden bg-background text-foreground",
         "ring-1 ring-inset ring-border",
       )}
     >

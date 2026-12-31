@@ -287,11 +287,202 @@ describe("buildAppUsageSnapshot", () => {
     expect(resolveAutoCacheBucketMs(120 * DAY)).toBe(7 * DAY);
   });
 
+  it.each([
+    [30 * 60_000, 60_000],
+    [2 * 3_600_000, 5 * 60_000],
+    [12 * 3_600_000, 15 * 60_000],
+    [48 * 3_600_000, 30 * 60_000],
+    [7 * DAY, 4 * 3_600_000],
+    [90 * DAY, DAY],
+    [91 * DAY, 7 * DAY],
+  ])("projects sparse Token buckets for an automatic %i ms range", (span, bucketMs) => {
+    const tokenBucketMs = resolveAutoCacheBucketMs(span);
+    expect(tokenBucketMs).toBe(bucketMs);
+    const tzOffsetMs = 3_600_000;
+    const firstBucketIndex = 100;
+    const since = firstBucketIndex * bucketMs - tzOffsetMs;
+    const until = since + span;
+    const opts = {
+      range: "custom",
+      timeZone: "Europe/Paris",
+      tzOffsetMs,
+      generatedAt: until,
+      since,
+      until,
+      resolveProviderName: (id: string) => (id === "relay-1" ? "Relay" : undefined),
+    } as const;
+    // inputTokens 40 已含 cache breakdown（7 + 3），totalTokens 必须等于 computed_total_tokens=60，不重复计入缓存。
+    const row = {
+      bucketIndex: firstBucketIndex,
+      providerId: "relay-1",
+      modelId: "example",
+      totalTokens: 60,
+      inputTokens: 40,
+      outputTokens: 20,
+      cacheReadTokens: 7,
+      cacheCreationTokens: 3,
+      requestCount: 2,
+    };
+    const { bucketIndex, ...model } = row;
+    const result = {
+      ...emptyResult(),
+      tokenBucketModels: [
+        { ...row, bucketIndex: bucketIndex + 2 },
+        row,
+        { ...row, providerId: "relay-2" },
+      ],
+    };
+    const legacy = appUsageSnapshotSchema.parse(buildAppUsageSnapshot(result, opts));
+    expect(legacy.tokenBucketMs).toBeUndefined();
+    expect(legacy.tokenTrendBuckets).toBeUndefined();
+    const snapshot = appUsageSnapshotSchema.parse(
+      buildAppUsageSnapshot(result, { ...opts, tokenBucketMs }),
+    );
+    expect(snapshot.dailyModelUsage).toEqual(legacy.dailyModelUsage);
+    expect(snapshot.tokenBucketMs).toBe(bucketMs);
+    expect(snapshot.tokenTrendBuckets).toEqual([
+      {
+        bucketStart: bucketIndex * bucketMs - tzOffsetMs,
+        bucketMs,
+        models: [
+          { ...model, providerName: "Relay" },
+          { ...model, providerId: "relay-2", providerName: null },
+        ],
+      },
+      {
+        bucketStart: (bucketIndex + 2) * bucketMs - tzOffsetMs,
+        bucketMs,
+        models: [{ ...model, providerName: "Relay" }],
+      },
+    ]);
+    expect(
+      buildAppUsageSnapshot({ ...result, tokenBucketModels: [] }, { ...opts, tokenBucketMs })
+        .tokenTrendBuckets,
+    ).toEqual([]);
+  });
+
+  it("projects cached Token bucket rows so totalTokens equals computed_total_tokens without double counting", () => {
+    // 缓存读取占大头：inputTokens 1000 已包含 cacheRead 900 + cacheCreation 100。
+    // SQL 层按 computed_total_tokens 聚合后 totalTokens 应为 1050，而不是 1000 + 50 + 900 + 100 = 2050。
+    const tokenBucketMs = 30 * 60_000;
+    const tzOffsetMs = 0;
+    const until = 3 * tokenBucketMs;
+    const opts = {
+      range: "custom",
+      timeZone: "UTC",
+      tzOffsetMs,
+      generatedAt: until,
+      since: 0,
+      until,
+      tokenBucketMs,
+    } as const;
+    const cachedRow = {
+      bucketIndex: 1,
+      providerId: "relay-1",
+      modelId: "cached",
+      totalTokens: 1050,
+      inputTokens: 1000,
+      outputTokens: 50,
+      cacheReadTokens: 900,
+      cacheCreationTokens: 100,
+      requestCount: 1,
+    };
+    const plainRow = {
+      bucketIndex: 2,
+      providerId: "relay-1",
+      modelId: "cached",
+      totalTokens: 230,
+      inputTokens: 200,
+      outputTokens: 30,
+      cacheReadTokens: 0,
+      cacheCreationTokens: 0,
+      requestCount: 1,
+    };
+    const result: AppUsageQueryResult = {
+      ...emptyResult(),
+      totals: {
+        ...emptyResult().totals,
+        totalTokens: 1280,
+        inputTokens: 1200,
+        outputTokens: 80,
+        cacheCreationTokens: 100,
+        cacheReadTokens: 900,
+        modelRequestCount: 2,
+      },
+      models: [
+        {
+          providerId: "relay-1",
+          modelId: "cached",
+          totalTokens: 1280,
+          inputTokens: 1200,
+          outputTokens: 80,
+          cacheCreationTokens: 100,
+          cacheReadTokens: 900,
+          requestCount: 2,
+        },
+      ],
+      tokenBucketModels: [cachedRow, plainRow],
+    };
+
+    const snapshot = appUsageSnapshotSchema.parse(buildAppUsageSnapshot(result, opts));
+    expect(snapshot.tokenBucketMs).toBe(tokenBucketMs);
+    expect(snapshot.tokenTrendBuckets).toEqual([
+      {
+        bucketStart: tokenBucketMs,
+        bucketMs: tokenBucketMs,
+        models: [
+          {
+            providerId: "relay-1",
+            providerName: null,
+            modelId: "cached",
+            totalTokens: 1050,
+            inputTokens: 1000,
+            outputTokens: 50,
+            cacheReadTokens: 900,
+            cacheCreationTokens: 100,
+            requestCount: 1,
+          },
+        ],
+      },
+      {
+        bucketStart: 2 * tokenBucketMs,
+        bucketMs: tokenBucketMs,
+        models: [
+          {
+            providerId: "relay-1",
+            providerName: null,
+            modelId: "cached",
+            totalTokens: 230,
+            inputTokens: 200,
+            outputTokens: 30,
+            cacheReadTokens: 0,
+            cacheCreationTokens: 0,
+            requestCount: 1,
+          },
+        ],
+      },
+    ]);
+    // 趋势图各桶总量之和必须与摘要 / 模型排行同一口径，不能因缓存 Token 重复计入而虚高。
+    const bucketTotal = snapshot.tokenTrendBuckets?.reduce(
+      (sum, bucket) => sum + bucket.models.reduce((inner, model) => inner + model.totalTokens, 0),
+      0,
+    );
+    expect(bucketTotal).toBe(snapshot.summary.totalTokens);
+    expect(bucketTotal).toBe(snapshot.models[0]?.totalTokens);
+  });
+
   it("projects sparse speed buckets with weighted TPS and mean valid TTFT", () => {
     const speedBucketMs = 60_000;
     const tzOffsetMs = 3_600_000;
     const until = DAY;
-    const opts = { range: "custom", timeZone: "UTC", tzOffsetMs, generatedAt: until, since: 0, until } as const;
+    const opts = {
+      range: "custom",
+      timeZone: "UTC",
+      tzOffsetMs,
+      generatedAt: until,
+      since: 0,
+      until,
+    } as const;
     const result = emptyResult();
     const row = {
       bucketIndex: 70,
@@ -310,10 +501,13 @@ describe("buildAppUsageSnapshot", () => {
     ];
 
     expect(buildAppUsageSnapshot(result, opts).outputSpeedTrendBuckets).toBeUndefined();
-    expect(buildAppUsageSnapshot(emptyResult(), { ...opts, speedBucketMs }).outputSpeedTrendBuckets)
-      .toBeUndefined();
-    expect(buildAppUsageSnapshot({ ...result, speedBucketModels: [] }, { ...opts, speedBucketMs })
-      .outputSpeedTrendBuckets).toEqual([]);
+    expect(
+      buildAppUsageSnapshot(emptyResult(), { ...opts, speedBucketMs }).outputSpeedTrendBuckets,
+    ).toBeUndefined();
+    expect(
+      buildAppUsageSnapshot({ ...result, speedBucketModels: [] }, { ...opts, speedBucketMs })
+        .outputSpeedTrendBuckets,
+    ).toEqual([]);
     const snapshot = buildAppUsageSnapshot(result, { ...opts, speedBucketMs });
     const { outputSpeedTrendBuckets } = appUsageSnapshotSchema.parse(snapshot);
     expect(outputSpeedTrendBuckets).toEqual([
@@ -321,17 +515,40 @@ describe("buildAppUsageSnapshot", () => {
         bucketStart: 70 * speedBucketMs - tzOffsetMs,
         bucketMs: speedBucketMs,
         models: [
-          { providerId: "relay-1", modelId: "example", requestCount: 5,
-            outputTokens: 360, decodeDurationMs: 5000, outputTps: 72, avgTtftMs: 250 },
-          { providerId: "relay-2", modelId: "example", requestCount: 5,
-            outputTokens: 360, decodeDurationMs: 0, outputTps: null, avgTtftMs: 250 },
+          {
+            providerId: "relay-1",
+            modelId: "example",
+            requestCount: 5,
+            outputTokens: 360,
+            decodeDurationMs: 5000,
+            outputTps: 72,
+            avgTtftMs: 250,
+          },
+          {
+            providerId: "relay-2",
+            modelId: "example",
+            requestCount: 5,
+            outputTokens: 360,
+            decodeDurationMs: 0,
+            outputTps: null,
+            avgTtftMs: 250,
+          },
         ],
       },
       {
         bucketStart: 72 * speedBucketMs - tzOffsetMs,
         bucketMs: speedBucketMs,
-        models: [{ providerId: "relay-1", modelId: "example", requestCount: 5,
-          outputTokens: 360, decodeDurationMs: 5000, outputTps: 72, avgTtftMs: null }],
+        models: [
+          {
+            providerId: "relay-1",
+            modelId: "example",
+            requestCount: 5,
+            outputTokens: 360,
+            decodeDurationMs: 5000,
+            outputTps: 72,
+            avgTtftMs: null,
+          },
+        ],
       },
     ]);
   });

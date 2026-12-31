@@ -137,10 +137,8 @@ import { ServiceProvider, useServices } from "@/hooks/useServices.js";
 import {
   DEFAULT_APP_TOOL_SEARCH_MODE,
   DEFAULT_GOVERNANCE_MODE,
-  DEFAULT_NEW_SESSION_PERMISSION_MODE,
   type AppToolSearchMode,
   type DefaultGovernanceMode,
-  type DefaultPermissionMode,
 } from "@zcode/shared";
 import { useSettings } from "@/hooks/useSettingService.js";
 import type { CreateTaskRequest, RemoteConnectionOpenPreference } from "@/app-shell/types.js";
@@ -857,10 +855,7 @@ export function SettingsPage({
   const agentAlwaysBackgroundEnabled = sharedSettings?.agentAlwaysBackgroundEnabled !== false;
   const askUserQuestionAutoResolutionEnabled =
     sharedSettings?.askUserQuestionAutoResolutionEnabled !== false;
-  const defaultPermissionMode =
-    sharedSettings?.defaultPermissionMode ?? DEFAULT_NEW_SESSION_PERMISSION_MODE;
-  const defaultGovernanceMode =
-    sharedSettings?.defaultGovernanceMode ?? DEFAULT_GOVERNANCE_MODE;
+  const defaultGovernanceMode = sharedSettings?.defaultGovernanceMode ?? DEFAULT_GOVERNANCE_MODE;
   const modelIoFullRetentionEnabled = sharedSettings?.modelIoFullRetentionEnabled === true;
   const [dataBaseDir, setDataBaseDir] = useState("");
   const [terminalInheritSystemProfile, setTerminalInheritSystemProfile] = useState(true);
@@ -1141,18 +1136,6 @@ export function SettingsPage({
           resultSource: "shared_settings",
           stateAfter: enabled ? "enabled" : "disabled",
         },
-      });
-    },
-    [updateSharedSettings],
-  );
-  const handleDefaultPermissionModeChange = useCallback(
-    async (mode: DefaultPermissionMode) => {
-      await runSettingsActionAsync({
-        featureId: "settings.conversation",
-        action: "select_default_permission_mode",
-        trigger: "select",
-        operation: () => updateSharedSettings({ defaultPermissionMode: mode }),
-        completed: { resultSource: "shared_settings", valueAfter: mode },
       });
     },
     [updateSharedSettings],
@@ -2015,7 +1998,6 @@ export function SettingsPage({
                               askUserQuestionAutoResolutionEnabled={
                                 askUserQuestionAutoResolutionEnabled
                               }
-                              defaultPermissionMode={defaultPermissionMode}
                               defaultGovernanceMode={defaultGovernanceMode}
                               modelIoFullRetentionEnabled={modelIoFullRetentionEnabled}
                               onMessageStreamShowReasoningChange={
@@ -2028,10 +2010,7 @@ export function SettingsPage({
                               onAskUserQuestionAutoResolutionEnabledChange={
                                 handleAskUserQuestionAutoResolutionEnabledChange
                               }
-                              onDefaultPermissionModeChange={handleDefaultPermissionModeChange}
-                              onDefaultGovernanceModeChange={
-                                handleDefaultGovernanceModeChange
-                              }
+                              onDefaultGovernanceModeChange={handleDefaultGovernanceModeChange}
                               onModelIoFullRetentionEnabledChange={
                                 handleModelIoFullRetentionEnabledChange
                               }

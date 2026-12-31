@@ -38,6 +38,7 @@ import {
 } from "@zcode/adapters/antigravity";
 import type { ModelSelection, SessionEvent } from "@zcode/contracts";
 import { createSessionId } from "@zcode/contracts";
+import { CUA_MCP_TOKEN_ENV, CUA_MCP_URL_ENV } from "@zcode/shared";
 import { getGenUiOutputDirectory } from "@zcode/shared/node";
 import { formatGenUiPathForPrompt } from "@zcode/shared/gen-ui";
 import { createZCodeApp } from "../src/app/create-app.js";
@@ -176,6 +177,9 @@ async function setupFixture(options: {
     HOME: home,
     USERPROFILE: home,
   };
+  // 清除宿主桌面环境可能注入的 CUA MCP 变量，保证测试在桌面客户端内与 CI 中行为一致。
+  delete baseEnv[CUA_MCP_URL_ENV];
+  delete baseEnv[CUA_MCP_TOKEN_ENV];
   const pathKey = Object.keys(baseEnv).find((key) => key.toUpperCase() === "PATH") ?? "PATH";
   baseEnv[pathKey] = `${mock.binDir}${delimiter}${baseEnv[pathKey] ?? ""}`;
   const env = {
@@ -552,7 +556,9 @@ describe("Antigravity host environment, browser/CUA guardrails, and profile hook
       expect(text).toContain(expectedGenUiDirectory);
       expect(text).toContain("fenced Mermaid");
       expect(text).toContain("Markdown tables");
-      expect(text).toContain("Do not call the Skill tool for routine views");
+      expect(text).toContain(
+        "Do not call the Skill tool and do not run ls/find/grep/Read on visualize.css or the output directory before writing.",
+      );
       expect(text).toContain("::visualize");
       expect(text).not.toContain("reference them as Markdown links");
       expect(text).toContain("::code-comment{");
@@ -565,15 +571,18 @@ describe("Antigravity host environment, browser/CUA guardrails, and profile hook
       expect(text).toContain("WORKSPACE_CLAUDE_MARKER_04");
       expect(text).toContain(fixture.workspace);
       expect(text).toContain(`Platform: ${process.platform}`);
-      // mode=plan 兼容映射为 Intent 入口治理模式：执行策略保持 build，并渲染 Intent 权限规则与 Gen UI 目录（实验目录已移除）。
-      expect(text).toContain("Collaboration mode: build");
+      // mode=plan 兼容映射为 Intent 入口治理模式：单一执行策略收口为 yolo，并渲染 Intent 权限规则与 Gen UI 目录（实验目录已移除）。
+      expect(text).toContain("Collaboration mode: yolo");
       expect(text).toContain("Governance mode: intent");
-      expect(text).toContain("Execution policy: build");
+      expect(text).toContain("Execution policy: yolo");
       expect(text).not.toContain("Experiments directory: ");
       expect(text).toContain("## Permission rules (Intent mode)");
       expect(text).toContain("Do not modify project files directly");
-      expect(text).toContain("The first non-read-only command in a turn");
       expect(text).toContain(
+        "Under YOLO, the main agent can run diagnostics, checks and acceptance reruns without a default command prompt.",
+      );
+      expect(text).not.toContain("The first non-read-only command in a turn");
+      expect(text).not.toContain(
         "Dangerous commands require a single confirmation only under the Guarded",
       );
 

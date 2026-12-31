@@ -125,10 +125,7 @@ export function formatContextCacheHitRateLabel(
   }
 
   // 产品要求：在生产和开发环境均持续展示有效缓存命中率，不再按 78% 阈值隐藏低命中值。
-  if (
-    !options.showBelowThreshold &&
-    hitRate < CACHE_HIT_RATE_DISPLAY_THRESHOLD
-  ) {
+  if (!options.showBelowThreshold && hitRate < CACHE_HIT_RATE_DISPLAY_THRESHOLD) {
     return null;
   }
 
@@ -141,9 +138,8 @@ export function formatContextCacheHitRateLabel(
 function getBreakdownToneStyle(index: number): CSSProperties {
   return {
     backgroundColor:
-      CONTEXT_PROGRESS_TONE_COLORS[
-        Math.min(index, CONTEXT_PROGRESS_TONE_COLORS.length - 1)
-      ] ?? CONTEXT_PROGRESS_TONE_COLORS[0],
+      CONTEXT_PROGRESS_TONE_COLORS[Math.min(index, CONTEXT_PROGRESS_TONE_COLORS.length - 1)] ??
+      CONTEXT_PROGRESS_TONE_COLORS[0],
   };
 }
 
@@ -175,16 +171,10 @@ export function buildContextUsageBreakdownSegments(
     if (!Number.isFinite(item.chars) || item.chars <= 0) {
       continue;
     }
-    charsBySource.set(
-      item.source,
-      (charsBySource.get(item.source) ?? 0) + item.chars,
-    );
+    charsBySource.set(item.source, (charsBySource.get(item.source) ?? 0) + item.chars);
   }
 
-  const totalChars = [...charsBySource.values()].reduce(
-    (sum, chars) => sum + chars,
-    0,
-  );
+  const totalChars = [...charsBySource.values()].reduce((sum, chars) => sum + chars, 0);
   if (totalChars <= 0) {
     return [];
   }
@@ -198,8 +188,7 @@ export function buildContextUsageBreakdownSegments(
     .sort(
       (left, right) =>
         right.chars - left.chars ||
-        BREAKDOWN_SOURCE_ORDER[left.source] -
-          BREAKDOWN_SOURCE_ORDER[right.source],
+        BREAKDOWN_SOURCE_ORDER[left.source] - BREAKDOWN_SOURCE_ORDER[right.source],
     );
 }
 
@@ -213,9 +202,9 @@ export function buildContextUsageProgressSegments(
   }));
 }
 
-export function getRenderableTaskUsage<
-  T extends { used: number; size: number },
->(taskUsage: T | null): T | null {
+export function getRenderableTaskUsage<T extends { used: number; size: number }>(
+  taskUsage: T | null,
+): T | null {
   if (!taskUsage) {
     return null;
   }
@@ -239,12 +228,8 @@ export function getContextCompressionCommand(_provider: ZCodeProvider): string {
 }
 
 // 自动/运营完成（startedAt 为空）当前生效的 used_at；手动完成不进入触发器交互。
-function resolveAutomaticCompletedAt(
-  entry: CodingPlanQuotaResetUiEntry | null,
-): number | null {
-  return entry?.status === "completed" &&
-    entry.startedAt === null &&
-    entry.observedAt !== null
+function resolveAutomaticCompletedAt(entry: CodingPlanQuotaResetUiEntry | null): number | null {
+  return entry?.status === "completed" && entry.startedAt === null && entry.observedAt !== null
     ? entry.completedAt
     : null;
 }
@@ -258,33 +243,60 @@ export function refreshContextUsageOnOpen(
   }
 }
 
-function SessionStats({ speed, intl, locale }: {
+function SessionStats({
+  speed,
+  intl,
+  locale,
+}: {
   speed: SessionOutputSpeed;
   locale: string;
   intl: ReturnType<typeof useZCodeIntl>["intl"];
 }) {
   const decimal = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 });
-  const tpsNumber = new Intl.NumberFormat(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
-  const formatDuration = (ms: number) => ms === 0 || ms >= 1000
-    ? `${decimal.format(ms / 1000)} s`
-    : `${decimal.format(Math.round(ms))} ms`;
+  const tpsNumber = new Intl.NumberFormat(locale, {
+    minimumFractionDigits: 1,
+    maximumFractionDigits: 1,
+  });
+  const formatDuration = (ms: number) =>
+    ms === 0 || ms >= 1000
+      ? `${decimal.format(ms / 1000)} s`
+      : `${decimal.format(Math.round(ms))} ms`;
   const formatTps = (value: number, estimated: boolean) =>
     `${estimated ? "~" : ""}${tpsNumber.format(value)} t/s`;
+  const showStreamingSpeed = speed.avgTps === null && speed.streaming && speed.tps !== null;
   const stats: readonly (readonly [label: string, value: string])[] = [
-    ["chat.contextUsage.modelDuration", `${speed.modelDurationEstimated ? "~" : ""}${formatDuration(speed.modelDurationMs)}`],
+    [
+      "chat.contextUsage.modelDuration",
+      `${speed.modelDurationEstimated ? "~" : ""}${formatDuration(speed.modelDurationMs)}`,
+    ],
     ["chat.contextUsage.toolDuration", formatDuration(speed.toolDurationMs)],
-    ["chat.contextUsage.averageTtft", speed.avgTtftMs === null ? "—" : formatDuration(speed.avgTtftMs)],
-    ["chat.contextUsage.outputSpeed", speed.tps === null ? "—" : formatTps(speed.tps, speed.estimated)],
+    [
+      "chat.contextUsage.averageTtft",
+      speed.avgTtftMs === null ? "—" : formatDuration(speed.avgTtftMs),
+    ],
+    [
+      "chat.contextUsage.outputSpeed",
+      speed.avgTps !== null
+        ? formatTps(speed.avgTps, false)
+        : showStreamingSpeed && speed.tps !== null
+          ? formatTps(speed.tps, true)
+          : "—",
+    ],
   ];
   return (
     <div className="space-y-2" data-testid="context-usage-tps">
       <dl className="grid grid-cols-2 gap-x-3 gap-y-2">
         {stats.map(([label, value]) => (
           <div key={label} className="min-w-0">
-            <dt className="text-ui-xs text-foreground-subtle">{intl.formatMessage({ id: label })}</dt>
+            <dt className="text-ui-xs text-foreground-subtle">
+              {intl.formatMessage({ id: label })}
+            </dt>
             <dd className="flex flex-wrap items-center gap-x-1.5 text-ui-sm font-medium tabular-nums text-foreground">
-              {label === "chat.contextUsage.outputSpeed" && speed.streaming ? (
-                <span aria-hidden="true" className="size-1.5 motion-safe:animate-pulse rounded-full bg-success" />
+              {label === "chat.contextUsage.outputSpeed" && showStreamingSpeed ? (
+                <span
+                  aria-hidden="true"
+                  className="size-1.5 motion-safe:animate-pulse rounded-full bg-success"
+                />
               ) : null}
               {value}
             </dd>
@@ -292,10 +304,12 @@ function SessionStats({ speed, intl, locale }: {
         ))}
       </dl>
       <div className="flex flex-wrap items-baseline gap-x-3 text-ui-xs tabular-nums text-foreground-subtle">
-        <span>{intl.formatMessage({ id: "chat.contextUsage.turnsAndSteps" }, { turns: decimal.format(speed.turnCount), steps: decimal.format(speed.stepCount) })}</span>
-        {speed.avgTps !== null ? (
-          <span>{intl.formatMessage({ id: "chat.contextUsage.averageOutputSpeed" })} {formatTps(speed.avgTps, speed.avgTpsEstimated)}</span>
-        ) : null}
+        <span>
+          {intl.formatMessage(
+            { id: "chat.contextUsage.turnsAndSteps" },
+            { turns: decimal.format(speed.turnCount), steps: decimal.format(speed.stepCount) },
+          )}
+        </span>
       </div>
     </div>
   );
@@ -326,8 +340,8 @@ export function ChatContextUsage({
   onSendCompressionCommand?: (command: string) => void;
   compressionDisabled?: boolean;
 }) {
-  const isWorkspaceVisible = useOptionalTabStore((state) =>
-    !state.tabs.some((tab) => tab.id === state.activeTabId && isSettingsTab(tab)),
+  const isWorkspaceVisible = useOptionalTabStore(
+    (state) => !state.tabs.some((tab) => tab.id === state.activeTabId && isSettingsTab(tab)),
   );
   const [contextOpen, setContextOpen] = useState(false);
   const [contextAccessRefreshing, setContextAccessRefreshing] = useState(false);
@@ -346,8 +360,7 @@ export function ChatContextUsage({
       // hover 刷新入口不能只认 Coding Plan 的 onAccess：Start Plan（今日余额）与
       // Coding Plan 连接方式互斥，start plan 用户 hover 时整条刷新链路都不触发，余额只能被动等
       // 设置页/侧栏刷新。改为两段配置任一提供 onAccess 即发起本次静默 access 刷新（互斥下实际只有一个存在）。
-      const accessRefresh =
-        codingPlanUsageRemaining?.onAccess ?? startPlanBalance?.onAccess;
+      const accessRefresh = codingPlanUsageRemaining?.onAccess ?? startPlanBalance?.onAccess;
       if (!open || !accessRefresh) {
         return;
       }
@@ -371,10 +384,13 @@ export function ChatContextUsage({
       setContextOpen(false);
     }
   }, []);
-  const renderableTaskUsage = showUnavailableUsage && taskUsage?.used === 0 &&
-    Number.isFinite(taskUsage.size) && taskUsage.size > 0
-    ? taskUsage
-    : getRenderableTaskUsage(taskUsage);
+  const renderableTaskUsage =
+    showUnavailableUsage &&
+    taskUsage?.used === 0 &&
+    Number.isFinite(taskUsage.size) &&
+    taskUsage.size > 0
+      ? taskUsage
+      : getRenderableTaskUsage(taskUsage);
   const usageDetails = showUnavailableUsage || taskUsage?.speed ? taskUsage : renderableTaskUsage;
   const codingPlanUsageRemainingWithClose = useMemo<
     ChatCodingPlanUsageRemainingConfig | undefined
@@ -384,8 +400,7 @@ export function ChatContextUsage({
     }
     const base = {
       ...codingPlanUsageRemaining,
-      refreshing:
-        contextAccessRefreshing || codingPlanUsageRemaining.refreshing === true,
+      refreshing: contextAccessRefreshing || codingPlanUsageRemaining.refreshing === true,
     };
     if (!codingPlanUsageRemaining.onUsageClick) {
       return base;
@@ -400,9 +415,7 @@ export function ChatContextUsage({
         }),
     };
   }, [codingPlanUsageRemaining, contextAccessRefreshing]);
-  const startPlanBalanceWithClose = useMemo<
-    ChatStartPlanBalanceConfig | undefined
-  >(() => {
+  const startPlanBalanceWithClose = useMemo<ChatStartPlanBalanceConfig | undefined>(() => {
     if (!startPlanBalance) {
       return undefined;
     }
@@ -410,8 +423,7 @@ export function ChatContextUsage({
       ...startPlanBalance,
       // 静默 access 刷新不置 entitlement.loading，今日余额标题旁 spinner 需要跟随
       // 本次 hover 触发的 promise（contextAccessRefreshing），语义对齐 Coding Plan 段的 refreshing。
-      refreshing:
-        contextAccessRefreshing || startPlanBalance.refreshing === true,
+      refreshing: contextAccessRefreshing || startPlanBalance.refreshing === true,
     };
     if (!startPlanBalance.onUpgradeClick) {
       return base;
@@ -430,17 +442,13 @@ export function ChatContextUsage({
   const hasCodingPlanUsageRemaining = codingPlanUsageRemainingWithClose
     ? hasChatCodingPlanUsageRemaining(codingPlanUsageRemainingWithClose)
     : false;
-  const hasStartPlanBalance = hasChatStartPlanBalance(
-    startPlanBalanceWithClose,
-  );
+  const hasStartPlanBalance = hasChatStartPlanBalance(startPlanBalanceWithClose);
 
   // 自动重置：触发器和面板复用同一完整 Personal/Team scope；共享 in-flight 避免重复请求。
   const resetCodingPlanState = useMemo(
     () =>
       codingPlanUsageRemainingWithClose
-        ? resolveCodingPlanUsageRemainingState(
-            codingPlanUsageRemainingWithClose,
-          )
+        ? resolveCodingPlanUsageRemainingState(codingPlanUsageRemainingWithClose)
         : null,
     [codingPlanUsageRemainingWithClose],
   );
@@ -450,8 +458,7 @@ export function ChatContextUsage({
     sourceKey: resetSourceKey,
     preferredProviderId: resetCodingPlanState?.displayedEntitlement?.providerId,
     accountAccess: resetCodingPlanState?.displayedEntitlement?.accountAccess,
-    onEntitlementRefresh:
-      codingPlanUsageRemainingWithClose?.onEntitlementRefresh,
+    onEntitlementRefresh: codingPlanUsageRemainingWithClose?.onEntitlementRefresh,
   });
   const opportunityBadge = resolveChatCodingPlanResetOpportunityBadge(
     resetCodingPlanState,
@@ -491,21 +498,15 @@ export function ChatContextUsage({
       }
     };
     const untilUrgent =
-      opportunityBadge.expiresAt -
-      now -
-      CONTEXT_QUOTA_RESET_URGENT_SECONDS * 1_000;
+      opportunityBadge.expiresAt - now - CONTEXT_QUOTA_RESET_URGENT_SECONDS * 1_000;
     if (untilUrgent <= 0) {
       startUrgentCountdown();
     } else {
-      urgentThresholdTimer = window.setTimeout(
-        startUrgentCountdown,
-        untilUrgent,
-      );
+      urgentThresholdTimer = window.setTimeout(startUrgentCountdown, untilUrgent);
     }
     return () => {
       if (countdownTimer !== undefined) window.clearInterval(countdownTimer);
-      if (urgentThresholdTimer !== undefined)
-        window.clearTimeout(urgentThresholdTimer);
+      if (urgentThresholdTimer !== undefined) window.clearTimeout(urgentThresholdTimer);
     };
   }, [opportunityBadge.expiresAt, opportunityBadge.visible, resetSourceKey]);
   const opportunityReminder = resolveContextQuotaResetOpportunityReminder({
@@ -513,12 +514,10 @@ export function ChatContextUsage({
     now: opportunityNow,
     opportunity: { ...opportunityBadge, sourceKey: resetSourceKey },
   });
-  const opportunityTriggerTone = resolveContextQuotaResetOpportunityTriggerTone(
-    {
-      now: opportunityNow,
-      opportunity: { ...opportunityBadge, sourceKey: resetSourceKey },
-    },
-  );
+  const opportunityTriggerTone = resolveContextQuotaResetOpportunityTriggerTone({
+    now: opportunityNow,
+    opportunity: { ...opportunityBadge, sourceKey: resetSourceKey },
+  });
   const dismissOpportunityReminder = useCallback(() => {
     if (!opportunityReminder) return;
     contextQuotaResetOpportunityDismissalStore.dismiss(opportunityReminder);
@@ -552,9 +551,7 @@ export function ChatContextUsage({
   const fiveHourEntry = resetUi.entry;
   const weekEntry = resetUi.week.entry;
   // 自动/运营完成（startedAt 为空）只是播放候选；status 入口不能直接驱动 Tooltip/撒花。
-  const automaticCompletionCandidateByType = useMemo<
-    Record<CodingPlanResetType, number | null>
-  >(
+  const automaticCompletionCandidateByType = useMemo<Record<CodingPlanResetType, number | null>>(
     () => ({
       FIVE_HOUR: resolveAutomaticCompletedAt(fiveHourEntry),
       WEEK: resolveAutomaticCompletedAt(weekEntry),
@@ -578,8 +575,7 @@ export function ChatContextUsage({
     sourceKey: resetSourceKey,
     completedAtByType: automaticCompletionCandidateByType,
   };
-  const [autoPlayReservationRetryTick, setAutoPlayReservationRetryTick] =
-    useState(0);
+  const [autoPlayReservationRetryTick, setAutoPlayReservationRetryTick] = useState(0);
 
   // Main 返回 claim winner 前 Composer 可能已经卸载或切换 source。现在先获取带 token
   // 的临时 reservation，只有组件与候选仍有效且即将展示时才 commit played；失效 winner release，
@@ -594,22 +590,18 @@ export function ChatContextUsage({
       completedAtByType: {
         FIVE_HOUR:
           sameSource &&
-          previous.completedAtByType.FIVE_HOUR ===
-            automaticCompletionCandidateByType.FIVE_HOUR
+          previous.completedAtByType.FIVE_HOUR === automaticCompletionCandidateByType.FIVE_HOUR
             ? previous.completedAtByType.FIVE_HOUR
             : null,
         WEEK:
-          sameSource &&
-          previous.completedAtByType.WEEK ===
-            automaticCompletionCandidateByType.WEEK
+          sameSource && previous.completedAtByType.WEEK === automaticCompletionCandidateByType.WEEK
             ? previous.completedAtByType.WEEK
             : null,
       },
     };
     if (
       previous.sourceKey !== synchronized.sourceKey ||
-      previous.completedAtByType.FIVE_HOUR !==
-        synchronized.completedAtByType.FIVE_HOUR ||
+      previous.completedAtByType.FIVE_HOUR !== synchronized.completedAtByType.FIVE_HOUR ||
       previous.completedAtByType.WEEK !== synchronized.completedAtByType.WEEK
     ) {
       claimedAutomaticCompletionRef.current = synchronized;
@@ -618,15 +610,11 @@ export function ChatContextUsage({
 
     for (const resetType of CODING_PLAN_QUOTA_RESET_TYPES) {
       const completedAt = automaticCompletionCandidateByType[resetType];
-      if (
-        completedAt === null ||
-        synchronized.completedAtByType[resetType] === completedAt
-      ) {
+      if (completedAt === null || synchronized.completedAtByType[resetType] === completedAt) {
         continue;
       }
       void coordinateCodingPlanQuotaResetAutoPlay({
-        reserve: () =>
-          resetUi.reserveAutomaticCompletion(resetType, completedAt),
+        reserve: () => resetUi.reserveAutomaticCompletion(resetType, completedAt),
         isCurrent: () => {
           const latest = latestAutomaticCompletionCandidateRef.current;
           return (
@@ -694,9 +682,7 @@ export function ChatContextUsage({
   ]);
 
   // Tooltip/撒花只消费本窗口已经 claim 成功且仍对应当前候选的 used_at。
-  const automaticCompletedAtByType = useMemo<
-    Record<CodingPlanResetType, number | null>
-  >(() => {
+  const automaticCompletedAtByType = useMemo<Record<CodingPlanResetType, number | null>>(() => {
     if (claimedAutomaticCompletion.sourceKey !== resetSourceKey) {
       return { FIVE_HOUR: null, WEEK: null };
     }
@@ -727,17 +713,14 @@ export function ChatContextUsage({
       WEEK: null,
     });
   // 待补播撒花的自动完成 used_at(按类型记录)；hover 展开面板后由对应额度条「已重置」位置各迸发一次。
-  const [armedAutoConfetti, setArmedAutoConfetti] =
-    useState<CodingPlanQuotaResetAutoConfettiArms>({
-      FIVE_HOUR: null,
-      WEEK: null,
-    });
+  const [armedAutoConfetti, setArmedAutoConfetti] = useState<CodingPlanQuotaResetAutoConfettiArms>({
+    FIVE_HOUR: null,
+    WEEK: null,
+  });
   const isTypeDismissed = useCallback(
     (resetType: CodingPlanResetType): boolean => {
       const completedAt = automaticCompletedAtByType[resetType];
-      return (
-        completedAt !== null && resetTooltipDismissed[resetType] === completedAt
-      );
+      return completedAt !== null && resetTooltipDismissed[resetType] === completedAt;
     },
     [automaticCompletedAtByType, resetTooltipDismissed],
   );
@@ -780,22 +763,14 @@ export function ChatContextUsage({
       return null;
     }
     return candidates.reduce((chosen, resetType) => {
-      const chosenObserved =
-        (chosen === "WEEK" ? weekEntry : fiveHourEntry)?.observedAt ?? 0;
-      const currentObserved =
-        (resetType === "WEEK" ? weekEntry : fiveHourEntry)?.observedAt ?? 0;
+      const chosenObserved = (chosen === "WEEK" ? weekEntry : fiveHourEntry)?.observedAt ?? 0;
+      const currentObserved = (resetType === "WEEK" ? weekEntry : fiveHourEntry)?.observedAt ?? 0;
       return currentObserved > chosenObserved ? resetType : chosen;
     });
   }, [phaseByType, fiveHourEntry, weekEntry]);
-  const resetTooltipPhase = activeResetType
-    ? phaseByType[activeResetType]
-    : null;
+  const resetTooltipPhase = activeResetType ? phaseByType[activeResetType] : null;
   const activeEntry =
-    activeResetType === "WEEK"
-      ? weekEntry
-      : activeResetType === "FIVE_HOUR"
-        ? fiveHourEntry
-        : null;
+    activeResetType === "WEEK" ? weekEntry : activeResetType === "FIVE_HOUR" ? fiveHourEntry : null;
   const triggerTooltipKind = resolveContextTriggerTooltipKind(
     resetTooltipPhase,
     opportunityReminder?.phase ?? null,
@@ -843,12 +818,8 @@ export function ChatContextUsage({
     if (resetTooltipPhase !== "processing" || observedAt === null) {
       return;
     }
-    const remaining =
-      observedAt + CODING_PLAN_QUOTA_RESET_AUTOMATIC_PROCESSING_MS - Date.now();
-    const timer = window.setTimeout(
-      () => setResetTooltipNow(Date.now()),
-      Math.max(0, remaining),
-    );
+    const remaining = observedAt + CODING_PLAN_QUOTA_RESET_AUTOMATIC_PROCESSING_MS - Date.now();
+    const timer = window.setTimeout(() => setResetTooltipNow(Date.now()), Math.max(0, remaining));
     return () => window.clearTimeout(timer);
   }, [resetTooltipPhase, activeEntry?.observedAt]);
 
@@ -900,10 +871,7 @@ export function ChatContextUsage({
     });
   }, []);
 
-  const numberFormatter = useMemo(
-    () => new Intl.NumberFormat(locale),
-    [locale],
-  );
+  const numberFormatter = useMemo(() => new Intl.NumberFormat(locale), [locale]);
   const contextUsageLabel = useMemo(() => {
     if (!renderableTaskUsage) {
       return null;
@@ -918,13 +886,9 @@ export function ChatContextUsage({
     );
   }, [intl, numberFormatter, renderableTaskUsage]);
   const cacheHitRateLabel = useMemo(() => {
-    return formatContextCacheHitRateLabel(
-      usageDetails?.cache?.hitRate,
-      locale,
-      {
-        showBelowThreshold: showUnavailableUsage || import.meta.env.DEV,
-      },
-    );
+    return formatContextCacheHitRateLabel(usageDetails?.cache?.hitRate, locale, {
+      showBelowThreshold: showUnavailableUsage || import.meta.env.DEV,
+    });
   }, [locale, showUnavailableUsage, usageDetails?.cache?.hitRate]);
   const breakdownSegments = useMemo(
     () => buildContextUsageBreakdownSegments(usageDetails?.breakdown),
@@ -954,10 +918,7 @@ export function ChatContextUsage({
   }
 
   const usagePercent = renderableTaskUsage
-    ? Math.min(
-        Math.max(renderableTaskUsage.used / renderableTaskUsage.size, 0),
-        1,
-      )
+    ? Math.min(Math.max(renderableTaskUsage.used / renderableTaskUsage.size, 0), 1)
     : 0;
   const compactTokenUsageLabel = renderableTaskUsage
     ? formatContextUsageSummary({
@@ -970,7 +931,8 @@ export function ChatContextUsage({
   const triggerLabel =
     contextUsageLabel ??
     (showUnavailableUsage || usageDetails?.speed
-      ? intl.formatMessage({ id: "chat.contextUsage.title" }) : undefined) ??
+      ? intl.formatMessage({ id: "chat.contextUsage.title" })
+      : undefined) ??
     (hasCodingPlanUsageRemaining
       ? intl.formatMessage({ id: "sidebar.usage.plan.title" })
       : intl.formatMessage({
@@ -988,9 +950,7 @@ export function ChatContextUsage({
     >
       <ControlHintTooltip
         className={
-          triggerTooltipKind === "reset-status"
-            ? undefined
-            : "bg-background py-0.5 pr-0.5"
+          triggerTooltipKind === "reset-status" ? undefined : "bg-background py-0.5 pr-0.5"
         }
         open={resetStatusTooltipOpen}
         side="top"
@@ -1022,8 +982,7 @@ export function ChatContextUsage({
             className={cn(
               "text-foreground-subtle",
               opportunityTriggerTone === "available" && "text-success",
-              opportunityTriggerTone === "urgent" &&
-                "bg-warning/10 text-warning",
+              opportunityTriggerTone === "urgent" && "bg-warning/10 text-warning",
             )}
             data-chat-toolbar-popover-trigger="true"
             data-testid={TID_CHAT_CONTEXT_USAGE_TRIGGER}
@@ -1052,13 +1011,13 @@ export function ChatContextUsage({
         side="top"
         sideOffset={2}
       >
-        <ContextContentBody className="space-y-3">
+        <ContextContentBody className="space-y-3 [@media(max-width:300px)]:px-2 [@media(max-width:300px)]:break-words">
           {/* Bugfix: 默认 ai-elements Header 会硬编码标题并把摘要拆到独立头部。
           工具栏上下文 hover 只需要一块紧凑信息面板，摘要和明细统一放在 body 里。 */}
           {renderableTaskUsage && compactTokenUsageLabel ? (
             <div className="space-y-2">
-              <div className="flex min-w-0 mb-3 items-center gap-3">
-                <span className="shrink-0 text-ui-base font-medium text-foreground">
+              <div className="mb-3 flex min-w-0 items-center gap-3 [@media(max-width:300px)]:flex-wrap [@media(max-width:300px)]:gap-1">
+                <span className="text-ui-base font-medium text-foreground min-[301px]:shrink-0">
                   {intl.formatMessage({ id: "chat.contextUsage.title" })}
                 </span>
                 <span className="ml-auto shrink-0 text-right font-mono text-ui-sm text-foreground-subtle">
@@ -1075,8 +1034,12 @@ export function ChatContextUsage({
           ) : null}
           {showUnavailableUsage && !renderableTaskUsage ? (
             <div>
-              <div className="text-ui-base font-medium">{intl.formatMessage({ id: "chat.contextUsage.title" })}</div>
-              <div className="text-ui-sm text-foreground-subtle">{intl.formatMessage({ id: "chat.subagentSidePane.usageUnavailable" })}</div>
+              <div className="text-ui-base font-medium">
+                {intl.formatMessage({ id: "chat.contextUsage.title" })}
+              </div>
+              <div className="text-ui-sm text-foreground-subtle">
+                {intl.formatMessage({ id: "chat.subagentSidePane.usageUnavailable" })}
+              </div>
             </div>
           ) : null}
           {usageDetails &&
@@ -1118,8 +1081,7 @@ export function ChatContextUsage({
                 <div
                   className={cn(
                     "flex items-center justify-between gap-3 text-ui-sm",
-                    breakdownSegments.length > 0 &&
-                      "border-t border-border pt-3",
+                    breakdownSegments.length > 0 && "border-t border-border pt-3",
                   )}
                 >
                   <span className="text-foreground-subtle">
@@ -1127,12 +1089,12 @@ export function ChatContextUsage({
                       id: "chat.contextUsage.cacheHitRate",
                     })}
                   </span>
-                  <span className="font-mono text-ui-sm text-foreground">
-                    {cacheHitRateLabel}
-                  </span>
+                  <span className="font-mono text-ui-sm text-foreground">{cacheHitRateLabel}</span>
                 </div>
               ) : null}
-              {usageDetails.speed ? <SessionStats speed={usageDetails.speed} intl={intl} locale={locale} /> : null}
+              {usageDetails.speed ? (
+                <SessionStats speed={usageDetails.speed} intl={intl} locale={locale} />
+              ) : null}
             </>
           ) : null}
           {codingPlanUsageRemainingWithClose && hasCodingPlanUsageRemaining ? (
@@ -1153,8 +1115,7 @@ export function ChatContextUsage({
               intl={intl}
               locale={locale}
               separated={Boolean(
-                (renderableTaskUsage && compactTokenUsageLabel) ||
-                hasCodingPlanUsageRemaining,
+                (renderableTaskUsage && compactTokenUsageLabel) || hasCodingPlanUsageRemaining,
               )}
             />
           ) : null}

@@ -1781,6 +1781,8 @@ const koKR: Record<string, string> = {
   "sidePane.expand": "사이드 패널 펼치기",
   "sidePane.collapse": "사이드 패널 접기",
   "sidePane.togglePanel": "패널 전환",
+  "sidePane.dragToFullView.keepDragging": "전체 보기로 전환하려면 왼쪽으로 더 드래그하세요",
+  "sidePane.dragToFullView.releaseToEnter": "놓아서 전체 보기로 전환",
   "sidePane.fullView.enter": "전체 보기로 전환",
   "sidePane.fullView.exit": "전체 보기 종료",
   "sidePane.fullView.openAnswer": "메시지 표시",
@@ -3500,7 +3502,8 @@ const koKR: Record<string, string> = {
   "settings.shortcuts.cuaGroupTitle": "전역 및 화면 펜 단축키",
   "settings.shortcuts.scopeSystemGlobal": "시스템",
   "settings.shortcuts.scopeInkCanvas": "펜 내부",
-  "settings.shortcuts.inkStageOrSend": "한 번 누르면 입력창에 추가하고, 두 번 누르면 전송한 뒤 마우스 모드로 돌아갑니다.",
+  "settings.shortcuts.inkStageOrSend":
+    "한 번 누르면 입력창에 추가하고, 두 번 누르면 전송한 뒤 마우스 모드로 돌아갑니다.",
   "settings.shortcuts.resetDefaultAria": "{command} 단축키 기본값 복원",
   "settings.shortcuts.recording": "새 조합을 누르세요…",
   "settings.shortcuts.recordingHint": "Esc로 취소 · Backspace로 초기화 · 충돌 시 새 조합 입력",
@@ -4356,6 +4359,16 @@ const koKR: Record<string, string> = {
   "settings.modelProvider.antigravity.viewQuota": "Check quota",
   "settings.modelProvider.antigravity.hideQuota": "Hide quota",
   "settings.modelProvider.antigravity.refreshQuota": "Refresh quota",
+  "settings.modelProvider.antigravity.headerQuotaTitle": "Antigravity 한도",
+  "settings.modelProvider.antigravity.headerQuota5h": "5시간",
+  "settings.modelProvider.antigravity.headerQuota7d": "7일",
+  "settings.modelProvider.antigravity.headerQuotaRefresh": "한도 새로고침",
+  "settings.modelProvider.antigravity.headerQuotaLoading": "한도 불러오는 중…",
+  "settings.modelProvider.antigravity.headerQuotaError":
+    "한도를 불러올 수 없습니다. 다시 시도하세요",
+  "settings.modelProvider.antigravity.headerQuotaCheckedAt": "업데이트: {time}",
+  "settings.modelProvider.antigravity.headerQuotaActiveAccount": "사용 중인 계정",
+  "settings.modelProvider.antigravity.headerQuotaNoData": "한도 데이터 없음",
   "settings.modelProvider.antigravity.signOut": "Sign out",
   "settings.modelProvider.antigravity.noModels":
     "No models discovered yet. Refresh models after signing in.",
@@ -5248,7 +5261,8 @@ const koKR: Record<string, string> = {
   "settings.usage.peakHourTokens": "{tokens} 토큰",
   "settings.usage.outputSpeedChart.title": "출력 속도 추이",
   "settings.usage.outputSpeedChart.subtitle": "첫 토큰 대기 시간을 빼고 생성 시간으로 가중",
-  "settings.usage.outputSpeedChart.empty": "이 기간에 출력 속도를 측정할 수 있는 완료된 요청이 없습니다.",
+  "settings.usage.outputSpeedChart.empty":
+    "이 기간에 출력 속도를 측정할 수 있는 완료된 요청이 없습니다.",
   "settings.usage.outputSpeedChart.tps": "{value} t/s",
   "settings.usage.outputSpeedChart.requests": "요청 {count}건",
   "settings.usage.outputSpeedChart.tokens": "출력 토큰 {count}개",
@@ -5269,7 +5283,7 @@ const koKR: Record<string, string> = {
   "settings.usage.heatmap.range.daily": "일별",
   "settings.usage.heatmap.range.weekly": "주별",
   "settings.usage.heatmap.range.cumulative": "누적",
-  "settings.usage.dailyChartTitle": "일별 토큰 추이 차트",
+  "settings.usage.dailyChartTitle": "토큰 사용량 추이",
   "settings.usage.dailyChartDescription": "{days}일 동안의 일별 토큰 사용량 추이입니다.",
   "settings.usage.dailyChart.peak": "최대 사용일",
   "settings.usage.dailyChart.max": "최대",
@@ -6375,6 +6389,8 @@ const koKR: Record<string, string> = {
   "chat.contextUsage": "컨텍스트 사용량 {total} 중 {used}",
   "chat.subagentSidePane.running": "실행 중",
   "chat.subagentSidePane.ended": "종료됨",
+  "chat.subagentSidePane.modelNextStep": "모델이 변경되었습니다. 다음 모델 단계부터 적용됩니다",
+  "chat.subagentSidePane.modelNextResume": "모델이 변경되었습니다. 다음 재개부터 적용됩니다",
   "chat.subagentSidePane.usageUnavailable": "컨텍스트 사용량이 보고되지 않았습니다.",
   "chat.contextUsage.modelDuration": "모델 소요 시간",
   "chat.contextUsage.toolDuration": "도구 소요 시간",
@@ -7942,7 +7958,8 @@ const koKR: Record<string, string> = {
   "mode.description.glm.default": "기본 확인 절차를 사용합니다.",
   "mode.description.glm.build": "파일 변경과 부작용 전에 확인합니다.",
   "mode.description.glm.edit": "파일을 자동으로 편집합니다.",
-  "mode.description.glm.plan": "읽기 전용 탐색과 세션 Gen UI 디렉터리 프로토타입, 프로젝트 변경 전에 확인합니다.",
+  "mode.description.glm.plan":
+    "읽기 전용 탐색과 세션 Gen UI 디렉터리 프로토타입, 프로젝트 변경 전에 확인합니다.",
   "mode.description.glm.yolo": "일반 작업은 확인 없이 실행합니다.",
   "todo.panel.title": "할 일",
   "todo.panel.currentTask": "현재 작업",
@@ -8832,7 +8849,8 @@ const koKR: Record<string, string> = {
   "chat.toolCall.cua.driver.deliveryBackground": "백그라운드",
   "chat.toolCall.cua.driver.deliveryForeground": "포그라운드",
   "chat.toolCall.cua.driver.query": "검색",
-  "chat.toolCall.cua.driver.disabled": "컴퓨터 제어가 비활성화되었거나 드라이버를 사용할 수 없습니다",
+  "chat.toolCall.cua.driver.disabled":
+    "컴퓨터 제어가 비활성화되었거나 드라이버를 사용할 수 없습니다",
   "chat.toolCall.cua.driver.step.click": "클릭",
   "chat.toolCall.cua.driver.step.doubleClick": "더블 클릭",
   "chat.toolCall.cua.driver.step.tripleClick": "트리플 클릭",
@@ -8852,10 +8870,10 @@ const koKR: Record<string, string> = {
   "chat.toolCall.cua.driverAppsSetFrame": "창 크기/위치 조정 {app}",
   "chat.toolCall.cua.driverComputerDesktop": "데스크톱 화면 보기",
   "chat.toolCall.cua.driver.step.scrollUntil": "찾을 때까지 스크롤",
-  "chat.toolCall.cua.driver.scrollUntilFound": "{pages}페이지 이동 후 \"{query}\" 찾음",
-  "chat.toolCall.cua.driver.scrollUntilEnd": "{pages}페이지 이동 후 끝 도달, \"{query}\" 없음",
-  "chat.toolCall.cua.driver.scrollUntilMaxPages": "최대 {pages}페이지 도달, \"{query}\" 없음",
-  "chat.toolCall.cua.driver.scrollUntilError": "{pages}페이지 후 \"{query}\" 검색 중단",
+  "chat.toolCall.cua.driver.scrollUntilFound": '{pages}페이지 이동 후 "{query}" 찾음',
+  "chat.toolCall.cua.driver.scrollUntilEnd": '{pages}페이지 이동 후 끝 도달, "{query}" 없음',
+  "chat.toolCall.cua.driver.scrollUntilMaxPages": '최대 {pages}페이지 도달, "{query}" 없음',
+  "chat.toolCall.cua.driver.scrollUntilError": '{pages}페이지 후 "{query}" 검색 중단',
   "chat.toolCall.cua.checkPermissions": "데스크톱 제어 권한 확인",
   "chat.toolCall.cua.bringToFront": "창을 앞으로 가져오기",
   "cuaPermission.modal.unavailable":
@@ -9119,8 +9137,7 @@ const koKR: Record<string, string> = {
   "settings.memory.claudeMem.drawer.semanticInject": "턴별 의미 자동 회상",
   "settings.memory.claudeMem.drawer.semanticInjectDescription":
     "켜면 매 프롬프트마다 관련 과거 기억을 자동 주입합니다(기본 꺼짐, 턴당 컨텍스트가 소폭 증가).",
-  "settings.memory.claudeMem.drawer.meaningSearch.ready":
-    "의미 인덱스 준비됨({indexed}/{total})",
+  "settings.memory.claudeMem.drawer.meaningSearch.ready": "의미 인덱스 준비됨({indexed}/{total})",
   "settings.memory.claudeMem.drawer.meaningSearch.preparing":
     "의미 모델 준비 중({indexed}/{total})…",
   "settings.memory.claudeMem.drawer.meaningSearch.standby":
@@ -9154,7 +9171,7 @@ const koKR: Record<string, string> = {
   "settings.memory.claudeMem.storage.prunedToast":
     "기억 {observations}개, 도구 로그 {toolUses}개 정리 완료 ({before} → {after}).",
   "settings.memory.claudeMem.storage.clearedProjectToast":
-    "\"{project}\" 프로젝트의 기억 {count}개를 비우고 {reclaimed}를 확보했습니다 ({before} → {after}).",
+    '"{project}" 프로젝트의 기억 {count}개를 비우고 {reclaimed}를 확보했습니다 ({before} → {after}).',
   "settings.memory.claudeMem.drawer.versionLabel": "claude-mem 버전: {version}",
   "settings.memory.claudeMem.drawer.versionUnknown": "알 수 없음",
   "settings.memory.claudeMem.drawer.checkUpdate": "업데이트 확인",
@@ -9192,13 +9209,16 @@ const koKR: Record<string, string> = {
   // claude-mem 项目记忆二级浏览、类型筛选与按项目清理（docs/specs/claude-mem-only-memory.md §2.11）
   "settings.memory.claudeMem.browser.projectEmpty": "아직 기록된 프로젝트 기억이 없습니다.",
   "settings.memory.claudeMem.browser.draftBadge": "초안 세션",
-  "settings.memory.claudeMem.browser.projectBreakdown": "총 {total}개 · 관찰 {observations} · 요약 {summaries} · 프롬프트 {prompts}",
+  "settings.memory.claudeMem.browser.projectBreakdown":
+    "총 {total}개 · 관찰 {observations} · 요약 {summaries} · 프롬프트 {prompts}",
   "settings.memory.claudeMem.browser.updatedAt": "업데이트 {time}",
   "settings.memory.claudeMem.browser.clearProject": "정리",
   "settings.memory.claudeMem.browser.clearingProject": "정리 중…",
   "settings.memory.claudeMem.browser.clearCurrentProject": "이 프로젝트 정리",
-  "settings.memory.claudeMem.browser.clearProjectConfirmTitle": "\"{project}\" 프로젝트의 모든 기억을 비울까요?",
-  "settings.memory.claudeMem.browser.clearProjectConfirmDescription": "이 프로젝트의 모든 기억(관찰, 요약, 프롬프트)을 삭제하고 데이터베이스를 압축하여 디스크 공간을 확보합니다. 되돌릴 수 없습니다.",
+  "settings.memory.claudeMem.browser.clearProjectConfirmTitle":
+    '"{project}" 프로젝트의 모든 기억을 비울까요?',
+  "settings.memory.claudeMem.browser.clearProjectConfirmDescription":
+    "이 프로젝트의 모든 기억(관찰, 요약, 프롬프트)을 삭제하고 데이터베이스를 압축하여 디스크 공간을 확보합니다. 되돌릴 수 없습니다.",
   "settings.memory.claudeMem.browser.clearProjectConfirmAction": "비우기",
   "settings.memory.claudeMem.browser.globalSearchTitle": "전체 프로젝트 검색 결과",
   "settings.memory.claudeMem.browser.typeFilter": "유형",
@@ -9224,8 +9244,10 @@ const koKR: Record<string, string> = {
   "settings.memory.claudeMem.recovery.checkConfig": "구성 확인",
   "settings.memory.claudeMem.diagnostics.action": "진단",
   "settings.memory.claudeMem.diagnostics.running": "진단 중…",
-  "settings.memory.claudeMem.diagnostics.passedSummary": "메모리 파이프라인이 정상입니다 ({durationMs} ms)",
-  "settings.memory.claudeMem.diagnostics.failedSummary": "{count}건의 문제가 발견되었습니다 ({durationMs} ms)",
+  "settings.memory.claudeMem.diagnostics.passedSummary":
+    "메모리 파이프라인이 정상입니다 ({durationMs} ms)",
+  "settings.memory.claudeMem.diagnostics.failedSummary":
+    "{count}건의 문제가 발견되었습니다 ({durationMs} ms)",
   "settings.memory.claudeMem.diagnostics.close": "진단 결과 닫기",
   "settings.memory.claudeMem.diagnostics.check.config": "스위치 및 구성",
   "settings.memory.claudeMem.diagnostics.check.worker": "로컬 Worker 서비스",
@@ -9300,108 +9322,68 @@ const koKR: Record<string, string> = {
   "settings.genUiRetention.saveError": "한도를 저장하지 못했습니다. 다시 시도하세요.",
   "genUi.drawing": "인터랙티브 뷰를 그리는 중…",
   "genUi.drawing.complete": "인터랙티브 뷰",
-  "settings.computerUse.diagnostics.title":
-    "드라이버 진단",
+  "settings.computerUse.diagnostics.title": "드라이버 진단",
   "settings.computerUse.diagnostics.description":
     "내장 MIT cua-driver 상태, 버전, Windows 기능(COM / UIA / WGC)을 확인합니다. AGPL cua-perception은 로드하지 않습니다.",
-  "settings.computerUse.diagnostics.recheck":
-    "다시 확인",
-  "settings.computerUse.diagnostics.available":
-    "드라이버 사용 가능",
-  "settings.computerUse.diagnostics.unavailable":
-    "드라이버 사용 불가",
-  "settings.computerUse.diagnostics.version":
-    "버전: {version}",
-  "settings.computerUse.diagnostics.reason":
-    "사유: {reason}",
-  "settings.computerUse.diagnostics.installHint":
-    "설치 안내: {hint}",
+  "settings.computerUse.diagnostics.recheck": "다시 확인",
+  "settings.computerUse.diagnostics.available": "드라이버 사용 가능",
+  "settings.computerUse.diagnostics.unavailable": "드라이버 사용 불가",
+  "settings.computerUse.diagnostics.version": "버전: {version}",
+  "settings.computerUse.diagnostics.reason": "사유: {reason}",
+  "settings.computerUse.diagnostics.installHint": "설치 안내: {hint}",
   "settings.computerUse.diagnostics.notRegistered":
     "드라이버 진단은 로컬 데스크톱 Host에서만 사용할 수 있습니다.",
-  "settings.computerUse.visualModel.label":
-    "CUA 시각 실행 모델",
+  "settings.computerUse.visualModel.label": "CUA 시각 실행 모델",
   "settings.computerUse.visualModel.description":
     "CUA 브레인이 스크린샷을 확인하는 모델입니다. 기본값은 현재 세션 모델을 따릅니다(비전 지원 필요).",
-  "settings.computerUse.visualModel.followSession":
-    "현재 세션 모델 따르기(비전 지원 필요)",
-  "settings.computerUse.visualModel.noModels":
-    "설정된 비전 지원 모델이 없습니다.",
-  "settings.computerUse.visualModel.loadFailed":
-    "모델을 불러오지 못했습니다.",
-  "settings.computerUse.visualCursor.label":
-    "가상 커서 표시",
+  "settings.computerUse.visualModel.followSession": "현재 세션 모델 따르기(비전 지원 필요)",
+  "settings.computerUse.visualModel.noModels": "설정된 비전 지원 모델이 없습니다.",
+  "settings.computerUse.visualModel.loadFailed": "모델을 불러오지 못했습니다.",
+  "settings.computerUse.visualCursor.label": "가상 커서 표시",
   "settings.computerUse.visualCursor.description":
     "CUA가 화면을 조작할 때 오버레이 가상 커서를 표시합니다.",
-  "settings.computerUse.voiceEarlyAction.label":
-    "스트리밍 음성 선행 실행",
+  "settings.computerUse.voiceEarlyAction.label": "스트리밍 음성 선행 실행",
   "settings.computerUse.voiceEarlyAction.description":
     "스트리밍 음성 입력이 전사되는 동안 안전한 선행 작업을 허용합니다.",
-  "settings.computerUse.keepAlive.label":
-    "드라이버 웜 유지(분)",
+  "settings.computerUse.keepAlive.label": "드라이버 웜 유지(분)",
   "settings.computerUse.keepAlive.description":
     "마지막 작업 후 드라이버를 0–10분 동안 유지합니다. 0은 즉시 종료입니다.",
-  "settings.computerUse.ink.title":
-    "잉크 기본값",
-  "settings.computerUse.ink.brushColor":
-    "기본 브러시 색상",
-  "settings.computerUse.ink.brushWidth":
-    "기본 브러시 굵기",
-  "settings.computerUse.ink.legend":
-    "브러시 범례 규약",
-  "settings.computerUse.ink.legendPlaceholder":
-    "선택 규약, 예: 빨강=오류, 파랑=변경",
-  "settings.computerUse.ink.screenInkShortcut":
-    "화면 잉크 단축키",
-  "settings.computerUse.ink.inkPaletteShortcut":
-    "잉크 팔레트 단축키",
-  "settings.computerUse.miniWindow.title":
-    "미니 창",
-  "settings.computerUse.miniWindow.enabled":
-    "미니 창 사용",
+  "settings.computerUse.ink.title": "잉크 기본값",
+  "settings.computerUse.ink.brushColor": "기본 브러시 색상",
+  "settings.computerUse.ink.brushWidth": "기본 브러시 굵기",
+  "settings.computerUse.ink.legend": "브러시 범례 규약",
+  "settings.computerUse.ink.legendPlaceholder": "선택 규약, 예: 빨강=오류, 파랑=변경",
+  "settings.computerUse.ink.screenInkShortcut": "화면 잉크 단축키",
+  "settings.computerUse.ink.inkPaletteShortcut": "잉크 팔레트 단축키",
+  "settings.computerUse.miniWindow.title": "미니 창",
+  "settings.computerUse.miniWindow.enabled": "미니 창 사용",
   "settings.computerUse.miniWindow.enabledDescription":
     "CUA 작업 상태와 수정을 표시하는 백그라운드 크기 조절 가능한 미니 창을 표시합니다.",
-  "settings.computerUse.miniWindow.shortcut":
-    "미니 창 단축키",
-  "settings.computerUse.voice.title":
-    "음성 입력 서비스",
-  "settings.computerUse.voice.provider":
-    "공급자",
-  "settings.computerUse.voice.providerOfficial":
-    "공식(ZCode)",
-  "settings.computerUse.voice.providerOpenAICompatible":
-    "OpenAI 호환",
-  "settings.computerUse.voice.baseUrl":
-    "Base URL",
-  "settings.computerUse.voice.baseUrlPlaceholder":
-    "https://api.example.com/v1",
-  "settings.computerUse.voice.apiKey":
-    "API Key",
-  "settings.computerUse.voice.apiKeyPlaceholder":
-    "API Key 입력",
-  "settings.computerUse.voice.apiKeySaved":
-    "저장됨(마스킹). 비워 두면 유지됩니다.",
-  "settings.computerUse.voice.apiKeyHint":
-    "마스킹하여 저장하며 로그에 기록하지 않습니다.",
-  "settings.computerUse.voice.model":
-    "모델",
-  "settings.computerUse.voice.modelPlaceholder":
-    "예: whisper-1 또는 gpt-4o-transcribe",
-  "settings.computerUse.voice.language":
-    "언어",
+  "settings.computerUse.miniWindow.shortcut": "미니 창 단축키",
+  "settings.computerUse.voice.title": "음성 입력 서비스",
+  "settings.computerUse.voice.provider": "공급자",
+  "settings.computerUse.voice.providerOfficial": "공식(ZCode)",
+  "settings.computerUse.voice.providerOpenAICompatible": "OpenAI 호환",
+  "settings.computerUse.voice.baseUrl": "Base URL",
+  "settings.computerUse.voice.baseUrlPlaceholder": "https://api.example.com/v1",
+  "settings.computerUse.voice.apiKey": "API Key",
+  "settings.computerUse.voice.apiKeyPlaceholder": "API Key 입력",
+  "settings.computerUse.voice.apiKeySaved": "저장됨(마스킹). 비워 두면 유지됩니다.",
+  "settings.computerUse.voice.apiKeyHint": "마스킹하여 저장하며 로그에 기록하지 않습니다.",
+  "settings.computerUse.voice.model": "모델",
+  "settings.computerUse.voice.modelPlaceholder": "예: whisper-1 또는 gpt-4o-transcribe",
+  "settings.computerUse.voice.language": "언어",
   "settings.computerUse.voice.streamingOfficialHint":
     "공식 음성 입력은 스트리밍 인식을 지원합니다.",
   "settings.computerUse.voice.streamingCompatibleHint":
     "OpenAI 호환 엔드포인트는 스트리밍 지원을 탐지합니다. 지원하지 않으면 음성 선행 실행이 자동으로 꺼집니다.",
-  "settings.computerUse.advanced.title":
-    "CUA 고급 설정",
+  "settings.computerUse.advanced.title": "CUA 고급 설정",
   "settings.computerUse.advanced.invalidNumber":
     "유효한 정수를 입력하세요: 웜 유지 0–10분, 브러시 굵기 1–32.",
   "settings.computerUse.advanced.invalidShortcut":
     "잘못된 형식입니다. 전역 단축키는 Ctrl/Alt/Shift + 키(또는 Space) 또는 F1–F12, 팔레트는 단일 글자 키를 사용하세요. Esc로 취소.",
-  "settings.computerUse.advanced.invalidBaseUrl":
-    "http(s) Base URL을 입력하세요.",
-  "settings.computerUse.advanced.saveFailed":
-    "저장하지 못했습니다: {error}",
+  "settings.computerUse.advanced.invalidBaseUrl": "http(s) Base URL을 입력하세요.",
+  "settings.computerUse.advanced.saveFailed": "저장하지 못했습니다: {error}",
   "screenInk.toolbar.aria": "화면 잉크 도구 모음",
   "screenInk.tool.pen": "펜",
   "screenInk.tool.label": "레이블",
@@ -9428,7 +9410,7 @@ const koKR: Record<string, string> = {
   "screenInk.capsule.toDesktop": "데스크톱 실행으로 전환",
   "screenInk.error.captureFailed": "화면 캡처 실패: {error}",
   "screenInk.error.sendFailed": "전송 실패: {error}",
-  "screenInk.error.staleTask": "작업이 종료되었습니다. \"현재 대화\"로 전환하세요 ({error}).",
+  "screenInk.error.staleTask": '작업이 종료되었습니다. "현재 대화"로 전환하세요 ({error}).',
   "screenInk.status.sending": "주석 전송 중…",
   "screenInk.status.staged": "입력창에 추가했습니다. 두 번 누르면 전송합니다.",
   "screenInk.status.sent": "전송했습니다",
@@ -9452,16 +9434,21 @@ const koKR: Record<string, string> = {
   "settings.computerUse.voice.transportSse": "SSE 스트리밍 (stream=true)",
   "settings.computerUse.voice.transportRealtimeWs": "OpenAI Realtime WebSocket",
   "settings.computerUse.voice.transportSensevoiceWs": "SenseVoice 로컬 WebSocket",
-  "settings.computerUse.voice.nonStreamingDegradation": "선행 동작 불가 (말이 끝난 후 실행): HTTP 비스트리밍은 발화가 끝난 후에만 인식합니다. 음성 선행 동작을 쓰려면 SSE 또는 WebSocket을 선택하세요.",
-  "settings.computerUse.ink.canvasShortcutsHelp": "캔버스 단축키: Ctrl+방향키로 마우스/펜/라벨/지우개 전환, 펜 버튼 우클릭으로 색상 및 굵기(빠른 색상 4개), Enter나 전송 버튼을 한 번 누르면 입력창에 추가하고, 두 번 누르면 전송 후 마우스 모드로 복귀(자동 지우기는 설정에서 변경), C 모두 지우기, Ctrl+Z / Ctrl+Shift+Z 실행 취소/다시 실행, Esc 닫기.",
-  "settings.computerUse.ink.legendExamples": "범례 예시: 「빨간 원 = 수정할 영역, 파란 화살표 = 클릭할 위치」. 비워 두면 범례 줄을 넣지 않습니다.",
+  "settings.computerUse.voice.nonStreamingDegradation":
+    "선행 동작 불가 (말이 끝난 후 실행): HTTP 비스트리밍은 발화가 끝난 후에만 인식합니다. 음성 선행 동작을 쓰려면 SSE 또는 WebSocket을 선택하세요.",
+  "settings.computerUse.ink.canvasShortcutsHelp":
+    "캔버스 단축키: Ctrl+방향키로 마우스/펜/라벨/지우개 전환, 펜 버튼 우클릭으로 색상 및 굵기(빠른 색상 4개), Enter나 전송 버튼을 한 번 누르면 입력창에 추가하고, 두 번 누르면 전송 후 마우스 모드로 복귀(자동 지우기는 설정에서 변경), C 모두 지우기, Ctrl+Z / Ctrl+Shift+Z 실행 취소/다시 실행, Esc 닫기.",
+  "settings.computerUse.ink.legendExamples":
+    "범례 예시: 「빨간 원 = 수정할 영역, 파란 화살표 = 클릭할 위치」. 비워 두면 범례 줄을 넣지 않습니다.",
   "settings.computerUse.diagnostics.notInstalled": "설치되지 않음",
-  "settings.computerUse.diagnostics.notInstalledHint": "로컬 MIT cua-driver가 아직 설치되지 않았습니다(AGPL cua-perception은 로드하지 않음). 원클릭 설치를 누르면 다운로드, SHA-256 검증 및 실행이 자동으로 진행됩니다.",
+  "settings.computerUse.diagnostics.notInstalledHint":
+    "로컬 MIT cua-driver가 아직 설치되지 않았습니다(AGPL cua-perception은 로드하지 않음). 원클릭 설치를 누르면 다운로드, SHA-256 검증 및 실행이 자동으로 진행됩니다.",
   "settings.computerUse.diagnostics.install": "원클릭 설치",
   "settings.computerUse.diagnostics.reinstall": "다시 설치",
   "settings.computerUse.diagnostics.uninstall": "제거",
   "settings.computerUse.diagnostics.capabilities": "기능: {capabilities}",
-  "settings.computerUse.diagnostics.pipeErrorHint": "데스크톱 드라이버에 연결하지 못했습니다. 다시 확인하거나 다시 설치해 주세요.",
+  "settings.computerUse.diagnostics.pipeErrorHint":
+    "데스크톱 드라이버에 연결하지 못했습니다. 다시 확인하거나 다시 설치해 주세요.",
   "settings.computerUse.tool.phase.downloading": "다운로드 중…",
   "settings.computerUse.tool.phase.verifying": "SHA-256 검증 중…",
   "settings.computerUse.tool.phase.extracting": "압축 해제 및 설치 중…",
@@ -9470,32 +9457,45 @@ const koKR: Record<string, string> = {
   "settings.computerUse.tool.progressIndeterminate": "{downloaded} 다운로드됨",
   "settings.computerUse.tool.installFailed": "설치 실패: {error}",
   "settings.computerUse.tool.uninstallFailed": "제거 실패: {error}",
-  "settings.computerUse.tool.remoteUnavailable": "원격 또는 비로컬 데스크톱 환경에서는 로컬 도구를 설치할 수 없습니다.",
+  "settings.computerUse.tool.remoteUnavailable":
+    "원격 또는 비로컬 데스크톱 환경에서는 로컬 도구를 설치할 수 없습니다.",
   "settings.computerUse.tool.installedSize": "디스크 사용량: {size}",
   "settings.computerUse.tool.cancel": "취소",
   "settings.computerUse.tool.installed": "설치됨",
   "settings.computerUse.tool.notInstalled": "설치되지 않음",
-  "settings.computerUse.diagnostics.cuaDriverHint": "순수 MIT 오픈소스 trycua/cua-driver를 사용합니다(AGPL cua-perception은 절대 로드하지 않음). 채팅·코딩 중 상주 프로세스 0개, 필요 시 지연 시작 후 유휴 시 자동 회수합니다.",
-  "settings.computerUse.diagnostics.enableToCheckHint": "드라이버가 설치되었습니다. 위에서 컴퓨터 제어를 켜면 실시간 진단과 세션 호출이 가능합니다.",
-  "settings.computerUse.keepAlive.cuaDriverHint": "마지막 작업 후 이 시간(0~10분, 기본 3분) 동안 호출이 없으면 cua-driver를 종료해 메모리를 해제합니다. 0은 즉시 회수합니다.",
-  "settings.computerUse.links.screenInkHint": "현재 채팅에만 주석과 스크린샷을 보내는 독립 단일 화면 펜(Alt+D)입니다.",
-  "settings.computerUse.links.miniSkydiveHint": "별도로 설치 및 설정을 관리하는 선택형 데스크톱 시각·음성 도우미 확장 기능입니다.",
+  "settings.computerUse.diagnostics.cuaDriverHint":
+    "순수 MIT 오픈소스 trycua/cua-driver를 사용합니다(AGPL cua-perception은 절대 로드하지 않음). 채팅·코딩 중 상주 프로세스 0개, 필요 시 지연 시작 후 유휴 시 자동 회수합니다.",
+  "settings.computerUse.diagnostics.enableToCheckHint":
+    "드라이버가 설치되었습니다. 위에서 컴퓨터 제어를 켜면 실시간 진단과 세션 호출이 가능합니다.",
+  "settings.computerUse.keepAlive.cuaDriverHint":
+    "마지막 작업 후 이 시간(0~10분, 기본 3분) 동안 호출이 없으면 cua-driver를 종료해 메모리를 해제합니다. 0은 즉시 회수합니다.",
+  "settings.computerUse.links.screenInkHint":
+    "현재 채팅에만 주석과 스크린샷을 보내는 독립 단일 화면 펜(Alt+D)입니다.",
+  "settings.computerUse.links.miniSkydiveHint":
+    "별도로 설치 및 설정을 관리하는 선택형 데스크톱 시각·음성 도우미 확장 기능입니다.",
   "settings.computerUse.links.open": "이동",
   "settings.computerUse.voice.providerLocalSenseVoice": "로컬 오프라인(SenseVoice-Small)",
-  "settings.computerUse.voice.localSenseVoiceTitle": "로컬 오프라인 음성 엔진(SenseVoice-Small int8)",
-  "settings.computerUse.voice.localSenseVoiceSizeHint": "네이티브 sherpa-onnx 런타임과 SenseVoice-Small int8 양자화 모델을 포함합니다(Python, 로그인, API 키 불필요; 유휴 시 자동 종료). 정확한 크기는 다운로드 중 표시됩니다.",
+  "settings.computerUse.voice.localSenseVoiceTitle":
+    "로컬 오프라인 음성 엔진(SenseVoice-Small int8)",
+  "settings.computerUse.voice.localSenseVoiceSizeHint":
+    "네이티브 sherpa-onnx 런타임과 SenseVoice-Small int8 양자화 모델을 포함합니다(Python, 로그인, API 키 불필요; 유휴 시 자동 종료). 정확한 크기는 다운로드 중 표시됩니다.",
   "settings.computerUse.voice.localSenseVoiceDownload": "원클릭 다운로드",
   "settings.computerUse.voice.localSenseVoiceUninstall": "제거 및 정리",
   "settings.computerUse.voice.localSenseVoicePath": "설치 경로: {path}",
-  "settings.computerUse.voice.streamingLocalHint": "로컬 오프라인 SenseVoice-Small은 로그인이나 API 키 없이 저지연 스트리밍 인식을 제공하며, 유휴 시간 후 자동으로 종료되어 메모리를 해제합니다.",
+  "settings.computerUse.voice.streamingLocalHint":
+    "로컬 오프라인 SenseVoice-Small은 로그인이나 API 키 없이 저지연 스트리밍 인식을 제공하며, 유휴 시간 후 자동으로 종료되어 메모리를 해제합니다.",
   "settings.computerUse.voiceCommand.shortcut": "데스크톱 음성 명령",
-  "settings.computerUse.voiceCommand.shortcutDescription": "전역 단축키(기본 Alt+Shift+Space)로 데스크톱 음성 명령 모드를 시작합니다. 화면 펜 드로잉 시 실시간 프레임 전송과 함께 동작합니다.",
+  "settings.computerUse.voiceCommand.shortcutDescription":
+    "전역 단축키(기본 Alt+Shift+Space)로 데스크톱 음성 명령 모드를 시작합니다. 화면 펜 드로잉 시 실시간 프레임 전송과 함께 동작합니다.",
 
   "miniSkydive.title": "MiniSkydive",
-  "miniSkydive.authority.desktopLocalOnly": "MiniSkydive는 로컬 데스크톱 환경에서만 사용할 수 있습니다. 원격 세션이나 독립 Web에서는 설치하거나 제어할 수 없습니다.",
+  "miniSkydive.authority.desktopLocalOnly":
+    "MiniSkydive는 로컬 데스크톱 환경에서만 사용할 수 있습니다. 원격 세션이나 독립 Web에서는 설치하거나 제어할 수 없습니다.",
   "miniSkydive.runtime.title": "MiniSkydive 런타임",
-  "miniSkydive.runtime.hint": "오픈소스 MiG-NJU/MiniSkydive(Apache-2.0)를 격리된 Python venv에 필요 시 설치하며 컴퓨터 제어(CUA)와 완전히 분리됩니다. 기본 미설치·백그라운드 점유 0.",
-  "miniSkydive.runtime.pathHint": "시스템 Python을 건드리지 않고 앱 데이터 디렉터리의 .zcode/tools/miniskydive/.venv에서 관리됩니다.",
+  "miniSkydive.runtime.hint":
+    "오픈소스 MiG-NJU/MiniSkydive(Apache-2.0)를 격리된 Python venv에 필요 시 설치하며 컴퓨터 제어(CUA)와 완전히 분리됩니다. 기본 미설치·백그라운드 점유 0.",
+  "miniSkydive.runtime.pathHint":
+    "시스템 Python을 건드리지 않고 앱 데이터 디렉터리의 .zcode/tools/miniskydive/.venv에서 관리됩니다.",
   "miniSkydive.status.installed": "설치됨(요청 시 시작)",
   "miniSkydive.status.notInstalled": "설치되지 않음",
   "miniSkydive.status.running": "실행 중(PID {pid})",
@@ -9504,9 +9504,11 @@ const koKR: Record<string, string> = {
   "miniSkydive.uninstall": "제거",
   "miniSkydive.uninstalling": "제거 중…",
   "miniSkydive.uninstall.confirmTitle": "MiniSkydive를 제거할까요?",
-  "miniSkydive.uninstall.confirmDescription": "실행 중인 프로세스를 중지하고 전역 단축키를 해제·비활성화한 뒤 .zcode/tools/miniskydive 디렉터리를 삭제합니다.",
+  "miniSkydive.uninstall.confirmDescription":
+    "실행 중인 프로세스를 중지하고 전역 단축키를 해제·비활성화한 뒤 .zcode/tools/miniskydive 디렉터리를 삭제합니다.",
   "miniSkydive.uninstalledToast": "MiniSkydive가 제거되었습니다",
-  "miniSkydive.notInstalledGuide": "MiniSkydive는 단축키와 연속 음성으로 데스크톱을 지휘하는 독립 도우미 확장(플로팅 바, 발화 끼어들기, 물리 Esc 긴급 중지, 다중 턴 기억)입니다. 필요 시 설치하세요.",
+  "miniSkydive.notInstalledGuide":
+    "MiniSkydive는 단축키와 연속 음성으로 데스크톱을 지휘하는 독립 도우미 확장(플로팅 바, 발화 끼어들기, 물리 Esc 긴급 중지, 다중 턴 기억)입니다. 필요 시 설치하세요.",
   "miniSkydive.phase.creating-venv": "격리된 Python 환경 생성 중…",
   "miniSkydive.phase.installing-base": "기본 종속성 설치 중…",
   "miniSkydive.phase.installing-audio": "네이티브 오디오 구성 요소 설치 중…",
@@ -9514,28 +9516,36 @@ const koKR: Record<string, string> = {
   "miniSkydive.phase.cancelled": "설치 취소됨",
   "miniSkydive.phase.error": "설치 실패",
   "miniSkydive.audio.title": "네이티브 오디오 구성 요소(선택)",
-  "miniSkydive.audio.hint": "SileroVAD, 로컬 ASR, Python 마이크 캡처를 위해 onnxruntime, sherpa-onnx, sounddevice를 설치합니다. 없어도 EnergyVAD와 공유 SenseVoice를 사용할 수 있습니다.",
+  "miniSkydive.audio.hint":
+    "SileroVAD, 로컬 ASR, Python 마이크 캡처를 위해 onnxruntime, sherpa-onnx, sounddevice를 설치합니다. 없어도 EnergyVAD와 공유 SenseVoice를 사용할 수 있습니다.",
   "miniSkydive.audio.install": "오디오 구성 요소 설치",
   "miniSkydive.enabled.label": "MiniSkydive 사용",
-  "miniSkydive.enabled.hint": "컴퓨터 제어와 독립적입니다. 끄면 즉시 전역 단축키를 해제하고 바 창을 제거하며 하위 프로세스를 종료합니다.",
-  "miniSkydive.enabled.description": "호출 및 바 표시 단축키를 등록하고 사용 시에만 런타임을 시작합니다.",
+  "miniSkydive.enabled.hint":
+    "컴퓨터 제어와 독립적입니다. 끄면 즉시 전역 단축키를 해제하고 바 창을 제거하며 하위 프로세스를 종료합니다.",
+  "miniSkydive.enabled.description":
+    "호출 및 바 표시 단축키를 등록하고 사용 시에만 런타임을 시작합니다.",
   "miniSkydive.enabledToast": "MiniSkydive 활성화됨",
   "miniSkydive.disabledToast": "MiniSkydive 비활성화됨",
   "miniSkydive.saveFailed": "저장 실패: {error}",
   "miniSkydive.keepAlive.label": "유휴 회수 시간(분)",
-  "miniSkydive.keepAlive.hint": "활성 음성·작업이 없고 바가 숨겨진 상태로 이 시간(0~10분, 기본 3분)이 지나면 Python 프로세스와 바 창을 종료합니다. 0은 즉시 회수합니다.",
+  "miniSkydive.keepAlive.hint":
+    "활성 음성·작업이 없고 바가 숨겨진 상태로 이 시간(0~10분, 기본 3분)이 지나면 Python 프로세스와 바 창을 종료합니다. 0은 즉시 회수합니다.",
   "miniSkydive.proactiveWatch.label": "유휴 능동 화면 감시",
-  "miniSkydive.proactiveWatch.hint": "유휴 시간에 화면 변화를 주기적으로 감지해 시각 모델을 호출합니다(토큰·CPU 사용). 끄면 캡처 0회.",
+  "miniSkydive.proactiveWatch.hint":
+    "유휴 시간에 화면 변화를 주기적으로 감지해 시각 모델을 호출합니다(토큰·CPU 사용). 끄면 캡처 0회.",
   "miniSkydive.visualModel.label": "기본 시각 모델",
-  "miniSkydive.visualModel.hint": "MiniSkydive가 스크린샷을 확인할 때 사용하는 시각 모델입니다. 기본값은 현재 세션 모델을 따릅니다.",
+  "miniSkydive.visualModel.hint":
+    "MiniSkydive가 스크린샷을 확인할 때 사용하는 시각 모델입니다. 기본값은 현재 세션 모델을 따릅니다.",
   "miniSkydive.fallbackModel.label": "대체 시각 모델",
   "miniSkydive.fallbackModel.hint": "기본 모델이 502/503/504 또는 오류로 실패하면 자동 전환합니다.",
   "miniSkydive.realtimeModel.label": "실시간 음성 모델(선택)",
-  "miniSkydive.realtimeModel.hint": "구성 시 전이중 실시간 음성+시각 브리지를 사용하며, 미설정 시 추가 부하가 없습니다.",
+  "miniSkydive.realtimeModel.hint":
+    "구성 시 전이중 실시간 음성+시각 브리지를 사용하며, 미설정 시 추가 부하가 없습니다.",
   "miniSkydive.model.followSession": "현재 세션 모델 따르기",
   "miniSkydive.model.disabled": "사용 안 함",
   "miniSkydive.earlyAction.label": "발화 중 선행 실행",
-  "miniSkydive.earlyAction.hint": "부분 전사 결과를 바탕으로 안전한 사전 작업을 준비해 지연 시간을 줄입니다.",
+  "miniSkydive.earlyAction.hint":
+    "부분 전사 결과를 바탕으로 안전한 사전 작업을 준비해 지연 시간을 줄입니다.",
   "miniSkydive.slowBash.label": "슬로우 브레인 Bash 도구",
   "miniSkydive.slowBash.hint": "계획 및 검증 시 제어된 셸 명령을 호출할 수 있도록 허용합니다.",
   "miniSkydive.memory.label": "다중 턴 데스크톱 기억",
@@ -9543,18 +9553,22 @@ const koKR: Record<string, string> = {
   "miniSkydive.virtualCursor.label": "AI 가상 커서",
   "miniSkydive.virtualCursor.hint": "동작 중 부드러운 AI 가상 포인터 표시기를 보여줍니다.",
   "miniSkydive.displayTarget.label": "대상 디스플레이",
-  "miniSkydive.displayTarget.hint": "기본적으로 커서나 활성 창 화면을 자동 추적합니다. 메뉴를 열어 연결된 모니터를 선택할 수 있습니다.",
+  "miniSkydive.displayTarget.hint":
+    "기본적으로 커서나 활성 창 화면을 자동 추적합니다. 메뉴를 열어 연결된 모니터를 선택할 수 있습니다.",
   "miniSkydive.displayTarget.auto": "자동 추적",
   "miniSkydive.displayTarget.monitor": "모니터",
   "miniSkydive.micSource.label": "마이크 입력 소스",
-  "miniSkydive.micSource.hint": "렌더러 캡처는 Chromium 에코 제거를 사용하며, Python mic.py는 선택형 오디오 구성 요소가 필요합니다.",
+  "miniSkydive.micSource.hint":
+    "렌더러 캡처는 Chromium 에코 제거를 사용하며, Python mic.py는 선택형 오디오 구성 요소가 필요합니다.",
   "miniSkydive.micSource.renderer": "렌더러 캡처(에코 제거)",
   "miniSkydive.micSource.python": "Python 네이티브 mic.py",
   "miniSkydive.vad.label": "VAD 자동 문장 분리",
-  "miniSkydive.vad.hint": "EnergyVAD는 ONNX 부담이 없으며, SileroVAD는 소음에 강하지만 오디오 구성 요소가 필요합니다.",
+  "miniSkydive.vad.hint":
+    "EnergyVAD는 ONNX 부담이 없으며, SileroVAD는 소음에 강하지만 오디오 구성 요소가 필요합니다.",
   "miniSkydive.vad.hangoverLabel": "무음 대기 시간(ms)",
   "miniSkydive.asr.label": "음성 인식(ASR)",
-  "miniSkydive.asr.hint": "WS는 공유 SenseVoice를 재사용하고, Local은 sherpa-onnx, HTTP는 OpenAI 호환 엔드포인트를 사용합니다.",
+  "miniSkydive.asr.hint":
+    "WS는 공유 SenseVoice를 재사용하고, Local은 sherpa-onnx, HTTP는 OpenAI 호환 엔드포인트를 사용합니다.",
   "miniSkydive.asr.ws": "WS(SenseVoice 재사용)",
   "miniSkydive.asr.local": "Local(로컬 모델)",
   "miniSkydive.asr.http": "HTTP(OpenAI 호환)",
@@ -9565,23 +9579,28 @@ const koKR: Record<string, string> = {
   "miniSkydive.tts.native": "시스템 기본",
   "miniSkydive.tts.http": "HTTP 엔드포인트",
   "miniSkydive.shortcuts.summon": "호출 단축키",
-  "miniSkydive.shortcuts.summonHint": "MiniSkydive를 음성/텍스트 명령 모드로 호출하는 전역 단축키입니다.",
+  "miniSkydive.shortcuts.summonHint":
+    "MiniSkydive를 음성/텍스트 명령 모드로 호출하는 전역 단축키입니다.",
   "miniSkydive.shortcuts.toggleBar": "바 표시/숨기기 단축키",
   "miniSkydive.shortcuts.toggleBarHint": "MiniSkydive 플로팅 바를 빠르게 표시하거나 숨깁니다.",
   "miniSkydive.shortcuts.defaultHint": "기본값: {key}",
   "settings.screenInk.title": "Screen Ink",
   "settings.screenInk.appearanceTitle": "Ink Appearance",
   "settings.screenInk.helpLabel": "Screen Ink help",
-  "settings.screenInk.standaloneHint": "Standalone single-screen pen that sends annotations and a screenshot only to the current ZCode chat without starting desktop control.",
-  "settings.screenInk.legendHint": "Optional short legend (up to 500 chars) attached alongside ink annotations.",
+  "settings.screenInk.standaloneHint":
+    "Standalone single-screen pen that sends annotations and a screenshot only to the current ZCode chat without starting desktop control.",
+  "settings.screenInk.legendHint":
+    "Optional short legend (up to 500 chars) attached alongside ink annotations.",
   "settings.screenInk.legendPlaceholder": "e.g. Red box marks area to update",
   "settings.screenInk.shortcutsTitle": "Shortcuts (Pen / Palette)",
-  "settings.screenInk.autoClearAfterSend": "Auto-clear canvas after sending",
-  "settings.screenInk.autoClearAfterSendHint": "When enabled, strokes, labels, and instruction text are cleared automatically after a successful send when returning to mouse mode (still undoable with Ctrl+Z).",
+  "settings.screenInk.autoClearAfterSend": "임시 저장 또는 전송 후 캔버스 자동 지우기",
+  "settings.screenInk.autoClearAfterSendHint":
+    "켜면 임시 저장 또는 전송 성공 직후 잉크, 주석, 안내 문구를 지우고 마우스 통과 모드로 돌아갑니다(Ctrl+Z로 실행 취소 가능).",
   "settings.screenInk.saved": "Screen ink settings saved",
   "settings.imageGeneration.protocol.imagesApi": "Images API (/images/generations and /edits)",
   "settings.imageGeneration.protocol.chat": "Chat completions",
-  "chat.imageGeneration.attachedForEdit": "Image attached to the composer — type your edit and send",
+  "chat.imageGeneration.attachedForEdit":
+    "Image attached to the composer — type your edit and send",
   "chat.imageGeneration.copied": "이미지가 복사되었습니다",
   "chat.imageGeneration.copy": "이미지 복사",
   "chat.imageGeneration.copyFailed": "Copy failed; try saving the image instead",
@@ -9598,7 +9617,8 @@ const koKR: Record<string, string> = {
   "chat.imageGeneration.hidePrompt": "프롬프트 숨기기",
   "chat.imageGeneration.inspected": "Inspected {count} image(s)",
   "chat.imageGeneration.inspecting": "Inspecting images…",
-  "chat.imageGeneration.notConfigured": "Image generation is not enabled or configured yet. Configure Base URL, API Key and model in Settings.",
+  "chat.imageGeneration.notConfigured":
+    "Image generation is not enabled or configured yet. Configure Base URL, API Key and model in Settings.",
   "chat.imageGeneration.openSettings": "Open Settings → Image Generation",
   "chat.imageGeneration.playLargeGif": "Load & play GIF ({sizeMb} MB)",
   "chat.imageGeneration.regenerate": "다시 생성",
@@ -9614,11 +9634,14 @@ const koKR: Record<string, string> = {
   "settings.imageGeneration.allProjects": "All projects",
   "settings.imageGeneration.apiKey": "API Key",
   "settings.imageGeneration.apiKeyConfigured": "Key configured: {masked}. Leave blank to keep it.",
-  "settings.imageGeneration.apiKeyDescription": "Enter a new key to update it; leaving blank preserves the stored key.",
-  "settings.imageGeneration.availabilityDescription": "Run a free /models check first, then optionally probe a real static image or GIF.",
+  "settings.imageGeneration.apiKeyDescription":
+    "Enter a new key to update it; leaving blank preserves the stored key.",
+  "settings.imageGeneration.availabilityDescription":
+    "Run a free /models check first, then optionally probe a real static image or GIF.",
   "settings.imageGeneration.availabilityTitle": "사용 가능 여부 확인",
   "settings.imageGeneration.baseUrl": "Base URL",
-  "settings.imageGeneration.baseUrlDescription": "OpenAI-compatible API root, e.g. https://api.openai.com/v1.",
+  "settings.imageGeneration.baseUrlDescription":
+    "OpenAI-compatible API root, e.g. https://api.openai.com/v1.",
   "settings.imageGeneration.baseUrlInvalid": "Invalid Base URL. Use an http:// or https:// URL.",
   "settings.imageGeneration.batch": "일괄 관리",
   "settings.imageGeneration.cancel": "취소",
@@ -9629,22 +9652,28 @@ const koKR: Record<string, string> = {
   "settings.imageGeneration.connectionFailed": "Connection check failed",
   "settings.imageGeneration.connectionOk": "Connection OK",
   "settings.imageGeneration.delete": "삭제",
-  "settings.imageGeneration.deleteConfirmDescription": "{count}개의 이미지를 영구적으로 삭제하여 약 {bytes}의 공간을 확보합니다.",
-  "settings.imageGeneration.deleteConfirmHistory": "이미지 파일은 디스크에서 영구 삭제되며, 이전 대화의 해당 위치에는 삭제된 자리 표시자가 표시됩니다. 대화 텍스트와 맥락은 유지됩니다.",
+  "settings.imageGeneration.deleteConfirmDescription":
+    "{count}개의 이미지를 영구적으로 삭제하여 약 {bytes}의 공간을 확보합니다.",
+  "settings.imageGeneration.deleteConfirmHistory":
+    "이미지 파일은 디스크에서 영구 삭제되며, 이전 대화의 해당 위치에는 삭제된 자리 표시자가 표시됩니다. 대화 텍스트와 맥락은 유지됩니다.",
   "settings.imageGeneration.deleteConfirmTitle": "이미지를 삭제하시겠습니까?",
   "settings.imageGeneration.deleteFailed": "Delete failed. Please try again.",
   "settings.imageGeneration.deleteSelected": "선택 항목 삭제",
   "settings.imageGeneration.deleted": "Deleted {count} image(s), freed {bytes}.",
-  "settings.imageGeneration.description": "Configure native image generation with GPT-Image-2.6 GIF support, and manage the standalone image library.",
+  "settings.imageGeneration.description":
+    "Configure native image generation with GPT-Image-2.6 GIF support, and manage the standalone image library.",
   "settings.imageGeneration.empty": "No generated images yet.",
   "settings.imageGeneration.enabled": "Enable native image generation",
-  "settings.imageGeneration.enabledDescription": "Allow the agent to use GenerateImage and on-demand inspection tools.",
+  "settings.imageGeneration.enabledDescription":
+    "Allow the agent to use GenerateImage and on-demand inspection tools.",
   "settings.imageGeneration.exitBatch": "Exit batch mode",
   "settings.imageGeneration.format": "Format",
   "settings.imageGeneration.freeCheck": "Free GET /models request — no image charges",
-  "settings.imageGeneration.galleryDescription": "Generated images are stored in the Host-managed library, never polluting your workspace by default.",
+  "settings.imageGeneration.galleryDescription":
+    "Generated images are stored in the Host-managed library, never polluting your workspace by default.",
   "settings.imageGeneration.galleryTitle": "이미지 라이브러리",
-  "settings.imageGeneration.gifProbeOk": "Probe succeeded: real animated GIF returned (magic bytes verified)",
+  "settings.imageGeneration.gifProbeOk":
+    "Probe succeeded: real animated GIF returned (magic bytes verified)",
   "settings.imageGeneration.hideKey": "Hide API key",
   "settings.imageGeneration.imageDetails": "Image details",
   "settings.imageGeneration.images": "images",
@@ -9655,8 +9684,10 @@ const koKR: Record<string, string> = {
   "settings.imageGeneration.modeStatic": "정지 이미지 테스트",
   "settings.imageGeneration.model": "Default model",
   "settings.imageGeneration.modelFound": "Model found in upstream model list",
-  "settings.imageGeneration.modelNotFound": "Model not found in /models list; you can still try a real probe",
-  "settings.imageGeneration.modelsUnsupported": "This proxy does not support free /models checks. Use the real generation probe below.",
+  "settings.imageGeneration.modelNotFound":
+    "Model not found in /models list; you can still try a real probe",
+  "settings.imageGeneration.modelsUnsupported":
+    "This proxy does not support free /models checks. Use the real generation probe below.",
   "settings.imageGeneration.modelsUnsupportedTitle": "Proxy does not expose /models",
   "settings.imageGeneration.openSession": "원본 세션 열기",
   "settings.imageGeneration.outputFormat": "Default output format",
@@ -9667,7 +9698,8 @@ const koKR: Record<string, string> = {
   "settings.imageGeneration.quality": "Default quality",
   "settings.imageGeneration.qualityAutoHint": "자동",
   "settings.imageGeneration.realProbe": "실제 생성 테스트",
-  "settings.imageGeneration.realProbeDescription": "Sends one minimal real generation request at a tiny API cost. The test image is only previewed here and never saved to the library.",
+  "settings.imageGeneration.realProbeDescription":
+    "Sends one minimal real generation request at a tiny API cost. The test image is only previewed here and never saved to the library.",
   "settings.imageGeneration.refresh": "새로고침",
   "settings.imageGeneration.runTestGif": "Run GIF probe",
   "settings.imageGeneration.runTestStatic": "Run static probe",
@@ -9675,11 +9707,13 @@ const koKR: Record<string, string> = {
   "settings.imageGeneration.saved": "모든 변경 사항이 저장됨",
   "settings.imageGeneration.savedToast": "Image generation settings saved",
   "settings.imageGeneration.search": "Search prompt or label",
-  "settings.imageGeneration.searchDescription": "Image generation, image models, GPT-Image-2.6, GIF animation, image library, cleanup generated images",
+  "settings.imageGeneration.searchDescription":
+    "Image generation, image models, GPT-Image-2.6, GIF animation, image library, cleanup generated images",
   "settings.imageGeneration.searchPlaceholder": "Filter by prompt / label…",
   "settings.imageGeneration.selectAll": "Select all in list",
   "settings.imageGeneration.selected": "{count} selected · frees {bytes}",
-  "settings.imageGeneration.serviceDescription": "Supports standard Images API and Chat Completions image output. API keys stay on the Host and are never returned in plaintext to the UI.",
+  "settings.imageGeneration.serviceDescription":
+    "Supports standard Images API and Chat Completions image output. API keys stay on the Host and are never returned in plaintext to the UI.",
   "settings.imageGeneration.serviceTitle": "서비스 설정",
   "settings.imageGeneration.showKey": "Show API key",
   "settings.imageGeneration.staticImages": "Static images",
@@ -9687,8 +9721,10 @@ const koKR: Record<string, string> = {
   "settings.imageGeneration.tabService": "서비스 설정",
   "settings.imageGeneration.testConnection": "연결 확인 (무료)",
   "settings.imageGeneration.testPreview": "Probe preview image",
-  "settings.imageGeneration.modelDescription": "모델 ID를 직접 입력해 여러 개 추가할 수 있습니다. 첫 번째가 기본 모델이며, 모델 없음/사용 가능한 채널 없음 오류일 때만 다음 모델을 자동 시도합니다. 인증·요금제·시간 초과 오류는 중복 과금 방지를 위해 전환하지 않습니다.",
-  "settings.imageGeneration.modelInputPlaceholder": "모델 ID 입력(공백 또는 쉼표로 구분), Enter로 추가",
+  "settings.imageGeneration.modelDescription":
+    "모델 ID를 직접 입력해 여러 개 추가할 수 있습니다. 첫 번째가 기본 모델이며, 모델 없음/사용 가능한 채널 없음 오류일 때만 다음 모델을 자동 시도합니다. 인증·요금제·시간 초과 오류는 중복 과금 방지를 위해 전환하지 않습니다.",
+  "settings.imageGeneration.modelInputPlaceholder":
+    "모델 ID 입력(공백 또는 쉼표로 구분), Enter로 추가",
   "settings.imageGeneration.addModel": "모델 추가",
   "settings.imageGeneration.modelPrimaryBadge": "기본",
   "settings.imageGeneration.modelMoveUp": "위로",
@@ -9696,10 +9732,12 @@ const koKR: Record<string, string> = {
   "settings.imageGeneration.modelRequired": "모델 ID를 하나 이상 추가하세요",
   "settings.imageGeneration.modelDuplicate": "입력한 모델이 이미 목록에 있습니다",
   "settings.imageGeneration.modelLimitReached": "기본 모델은 최대 {count}개까지 추가할 수 있습니다",
-  "settings.imageGeneration.qualityHint": "품질은 디테일과 연산량을 조절하며 픽셀 크기와 독립적입니다. 특정 크기는 요청 시 지정하세요.",
+  "settings.imageGeneration.qualityHint":
+    "품질은 디테일과 연산량을 조절하며 픽셀 크기와 독립적입니다. 특정 크기는 요청 시 지정하세요.",
   "settings.imageGeneration.qualityGeneralGroup": "일반 등급",
   "settings.imageGeneration.qualityHighEndGroup": "고급 등급(일부 모델만 지원)",
-  "settings.imageGeneration.outputFormatGifHint": "GIF는 텍스트 생성 전용(참조 이미지 편집 불가)이며 기본 9프레임·200ms를 사용합니다. 일부 모델/채널은 지원하지 않습니다.",
+  "settings.imageGeneration.outputFormatGifHint":
+    "GIF는 텍스트 생성 전용(참조 이미지 편집 불가)이며 기본 9프레임·200ms를 사용합니다. 일부 모델/채널은 지원하지 않습니다.",
   "settings.imageGeneration.fallbackNotice": "모델 대체: {from} 사용 불가로 {to}(으)로 전환됨",
   "chat.imageGeneration.modelFallbackNote": "모델 대체: {from} 사용 불가, 실제 생성 모델은 {to}",
   "settings.imageGeneration.title": "이미지 생성",

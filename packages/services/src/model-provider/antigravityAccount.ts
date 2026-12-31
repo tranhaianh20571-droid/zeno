@@ -1,5 +1,5 @@
 import type { Event } from "@zcode/rpc";
-import { ServiceChannels } from "@zcode/shared";
+import { ServiceChannels, type AntigravityQuotaReadOptions } from "@zcode/shared";
 import { createServiceDescriptor } from "../descriptors.js";
 
 /**
@@ -137,7 +137,11 @@ export interface IAntigravityAccountService {
     input: SaveAntigravityApiKeyAccountRpcInput,
   ): Promise<AntigravityAccountRpcSummary>;
   refreshModels(profileId: string): Promise<AntigravityAccountRpcSummary>;
-  readQuota(profileId: string): Promise<AntigravityAccountRpcQuota>;
+  /** 同一 Host 串行查询；同一账号的在途请求合流。 */
+  readQuota(
+    profileId: string,
+    options?: AntigravityQuotaReadOptions,
+  ): Promise<AntigravityAccountRpcQuota>;
   logoutAccount(profileId: string): Promise<unknown>;
   readonly onRuntimeUpgradeProgress: Event<AntigravityRuntimeUpgradeProgressEvent>;
   getRuntimeStatus(options?: { readonly forceCheck?: boolean }): Promise<AntigravityRuntimeStatus>;

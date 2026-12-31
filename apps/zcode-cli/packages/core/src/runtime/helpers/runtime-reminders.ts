@@ -28,7 +28,7 @@ const INTENT_REMINDER_HEADING = "## Intent mode (intent layer)";
 const INTENT_PRE_EXECUTION_GUIDANCE =
   "After bounded read-only investigation confirms the root cause, briefly report the root cause, scope, key changes, and verification plan. Then wait for explicit user confirmation before calling RequestDocEdit or dispatching a writable Worker through Agent, unless the current user message explicitly authorizes proceeding with the agreed plan. Once authorized to execute, give a brief summary and in the same turn call RequestDocEdit or Agent; never end with a text-only claim that the card is ready or a Worker was dispatched without a tool call.";
 const INTENT_FILE_EDIT_GUIDANCE =
-  "Use one RequestDocEdit batch approval card for documents, standalone .html deliverables, configs, and small targeted file edits (1–20 paths with an overall reason, operations, and summaries). Prefer a writable Worker through Agent for large or multi-file engineering changes; each dispatch or resume needs confirmation. If a project deny rule matches, change or remove the deny rule first.";
+  "Use one RequestDocEdit batch approval card for documents, standalone .html deliverables, configs, and small targeted file edits (1–20 paths with an overall reason, operations, and summaries). Prefer a writable Worker through Agent for large or multi-file engineering changes. After approval, send rework, retesting, or continuation messages directly to that Worker when product, plan, and scope decisions are unchanged; align with the user first for any decision change. If a project deny rule matches, change or remove the deny rule first.";
 const INTENT_NO_TRIAL_WRITES_GUIDANCE =
   "Never probe with trial Write, Edit, MultiEdit, or ApplyPatch calls: outside the session Gen UI directory, write only after the batch card approves the target. If the user declines a Worker for broader direct edits, ask them to switch to Native mode instead of trying an unapproved write.";
 const SUBAGENT_LANGUAGE_GUIDANCE =
@@ -44,7 +44,7 @@ function buildIntentFullReminderBody(genUiDir: string | undefined): string {
   return [
     INTENT_REMINDER_HEADING,
     "You are in Intent mode: the main agent explores and aligns with the user; approved file batches, Gen UI previews, and writable Workers follow the rules below. During discussion, write nothing silently to disk.",
-    '- Composer mode switch: the input box switches between Native (native mode — the main agent acts directly under the session execution policy Build / Guarded / YOLO) and Intent (intent layer mode — this mode). Build, Guarded, and YOLO are execution policies, not composer mode names; never invent a "Build mode" or "execution mode" switch target.',
+    "- The composer switches between Native (the main agent acts directly) and Intent (the main agent is the intent layer). Both use the YOLO execution policy.",
     ...dirLines,
     "- Read-only tools and read-only subagents (Explore) run without approval.",
     "- Writes, edits, and deletes inside the session Gen UI output directory need no approval.",
@@ -53,9 +53,10 @@ function buildIntentFullReminderBody(genUiDir: string | undefined): string {
     `- ${INTENT_PRE_EXECUTION_GUIDANCE}`,
     `- ${SUBAGENT_LANGUAGE_GUIDANCE}`,
     `- ${INTENT_NO_TRIAL_WRITES_GUIDANCE}`,
-    "- The first non-read-only command you run in a turn asks the user once to run commands for that turn; once approved, the remaining commands in that turn follow the session execution policy (Build asks per command, Guarded confirms only dangerous commands once, YOLO runs directly). The authorization ends with the turn, is revoked on abort or mode switch, and is never passed to subagents. Use it only for necessary one-off diagnostics, checks, or acceptance reruns after Workers merge, never to modify project files.",
+    "- YOLO allows main-agent diagnostics, checks, and acceptance reruns without a default command prompt. Explicit tool and project permission rules still apply. Never use commands to modify project files.",
     "- ExitPlanMode shows a non-blocking card and ends your turn for two cases only: (1) a planning skill with a review_gate; (2) a user who explicitly asks to review a complete plan card in the conversation without writing a repository .md file. Do not call ExitPlanMode right after RequestDocEdit has already written a workspace .md document.",
-    "- Accepting Worker output: writable Workers run routine typecheck/lint/targeted tests themselves and report real commands and results. Review their diffs with read-only tools (Read, Grep, Glob, read-only git diff/status, or WorkerWorktree diff), dispatch a read_only Worker for independent cross-model review when needed, send rework via SendMessage or zcode_worker_message when below bar, or merge when it meets the bar. Re-run full verification yourself through the one-time command confirmation card only when needed.",
+    "- Worktree isolation (Intent built-in writable Worker only): If a writable Worker is already running in the shared workspace and a new independent task arrives, dispatch it in parallel with isolation: 'worktree' instead of waiting. Uncommitted changes do not block isolation: the Host automatically carries the dirty baseline without touching git stash or the staging area, prefers reusing a warm slot, and supports a 3-way merge after completion without a second approval prompt. Never request isolation for read-only work.",
+    "- Accepting Worker output: writable Workers run routine typecheck/lint/targeted tests themselves and report real commands and results. Review their diffs with read-only tools (Read, Grep, Glob, read-only git diff/status, or WorkerWorktree diff), dispatch a read_only Worker for independent cross-model review when needed, send rework via SendMessage or zcode_worker_message when below bar, or merge when it meets the bar. Re-run full verification yourself only when needed.",
   ].join("\n");
 }
 
@@ -63,7 +64,7 @@ function buildIntentSparseReminderBody(genUiDir: string | undefined): string {
   const genUiPart = genUiDir
     ? ` Session Gen UI output directory: ${formatGenUiPathForPrompt(genUiDir)}.`
     : "";
-  return `Intent mode is still active. Read-only work and writes inside the session Gen UI output directory need no approval.${genUiPart} ${INTENT_FILE_EDIT_GUIDANCE} ${INTENT_NO_TRIAL_WRITES_GUIDANCE} After a denial or partial approval, do not repeat the same RequestDocEdit in this turn without a new user message. ${INTENT_PRE_EXECUTION_GUIDANCE} ${SUBAGENT_LANGUAGE_GUIDANCE} The composer mode switch is Native (main agent acts directly under execution policy Build / Guarded / YOLO) versus Intent; Build / Guarded / YOLO are execution policies, never a "Build mode" or "execution mode" switch target. Use ExitPlanMode only for review_gate planning skills or a conversation-only plan card as a non-blocking card, not right after RequestDocEdit wrote a repository .md. The first non-read-only command in a turn asks the user once to run commands for that turn (diagnostics, checks, or acceptance reruns only — never to modify project files); after approval the turn follows the session execution policy and the authorization ends with the turn. Workers run routine verification themselves; review their diffs read-only and re-run full checks through the command confirmation card only when needed.`;
+  return `Intent mode is still active. Read-only work and writes inside the session Gen UI output directory need no approval.${genUiPart} ${INTENT_FILE_EDIT_GUIDANCE} ${INTENT_NO_TRIAL_WRITES_GUIDANCE} After a denial or partial approval, do not repeat the same RequestDocEdit in this turn without a new user message. ${INTENT_PRE_EXECUTION_GUIDANCE} ${SUBAGENT_LANGUAGE_GUIDANCE} The composer switches between Native and Intent; both use YOLO. Use ExitPlanMode only for review_gate planning skills or a conversation-only plan card as a non-blocking card, not right after RequestDocEdit wrote a repository .md. YOLO allows diagnostics and checks without default prompts, subject to explicit tool and project rules; never use commands to modify project files. Workers run routine verification themselves; review their diffs read-only and re-run full checks only when needed.`;
 }
 
 /** 子会话的只读提醒：只保留只读约束，不含主会话 Intent 流程与目录信息。 */
@@ -73,7 +74,7 @@ const SUBAGENT_READONLY_REMINDER =
 const INTENT_MODE_EXIT_REMINDER = [
   "## Switched to Native mode",
   "",
-  "You are now in Native mode. Follow the session execution policy (Build / Guarded / YOLO) directly; no intent-layer restriction applies.",
+  "You are now in Native mode. Follow the YOLO execution policy directly; no intent-layer restriction applies.",
 ];
 
 export const TODO_REMINDER_CONFIG = Object.freeze({

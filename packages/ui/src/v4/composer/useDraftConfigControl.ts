@@ -425,8 +425,7 @@ export function useDraftConfigControl(params: {
       governanceMode: currentGovernance,
     };
     const firstSnapshot = !previous;
-    const mode = submissionModeSchema.safeParse(sessionConfig.mode);
-    const currentMode = mode.success && mode.data !== "plan" ? mode.data : "build";
+    const currentMode = DEFAULT_NEW_SESSION_PERMISSION_MODE;
     if (firstSnapshot && currentState.initialization === "session") {
       // 草稿正文存在时曾保留旧模型，导致离开期间已确认的调档在返回发送时被撤销。
       // 普通会话配置以 Session 为准，保留正文；新任务和消息编辑 scope 不走此恢复分支。
@@ -683,13 +682,11 @@ export function useDraftConfigControl(params: {
   const updateDraftConfig = useCallback(
     (update: (current: Partial<SessionConfigState>) => Partial<SessionConfigState>) => {
       const next = update(draftConfigRef.current);
-      const mode = submissionModeSchema.safeParse(next.mode);
       updateComposerDraft((current) => ({
         ...current,
-        mode: mode.success ? mode.data : current.mode,
-        modelSelection: next.modelSelection,
         // 导入等待目录期间的显式选择也是有效选择，不能再被默认初始化覆盖。
-        ...(current.mode ? {} : { mode: mode.success ? mode.data : "build" }),
+        mode: DEFAULT_NEW_SESSION_PERMISSION_MODE,
+        modelSelection: next.modelSelection,
       }));
     },
     [updateComposerDraft],
@@ -1352,7 +1349,7 @@ export function useDraftConfigControl(params: {
         const intent = mode === "plan" || mode === "intent";
         updateComposerDraft((current) => ({
           ...current,
-          mode: current.mode === "plan" ? "build" : (current.mode ?? "build"),
+          mode: DEFAULT_NEW_SESSION_PERMISSION_MODE,
           planEnabled: intent,
         }));
         return;

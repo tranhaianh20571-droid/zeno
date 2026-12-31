@@ -141,10 +141,7 @@ import {
   type MiniSkydiveFeedbackBarController,
 } from "./miniSkydiveFeedbackBar.js";
 import { createMiniSkydiveHostAttachmentBridge } from "./miniSkydiveHostBridge.js";
-import {
-  MINI_SKYDIVE_CONTROL_TOKEN_ENV,
-  MINI_SKYDIVE_CONTROL_URL_ENV,
-} from "@zcode/shared";
+import { MINI_SKYDIVE_CONTROL_TOKEN_ENV, MINI_SKYDIVE_CONTROL_URL_ENV } from "@zcode/shared";
 import {
   createCuaDriverProcessManager,
   type CuaDriverProcessManager,
@@ -397,7 +394,7 @@ import {
   setActiveEmbeddedBrowserPermissionUiBridge,
 } from "./embeddedBrowserPermissionUiBridge.js";
 import { mapZCodeEnvToArmsRumEnv } from "@zcode/shared";
-import type { BrowserCommand } from "@zcode/shared";
+import type { BrowserCommand, DesktopFloatingOverlayVisibility } from "@zcode/shared";
 import {
   findWindowsProcessesReferencingResourceMarkers,
   probeWindowsPackagedResourceWritable,
@@ -599,7 +596,7 @@ const browserGuestManager = new BrowserGuestManager(
       );
     }
   },
-  (tabId, owner) => {
+  (tabId, owner, options) => {
     const win = BrowserWindow.fromId(owner.windowId);
     if (win && !win.isDestroyed()) {
       win.webContents.send(PlatformChannels.BrowserViewReady, {
@@ -609,6 +606,7 @@ const browserGuestManager = new BrowserGuestManager(
         tabId,
         browserId: owner.browserId,
         browserGeneration: owner.browserGeneration,
+        reveal: options?.reveal ?? true,
       });
     }
   },
@@ -1232,7 +1230,9 @@ async function stopActiveMiniSkydiveTask(): Promise<void> {
   if (!miniSkydiveProcessManager.isRunning()) return;
   // 优先用横栏自身直连的 WS /v1/session 停止（Python GlobalEscMonitor 亦监听物理 Esc）；
   // WS 未连通时走 Host mini-skydive 兜底或直接 HTTP /v1/control/stop，绝不触发 CuaTask。
-  const ep = miniSkydiveProcessManager.getActiveEndpoint() ?? (await miniSkydiveProcessManager.ensureStarted().catch(() => null));
+  const ep =
+    miniSkydiveProcessManager.getActiveEndpoint() ??
+    (await miniSkydiveProcessManager.ensureStarted().catch(() => null));
   if (!ep) return;
   await fetch(`${ep.url}/v1/control/stop`, {
     method: "POST",
@@ -1298,7 +1298,10 @@ function unregisterAllMiniSkydiveShortcuts(): void {
 }
 
 /** 关闭开关 / 卸载 / 退出的立即强清：注销快捷键、销毁浮条、释放 SenseVoice、停止 Python 进程树。 */
-async function forceStopMiniSkydive(reason: string, options?: { keepProcessManager?: boolean }): Promise<void> {
+async function forceStopMiniSkydive(
+  reason: string,
+  options?: { keepProcessManager?: boolean },
+): Promise<void> {
   unregisterAllMiniSkydiveShortcuts();
   cachedMiniSkydiveSessionWsActive = false;
   cachedMiniSkydiveActiveTasks = 0;
@@ -1349,9 +1352,13 @@ function applyMiniSkydiveSettingsSnapshot(s: {
     displayTarget: s.miniSkydiveDisplayTarget?.trim() || "auto",
     vadBackend: s.miniSkydiveVadBackend === "silero" ? "silero" : "energy",
     vadHangoverMs: s.miniSkydiveVadHangoverMs ?? 450,
-    asrMode: s.miniSkydiveAsrMode === "local" || s.miniSkydiveAsrMode === "http" ? s.miniSkydiveAsrMode : "ws",
+    asrMode:
+      s.miniSkydiveAsrMode === "local" || s.miniSkydiveAsrMode === "http"
+        ? s.miniSkydiveAsrMode
+        : "ws",
     asrLocalProfile:
-      s.miniSkydiveAsrLocalProfile === "paraformer-zh" || s.miniSkydiveAsrLocalProfile === "whisper-small"
+      s.miniSkydiveAsrLocalProfile === "paraformer-zh" ||
+      s.miniSkydiveAsrLocalProfile === "whisper-small"
         ? s.miniSkydiveAsrLocalProfile
         : "sensevoice-small",
     ttsEnabled: s.miniSkydiveTtsEnabled === true,
@@ -1458,7 +1465,8 @@ const miniSkydiveFeedbackBar: MiniSkydiveFeedbackBarController =
       syncMiniSkydiveEscapeShortcut(cachedMiniSkydiveActiveTasks);
     },
     onSubmitPrompt: async (text) => {
-      if (!isMiniSkydiveActiveAllowed()) throw new Error("MiniSkydive is disabled or not installed");
+      if (!isMiniSkydiveActiveAllowed())
+        throw new Error("MiniSkydive is disabled or not installed");
       // 直连 WS 不可用时的兜底：走独立 mini-skydive RPC → Python HTTP /v1/input/text（不进 CuaTask 队列）。
       const result = await miniSkydiveHostBridge.submitPrompt(text);
       if (!result.ok) throw new Error(result.error || "MiniSkydive submit failed");
@@ -1484,16 +1492,32 @@ function refreshMiniSkydiveShortcuts(): void {
         cachedMiniSkydiveEnabled &&
         existsSync(
           process.platform === "win32"
-            ? join(getDataBaseDir(), ".zcode", "tools", "miniskydive", ".venv", "Scripts", "python.exe")
+            ? join(
+                getDataBaseDir(),
+                ".zcode",
+                "tools",
+                "miniskydive",
+                ".venv",
+                "Scripts",
+                "python.exe",
+              )
             : join(getDataBaseDir(), ".zcode", "tools", "miniskydive", ".venv", "bin", "python"),
         );
       // 先清理旧注册，保证未开启/未安装时 0 全局快捷键。
       if (registeredMiniSkydiveShowShortcut) {
-        try { globalShortcut.unregister(registeredMiniSkydiveShowShortcut); } catch { /* ignore */ }
+        try {
+          globalShortcut.unregister(registeredMiniSkydiveShowShortcut);
+        } catch {
+          /* ignore */
+        }
         registeredMiniSkydiveShowShortcut = null;
       }
       if (registeredMiniSkydiveToggleShortcut) {
-        try { globalShortcut.unregister(registeredMiniSkydiveToggleShortcut); } catch { /* ignore */ }
+        try {
+          globalShortcut.unregister(registeredMiniSkydiveToggleShortcut);
+        } catch {
+          /* ignore */
+        }
         registeredMiniSkydiveToggleShortcut = null;
       }
       if (!allowed) return;
@@ -1520,7 +1544,9 @@ function refreshMiniSkydiveShortcuts(): void {
 
 // 机器级 cua-driver 管理器（唯一持有 cuaEnabled / keepAliveMinutes 状态，仅 desktop-local 允许，不在聊天启动守护进程）。
 const cuaDriverProcessManager: CuaDriverProcessManager = createCuaDriverProcessManager({
-  serviceAuthorityMode: isMiniSkydiveDesktopLocalAuthority() ? "desktop-local" : "remote-fail-closed",
+  serviceAuthorityMode: isMiniSkydiveDesktopLocalAuthority()
+    ? "desktop-local"
+    : "remote-fail-closed",
   dataBaseDir: () => getDataBaseDir(),
   resourcesPath: process.resourcesPath,
   logger: {
@@ -1647,8 +1673,7 @@ async function ensureLocalSenseVoiceControlBridgeStarted(): Promise<void> {
             });
           })
           .catch((error: unknown) => {
-            const code =
-              error instanceof LocalSenseVoiceError ? error.code : "startup_failed";
+            const code = error instanceof LocalSenseVoiceError ? error.code : "startup_failed";
             const message = error instanceof Error ? error.message : String(error);
             sendJson(200, { ok: false, code, message });
           });
@@ -2216,51 +2241,106 @@ function syncImmediateAppSettings(patch: ReturnType<typeof appSettingsPatchSchem
   }
   const livePatch: Record<string, unknown> = {};
   if (typeof patch.miniSkydiveEarlyActionOnPartial === "boolean") {
-    cachedMiniSkydiveRuntimeConfig = { ...cachedMiniSkydiveRuntimeConfig, earlyActionOnPartial: patch.miniSkydiveEarlyActionOnPartial };
+    cachedMiniSkydiveRuntimeConfig = {
+      ...cachedMiniSkydiveRuntimeConfig,
+      earlyActionOnPartial: patch.miniSkydiveEarlyActionOnPartial,
+    };
     livePatch.early_action_on_partial = patch.miniSkydiveEarlyActionOnPartial;
   }
   if (typeof patch.miniSkydiveSlowBashEnabled === "boolean") {
-    cachedMiniSkydiveRuntimeConfig = { ...cachedMiniSkydiveRuntimeConfig, slowBashEnabled: patch.miniSkydiveSlowBashEnabled };
+    cachedMiniSkydiveRuntimeConfig = {
+      ...cachedMiniSkydiveRuntimeConfig,
+      slowBashEnabled: patch.miniSkydiveSlowBashEnabled,
+    };
     livePatch.allow_slow_bash = patch.miniSkydiveSlowBashEnabled;
   }
   if (typeof patch.miniSkydivePersistentDesktopMemory === "boolean") {
-    cachedMiniSkydiveRuntimeConfig = { ...cachedMiniSkydiveRuntimeConfig, persistentDesktopMemory: patch.miniSkydivePersistentDesktopMemory };
+    cachedMiniSkydiveRuntimeConfig = {
+      ...cachedMiniSkydiveRuntimeConfig,
+      persistentDesktopMemory: patch.miniSkydivePersistentDesktopMemory,
+    };
     livePatch.persistent_desktop_memory = patch.miniSkydivePersistentDesktopMemory;
     livePatch.restore_recent_memory = patch.miniSkydivePersistentDesktopMemory;
   }
   if (typeof patch.miniSkydiveShowVirtualCursor === "boolean") {
-    cachedMiniSkydiveRuntimeConfig = { ...cachedMiniSkydiveRuntimeConfig, virtualCursor: patch.miniSkydiveShowVirtualCursor };
+    cachedMiniSkydiveRuntimeConfig = {
+      ...cachedMiniSkydiveRuntimeConfig,
+      virtualCursor: patch.miniSkydiveShowVirtualCursor,
+    };
     livePatch.virtual_cursor = patch.miniSkydiveShowVirtualCursor;
   }
   if (typeof patch.miniSkydiveDisplayTarget === "string" && patch.miniSkydiveDisplayTarget.trim()) {
-    cachedMiniSkydiveRuntimeConfig = { ...cachedMiniSkydiveRuntimeConfig, displayTarget: patch.miniSkydiveDisplayTarget.trim() };
+    cachedMiniSkydiveRuntimeConfig = {
+      ...cachedMiniSkydiveRuntimeConfig,
+      displayTarget: patch.miniSkydiveDisplayTarget.trim(),
+    };
   }
   if (patch.miniSkydiveMicSource === "renderer" || patch.miniSkydiveMicSource === "python") {
     cachedMiniSkydiveMicSource = patch.miniSkydiveMicSource;
   }
   if (patch.miniSkydiveVadBackend === "energy" || patch.miniSkydiveVadBackend === "silero") {
-    cachedMiniSkydiveRuntimeConfig = { ...cachedMiniSkydiveRuntimeConfig, vadBackend: patch.miniSkydiveVadBackend };
-    livePatch.vad = { ...(livePatch.vad as Record<string, unknown> | undefined), backend: patch.miniSkydiveVadBackend };
+    cachedMiniSkydiveRuntimeConfig = {
+      ...cachedMiniSkydiveRuntimeConfig,
+      vadBackend: patch.miniSkydiveVadBackend,
+    };
+    livePatch.vad = {
+      ...(livePatch.vad as Record<string, unknown> | undefined),
+      backend: patch.miniSkydiveVadBackend,
+    };
   }
   if (typeof patch.miniSkydiveVadHangoverMs === "number") {
-    cachedMiniSkydiveRuntimeConfig = { ...cachedMiniSkydiveRuntimeConfig, vadHangoverMs: patch.miniSkydiveVadHangoverMs };
-    livePatch.vad = { ...(livePatch.vad as Record<string, unknown> | undefined), hangover_ms: patch.miniSkydiveVadHangoverMs };
+    cachedMiniSkydiveRuntimeConfig = {
+      ...cachedMiniSkydiveRuntimeConfig,
+      vadHangoverMs: patch.miniSkydiveVadHangoverMs,
+    };
+    livePatch.vad = {
+      ...(livePatch.vad as Record<string, unknown> | undefined),
+      hangover_ms: patch.miniSkydiveVadHangoverMs,
+    };
   }
-  if (patch.miniSkydiveAsrMode === "ws" || patch.miniSkydiveAsrMode === "local" || patch.miniSkydiveAsrMode === "http") {
-    cachedMiniSkydiveRuntimeConfig = { ...cachedMiniSkydiveRuntimeConfig, asrMode: patch.miniSkydiveAsrMode };
-    livePatch.asr = { ...(livePatch.asr as Record<string, unknown> | undefined), mode: patch.miniSkydiveAsrMode };
+  if (
+    patch.miniSkydiveAsrMode === "ws" ||
+    patch.miniSkydiveAsrMode === "local" ||
+    patch.miniSkydiveAsrMode === "http"
+  ) {
+    cachedMiniSkydiveRuntimeConfig = {
+      ...cachedMiniSkydiveRuntimeConfig,
+      asrMode: patch.miniSkydiveAsrMode,
+    };
+    livePatch.asr = {
+      ...(livePatch.asr as Record<string, unknown> | undefined),
+      mode: patch.miniSkydiveAsrMode,
+    };
   }
   if (patch.miniSkydiveAsrLocalProfile) {
-    cachedMiniSkydiveRuntimeConfig = { ...cachedMiniSkydiveRuntimeConfig, asrLocalProfile: patch.miniSkydiveAsrLocalProfile };
-    livePatch.asr = { ...(livePatch.asr as Record<string, unknown> | undefined), local_profile: patch.miniSkydiveAsrLocalProfile };
+    cachedMiniSkydiveRuntimeConfig = {
+      ...cachedMiniSkydiveRuntimeConfig,
+      asrLocalProfile: patch.miniSkydiveAsrLocalProfile,
+    };
+    livePatch.asr = {
+      ...(livePatch.asr as Record<string, unknown> | undefined),
+      local_profile: patch.miniSkydiveAsrLocalProfile,
+    };
   }
   if (typeof patch.miniSkydiveTtsEnabled === "boolean") {
-    cachedMiniSkydiveRuntimeConfig = { ...cachedMiniSkydiveRuntimeConfig, ttsEnabled: patch.miniSkydiveTtsEnabled };
-    livePatch.tts = { ...(livePatch.tts as Record<string, unknown> | undefined), enabled: patch.miniSkydiveTtsEnabled };
+    cachedMiniSkydiveRuntimeConfig = {
+      ...cachedMiniSkydiveRuntimeConfig,
+      ttsEnabled: patch.miniSkydiveTtsEnabled,
+    };
+    livePatch.tts = {
+      ...(livePatch.tts as Record<string, unknown> | undefined),
+      enabled: patch.miniSkydiveTtsEnabled,
+    };
   }
   if (patch.miniSkydiveTtsMode === "native" || patch.miniSkydiveTtsMode === "http") {
-    cachedMiniSkydiveRuntimeConfig = { ...cachedMiniSkydiveRuntimeConfig, ttsMode: patch.miniSkydiveTtsMode };
-    livePatch.tts = { ...(livePatch.tts as Record<string, unknown> | undefined), mode: patch.miniSkydiveTtsMode };
+    cachedMiniSkydiveRuntimeConfig = {
+      ...cachedMiniSkydiveRuntimeConfig,
+      ttsMode: patch.miniSkydiveTtsMode,
+    };
+    livePatch.tts = {
+      ...(livePatch.tts as Record<string, unknown> | undefined),
+      mode: patch.miniSkydiveTtsMode,
+    };
   }
 
   // 仅在已开启且已安装时下发实时配置；关闭 miniSkydiveEnabled 立即强清，不等保活倒计时。
@@ -2268,7 +2348,10 @@ function syncImmediateAppSettings(patch: ReturnType<typeof appSettingsPatchSchem
     if (Object.keys(livePatch).length > 0) {
       void miniSkydiveProcessManager.applyLiveConfig(livePatch);
     }
-    if (typeof patch.miniSkydiveDisplayTarget === "string" && patch.miniSkydiveDisplayTarget.trim()) {
+    if (
+      typeof patch.miniSkydiveDisplayTarget === "string" &&
+      patch.miniSkydiveDisplayTarget.trim()
+    ) {
       void miniSkydiveProcessManager.setDisplayTarget(patch.miniSkydiveDisplayTarget.trim());
     }
     if (
@@ -2287,10 +2370,7 @@ function syncImmediateAppSettings(patch: ReturnType<typeof appSettingsPatchSchem
   if (patch.miniSkydiveEnabled === false) {
     void forceStopMiniSkydive("disabled");
   }
-  if (
-    typeof patch.miniSkydiveEnabled === "boolean" ||
-    patch.miniSkydiveShortcuts !== undefined
-  ) {
+  if (typeof patch.miniSkydiveEnabled === "boolean" || patch.miniSkydiveShortcuts !== undefined) {
     refreshMiniSkydiveShortcuts();
   }
 
@@ -2336,7 +2416,10 @@ function syncImmediateAppSettings(patch: ReturnType<typeof appSettingsPatchSchem
     }
   }
 
-  if (typeof patch.voiceInputProvider === "string" && patch.voiceInputProvider !== "local-sensevoice") {
+  if (
+    typeof patch.voiceInputProvider === "string" &&
+    patch.voiceInputProvider !== "local-sensevoice"
+  ) {
     // 切离本地离线语音立即终止守护进程树并释放内存，不等保活超期。
     void localSenseVoiceProcessManager.handleProviderChange(patch.voiceInputProvider);
   }
@@ -2438,10 +2521,20 @@ async function forceKillMiniSkydiveProcessTreeFallback(): Promise<void> {
   const { execFile } = await import("node:child_process");
   if (process.platform === "win32") {
     await new Promise<void>((resolve) => {
-      execFile("taskkill", ["/PID", String(status.pid), "/T", "/F"], { windowsHide: true }, () => resolve());
+      execFile("taskkill", ["/PID", String(status.pid), "/T", "/F"], { windowsHide: true }, () =>
+        resolve(),
+      );
     });
   } else {
-    try { process.kill(-status.pid, "SIGKILL"); } catch { try { process.kill(status.pid, "SIGKILL"); } catch { /* exited */ } }
+    try {
+      process.kill(-status.pid, "SIGKILL");
+    } catch {
+      try {
+        process.kill(status.pid, "SIGKILL");
+      } catch {
+        /* exited */
+      }
+    }
   }
 }
 
@@ -3105,6 +3198,30 @@ function getMainApplicationWindows(): BrowserWindow[] {
   );
 }
 
+function getDesktopFloatingOverlayVisibility(): DesktopFloatingOverlayVisibility {
+  return {
+    miniWindowVisible: miniWindowControllerRef?.getState().visible ?? false,
+    screenInkVisible: screenInkOverlayControllerRef?.isOpen() ?? false,
+  };
+}
+
+let lastBroadcastFloatingOverlayVisibility = getDesktopFloatingOverlayVisibility();
+
+function broadcastDesktopFloatingOverlayVisibility(): void {
+  const next = getDesktopFloatingOverlayVisibility();
+  if (
+    next.miniWindowVisible === lastBroadcastFloatingOverlayVisibility.miniWindowVisible &&
+    next.screenInkVisible === lastBroadcastFloatingOverlayVisibility.screenInkVisible
+  )
+    return;
+  lastBroadcastFloatingOverlayVisibility = next;
+  for (const win of getMainApplicationWindows()) {
+    if (!win.webContents.isDestroyed()) {
+      win.webContents.send(PlatformChannels.DesktopFloatingOverlayVisibilityChanged, next);
+    }
+  }
+}
+
 // 工单 04 Track F：单主屏用户画笔透明画布（Alt+D 可配置、WDA 排除自身、浮条纠偏 0ms 软暂停）。
 // 画笔窗口作为主窗口 Host 的第二 attachment 连接（不另起 Host），纯提问 0 调用 CUA 驱动/大脑。
 const screenInkOverlayController = createScreenInkOverlayController({
@@ -3129,33 +3246,8 @@ const screenInkOverlayController = createScreenInkOverlayController({
   getRendererHtmlPath: () => join(import.meta.dirname, "../renderer/screen-ink/index.html"),
   getMainApplicationWindows: () => getMainApplicationWindows(),
   getTargetMainWindowId: () => resolveMiniWindowTargetMainWindow()?.webContents.id,
-  onMainDisplayReport: refreshMiniWindowFullViewAutoReveal,
   getMiniWindowInitialTarget: () => miniWindowRevealTarget,
-  getMainWindowBackgroundState: () => {
-    const win = resolveMiniWindowTargetMainWindow();
-    if (!win || win.isDestroyed()) return null;
-    const visible = win.isVisible();
-    const minimized = win.isMinimized();
-    const anyMainFocused = getMainApplicationWindows().some(
-      (candidate) => !candidate.isDestroyed() && candidate.isFocused(),
-    );
-    const focused = win.isFocused() || anyMainFocused;
-    // 部分遮挡仍算前台不弹小浮窗：仅在可见未最小化且失焦时执行 Win32 Z-order 全遮挡检测。
-    let fullyOccluded: boolean | undefined;
-    if (visible && !minimized && !focused) {
-      const ignoreHandles: Array<Buffer | undefined> = [];
-      if (miniWindowBrowserWindow && !miniWindowBrowserWindow.isDestroyed()) {
-        ignoreHandles.push(miniWindowBrowserWindow.getNativeWindowHandle?.());
-      }
-      fullyOccluded = isWindowsWindowFullyOccluded(win, { ignoreHandles });
-    }
-    return {
-      visible,
-      minimized,
-      focused,
-      ...(typeof fullyOccluded === "boolean" ? { fullyOccluded } : {}),
-    };
-  },
+  getMainWindowBackgroundState: readMiniWindowMainWindowState,
   onOpenInBackground: () => {
     miniWindowControllerRef?.revealForBackgroundScreenInk();
   },
@@ -3164,8 +3256,9 @@ const screenInkOverlayController = createScreenInkOverlayController({
     // 关闭画笔时统一收起小浮窗并复位临时置顶层级。
     if (!visible) {
       miniWindowControllerRef?.setElevatedForScreenInk(false);
-      miniWindowControllerRef?.hide({ automatic: true });
+      miniWindowControllerRef?.hide();
     }
+    broadcastDesktopFloatingOverlayVisibility();
   },
   getExtraCaptureProtectionWindows: () =>
     miniWindowBrowserWindow &&
@@ -3178,9 +3271,10 @@ const screenInkOverlayController = createScreenInkOverlayController({
       ? miniWindowBrowserWindow
       : null,
   getWindowHost: (originWebContentsId) => {
-    const candidates = originWebContentsId !== undefined
-      ? [originWebContentsId]
-      : getMainApplicationWindows().map((w) => w.webContents.id);
+    const candidates =
+      originWebContentsId !== undefined
+        ? [originWebContentsId]
+        : getMainApplicationWindows().map((w) => w.webContents.id);
     for (const wcId of candidates) {
       const host = windowHostProcessMap.get(wcId);
       if (host && !listDisposingHostProcesses().includes(host)) {
@@ -3457,7 +3551,6 @@ function createWindowInstance(startupBootstrap: StartupWindowBootstrap = {}) {
           taskRealtimeBus,
           windowHostProcessMap,
           hostRunningTaskCountMap,
-          onAgentRunningTaskCountChanged: refreshMiniWindowFullViewAutoReveal,
           hostQuitBlockersMap,
           onDataBaseDirUpdateResult,
           onCuaOperationStateChanged: (source, event) =>
@@ -3627,7 +3720,6 @@ let lastFocusedMainWindow: BrowserWindow | null = null;
 app.on("browser-window-focus", (_event, win) => {
   if (getMainApplicationWindows().includes(win)) {
     lastFocusedMainWindow = win;
-    refreshMiniWindowFullViewAutoReveal();
   }
 });
 function resolveOpenAttachmentTargetWindow(): BrowserWindow | null {
@@ -3750,20 +3842,29 @@ function resolveMiniWindowTargetMainWindow(): BrowserWindow | null {
   return windows[0] ?? null;
 }
 
-function refreshMiniWindowFullViewAutoReveal(): void {
-  miniWindowControllerRef?.updateFullViewAutoReveal({
-    mainChatOccludedByFullView: screenInkOverlayControllerRef?.isMainChatOccludedByFullView() ?? false,
-    hasRunningSessions: getRunningAgentSessionCount() > 0,
-  });
-}
-
 function readMiniWindowMainWindowState() {
   const win = resolveMiniWindowTargetMainWindow();
-  if (!win) return null;
+  if (!win || win.isDestroyed()) return null;
+  const visible = win.isVisible();
+  const minimized = win.isMinimized();
+  const anyMainFocused = getMainApplicationWindows().some(
+    (candidate) => !candidate.isDestroyed() && candidate.isFocused(),
+  );
+  const focused = win.isFocused() || anyMainFocused;
+  // 部分遮挡仍算前台不弹小浮窗：仅在可见未最小化且失焦时执行 Win32 Z-order 全遮挡检测。
+  let fullyOccluded: boolean | undefined;
+  if (visible && !minimized && !focused) {
+    const ignoreHandles: Array<Buffer | undefined> = [];
+    if (miniWindowBrowserWindow && !miniWindowBrowserWindow.isDestroyed()) {
+      ignoreHandles.push(miniWindowBrowserWindow.getNativeWindowHandle?.());
+    }
+    fullyOccluded = isWindowsWindowFullyOccluded(win, { ignoreHandles });
+  }
   return {
-    visible: win.isVisible(),
-    minimized: win.isMinimized(),
-    mainChatOccludedByFullView: screenInkOverlayControllerRef?.isMainChatOccludedByFullView(),
+    visible,
+    minimized,
+    focused,
+    ...(typeof fullyOccluded === "boolean" ? { fullyOccluded } : {}),
   };
 }
 
@@ -3837,7 +3938,8 @@ function sendMiniWindowSelectSession(payload: MiniWindowSelectSessionPayload): v
   if (!win || win.isDestroyed()) return; // 窗口尚未创建：创建时经 query 带入
   if (win.webContents.isLoading()) {
     // 冷首屏的显式后台回复也须可通过初始查询读取，避免在 React 挂载前丢失切换事件。
-    if (payload.workspacePath) miniWindowRevealTarget = { ...payload, workspacePath: payload.workspacePath };
+    if (payload.workspacePath)
+      miniWindowRevealTarget = { ...payload, workspacePath: payload.workspacePath };
     return; // 加载完成后由 did-finish-load 补发
   }
   miniWindowPendingSelectSession = null;
@@ -3884,8 +3986,7 @@ const miniWindowController = createZCodeMiniWindowController({
   persistence: createSettingServiceMiniWindowPersistence(mainSettingService),
   rendererTarget: buildMiniWindowRendererTarget,
   preloadPath,
-  getMainWindowState: () =>
-    readMiniWindowMainWindowState() ?? { visible: false, minimized: false },
+  getMainWindowState: () => readMiniWindowMainWindowState() ?? { visible: false, minimized: false },
   onExpandToMain: (context) => miniWindowExpandToMainHandler(context),
   onVisibilityChanged: (visible) => {
     if (visible) {
@@ -3908,6 +4009,7 @@ const miniWindowController = createZCodeMiniWindowController({
     if (!visible && screenInkOverlayControllerRef?.isOpen()) {
       void screenInkOverlayControllerRef.close("mini_window_hidden");
     }
+    broadcastDesktopFloatingOverlayVisibility();
   },
   onShortcutConflict: (info) => {
     logger.warn(
@@ -4280,6 +4382,9 @@ app.whenReady().then(async () => {
   const confirmExecutableFileOpen = createExecutableFileOpenConfirmer(
     () => currentApplicationLocale,
   );
+  ipcMain.handle(PlatformChannels.GetDesktopFloatingOverlayVisibility, () =>
+    getDesktopFloatingOverlayVisibility(),
+  );
   screenInkOverlayController.registerIpc(ipcMain);
   void screenInkOverlayController.refreshShortcut();
   miniSkydiveFeedbackBar.registerIpc(ipcMain);
@@ -4307,7 +4412,9 @@ app.whenReady().then(async () => {
     const senderId = event.sender?.id;
     if (
       senderId === undefined ||
-      !getMainApplicationWindows().some((win) => !win.isDestroyed() && win.webContents.id === senderId)
+      !getMainApplicationWindows().some(
+        (win) => !win.isDestroyed() && win.webContents.id === senderId,
+      )
     ) {
       throw new Error("Unauthorized MiniSkydive IPC sender");
     }
@@ -4315,7 +4422,9 @@ app.whenReady().then(async () => {
   ipcMain.handle(PlatformChannels.GetMiniSkydiveStatus, () => ({
     ...miniSkydiveProcessManager.getStatus(),
     enabled: cachedMiniSkydiveEnabled,
-    serviceAuthorityMode: isMiniSkydiveDesktopLocalAuthority() ? "desktop-local" : (process.env.SERVICE_AUTHORITY_MODE || "standalone-server"),
+    serviceAuthorityMode: isMiniSkydiveDesktopLocalAuthority()
+      ? "desktop-local"
+      : process.env.SERVICE_AUTHORITY_MODE || "standalone-server",
   }));
   ipcMain.handle(PlatformChannels.InstallMiniSkydive, async (event) => {
     assertMiniSkydiveLocalSender(event);
@@ -4358,7 +4467,9 @@ app.whenReady().then(async () => {
     return { ...status, enabled: false, serviceAuthorityMode: "desktop-local" };
   });
   ipcMain.handle(PlatformChannels.GetMiniSkydiveDisplays, () =>
-    isMiniSkydiveActiveAllowed() ? miniSkydiveProcessManager.getDisplays() : { displayTarget: cachedMiniSkydiveRuntimeConfig.displayTarget, displays: [] },
+    isMiniSkydiveActiveAllowed()
+      ? miniSkydiveProcessManager.getDisplays()
+      : { displayTarget: cachedMiniSkydiveRuntimeConfig.displayTarget, displays: [] },
   );
   ipcMain.handle(PlatformChannels.SetMiniSkydiveDisplay, async (_event, target: unknown) => {
     const val = typeof target === "string" && target.trim() ? target.trim() : "auto";
@@ -4368,7 +4479,9 @@ app.whenReady().then(async () => {
   });
   const isAuthorizedCuaToolSender = (senderId: number | undefined): boolean =>
     senderId !== undefined &&
-    getMainApplicationWindows().some((win) => !win.isDestroyed() && win.webContents.id === senderId);
+    getMainApplicationWindows().some(
+      (win) => !win.isDestroyed() && win.webContents.id === senderId,
+    );
   const parseCuaToolId = (raw: unknown): CuaToolId | null => {
     const parsed = cuaToolIdSchema.safeParse(raw);
     return parsed.success ? parsed.data : null;

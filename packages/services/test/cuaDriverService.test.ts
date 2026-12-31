@@ -1,10 +1,14 @@
 import { EventEmitter } from "node:events";
 import type net from "node:net";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { CUA_MCP_TOKEN_ENV, CUA_MCP_URL_ENV } from "@zcode/shared";
 import type { CuaDriverTransport } from "../src/cua-driver/contracts.js";
 import { createCuaDriverService } from "../src/cua-driver/cuaDriverService.js";
 import { runLegacyCuaEnabledMigration } from "../src/cua-driver/legacyCuaMigration.js";
-import { PipeCuaDriverTransport, type UpstreamDaemonRequest } from "../src/cua-driver/pipeTransport.js";
+import {
+  PipeCuaDriverTransport,
+  type UpstreamDaemonRequest,
+} from "../src/cua-driver/pipeTransport.js";
 
 function makeTransport(overrides: Partial<CuaDriverTransport> = {}) {
   const transport: CuaDriverTransport = {
@@ -46,6 +50,16 @@ function makeTransport(overrides: Partial<CuaDriverTransport> = {}) {
   return transport;
 }
 
+// 隔离宿主桌面进程可能注入的 CUA MCP 环境变量，避免 doctor() 旁路直接访问运行中桌面端的 /doctor 端点。
+beforeEach(() => {
+  vi.stubEnv(CUA_MCP_URL_ENV, "");
+  vi.stubEnv(CUA_MCP_TOKEN_ENV, "");
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
 describe("ICuaDriverService fail-closed 守卫", () => {
   it("非 desktop-local（远端 / standalone）恒 fail-closed 且不访问传输层", async () => {
     const transport = makeTransport();
@@ -60,7 +74,9 @@ describe("ICuaDriverService fail-closed 守卫", () => {
       authority: "remote-fail-closed",
       agplPerceptionLoaded: false,
     });
-    await expect(service.runSteps({ pid: 1, windowId: 2, steps: [{ kind: "click", x: 1, y: 1 }] })).resolves.toMatchObject({
+    await expect(
+      service.runSteps({ pid: 1, windowId: 2, steps: [{ kind: "click", x: 1, y: 1 }] }),
+    ).resolves.toMatchObject({
       ok: false,
       results: [],
       error: { code: "CUA_DISABLED" },
@@ -84,7 +100,9 @@ describe("ICuaDriverService fail-closed 守卫", () => {
       apps: [],
       error: { code: "CUA_DISABLED" },
     });
-    await expect(service.checkOcclusion({ targetHwnd: 2, screenX: 10, screenY: 10 })).resolves.toMatchObject({
+    await expect(
+      service.checkOcclusion({ targetHwnd: 2, screenX: 10, screenY: 10 }),
+    ).resolves.toMatchObject({
       visible: false,
       reason: "uncertain",
     });
@@ -628,7 +646,11 @@ describe("PipeCuaDriverTransport 上游 v0.87.0 DaemonRequest/ToolResult 协议�
         valueReadback: { verified: true, match: "replaced", after: "hello world" },
       },
     });
-    expect(requests.map((r) => r.args?.include_accessibility_tree)).toEqual([undefined, false, undefined]);
+    expect(requests.map((r) => r.args?.include_accessibility_tree)).toEqual([
+      undefined,
+      false,
+      undefined,
+    ]);
     await transport.close();
   });
 
@@ -693,9 +715,15 @@ describe("PipeCuaDriverTransport 上游 v0.87.0 DaemonRequest/ToolResult 协议�
         delivery_mode: "background",
         observe: {},
         steps: [
-          { tool: "set_value", args: { delivery_mode: "background", element_token: "s1:3", value: "Lima" } },
+          {
+            tool: "set_value",
+            args: { delivery_mode: "background", element_token: "s1:3", value: "Lima" },
+          },
           { tool: "click", args: { delivery_mode: "background", x: 12, y: 24, count: 2 } },
-          { tool: "press_key", args: { delivery_mode: "background", key: "s", modifiers: ["ctrl"] } },
+          {
+            tool: "press_key",
+            args: { delivery_mode: "background", key: "s", modifiers: ["ctrl"] },
+          },
           { tool: "scroll", args: { delivery_mode: "background", direction: "up", amount: 5 } },
         ],
       },

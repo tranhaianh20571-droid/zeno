@@ -1,3 +1,4 @@
+import { resolveExecutionState } from "@zcode/shared";
 import {
   createSessionId,
   parseCheckpointCreatedPayload,
@@ -481,8 +482,29 @@ interface FileToolInputPreviewState {
 
 type TurnModelTiming = Pick<
   TurnHeaderRow,
-  "modelDurationMs" | "modelStepCount" | "ttftMs" | "ttftSamplesMs"
+  | "modelDurationMs"
+  | "modelStepCount"
+  | "ttftMs"
+  | "ttftSamplesMs"
+  | "decodeOutputTokens"
+  | "decodeDurationMs"
 >;
+function isValidDecodeSpeedSample(
+  outputTokens: number,
+  modelDurationMs: number,
+  ttftMs: number,
+): boolean {
+  const decodeMs = modelDurationMs - ttftMs;
+  return (
+    Number.isFinite(outputTokens) &&
+    outputTokens > 0 &&
+    Number.isFinite(decodeMs) &&
+    ttftMs >= 0 &&
+    decodeMs >= 250 &&
+    !(decodeMs < 500 && (outputTokens * 1000) / decodeMs > 1000)
+  );
+}
+
 type TurnExecutionTiming = TurnModelTiming &
   Pick<TurnHeaderRow, "toolDurationMs" | "otherDurationMs">;
 
@@ -966,27 +988,21 @@ export class ProductProjection {
       config.thoughtLevels = [...seedThoughtLevels];
       changed = true;
     }
-    if (!this.configModeTouchedByEvent && seed.mode && config.mode !== seed.mode) {
-      config.mode = seed.mode;
-      changed = true;
-    }
-    if (
-      !this.configModeTouchedByEvent &&
-      seed.planEnabled !== undefined &&
-      config.planEnabled !== seed.planEnabled
-    ) {
-      config.planEnabled = seed.planEnabled;
-      changed = true;
-    }
-    if (!this.configModeTouchedByEvent && seed.governanceMode !== undefined) {
-      const seedIntent = seed.governanceMode === "intent";
-      const seedPlanEnabled = seed.planEnabled ?? seedIntent;
-      if (config.governanceMode !== seed.governanceMode) {
-        config.governanceMode = seed.governanceMode;
-        changed = true;
-      }
-      if (config.planEnabled !== seedPlanEnabled) {
-        config.planEnabled = seedPlanEnabled;
+    if (!this.configModeTouchedByEvent) {
+      const execution = resolveExecutionState(seed, {
+        mode: "yolo",
+        planEnabled: config.planEnabled ?? false,
+        governanceMode: config.governanceMode,
+      });
+      if (
+        config.mode !== execution.mode ||
+        ((seed.planEnabled !== undefined ||
+          seed.governanceMode !== undefined ||
+          seed.mode === "plan") &&
+          (config.planEnabled !== execution.planEnabled ||
+            config.governanceMode !== execution.governanceMode))
+      ) {
+        Object.assign(config, execution);
         changed = true;
       }
     }
@@ -5197,13 +5213,10 @@ export class ProductProjection {
       toolCallId?: string;
       permissionGrant?: { interactionId: string; queueItemIds: string[] };
     };
-    const mode = typeof payload.mode === "string" ? payload.mode : "";
-    // 日志事件触碰过 mode 后，种子不再覆盖（同值 return 也算触碰——日志有权威值）。
-    if (mode) this.configModeTouchedByEvent = true;
-    if (!mode) return [];
-    const planEnabled = payload.planEnabled ?? mode === "plan";
-    const governanceMode: "native" | "intent" =
-      payload.governanceMode ?? (planEnabled ? "intent" : "native");
+    if (typeof payload.mode !== "string" || !payload.mode) return [];
+    this.configModeTouchedByEvent = true;
+    // 重放旧权限模式仍保留入口治理语义，投影只发布有效执行策略。
+    const { mode, planEnabled, governanceMode } = resolveExecutionState(payload);
     const planTransition =
       payload.source === "tool" && payload.toolCallId
         ? { toolCallId: payload.toolCallId, planEnabled }
@@ -5220,7 +5233,7 @@ export class ProductProjection {
       {
         op: "state.updated",
         patch: {
-          ...(payload.permissionGrant && (mode === "guarded" || mode === "yolo")
+          ...(payload.permissionGrant
             ? this.queuePatch({
                 ...this.snapshot.queue,
                 items: this.snapshot.queue.items.map((item) =>
@@ -6250,7 +6263,20 @@ export class ProductProjection {
         : pending.at(-1);
       this.pendingModelTimingByTurnId.delete(turnId);
       for (const earlier of pending.slice(0, -1)) this.addTurnModelTiming(turnId, earlier);
-      if (timing) this.addTurnModelTiming(turnId, timing);
+      if (timing) {
+        const outputTokens = payload.usage?.outputTokens ?? 0;
+        const duration = timing.modelDurationMs ?? 0;
+        const ttft = timing.ttftMs ?? -1;
+        // 一条模型步只计一次；旧快照的多步合计不能用来猜单步解码耗时。
+        const valid =
+          (timing.modelStepCount ?? 1) === 1 &&
+          isValidDecodeSpeedSample(outputTokens, duration, ttft);
+        this.addTurnModelTiming(turnId, {
+          ...timing,
+          decodeOutputTokens: valid ? outputTokens : 0,
+          decodeDurationMs: valid ? duration - ttft : 0,
+        });
+      }
     }
     if (payload.timingOnly) return [];
     const retryClearDeltas = this.acceptsActiveModelEvent(event) ? this.setApiRetry(null) : [];
@@ -7063,6 +7089,12 @@ export class ProductProjection {
         ? { modelStepCount: (previous.modelStepCount ?? 0) + (step.modelStepCount ?? 0) }
         : {}),
       ...(samples.length ? { ttftMs: samples[0], ttftSamplesMs: samples } : {}),
+      ...(previous.decodeDurationMs !== undefined || step.decodeDurationMs !== undefined
+        ? {
+            decodeOutputTokens: (previous.decodeOutputTokens ?? 0) + (step.decodeOutputTokens ?? 0),
+            decodeDurationMs: (previous.decodeDurationMs ?? 0) + (step.decodeDurationMs ?? 0),
+          }
+        : {}),
     });
   }
 

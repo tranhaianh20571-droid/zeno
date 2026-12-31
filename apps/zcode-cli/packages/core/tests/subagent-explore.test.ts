@@ -585,6 +585,7 @@ describe("Explore subagent", () => {
       "TodoWrite",
       "WebFetch",
       "WebSearch",
+      "WebCrawl",
       RESPOND_TO_COORDINATOR_TOOL_NAME,
     ]);
     expect(
@@ -612,7 +613,11 @@ describe("Explore subagent", () => {
       "Read",
       "WebFetch",
       "WebSearch",
+      "WebCrawl",
       "TodoWrite",
+      "CuaApps",
+      "CuaOverlay",
+      "CuaTask",
     ]);
     expect(stoppedPayload.status).toBe("completed");
     expect(toolResultPayload.toolCallId).toBe("call_explore");
@@ -4007,6 +4012,7 @@ describe("Explore subagent", () => {
       "TodoWrite",
       "WebFetch",
       "WebSearch",
+      "WebCrawl",
       RESPOND_TO_COORDINATOR_TOOL_NAME,
     ]);
   });
@@ -4781,6 +4787,7 @@ describe("Explore subagent", () => {
       "TodoWrite",
       "WebFetch",
       "WebSearch",
+      "WebCrawl",
       RESPOND_TO_COORDINATOR_TOOL_NAME,
     ]);
   });

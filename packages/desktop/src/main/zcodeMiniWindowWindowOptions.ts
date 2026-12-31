@@ -1,11 +1,8 @@
 /**
  * 小浮窗 BrowserWindow 构造参数纯函数（Spec §2.7 / 工单 05 §1）。
- * 固定 resizable:true、frame:false、minWidth:320、minHeight:240、最大不限、thickFrame:true（Windows 8 方向原生缩放）。
+ * 固定 resizable:true、frame:false、minWidth:240、minHeight:240、最大不限、thickFrame:true（Windows 8 方向原生缩放）。
  */
-import {
-  CUA_MINI_WINDOW_MIN_HEIGHT,
-  CUA_MINI_WINDOW_MIN_WIDTH,
-} from "@zcode/shared";
+import { CUA_MINI_WINDOW_MIN_HEIGHT, CUA_MINI_WINDOW_MIN_WIDTH } from "@zcode/shared";
 import type { MiniWindowRectangle } from "./zcodeMiniWindowGeometry.js";
 import type { MiniWindowBrowserWindowOptions } from "./zcodeMiniWindowTypes.js";
 

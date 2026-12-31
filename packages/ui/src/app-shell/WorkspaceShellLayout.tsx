@@ -12,6 +12,7 @@ import type {
 } from "react";
 import type { PanelImperativeHandle } from "react-resizable-panels";
 import { GripHorizontal, LoaderCircle } from "lucide-react";
+import type { DesktopFloatingOverlayVisibility } from "@zcode/shared";
 import { TID_APP_HEADER } from "@zcode/shared/test-ids";
 // 保活：workspace tab 真正关闭时，按 workspaceKey 回收 side pane terminal 的常驻 PTY/xterm。
 // 对称下侧 Terminal.tsx 的 openWorkspaceKeys 回收。
@@ -163,6 +164,9 @@ const EMPTY_REMOTE_WORKSPACE_RECOVERY_BY_WORKSPACE_KEY: NonNullable<
 > = {};
 const CONVERSATION_AUTO_COLLAPSE_SIDEBAR_WIDTH_PX = 360;
 const CONVERSATION_AUTO_COLLAPSE_RESIZE_IDLE_MS = 300;
+const DESKTOP_CONVERSATION_MIN_WIDTH_PX = 240;
+const FULL_VIEW_DRAG_ARM_PX = 64;
+const FULL_VIEW_DRAG_DISARM_PX = 48;
 // 性能修复：ResizablePanelGroup 收到深相等的新 panelIds 数组，
 // 会跟随 chat streaming render 重算布局上下文；固定数组语义上不会随消息变化。
 const WORKSPACE_BODY_PANEL_IDS = ["conversation-column", "browser"];
@@ -497,6 +501,36 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
   );
   const isLinuxDesktop = Boolean(isDesktop && !isMacDesktop && !isWindowsDesktop);
   const isWebRemoteControlShell = Boolean(webRemoteControlWorkspaceSwitcher);
+  const isLocalDesktopShell = isDesktop === true && !isWebRemoteControlShell;
+  const [desktopFloatingOverlayVisibility, setDesktopFloatingOverlayVisibility] =
+    useState<DesktopFloatingOverlayVisibility | null>(null);
+  useEffect(() => {
+    if (!isLocalDesktopShell) return;
+    let active = true;
+    let receivedPush = false;
+    const unsubscribe = platform.onDesktopFloatingOverlayVisibilityChanged?.((visibility) => {
+      if (!active) return;
+      receivedPush = true;
+      setDesktopFloatingOverlayVisibility(visibility);
+    });
+    // 先监听再拉取；推送已到时不允许迟到的初始快照覆盖当前可见性。
+    void platform
+      .getDesktopFloatingOverlayVisibility?.()
+      .then((visibility) => {
+        if (active && !receivedPush) setDesktopFloatingOverlayVisibility(visibility);
+      })
+      .catch((error) => logger.debug("[WorkspaceShellLayout] 读取桌面悬浮层可见性失败", error));
+    return () => {
+      active = false;
+      unsubscribe?.();
+    };
+  }, [isLocalDesktopShell, platform]);
+  const suppressFloatingConversation =
+    isLocalDesktopShell &&
+    Boolean(
+      desktopFloatingOverlayVisibility?.miniWindowVisible ||
+      desktopFloatingOverlayVisibility?.screenInkVisible,
+    );
   // Windows/Linux 原先遗漏外层留白，导致独立面板贴住窗口边缘；桌面统一使用 4px 间距。
   const hasDesktopPanelInset = isMacDesktop || isWindowsDesktop || isLinuxDesktop;
   const usesInlineWindowControls = Boolean(isWindowsDesktop || isLinuxDesktop);
@@ -589,6 +623,7 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
   const workspaceShellRef = useRef<HTMLDivElement | null>(null);
 
   const workspaceSidebarPanelElementRef = useRef<HTMLDivElement | null>(null);
+  const conversationColumnElementRef = useRef<HTMLDivElement | null>(null);
   const conversationPanelElementRef = useRef<HTMLDivElement | null>(null);
   const conversationAutoCollapseStateRef = useRef({
     handleToggleSidebar,
@@ -674,6 +709,137 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
     resizeOnInitialVisibleMount: false,
     animateWidth: true,
   });
+  const sidePaneFrameRef = useRef<HTMLDivElement | null>(null);
+  const stopFullViewDragRef = useRef<(() => void) | null>(null);
+  const cancelPreviewMotionRef = useRef<Animation | null>(null);
+  const enterFromDragRef = useRef(false);
+  const enterFullView = fullViewController?.enter;
+  const canDragToFullView =
+    isLocalDesktopShell &&
+    isWorkspaceVisible &&
+    workspaceMainView === "chat" &&
+    isSidePaneOpen &&
+    isSidePaneVisible &&
+    !isFullView &&
+    Boolean(enterFullView);
+
+  useLayoutEffect(
+    () => () => {
+      stopFullViewDragRef.current?.();
+      cancelPreviewMotionRef.current?.cancel();
+    },
+    [canDragToFullView, workspaceKey, sidePaneOwnerId],
+  );
+
+  useLayoutEffect(() => {
+    if (fullViewMode !== "floating" || !enterFromDragRef.current) return;
+    enterFromDragRef.current = false;
+    // 只给左拖进入时的面板层落位；不修改宿主几何，也不在全视图内切 tab 时重播。
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const animation = sidePaneFrameRef.current?.animate(
+      [
+        { opacity: 0.85, translate: "4px" },
+        { opacity: 1, translate: "none" },
+      ],
+      { duration: 180, easing: "ease-out" },
+    );
+    return () => animation?.cancel();
+  }, [fullViewMode, workspaceKey, sidePaneOwnerId]);
+
+  const beginFullViewDrag = useCallback(
+    (event: ReactPointerEvent<HTMLDivElement>) => {
+      if (
+        !canDragToFullView ||
+        !enterFullView ||
+        event.button !== 0 ||
+        !event.isPrimary ||
+        stopFullViewDragRef.current
+      )
+        return;
+      const column = conversationColumnElementRef.current;
+      const preview = column?.querySelector<HTMLElement>("[data-side-pane-full-view-host]");
+      if (!column || !preview) return;
+      const handle = event.currentTarget;
+      const pointerId = event.pointerId;
+      const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      let armed = false;
+      let progress = 0;
+      cancelPreviewMotionRef.current?.cancel();
+
+      const clear = () => {
+        stopFullViewDragRef.current = null;
+        window.removeEventListener("pointermove", move, true);
+        window.removeEventListener("pointerup", release, true);
+        window.removeEventListener("pointercancel", cancel, true);
+        window.removeEventListener("keydown", keydown, true);
+        window.removeEventListener("blur", abort);
+        delete handle.dataset.fullViewPreview;
+        handle.style.removeProperty("--side-pane-drag-progress");
+        preview.style.removeProperty("opacity");
+        preview.style.removeProperty("translate");
+      };
+      const abort = () => {
+        clear();
+        if (progress > 0 && !reduceMotion) {
+          cancelPreviewMotionRef.current = preview.animate(
+            [
+              { opacity: 1 - 0.65 * progress, translate: `${-8 * progress}px` },
+              { opacity: 1, translate: "none" },
+            ],
+            { duration: 150, easing: "ease-out" },
+          );
+        }
+      };
+      const update = (clientX: number) => {
+        const overshoot = Math.max(
+          0,
+          column.getBoundingClientRect().left + DESKTOP_CONVERSATION_MIN_WIDTH_PX - clientX,
+        );
+        // 松手前保留 16px 滞回，避免临界点反复跳文案或轻微右摆就取消进入。
+        armed =
+          overshoot >= FULL_VIEW_DRAG_ARM_PX || (armed && overshoot >= FULL_VIEW_DRAG_DISARM_PX);
+        const nextProgress = Math.min(1, overshoot / FULL_VIEW_DRAG_ARM_PX);
+        if (progress === nextProgress) return;
+        progress = nextProgress;
+        if (progress > 0) {
+          handle.dataset.fullViewPreview = armed ? "armed" : "preview";
+          handle.style.setProperty("--side-pane-drag-progress", String(progress));
+          preview.style.opacity = String(1 - 0.65 * progress);
+          if (!reduceMotion) preview.style.translate = `${-8 * progress}px`;
+        } else {
+          delete handle.dataset.fullViewPreview;
+          handle.style.removeProperty("--side-pane-drag-progress");
+          preview.style.removeProperty("opacity");
+          preview.style.removeProperty("translate");
+        }
+      };
+      const move = (next: PointerEvent) => {
+        if (next.pointerId === pointerId) update(next.clientX);
+      };
+      const release = (next: PointerEvent) => {
+        if (next.pointerId !== pointerId) return;
+        update(next.clientX);
+        if (!armed) return abort();
+        clear();
+        enterFromDragRef.current = true;
+        enterFullView();
+      };
+      const cancel = (next: PointerEvent) => {
+        if (next.pointerId === pointerId) abort();
+      };
+      const keydown = (next: KeyboardEvent) => {
+        if (next.key === "Escape") abort();
+      };
+      // 只观察实际分隔柄拖拽；不捕获指针、不阻断库负责的宽度调整与持久化。
+      stopFullViewDragRef.current = clear;
+      window.addEventListener("pointermove", move, true);
+      window.addEventListener("pointerup", release, true);
+      window.addEventListener("pointercancel", cancel, true);
+      window.addEventListener("keydown", keydown, true);
+      window.addEventListener("blur", abort);
+    },
+    [canDragToFullView, enterFullView],
+  );
   const mobileSidePanePanelRef = useRef<PanelImperativeHandle | null>(null);
   const mobileSidePanePanelElementRef = useRef<HTMLDivElement | null>(null);
   const workspaceSessionActionDisabled =
@@ -1994,7 +2160,8 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
   const sideChatId = isSidePaneVisible ? activeSelectionSideChatSessionId : null;
   // 自动聚焦可能晚于全视图切换；捕获事件和 effect 必须共用遮挡事实，不能将 true 冲回 false。
   const mainChatOccludedByFullView =
-    !isWorkspaceVisible || workspaceMainView !== "chat" ||
+    !isWorkspaceVisible ||
+    workspaceMainView !== "chat" ||
     (isFullView && activeFullViewSurface !== "conversation" && !sideChatId);
   // 所见即所得：
   // 1) 主窗切离聊天页（设置/自动化/插件商店）或侧边栏全视图展示非对话页遮住主聊天时，
@@ -2043,10 +2210,7 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
             parentSessionId: activeSelectionSideChatTab.parentSessionId,
           }
         : null;
-    const next =
-      sideTarget && (isFullView || sideTabChanged)
-        ? sideTarget
-        : mainTarget;
+    const next = sideTarget && (isFullView || sideTabChanged) ? sideTarget : mainTarget;
     setDisplayedMainScreenInkTarget(next);
     platform?.reportDisplayedSession?.({
       surface: "main",
@@ -2159,6 +2323,10 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
       workspaceRemoteSessionId={workspaceRemoteSessionId}
       activeTaskId={activeTaskId}
       sidePaneOwnerId={sidePaneOwnerId}
+      frameElementRef={options.mobileOverlay ? undefined : sidePaneFrameRef}
+      onResizePointerDown={
+        !options.mobileOverlay && canDragToFullView ? beginFullViewDrag : undefined
+      }
       gitState={gitState}
       activeGitSourceId={activeGitSourceId}
       panelRef={options.mobileOverlay ? mobileSidePanePanelRef : sidePanePanelRef}
@@ -2693,7 +2861,14 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
             <ResizablePanel
               id="conversation-column"
               // 对话列给浏览器、预览让位：按能放下输入框的宽度兜底，不按窗口比例卡死（11-11 用户反馈 35% 拖不动）
-              minSize={isWebRemoteControlShell ? "0px" : "360px"}
+              elementRef={conversationColumnElementRef}
+              minSize={
+                isWebRemoteControlShell
+                  ? "0px"
+                  : isLocalDesktopShell
+                    ? `${DESKTOP_CONVERSATION_MIN_WIDTH_PX}px`
+                    : "360px"
+              }
               defaultSize={isSidePaneVisible ? "52%" : undefined}
               className={
                 isWebRemoteControlShell
@@ -2703,6 +2878,7 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
             >
               <SidePaneFullViewConversationHost
                 mode={fullViewMode}
+                suppressed={suppressFloatingConversation}
                 floating={activeFullView?.floating ?? "collapsed"}
                 anchor={floatingAnchor}
                 slotElement={fullViewSlotElement}
@@ -2962,71 +3138,73 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
                                   onPointerDownCapture={reportMainChatActive}
                                   onFocusCapture={reportMainChatActive}
                                 >
-                                <V4WorkspaceChatArea
-                                  allowEscapeStopOutsidePane={
-                                    isWorkspaceVisible && !isSidePaneOpen && !isSidePaneVisible
-                                  }
-                                  readOnly={Boolean(workspaceReadOnlyReason)}
-                                  readOnlyReason={workspaceReadOnlyReason}
-                                  foregroundEnabled={isWorkspaceVisible}
-                                  workspacePath={workspaceAbsPath}
-                                  workspaceIdentity={workspaceIdentity}
-                                  isDesktop={isDesktop === true}
-                                  remoteSessionId={workspaceRemoteSessionId}
-                                  compactForRemoteControl={isWebRemoteControlShell}
-                                  sessionId={activeTaskId}
-                                  activeSelectionSideChatSessionId={
-                                    activeSelectionSideChatSessionId
-                                  }
-                                  provider={activeTaskProvider ?? undefined}
-                                  onSessionCreated={handleV4SessionCreated}
-                                  onSessionDeleted={handleV4SessionDeleted}
-                                  draftComposerHeader={draftComposerHeader}
-                                  onPrimaryDraftDropTargetControllerChange={
-                                    registerDraftHeaderDropTarget
-                                  }
-                                  gitSummary={gitState.summary}
-                                  gitDirtyFileCount={gitDirtyFileCount}
-                                  activeTaskChangeSummary={activeTaskChangeSummary}
-                                  gitWorktreeReviewSourceId={gitWorktreeReviewSourceId}
-                                  gitWorktreeChangeSummary={gitWorktreeChangeSummary}
-                                  onRefreshGit={handleRefreshGit}
-                                  onOpenGitReview={handleOpenGitReview}
-                                  onPaneActiveSessionChange={handlePaneActiveSessionChange}
-                                  onOpenBrowserUrl={handleOpenBrowserUrl}
-                                  onOpenAutomationsMain={handleOpenAutomations}
-                                  onOpenCodeViewer={handleOpenCodeViewer}
-                                  onAutoOpenAssistantPptx={
-                                    isDesktop && !isWebRemoteControlShell
-                                      ? handleAutoOpenAssistantPptx
-                                      : undefined
-                                  }
-                                  onOpenBackgroundBash={handleOpenBackgroundBash}
-                                  onOpenSubagentSession={handleOpenSubagentSession}
-                                  onOpenSubagentDirectory={handleOpenSubagentDirectory}
-                                  onSyncSubagentSessionTabs={handleSyncSubagentSessionTabs}
-                                  onOpenSelectionSideChat={handleOpenSelectionSideChat}
-                                  onOpenPlanDetail={handleOpenPlanDetail}
-                                  onOpenWorkflowRun={handleOpenWorkflowRun}
-                                  onOpenWorkflowArtifact={handleOpenWorkflowArtifact}
-                                  // 附件预览只在有右侧面板的布局下发；手机远控移动壳（V4ChatPane）
-                                  // 不传，附件继续走弹窗（docs/ui/chat-file-attachments.md）。
-                                  onOpenAttachmentPreview={handleOpenAttachmentPreview}
-                                  onOpenWorkflowRunDirectory={handleOpenWorkflowRunDirectory}
-                                  onOpenWorkflowActorSession={handleOpenWorkflowActorSession}
-                                  onOpenWorkflowWorkspace={handleOpenWorkflowWorkspace}
-                                  onOpenFileLink={handleOpenMarkdownFileLink}
-                                  conversationFindQuery={conversationFindQuery}
-                                  conversationFindActiveIndex={conversationFindActiveIndex}
-                                  conversationFindNavigationRequestId={
-                                    conversationFindNavigationRequestId
-                                  }
-                                  onConversationFindMatchStateChange={
-                                    onConversationFindMatchStateChange
-                                  }
-                                  searchResultHighlightRequest={activeSearchResultHighlightRequest}
-                                  onSearchResultHighlightDone={onSearchResultHighlightDone}
-                                />
+                                  <V4WorkspaceChatArea
+                                    allowEscapeStopOutsidePane={
+                                      isWorkspaceVisible && !isSidePaneOpen && !isSidePaneVisible
+                                    }
+                                    readOnly={Boolean(workspaceReadOnlyReason)}
+                                    readOnlyReason={workspaceReadOnlyReason}
+                                    foregroundEnabled={isWorkspaceVisible}
+                                    workspacePath={workspaceAbsPath}
+                                    workspaceIdentity={workspaceIdentity}
+                                    isDesktop={isDesktop === true}
+                                    remoteSessionId={workspaceRemoteSessionId}
+                                    compactForRemoteControl={isWebRemoteControlShell}
+                                    sessionId={activeTaskId}
+                                    activeSelectionSideChatSessionId={
+                                      activeSelectionSideChatSessionId
+                                    }
+                                    provider={activeTaskProvider ?? undefined}
+                                    onSessionCreated={handleV4SessionCreated}
+                                    onSessionDeleted={handleV4SessionDeleted}
+                                    draftComposerHeader={draftComposerHeader}
+                                    onPrimaryDraftDropTargetControllerChange={
+                                      registerDraftHeaderDropTarget
+                                    }
+                                    gitSummary={gitState.summary}
+                                    gitDirtyFileCount={gitDirtyFileCount}
+                                    activeTaskChangeSummary={activeTaskChangeSummary}
+                                    gitWorktreeReviewSourceId={gitWorktreeReviewSourceId}
+                                    gitWorktreeChangeSummary={gitWorktreeChangeSummary}
+                                    onRefreshGit={handleRefreshGit}
+                                    onOpenGitReview={handleOpenGitReview}
+                                    onPaneActiveSessionChange={handlePaneActiveSessionChange}
+                                    onOpenBrowserUrl={handleOpenBrowserUrl}
+                                    onOpenAutomationsMain={handleOpenAutomations}
+                                    onOpenCodeViewer={handleOpenCodeViewer}
+                                    onAutoOpenAssistantPptx={
+                                      isDesktop && !isWebRemoteControlShell
+                                        ? handleAutoOpenAssistantPptx
+                                        : undefined
+                                    }
+                                    onOpenBackgroundBash={handleOpenBackgroundBash}
+                                    onOpenSubagentSession={handleOpenSubagentSession}
+                                    onOpenSubagentDirectory={handleOpenSubagentDirectory}
+                                    onSyncSubagentSessionTabs={handleSyncSubagentSessionTabs}
+                                    onOpenSelectionSideChat={handleOpenSelectionSideChat}
+                                    onOpenPlanDetail={handleOpenPlanDetail}
+                                    onOpenWorkflowRun={handleOpenWorkflowRun}
+                                    onOpenWorkflowArtifact={handleOpenWorkflowArtifact}
+                                    // 附件预览只在有右侧面板的布局下发；手机远控移动壳（V4ChatPane）
+                                    // 不传，附件继续走弹窗（docs/ui/chat-file-attachments.md）。
+                                    onOpenAttachmentPreview={handleOpenAttachmentPreview}
+                                    onOpenWorkflowRunDirectory={handleOpenWorkflowRunDirectory}
+                                    onOpenWorkflowActorSession={handleOpenWorkflowActorSession}
+                                    onOpenWorkflowWorkspace={handleOpenWorkflowWorkspace}
+                                    onOpenFileLink={handleOpenMarkdownFileLink}
+                                    conversationFindQuery={conversationFindQuery}
+                                    conversationFindActiveIndex={conversationFindActiveIndex}
+                                    conversationFindNavigationRequestId={
+                                      conversationFindNavigationRequestId
+                                    }
+                                    onConversationFindMatchStateChange={
+                                      onConversationFindMatchStateChange
+                                    }
+                                    searchResultHighlightRequest={
+                                      activeSearchResultHighlightRequest
+                                    }
+                                    onSearchResultHighlightDone={onSearchResultHighlightDone}
+                                  />
                                 </div>
                               )}
                             </ScopedErrorBoundary>

@@ -7,6 +7,7 @@ import type {
   AppUsageQueryInput,
   AppUsageQueryResult,
   AppUsageSpeedBucketModelRow,
+  AppUsageTokenBucketModelRow,
   AppUsageToolRow,
   TaskUsageQueryInput,
   TaskUsageQueryResult,
@@ -14,6 +15,7 @@ import type {
   ToolUsageRecord,
   TurnUsageRecord,
 } from "@zcode/contracts";
+import { APP_USAGE_CACHE_BUCKET_MAX_MS, APP_USAGE_CACHE_BUCKET_MIN_MS } from "@zcode/shared";
 import { encodeJson } from "../json.js";
 
 // 用量事实永久保留；查询时间范围只负责筛选，写入时不能清理历史统计。
@@ -572,6 +574,46 @@ export async function queryAppUsage(
     cacheBucketModels = keptRows.sort((a, b) => a.bucketIndex - b.bucketIndex);
   }
 
+  let tokenBucketModels: AppUsageTokenBucketModelRow[] | undefined;
+  const { tokenBucketMs } = input;
+  if (
+    tokenBucketMs !== undefined &&
+    Number.isInteger(tokenBucketMs) &&
+    tokenBucketMs >= APP_USAGE_CACHE_BUCKET_MIN_MS &&
+    tokenBucketMs <= APP_USAGE_CACHE_BUCKET_MAX_MS
+  ) {
+    // totalTokens 与同查询的 days / dayModels / models / totals 保持同一口径：直接累加 computed_total_tokens。
+    // model_usage.input_tokens 已是 total input（缓存 breakdown 已包含在内），
+    // 若再用 input + output + cacheRead + cacheCreation 会把缓存 Token 重复计入，趋势图总量会高于摘要与模型排行。
+    // 按桶排名保留最新 1,000 桶内的全部模型。
+    tokenBucketModels = db
+      .prepare(
+        `with samples as (
+           select cast((started_at + ?) / ? as integer) as bucketIndex,
+                  provider_id, model_id, input_tokens, output_tokens,
+                  cache_read_input_tokens, cache_creation_input_tokens, computed_total_tokens
+           from model_usage
+           where started_at >= ? and started_at <= ?
+         ), ranked as (
+           select bucketIndex, provider_id as providerId, model_id as modelId,
+                  coalesce(sum(computed_total_tokens), 0) as totalTokens,
+                  coalesce(sum(input_tokens), 0) as inputTokens,
+                  coalesce(sum(output_tokens), 0) as outputTokens,
+                  coalesce(sum(cache_read_input_tokens), 0) as cacheReadTokens,
+                  coalesce(sum(cache_creation_input_tokens), 0) as cacheCreationTokens,
+                  count(*) as requestCount,
+                  dense_rank() over (order by bucketIndex desc) as bucketRank
+           from samples
+           group by bucketIndex, provider_id, model_id
+         )
+         select bucketIndex, providerId, modelId, totalTokens,
+                inputTokens, outputTokens, cacheReadTokens, cacheCreationTokens, requestCount
+         from ranked where bucketRank <= 1000
+         order by bucketIndex, providerId, modelId`,
+      )
+      .all(tzOffsetMs, tokenBucketMs, since, until) as unknown as AppUsageTokenBucketModelRow[];
+  }
+
   let speedBucketModels: AppUsageSpeedBucketModelRow[] | undefined;
   const { speedBucketMs } = input;
   if (
@@ -585,21 +627,23 @@ export async function queryAppUsage(
       .prepare(
         `with samples as (
            select cast((started_at + ?) / ? as integer) as bucketIndex,
-                  provider_id, model_id, output_tokens, duration_ms,
-                  case when time_to_first_token_ms >= 0 and duration_ms > time_to_first_token_ms
-                       then time_to_first_token_ms end as ttftMs
+                  provider_id, model_id, output_tokens,
+                  duration_ms - time_to_first_token_ms as decodeMs,
+                  time_to_first_token_ms as ttftMs
            from model_usage
            where started_at >= ? and started_at <= ?
              and status = 'completed' and output_tokens > 0 and duration_ms > 0
+             and time_to_first_token_ms is not null and time_to_first_token_ms >= 0
          ), ranked as (
            select bucketIndex, provider_id as providerId, model_id as modelId,
                   sum(output_tokens) as outputTokens,
-                  sum(duration_ms - coalesce(ttftMs, 0)) as decodeDurationMs,
+                  sum(decodeMs) as decodeDurationMs,
                   coalesce(sum(ttftMs), 0) as ttftSumMs,
                   count(ttftMs) as ttftSampleCount,
                   count(*) as requestCount,
                   dense_rank() over (order by bucketIndex desc) as bucketRank
            from samples
+           where decodeMs >= 250 and not (decodeMs < 500 and output_tokens * 1000.0 / decodeMs > 1000)
            group by bucketIndex, provider_id, model_id
          )
          select bucketIndex, providerId, modelId, outputTokens, decodeDurationMs,
@@ -663,6 +707,7 @@ export async function queryAppUsage(
     })),
     ...(cacheBucketModels !== undefined ? { cacheBucketModels } : {}),
     ...(speedBucketModels !== undefined ? { speedBucketModels } : {}),
+    ...(tokenBucketModels !== undefined ? { tokenBucketModels } : {}),
   };
 }
 

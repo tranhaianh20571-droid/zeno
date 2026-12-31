@@ -146,8 +146,12 @@ export interface ZCodeMiniWindowControllerOptions {
   readonly preloadPath?: string;
   readonly backgroundColor?: string;
   readonly title?: string;
-  /** 主窗口可见/最小化探测：revealForBackgroundReply 据此决定是否 showInactive。 */
-  readonly getMainWindowState?: () => { visible: boolean; minimized?: boolean; mainChatOccludedByFullView?: boolean };
+  /** 主窗口可见/最小化/完全遮挡探测：revealForBackgroundReply 据此决定是否 showInactive。 */
+  readonly getMainWindowState?: () => {
+    visible: boolean;
+    minimized?: boolean;
+    fullyOccluded?: boolean;
+  };
   /** 「在主窗口展开」回调：Track H 负责把主窗定位到 sessionId 并激活主窗；控制器随后隐藏小浮窗。 */
   readonly onExpandToMain?: (input: {
     sessionId?: string;
@@ -159,6 +163,7 @@ export interface ZCodeMiniWindowControllerOptions {
   readonly onShortcutConflict?: (info: { accelerator: string; reason: "register-failed" }) => void;
   readonly onShortcutTriggered?: (action: "show" | "hide") => void;
   readonly onWindowCreated?: (window: MiniWindowWindowLike) => void;
+  /** 原生窗口实际可见性变化后通知，不重复上报。 */
   readonly onVisibilityChanged?: (visible: boolean) => void;
   readonly logger?: MiniWindowLogger;
   readonly shortcutAccelerator?: string;
@@ -199,7 +204,7 @@ export interface ZCodeMiniWindowController {
   getNativeWindowHandle(): Buffer | null;
   show(): Promise<void>;
   showInactive(): void;
-  hide(options?: { automatic?: boolean }): void;
+  hide(): void;
   toggle(): void;
   setPinned(pinned: boolean): void;
   togglePinned(): void;
@@ -213,9 +218,8 @@ export interface ZCodeMiniWindowController {
   revealForBackgroundReply(context?: {
     mainWindowVisible?: boolean;
     mainWindowMinimized?: boolean;
-    mainChatOccludedByFullView?: boolean;
+    mainWindowFullyOccluded?: boolean;
   }): void;
-  updateFullViewAutoReveal(input: { mainChatOccludedByFullView: boolean; hasRunningSessions: boolean }): void;
   /** 后台打开画笔时唤出小浮屏（不抢焦点、已显示时不闪烁、尊重 enabled）。 */
   revealForBackgroundScreenInk(): boolean;
   /** 画笔打开期间临时提升小浮屏层级（不修改用户 pinned 偏好）。 */

@@ -4,7 +4,11 @@ import { isOfficeMimeType, isTextLikeMimeType } from "../media-preview.js";
 // 传输外壳：连接握手 / 订阅 / 帧信封。
 // 阶段为类型占位（后半接通道层时启用），数据形状已按规范定稿。
 import { z } from "zod";
-import { APP_USAGE_RANGES, appUsageSnapshotSchema } from "../usage-stats.js";
+import {
+  APP_USAGE_RANGES,
+  appUsageSnapshotSchema,
+  appUsageTokenBucketMsSchema,
+} from "../usage-stats.js";
 import { zcodeWorkspaceRefSchema } from "../zcode-protocol-legacy-types.js";
 import {
   PROTOCOL_V4_LIMITS,
@@ -853,6 +857,7 @@ export const v4UsageStatsParamsSchema = z
     until: z.number().int().nonnegative().optional(),
     cacheBucketMs: z.number().int().min(60_000).max(7 * 86_400_000).optional(),
     speedBucketMs: z.number().int().min(60_000).max(7 * 86_400_000).optional(),
+    tokenBucketMs: appUsageTokenBucketMsSchema.optional(),
   })
   .strict()
   .refine(

@@ -361,7 +361,7 @@ export interface AntigravityWorkerGuardOptions {
  * 2) 模型目录 providerApiType === "antigravity-acp"；
  * 3) providerId 命名前缀/包含 antigravity-acp（目录/执行器缺席时的确定性兜底）。
  */
-function isAntigravityAcpWorkerModel(
+export function isAntigravityAcpWorkerModel(
   selection: Pick<ModelSelection, "providerId" | "modelId">,
   options: AntigravityWorkerGuardOptions = {},
 ): boolean {

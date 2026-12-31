@@ -1145,7 +1145,6 @@ export function ModelProviderSection({
       cancel: () => antigravityAccountService.cancelLogin(session.loginId),
     });
     return {
-      listAccounts: () => antigravityAccountService.listAccounts(),
       ...(antigravityAccountService.onLoginProgress
         ? {
             onLoginProgress: (listener) =>
@@ -1168,7 +1167,6 @@ export function ModelProviderSection({
         await refresh();
         return refreshed;
       },
-      readQuota: (profileId) => antigravityAccountService.readQuota(profileId),
       ...(antigravityAccountService.onRuntimeUpgradeProgress
         ? {
             onRuntimeUpgradeProgress: (listener) =>

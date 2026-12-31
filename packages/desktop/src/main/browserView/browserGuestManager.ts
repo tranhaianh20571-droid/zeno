@@ -1,5 +1,6 @@
 /* eslint-disable max-lines -- IAB owner registry、ready/abort lifecycle 与 guest CDP 状态必须在同一状态机内原子维护，拆散会重新引入跨 scope 竞态。 */
 import { randomUUID } from "node:crypto";
+import { createConnection } from "node:net";
 import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { webContents, type WebFrameMain } from "electron";
@@ -181,6 +182,7 @@ interface ManagedTab {
   viewportMutation?: Promise<void>;
   downloadCleanup?: () => void;
   activityCleanup?: () => void;
+  loopbackCleanup?: () => void;
   /**
    * 注销 debugger 的 "message" 监听。guest 换代后旧监听不该继续挂着：它每次事件都要查表
    * 再靠 current.guest !== guest 兜底丢弃，属于纯泄漏。注意这只是 JS 层清理，native 侧的
@@ -201,6 +203,9 @@ interface ManagedTab {
   cachedFaviconUrl: string | null;
   openedAt: number;
   restoredFromStore?: boolean;
+  /** 最近一次主框架是否明确因本机端口拒绝连接而加载失败。 */
+  loopbackConnectionRefused?: boolean;
+  loopbackFailedUrl?: string;
   /** AX「新增节点标记」的上次节点标识；记忆归 tab 所有者，核心只接收 previousNodeIds（规格 §3）。 */
   axNodeIds?: number[];
 }
@@ -587,6 +592,7 @@ export class BrowserGuestManager {
     private readonly onOpenTabRequested?: (
       tabId: string,
       owner: BrowserGuestExecutionContext,
+      options?: { reveal?: boolean },
     ) => void,
     private readonly onVisibilityChanged?: (
       visible: boolean,
@@ -850,6 +856,7 @@ export class BrowserGuestManager {
     // 放在其余接线之前：后面几个 setup 在 guest 已销毁时可能同步抛错并跳过剩余接线，
     // 而这是唯一能关闭 UAF 窗口的监听，不该被别的接线牵连。
     if (!isSameGuest) this.setupCdpCrashGuard(tab, guest);
+    if (!isSameGuest) this.setupLoopbackFailureTracking(tab, guest);
     if (!isSameGuest) this.setupDialogTracking(tab, guest);
     if (!isSameGuest) this.setupDownloadTracking(tab, guest);
     if (!isSameGuest) this.setupActivityTracking(tab, guest);
@@ -3200,6 +3207,27 @@ export class BrowserGuestManager {
       if (tab.lifecycle === "handoff") continue;
       if (tab.lifecycle === "deliverable" || tab.origin === "user") this.releaseToUser(tab);
     }
+    for (const tab of this.tabs.values()) {
+      if (
+        !sameScope(tab.owner, context) ||
+        tab.lifecycle === "closed" ||
+        this.isUserOwnedTab(tab)
+      ) {
+        continue;
+      }
+      const url = this.isLoopbackHttpUrl(tab.loopbackFailedUrl || tab.cachedUrl);
+      if (!url) continue;
+      if (tab.loopbackConnectionRefused) {
+        // turnEnded 时仅清理 Agent 自开且已确认端口拒绝的本机临时页；超时/其他错误和活服务均保留。
+        void this.closeTabDurably(tab);
+      } else {
+        void this.isLoopbackPortRefused(url).then((refused) => {
+          if (refused && this.tabs.get(tab.tabId) === tab && tab.lifecycle !== "closed") {
+            void this.closeTabDurably(tab);
+          }
+        });
+      }
+    }
     // guest WebContents 在 CDP 仍 attached 时被销毁（destroyed 直达，
     // 触发路径不可枚举：React 卸载 webview / 系统行为均可达）会让 DevToolsSession 隐式析构后在途
     // 通知 UAF 掉主进程。turn 结束即 agent 不再操作，此刻主动 detach 把 CDP 暴露窗口从「tab 整个
@@ -3378,6 +3406,81 @@ export class BrowserGuestManager {
     this.residencyCoordinator.remove(tab.tabId);
     this.restoredTabClaims.delete(tab.tabId);
     this.tabs.delete(tab.tabId);
+  }
+
+  /**
+   * 追踪主框架 -102（ERR_CONNECTION_REFUSED），用于自动关闭 Agent 自开的、后端服务已死的本机调试页。
+   *
+   * 只对 loopback http(s) 页生效：Agent 常先 open `http://127.0.0.1:<port>` 再启动 dev server，
+   * 服务崩溃或重启窗口内会留下永久「无法访问此网站」的页面。判定分两步：
+   *   - did-fail-load(-102) 先记录失败标记；非活跃且无在途命令的死页立即关闭，
+   *     活跃页 / 在途命令期间的 -102 可能只是启动竞争，留给 turnEnded 兜底；
+   *   - turnEnded 时对带失败标记的页直接关闭，对无标记的 loopback 页做一次真实 connect 探活，
+   *     仅 ECONNREFUSED 才关；超时、其它错误和活服务一律保留。
+   * human tab（isUserOwnedTab）永远不参与；did-finish-load / did-navigate 会清掉失败标记。
+   */
+  private setupLoopbackFailureTracking(tab: ManagedTab, guest: GuestWebContents): void {
+    tab.loopbackCleanup?.();
+    tab.loopbackCleanup = undefined;
+    if (!guest.on || !guest.removeListener) return;
+    const onFailed = (...args: unknown[]) => {
+      const [, errorCode, , validatedURL, isMainFrame] = args;
+      if (isMainFrame !== true || Number(errorCode) !== -102) return;
+      const failedUrl = String(validatedURL || "");
+      tab.loopbackConnectionRefused = true;
+      tab.loopbackFailedUrl = failedUrl;
+      if (this.isUserOwnedTab(tab) || !this.isLoopbackHttpUrl(failedUrl || tab.cachedUrl)) {
+        return;
+      }
+      const hasInFlightAgentCommand = [...this.runningRequests.values()].some(
+        (request) => request.tabId === tab.tabId && request.dispatched,
+      );
+      if (tab.rebindRequested || (!hasInFlightAgentCommand && !tab.active)) {
+        // 活跃命令期间 -102 可能只是 Agent 刚启动服务时的首次竞争；仅后台重建/非活跃明确死页立即关闭。
+        void this.closeTabDurably(tab);
+      }
+    };
+    const clearFailure = () => {
+      tab.loopbackConnectionRefused = false;
+      tab.loopbackFailedUrl = undefined;
+    };
+    guest.on("did-fail-load", onFailed);
+    guest.on("did-finish-load", clearFailure);
+    guest.on("did-navigate", clearFailure);
+    tab.loopbackCleanup = () => {
+      guest.removeListener?.("did-fail-load", onFailed);
+      guest.removeListener?.("did-finish-load", clearFailure);
+      guest.removeListener?.("did-navigate", clearFailure);
+    };
+  }
+
+  private isLoopbackHttpUrl(value: string): URL | null {
+    try {
+      const url = new URL(value);
+      return ["http:", "https:"].includes(url.protocol) &&
+        ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname.toLowerCase())
+        ? url
+        : null;
+    } catch {
+      return null;
+    }
+  }
+
+  private async isLoopbackPortRefused(url: URL): Promise<boolean> {
+    const port = Number(url.port || (url.protocol === "https:" ? 443 : 80));
+    return new Promise((resolve) => {
+      const socket = createConnection({ host: url.hostname.replace(/^\[|\]$/g, ""), port });
+      let settled = false;
+      const finish = (refused: boolean) => {
+        if (settled) return;
+        settled = true;
+        socket.destroy();
+        resolve(refused);
+      };
+      socket.setTimeout(300, () => finish(false));
+      socket.once("connect", () => finish(false));
+      socket.once("error", (error: NodeJS.ErrnoException) => finish(error.code === "ECONNREFUSED"));
+    });
   }
 
   /**
@@ -4327,7 +4430,7 @@ export class BrowserGuestManager {
     if (tab.lifecycle === "closed" || tab.rebindRequested || !this.onOpenTabRequested) return false;
     tab.rebindRequested = true;
     this.log?.(`[browser-use] request guest rebind tabId=${tab.tabId} reason=${reason}`);
-    this.onOpenTabRequested?.(tab.tabId, tab.owner);
+    this.onOpenTabRequested?.(tab.tabId, tab.owner, { reveal: false });
     return true;
   }
 
@@ -4535,6 +4638,13 @@ export class BrowserGuestManager {
       );
     } finally {
       tab.downloadCleanup = undefined;
+    }
+    try {
+      if (!guestDestroyed) tab.loopbackCleanup?.();
+    } catch {
+      // 替换已销毁 guest 时监听可能已经随对象释放；不阻断后续 rebind。
+    } finally {
+      tab.loopbackCleanup = undefined;
     }
     try {
       if (!guestDestroyed) tab.activityCleanup?.();

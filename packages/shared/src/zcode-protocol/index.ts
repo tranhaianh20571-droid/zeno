@@ -81,7 +81,11 @@ import { modelExecutionSchema } from "../model-execution.js";
 export type { ModelExecutionSelectionFallback } from "../model-execution.js";
 export * from "../off-peak-execution.js";
 import { modelSelectionSchema } from "../model-selection.js";
-import { APP_USAGE_RANGES, appUsageSnapshotSchema } from "../usage-stats.js";
+import {
+  APP_USAGE_RANGES,
+  appUsageSnapshotSchema,
+  appUsageTokenBucketMsSchema,
+} from "../usage-stats.js";
 import { DYNAMIC_WORKFLOW_MODES } from "../dynamic-workflow-feature.js";
 import { errorAttributionSchema } from "../zcode-protocol-v4/snapshot.js";
 import { planReviewActionSchema, planReviewGateSchema } from "../zcode-protocol-v4/snapshot.js";
@@ -2172,6 +2176,7 @@ export const zcodeUsageStatsParamsSchema = z
     until: z.number().int().nonnegative().optional(),
     cacheBucketMs: z.number().int().min(60_000).max(7 * 86_400_000).optional(),
     speedBucketMs: z.number().int().min(60_000).max(7 * 86_400_000).optional(),
+    tokenBucketMs: appUsageTokenBucketMsSchema.optional(),
   })
   .strict()
   .refine(

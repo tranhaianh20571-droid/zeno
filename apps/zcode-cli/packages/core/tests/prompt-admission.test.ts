@@ -1,6 +1,8 @@
-import { describe, expect, it } from "vitest";
-import { createSessionId } from "@zcode/contracts";
+import { describe, expect, it, vi } from "vitest";
+import { createRootTraceContext, createSessionId } from "@zcode/contracts";
 import { AgentRuntime } from "../src/runtime.js";
+import { createRuntimeCommandId } from "../src/runtime/command-queue.js";
+import type { AgentRuntimeInternal } from "../src/runtime/internal.js";
 import { createTestSessionEventStore } from "./test-event-store.js";
 import { createTestModelFactory } from "./test-runtime-model.js";
 
@@ -38,6 +40,19 @@ function admissionOptions(inputId: string) {
       traceId: `trace-${inputId}`,
     },
   } as never;
+}
+
+function enqueueNotification(internal: AgentRuntimeInternal, runtime: AgentRuntime, text: string) {
+  internal.runtimeCommandQueue.enqueue({
+    branchGeneration: 0,
+    createdAt: new Date(),
+    id: createRuntimeCommandId(),
+    mode: "task-notification",
+    priority: "next",
+    source: "background_task",
+    text,
+    traceContext: createRootTraceContext({ sessionId: runtime.getSessionId() }),
+  });
 }
 
 describe("AgentRuntime prompt admission", () => {
@@ -115,6 +130,103 @@ describe("AgentRuntime prompt admission", () => {
 
     modelGate.resolve(undefined);
     if (first.kind === "started") await first.completion;
+  });
+
+  it("lets only the promoted input pass queued background notifications", async () => {
+    const inputs: string[] = [];
+    const runtime = createRuntime("prompt-admission-promotion-notification", async (request) => {
+      const messages = (request as { messages: { role: string; content: unknown }[] }).messages;
+      inputs.push(JSON.stringify(messages.findLast((message) => message.role === "user")?.content));
+      return {
+        finishReason: "stop",
+        text: "done",
+        usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
+      };
+    });
+    const internal = runtime as unknown as AgentRuntimeInternal;
+    const leaseId = "promoted-input";
+    expect(
+      runtime.acquireForegroundPromotionLease({
+        leaseId,
+        mode: "idle-only",
+        promotedInputId: leaseId,
+      }).kind,
+    ).toBe("acquired");
+    enqueueNotification(internal, runtime, "background result");
+    expect(internal.runtimeCommandQueue.snapshot().map((command) => command.mode)).toEqual([
+      "task-notification",
+    ]);
+
+    const admitted = await runtime.admitPrompt("start now", undefined, {
+      ...admissionOptions(leaseId),
+      requireIdle: true,
+    });
+
+    expect(admitted.kind).toBe("started");
+    if (admitted.kind === "started") await admitted.completion;
+    await vi.waitFor(() => expect(runtime.isRuntimeCommandDrainActive?.()).toBe(false));
+    expect(internal.runtimeCommandQueue.snapshot()).toEqual([]);
+    expect(inputs).toEqual([
+      expect.stringContaining("start now"),
+      expect.stringContaining("background result"),
+    ]);
+  });
+
+  it("does not let a different input borrow the promotion lease", async () => {
+    const runtime = createRuntime("prompt-admission-promotion-owner", async () => ({
+      finishReason: "stop",
+      text: "done",
+      usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
+    }));
+    const leaseId = "promoted-input-owner";
+    runtime.acquireForegroundPromotionLease({
+      leaseId,
+      mode: "idle-only",
+      promotedInputId: leaseId,
+    });
+    const internal = runtime as unknown as AgentRuntimeInternal;
+    enqueueNotification(internal, runtime, "background result");
+
+    const rejected = await runtime.admitPrompt("not the promoted input", undefined, {
+      ...admissionOptions("different-input"),
+      requireIdle: true,
+    });
+
+    expect(rejected).toMatchObject({ kind: "rejected", reason: "no_active_turn" });
+  });
+
+  it("keeps another queued foreground prompt ahead of a promotion lease", async () => {
+    const runtime = createRuntime("prompt-admission-promotion-other-prompt", async () => ({
+      finishReason: "stop",
+      text: "done",
+      usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
+    }));
+    const leaseId = "promoted-input-other-prompt";
+    runtime.acquireForegroundPromotionLease({
+      leaseId,
+      mode: "idle-only",
+      promotedInputId: leaseId,
+    });
+    const internal = runtime as unknown as AgentRuntimeInternal;
+    internal.runtimeCommandQueue.enqueue({
+      createdAt: new Date(),
+      id: createRuntimeCommandId(),
+      input: "already queued prompt",
+      mode: "prompt",
+      options: undefined,
+      priority: "next",
+      reject: vi.fn(),
+      resolve: vi.fn(),
+      traceContext: createRootTraceContext({ sessionId: runtime.getSessionId() }),
+    });
+
+    const rejected = await runtime.admitPrompt("promoted input", undefined, {
+      ...admissionOptions(leaseId),
+      requireIdle: true,
+    });
+
+    expect(rejected).toMatchObject({ kind: "rejected", reason: "no_active_turn" });
+    runtime.releaseForegroundPromotionLease(leaseId);
   });
 
   it("keeps the queued Submission Selection after the Session Selection changes", async () => {

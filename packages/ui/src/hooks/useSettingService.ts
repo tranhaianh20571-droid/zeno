@@ -176,7 +176,9 @@ export function useSettings(options: { cacheKey?: string; services?: IServiceAcc
             patch.modelIoFullRetentionEnabled ??
             currentSettings?.modelIoFullRetentionEnabled === true,
           defaultPermissionMode:
-            patch.defaultPermissionMode ?? currentSettings?.defaultPermissionMode ?? "build",
+            patch.defaultPermissionMode ??
+            currentSettings?.defaultPermissionMode ??
+            ("yolo" as const),
           defaultGovernanceMode:
             patch.defaultGovernanceMode ?? currentSettings?.defaultGovernanceMode ?? "native",
         };

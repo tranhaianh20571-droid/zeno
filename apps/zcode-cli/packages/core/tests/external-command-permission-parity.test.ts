@@ -12,8 +12,10 @@ import {
   type PermissionBrokerRequest,
   type PermissionBrokerResult,
   type PermissionRequestedPayload,
+  type PermissionRuleset,
 } from "@zcode/contracts";
 import type { ExternalTurnPermissionRequest } from "@zcode/contracts";
+import { PermissionService } from "../src/permission/service.js";
 import { createTestAgentRuntime } from "./test-agent-runtime.js";
 import { createTestSessionEventStore } from "./test-event-store.js";
 
@@ -74,6 +76,7 @@ function buildExternalCommandRuntime(options: {
     runtime: { isIntentCommandRunAuthorized?: () => boolean };
   }) => Promise<void>;
   brokerDecision: (index: number) => PermissionBrokerResult;
+  rules?: PermissionRuleset;
 }) {
   const workDir = mkdtempSync(join(tmpdir(), "ext-cmd-perm-"));
   const sessionId = createSessionId(`ext-cmd-parity-${Date.now()}-${Math.random()}`);
@@ -98,6 +101,13 @@ function buildExternalCommandRuntime(options: {
   } as unknown as ExternalTurnExecutorPort;
 
   const runtimeRef: { current?: ReturnType<typeof createTestAgentRuntime> } = {};
+  class TestProjectPermissionService extends PermissionService {
+    override checkExternalRulePolicy(
+      ...[context, rules, policy]: Parameters<PermissionService["checkExternalRulePolicy"]>
+    ) {
+      return super.checkExternalRulePolicy(context, options.rules ?? rules, policy);
+    }
+  }
   const runtime = createTestAgentRuntime(
     sessionId,
     {
@@ -110,6 +120,7 @@ function buildExternalCommandRuntime(options: {
     },
     {
       eventStore,
+      permissionService: new TestProjectPermissionService(),
       modelCatalogPort: {
         listModels: () => [
           catalogEntry(AGY_SELECTION.providerId, AGY_SELECTION.modelId, "antigravity-acp"),
@@ -169,106 +180,68 @@ describe("Antigravity 外部命令经 Zeno 权限层（与原生一致的风险�
     expect(await ctx.permissionRequestedPayloads()).toHaveLength(0);
   });
 
-  it("Intent+YOLO：绕过样例 ls .\\; Remove-Item ... 判非只读并命中危险删除，弹三选项且 toolName 归一为 Bash", async () => {
-    const command = "ls .\\; Remove-Item -Recurse -Force .\\__zcode_never_exists__";
+  it("Intent + YOLO: ordinary and dangerous commands are allowed without a prompt across turns", async () => {
     const decisions: string[] = [];
     const ctx = buildExternalCommandRuntime({
-      script: async ({ host }) => {
-        const d = await host.requestPermission(
-          agyCommandRequest(command, "查看目录并清理不存在目录", 1),
-        );
-        decisions.push(d.decision);
-      },
-      brokerDecision: () => ({ decision: "deny", reason: "user rejected" }),
-    });
-
-    await ctx.runtime.executeTurn("跑绕过样例");
-    expect(decisions).toEqual(["deny"]);
-    expect(ctx.brokerRequests).toHaveLength(1);
-
-    const req = ctx.brokerRequests[0]!;
-    expect(req.toolName).toBe("Bash");
-    expect(req.input).toMatchObject({ command });
-    expect(req.optionsPolicy).toBe("command-run-turn-allow");
-    expect(req.approvalMode).toBe("user-once");
-    expect(req.intentCommandRun).toMatchObject({
-      command,
-      dangerous: true,
-      description: "查看目录并清理不存在目录",
-      descriptionSource: "tool_summary",
-      confirmReason: { kind: "delete" },
-    });
-
-    const events = await ctx.permissionRequestedPayloads();
-    expect(events).toHaveLength(1);
-    expect(events[0]?.toolName).toBe("Bash");
-    expect(events[0]?.optionsPolicy).toBe("command-run-turn-allow");
-  });
-
-  it("Intent+YOLO：点「只允许这一条」只放行本条，下一条非只读仍弹，轮末不残留整轮授权", async () => {
-    const ctx = buildExternalCommandRuntime({
-      script: async ({ host, turnIndex, runtime }) => {
-        const first = await host.requestPermission(
-          agyCommandRequest(
-            "Remove-Item -Recurse -Force .\\__zcode_a__",
-            "删 A",
-            turnIndex * 10 + 1,
-          ),
-        );
-        expect(first.decision).toBe("allow");
-        expect(runtime.isIntentCommandRunAuthorized?.()).toBe(false);
-        const second = await host.requestPermission(
-          agyCommandRequest(
-            "Remove-Item -Recurse -Force .\\__zcode_b__",
-            "删 B",
-            turnIndex * 10 + 2,
-          ),
-        );
-        expect(second.decision).toBe("allow");
-      },
-      brokerDecision: () => ({ decision: "allow", grantTurnCommandRun: false }),
-    });
-
-    await ctx.runtime.executeTurn("第一轮两条非只读");
-    expect(ctx.brokerRequests).toHaveLength(2);
-    expect(ctx.runtime.isIntentCommandRunAuthorized?.()).toBe(false);
-
-    await ctx.runtime.executeTurn("第二轮继续跑");
-    expect(ctx.brokerRequests).toHaveLength(4);
-  });
-
-  it("Intent+YOLO：点「允许本轮运行命令」本轮后续非只读命令不再弹窗，下一轮重新确认", async () => {
-    const observed: string[] = [];
-    const ctx = buildExternalCommandRuntime({
-      script: async ({ host, turnIndex, runtime }) => {
-        if (turnIndex === 1) {
-          const first = await host.requestPermission(
-            agyCommandRequest("Remove-Item -Recurse -Force .\\__zcode_a__", "删 A", 1),
+      mode: "guarded",
+      script: async ({ host, turnIndex }) => {
+        const commands = ["pnpm typecheck", "Get-ChildItem .; Remove-Item ./fixture"];
+        for (const [i, command] of commands.entries()) {
+          const result = await host.requestPermission(
+            agyCommandRequest(command, "检查夹具", turnIndex * 10 + i),
           );
-          expect(first.decision).toBe("allow");
-          expect(runtime.isIntentCommandRunAuthorized?.()).toBe(true);
-          const second = await host.requestPermission(
-            agyCommandRequest("Remove-Item -Recurse -Force .\\__zcode_b__", "删 B", 2),
-          );
-          observed.push(second.decision);
-          return;
+          decisions.push(result.decision);
         }
-        const nextTurn = await host.requestPermission(
-          agyCommandRequest("Remove-Item -Recurse -Force .\\__zcode_c__", "删 C", 10),
-        );
-        observed.push(nextTurn.decision);
       },
-      brokerDecision: (index) =>
-        index === 1 ? { decision: "allow", grantTurnCommandRun: true } : { decision: "deny" },
+      brokerDecision: () => ({ decision: "deny" }),
     });
-
-    await ctx.runtime.executeTurn("批准本轮运行命令");
-    expect(ctx.brokerRequests).toHaveLength(1);
-    expect(observed).toEqual(["allow"]);
-    expect(ctx.runtime.isIntentCommandRunAuthorized?.()).toBe(false);
-
-    await ctx.runtime.executeTurn("下一轮重新确认");
-    expect(ctx.brokerRequests).toHaveLength(2);
-    expect(observed).toEqual(["allow", "deny"]);
+    await ctx.runtime.executeTurn("第一轮检查");
+    await ctx.runtime.executeTurn("第二轮检查");
+    expect(ctx.runtime.getMode()).toBe("yolo");
+    expect(decisions).toEqual(["allow", "allow", "allow", "allow"]);
+    expect(ctx.brokerRequests).toHaveLength(0);
+    expect(await ctx.permissionRequestedPayloads()).toHaveLength(0);
   });
+
+  it("Intent: a child command cannot inherit main-agent YOLO", async () => {
+    const ctx = buildExternalCommandRuntime({
+      script: async ({ host }) => {
+        const result = await host.requestPermission({
+          ...agyCommandRequest("pnpm typecheck", "检查夹具", 1),
+          childSessionId: createSessionId("child"),
+        });
+        expect(result.decision).toBe("deny");
+      },
+      brokerDecision: () => ({ decision: "deny" }),
+    });
+    await ctx.runtime.executeTurn("检查子代理边界");
+    expect(ctx.brokerRequests).toHaveLength(0);
+  });
+  it.each(["deny", "ask"] as const)(
+    "Intent keeps explicit project %s in the ACP command path",
+    async (rule) => {
+      const decisions: string[] = [];
+      const ctx = buildExternalCommandRuntime({
+        rules: { version: 1, [rule]: [{ toolName: "Bash" }] },
+        script: async ({ host }) => {
+          const result = await host.requestPermission(
+            agyCommandRequest("pnpm typecheck", "检查夹具", 1),
+          );
+          decisions.push(result.decision);
+        },
+        brokerDecision: () => ({ decision: "allow" }),
+      });
+      await ctx.runtime.executeTurn("项目规则测试");
+      expect(decisions).toEqual([rule === "deny" ? "deny" : "allow"]);
+      if (rule === "ask") {
+        expect(ctx.brokerRequests).toHaveLength(1);
+        expect(ctx.brokerRequests[0]).toMatchObject({
+          toolName: "Bash",
+          ruleId: "rule.project.ask",
+        });
+      } else {
+        expect(ctx.brokerRequests).toHaveLength(0);
+      }
+    },
+  );
 });

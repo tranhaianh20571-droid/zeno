@@ -2,7 +2,6 @@ import {
   TID_SETTINGS_BACK_BUTTON,
   TID_SETTINGS_DEFAULT_GOVERNANCE_MODE_OPTION,
   TID_SETTINGS_DEFAULT_GOVERNANCE_MODE_SELECT,
-  TID_SETTINGS_DEFAULT_PERMISSION_MODE_OPTION,
   TID_SETTINGS_DEFAULT_PERMISSION_MODE_SELECT,
   TID_SETTINGS_PAGE,
   TID_SETTINGS_SECTION_NAV,
@@ -28,7 +27,7 @@ const page = () => $(`[data-testid="${TID_SETTINGS_PAGE}"]`);
 const policyTrigger = () => $(`[data-testid="${TID_SETTINGS_DEFAULT_PERMISSION_MODE_SELECT}"]`);
 const governanceTrigger = () => $(`[data-testid="${TID_SETTINGS_DEFAULT_GOVERNANCE_MODE_SELECT}"]`);
 
-// 05b T1/T5：执行权限策略（Build / Guarded / YOLO）与默认入口模式（Native / Intent）统一在 Settings 管理。
+// 设置只管理默认入口模式；执行策略固定为 YOLO。
 describe("Settings：默认入口模式与执行权限策略", () => {
   before(async () => {
     await prepareV4ConversationE2E();
@@ -46,10 +45,7 @@ describe("Settings：默认入口模式与执行权限策略", () => {
       timeout: 15_000,
       timeoutMsg: "行为与工具设置没有默认入口模式选择器",
     });
-    await waitForTestIdByDom(TID_SETTINGS_DEFAULT_PERMISSION_MODE_SELECT, {
-      timeout: 15_000,
-      timeoutMsg: "行为与工具设置没有执行权限策略选择器",
-    });
+    expect(await policyTrigger().isExisting()).toBe(false);
   });
 
   after(async () => {
@@ -61,22 +57,17 @@ describe("Settings：默认入口模式与执行权限策略", () => {
     this.timeout(120_000);
     const initial = await readSettings();
     expect(initial.defaultGovernanceMode ?? "native").toBe("native");
-    expect(initial.defaultPermissionMode ?? "build").toBe("build");
+    expect(initial.defaultPermissionMode).toBe("yolo");
 
     await selectByTestId(
       TID_SETTINGS_DEFAULT_GOVERNANCE_MODE_SELECT,
       testId(TID_SETTINGS_DEFAULT_GOVERNANCE_MODE_OPTION, "intent"),
     );
-    await selectByTestId(
-      TID_SETTINGS_DEFAULT_PERMISSION_MODE_SELECT,
-      testId(TID_SETTINGS_DEFAULT_PERMISSION_MODE_OPTION, "guarded"),
-    );
     await browser.waitUntil(
       async () => {
         const settings = await readSettings();
         return (
-          settings.defaultGovernanceMode === "intent" &&
-          settings.defaultPermissionMode === "guarded"
+          settings.defaultGovernanceMode === "intent" && settings.defaultPermissionMode === "yolo"
         );
       },
       { timeout: 15_000, timeoutMsg: "Settings 默认入口模式/执行权限策略没有落盘" },
@@ -90,8 +81,7 @@ describe("Settings：默认入口模式与执行权限策略", () => {
     });
     await page().waitForDisplayed({ timeout: 15_000 });
     await clickTestIdByDom(nav, { timeout: 15_000 });
-    await waitForTestIdByDom(TID_SETTINGS_DEFAULT_PERMISSION_MODE_SELECT, { timeout: 15_000 });
-    expect(await policyTrigger().getText()).toMatch(/Guarded/i);
+    expect(await policyTrigger().isExisting()).toBe(false);
     expect(await governanceTrigger().getText()).toMatch(/Intent/i);
     // 已移除的旧 Plan 设置与规划文档目录不能再出现。
     expect(await $('[data-testid="settings-plan-auto-enter-switch"]').isExisting()).toBe(false);
@@ -102,17 +92,17 @@ describe("Settings：默认入口模式与执行权限策略", () => {
     expect(await $('[data-testid="settings-plan-artifact-directories"]').isExisting()).toBe(false);
     expect(await page().getText()).not.toContain("规划文档目录");
 
-    // 新会话草稿严格采用最新 Settings：执行策略 guarded + 入口模式 Intent。
+    // 新会话草稿严格采用最新 Settings：执行策略 YOLO + 入口模式 Intent。
     await clickTestIdByDom(TID_SETTINGS_BACK_BUTTON, { timeout: 15_000 });
     await startNewV4Draft();
     await browser.waitUntil(
       async () => {
         const projection = await getV4ConfigProjection();
-        return projection.mode === "guarded" && projection.planEnabled === true;
+        return projection.mode === "yolo" && projection.planEnabled === true;
       },
       {
         timeout: 15_000,
-        timeoutMsg: "新会话草稿没有同时使用默认入口模式 Intent 与执行策略 guarded",
+        timeoutMsg: "新会话草稿没有同时使用默认入口模式 Intent 与执行策略 YOLO",
       },
     );
   });

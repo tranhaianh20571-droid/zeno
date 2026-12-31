@@ -515,6 +515,8 @@ export async function waitForSessionIdle(record: V4SessionRecordView): Promise<v
     if (
       record.activeAbortController === undefined &&
       record.app.runtime?.getActiveForegroundExecutionId?.() === undefined &&
+      // 前台标记先于 drain 的 finally 清理；此时重入准入会被误判成 no_active_turn。
+      record.app.runtime?.isRuntimeCommandDrainActive?.() !== true &&
       !coreTurnActive
     ) {
       return;

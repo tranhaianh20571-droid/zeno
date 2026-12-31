@@ -281,6 +281,9 @@ function createRuntimeDeps(
     logger: deps.logger,
     modelFactory: deps.modelFactory,
     resolveEffectiveModelSelection: deps.appOptions.resolveEffectiveModelSelection,
+    // 修复根因：workflow child 未继承父端口时，第三方模型无法使用托管 WebSearch/WebCrawl。
+    // 依据 managed-web-search §4：工作流子运行时必须透传父 appOptions.webSearchPort。
+    webSearchPort: deps.appOptions.webSearchPort,
     // permissionBroker + providerRuntimeHeadersPort 都在这里面：父 runtime 派生，路由身份已改写成父会话。
     ...deps.runtime.createChildClientPorts(clientPortsContext),
     permissionService: deps.permissionService,

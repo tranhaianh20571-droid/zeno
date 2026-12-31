@@ -284,6 +284,7 @@ export type {
   EmbeddedBrowserSitePermissionUpdateRequest,
   EmbeddedBrowserSitePermissionsSnapshot,
   IPlatformService,
+  DesktopFloatingOverlayVisibility,
   AppNavigationTarget,
   AppNavigationResult,
   AppNavigationHandler,

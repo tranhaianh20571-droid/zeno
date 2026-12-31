@@ -1,4 +1,9 @@
-import { resolveExecutionState, type ExecutionState, type GovernanceMode } from "@zcode/shared";
+import {
+  resolveExecutionState,
+  type ExecutionState,
+  type GovernanceMode,
+  type ResolvedExecutionState,
+} from "@zcode/shared";
 import {
   SESSION_ENTRY_EXECUTION_STATE,
   SessionEventType,
@@ -15,9 +20,7 @@ import {
   recoverPendingPermissionGrant,
 } from "./permission-grant-recovery.js";
 
-export function readRuntimeExecutionState(runtime: AgentRuntimeInternal): ExecutionState & {
-  governanceMode: GovernanceMode;
-} {
+export function readRuntimeExecutionState(runtime: AgentRuntimeInternal): ResolvedExecutionState {
   return resolveExecutionState(runtime.config);
 }
 

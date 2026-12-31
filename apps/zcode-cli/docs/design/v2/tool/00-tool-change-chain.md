@@ -1,5 +1,24 @@
 # Tool Change Chain Spec
 
+## Worktree 并行派发静态提示补强 & 挂起审批卡 `startNow` 遇后台通知准入修复（2026-12-31）
+
+规格见根 `docs/specs/worker-optional-worktree-isolation.md` §2.2 与 `docs/plan-mode-approval-boundary.md`「挂起阻塞交互期间主输入框普通新消息抢占」。**不增删任何 `tools/list` 工具名与 JSON Schema 参数字段**：
+- **Worktree 并发与脏基线静态指引（`core/src/tool/handlers/agent.ts`、`core/src/runtime/helpers/runtime-reminders.ts`、`adapters/src/antigravity/{zcode-host-worker-tools,system-prompt-append}.ts`）**：Intent 模式下原生 `Agent`（含 `AGENT_CONTRACT_PROJECTION_CACHE` 静态缓存）、`runtime-reminders`、Antigravity `zcode_worker_dispatch` 工具描述与 `system-prompt-append` 同步补强静态规则——当共享工作区已有运行中的可写 Worker 且新到独立任务时，不干等前序收尾，直接对新任务传 `isolation: "worktree"` 并行派发；同时说明 `isolation: "worktree"` 自动携带主工作区未提交脏基线（不动 `git stash`）、优先复用 Warm 槽位并支持完工后免弹窗 3-way 隔离合入。Antigravity `session/resume` 继续逐字节复用持久化 `systemPromptAppendOverride`，保护老会话 Prompt Cache。
+- **`foregroundPromotionLease` 准入与等待对齐（`core/src/runtime/methods/{prompt-admission,runtime-command-queue}.ts`、`core/src/runtime/agent-runtime.ts`、`bootstrap/src/zcode-protocol-v4/commands/handlers/session-flow.ts`）**：`admitPrompt(..., { requireIdle: true })` 在当前请求即为 `foregroundPromotionLease.promotedInputId` 持有者、无活动执行/turn/drain/预留且队列中无其它前台 `prompt`/`target-continuation*` 命令时（仅含 `task-notification`/`subagent-message`/`control-only-turn`）判为 `promotionLeaseOnly = true` 放行，交由 `dequeueNextRunnableBatch` 原子插队消费租约优先运行用户消息；`waitForSessionIdle` 同步等待 `isRuntimeCommandDrainActive()` 收尾退出，彻底消除挂起审批期间遇后台通知排队时误报 `no_active_turn`（发送失败）的缺陷。
+
+## 已派发 Worker 无决策变更续跑免弹窗 & 子代理侧栏实时切换模型/思考强度（2026-12-31）
+
+规格见根 `docs/plan-mode-approval-boundary.md`、`docs/specs/intent-worker-separation-and-antigravity-orchestration.md` §2.6 与 `docs/specs/subagent-side-pane-status-and-steer.md` §3.1。**不改变任何模型可见工具名与 JSON Schema 参数字段**：
+- **已派发 Worker 续跑免弹窗（`core/src/runtime/helpers/runtime-tools.ts`、`core/src/permission/{service,decision-helpers}.ts`、`core/src/runtime/methods/external-turn-workers.ts`、`core/src/runtime/helpers/runtime-reminders.ts`、`adapters/src/antigravity/{zcode-host-worker-tools,system-prompt-append}.ts`）**：Intent 模式下，原生 `SendMessage` 与 Antigravity `zcode_worker_message` 指向本会话已登记 `agentId` 时返回 `intentSubagentAction: "worker_resume_ok"`，在项目 `deny`/`ask` 之后直接放行（`ruleId: "mode.intent.workerResumeApproved"`），不再重复弹确认卡；未知/未登记目标与新建可写 Worker 派发维持原校验与确认闸门；静态提示词同步约束「不涉及决策改变的续跑直接跑，涉及决策变更仍须先对齐用户」（Antigravity `session/resume` 复用持久化 `systemPromptAppendOverride` 保缓存）。
+- **子代理侧栏实时切换模型与思考强度（`packages/shared/src/zcode-protocol-v4/command.ts`、`bootstrap/src/zcode-protocol-v4/commands/handlers/model-config.ts`、`core/src/runtime/methods/{subagent,turn}.ts`、`packages/ui/src/v4/session-pane/SubagentSidePaneFooter.tsx` + 10 语言包）**：新增 V4 `switchSubagentModelConfig` 命令（经父会话路由、拒绝 Antigravity ACP、校验 Provider 与思考档位）；存活 `subagent_child` 切换后立即更新 `sessionModelSelection` / 持久化 / 发出 `ModelSelected`，并在下一模型步前重建 `loopState.model` 平滑切换；已结束子会话持久化选型且后续无显式指定模型的 `SendMessage` 恢复优先沿用。
+
+## 子运行时继承 `webSearchPort`、`Explore`/只读 `worker` 放行 `WebCrawl` 与浏览器临时调试页关闭提示（2026-12-31）
+
+规格见根 `docs/specs/managed-web-search.md` §4、`docs/specs/web-crawl-and-fetch-fallback.md` §1/§4 与 `docs/browser-use/2026-08-23-browser-guest-scope-recovery-spec.md` §3.6。不改变任何工具名或 JSON Schema 参数字段：
+- **子运行时透传 `webSearchPort`**：`core/src/runtime/methods/subagent.ts`、`bootstrap/src/app/script-workflow-child-runtime.ts` 与 `bootstrap/src/app/workflow-facade.ts` 构造子 `AgentRuntime` 时统一透传父运行时的 `webSearchPort`，使 `worker`、只读 `worker`、`general-purpose`、`Explore`、自定义子代理与工作流子代理均可共享托管 `WebSearch`（文本+搜图）、`WebCrawl` 与 `WebFetch` 云端兜底/专用摘要。
+- **只读子智能体白名单纳入 `WebCrawl`**：`core/src/subagent/explore-tools.ts`（`EXPLORE_AGENT_ALLOWED_TOOLS`、`EXPLORE_AGENT_EMBEDDED_SEARCH_ALLOWED_TOOLS`、`EXPLORE_AGENT_DESCRIPTION_TOOL_PRIORITY`）与 `core/src/subagent/profile.ts`（`createBuiltInExploreAgentProfile`）加入 `"WebCrawl"`（`withBuiltInReadOnlyWorkerProfile` 复用同一白名单）；严格只读 `/side` 辅助会话白名单不变。
+- **静态浏览器调试页关闭引导**：原生内置浏览器提示段与 `adapters/src/antigravity/system-prompt-append.ts` 新增 1 条静态约束，要求 Agent 为调试/验收临时打开的本机预览页在结束后主动关闭标签页（仅用户明确要求打开保留的页面才留着）；Antigravity `session/resume` 继续逐字节复用持久化 `systemPromptAppendOverride`，保护老会话 Prompt Cache。
+
 ## HTML 成品与 Gen UI 分流、Intent 统一文件编辑授权卡与同轮防呆（2026-12-31）
 
 规格见根 `docs/specs/gen-ui-native-visualize-and-shared-sandbox/01-product-rules.md` §2.2 与 `docs/specs/intent-doc-edit-gate-and-remove-experiments.md` §2.2–2.3 / §4.1–4.3。**不改 `RequestDocEdit` / `zcode_request_doc_edit` 工具名及入参属性名与顺序**，只做一次性静态文案升级、权限/预检规则扩展与 V4 additive 字段扩展：

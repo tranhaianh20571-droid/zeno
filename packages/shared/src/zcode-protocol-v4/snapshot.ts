@@ -161,6 +161,7 @@ export const sessionActionAvailabilitySchema = z.object({
   fork: actionAvailabilitySchema,
   compact: actionAvailabilitySchema,
   switchModelConfig: actionAvailabilitySchema,
+  switchSubagentModelConfig: actionAvailabilitySchema,
   setFollowupMode: actionAvailabilitySchema,
   queueEdit: actionAvailabilitySchema,
   sendQueuedNow: actionAvailabilitySchema,

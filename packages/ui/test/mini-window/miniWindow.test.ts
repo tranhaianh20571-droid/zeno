@@ -37,7 +37,10 @@ describe("小浮窗 labels 与 10 套语言包支持", () => {
       const builtin = MINI_WINDOW_BUILTIN_LABELS[locale];
       const labels = resolveMiniWindowLabels(locale);
       for (const key of expectedKeys) {
-        expect(Object.prototype.hasOwnProperty.call(builtin, key), `builtin ${locale}.${String(key)}`).toBe(true);
+        expect(
+          Object.prototype.hasOwnProperty.call(builtin, key),
+          `builtin ${locale}.${String(key)}`,
+        ).toBe(true);
         const value = labels[key];
         expect(value, `${locale}.${String(key)}`).toBeDefined();
         if (typeof value === "string") {
@@ -155,7 +158,7 @@ describe("8 方向缩放纯函数", () => {
       if (!dir.includes("n")) expect(next.y).toBe(start.y);
       if (!dir.includes("e")) expect(next.x + next.width).toBe(start.x + start.width);
       if (!dir.includes("s")) expect(next.y + next.height).toBe(start.y + start.height);
-      expect(next.width).toBeGreaterThanOrEqual(320);
+      expect(next.width).toBeGreaterThanOrEqual(240);
       expect(next.height).toBeGreaterThanOrEqual(240);
     }
   });
@@ -165,9 +168,9 @@ describe("8 方向缩放纯函数", () => {
     const expanded = resizeMiniWindowRect(start, "e", { dx: 500, dy: 0 });
     expect(expanded.width).toBe(900);
 
-    // 向西缩到极小，对侧右边缘不动，宽度收至 320
+    // 向西缩到极小，对侧右边缘不动，宽度收至 240（CUA_MINI_WINDOW_MIN_WIDTH）
     const shrunk = resizeMiniWindowRect(start, "w", { dx: 900, dy: 0 });
-    expect(shrunk.width).toBe(320);
+    expect(shrunk.width).toBe(240);
     expect(shrunk.x + shrunk.width).toBe(500);
 
     // 工作区限制：x∈[0,1920], y∈[0,1040]
@@ -175,7 +178,7 @@ describe("8 方向缩放纯函数", () => {
     const clamped = resizeMiniWindowRect(start, "ne", { dx: 5000, dy: -5000 }, undefined, workArea);
     expect(clamped.x + clamped.width).toBeLessThanOrEqual(1920);
     expect(clamped.y).toBeGreaterThanOrEqual(0);
-    expect(clamped.width).toBeGreaterThanOrEqual(320);
+    expect(clamped.width).toBeGreaterThanOrEqual(240);
     expect(clamped.height).toBeGreaterThanOrEqual(240);
   });
 });
@@ -223,16 +226,19 @@ describe("createMiniWindowPlatform 平台适配器", () => {
   });
 
   it("转发 expand workspace 信息与 onMiniWindowSelectSession 订阅，返回 disposer", async () => {
-    let emitSession: ((payload: { sessionId: string; workspacePath?: string }) => void) | null = null;
+    let emitSession: ((payload: { sessionId: string; workspacePath?: string }) => void) | null =
+      null;
     const dispose = vi.fn();
     const bridge = {
       setMiniWindowPinned: vi.fn(async () => {}),
       expandMiniWindowToMain: vi.fn(async () => {}),
       toggleMiniWindow: vi.fn(async () => {}),
-      onMiniWindowSelectSession: vi.fn((handler: (payload: { sessionId: string; workspacePath?: string }) => void) => {
-        emitSession = handler;
-        return dispose;
-      }),
+      onMiniWindowSelectSession: vi.fn(
+        (handler: (payload: { sessionId: string; workspacePath?: string }) => void) => {
+          emitSession = handler;
+          return dispose;
+        },
+      ),
       openExternal: vi.fn(),
     };
     const base = { openExternal: vi.fn(), getDeviceId: () => "device-2" } as never;
@@ -271,7 +277,9 @@ describe("模型/思考强度纯函数与项目筛选", () => {
       "s2",
       "s3",
     ]);
-    expect(filterMiniWindowSessions(sessions, "", 50, "ungrouped").map((s) => s.id)).toEqual(["s3"]);
+    expect(filterMiniWindowSessions(sessions, "", 50, "ungrouped").map((s) => s.id)).toEqual([
+      "s3",
+    ]);
     expect(filterMiniWindowSessions(sessions, "", 50, "p1").map((s) => s.id)).toEqual(["s1"]);
   });
 
@@ -369,9 +377,9 @@ describe("模型/思考强度纯函数与项目筛选", () => {
 
     expect(groups).toHaveLength(2);
     expect(groups[0]?.providerName).toBe("Provider 一");
-    expect(filterMiniWindowModelGroups(groups, "plain").flatMap((g) => g.models.map((m) => m.modelId))).toEqual([
-      "m-plain",
-    ]);
+    expect(
+      filterMiniWindowModelGroups(groups, "plain").flatMap((g) => g.models.map((m) => m.modelId)),
+    ).toEqual(["m-plain"]);
 
     // 目标模型支持原档位 → 保留 high
     expect(

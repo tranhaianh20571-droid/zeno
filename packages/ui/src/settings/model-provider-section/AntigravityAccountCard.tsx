@@ -1,10 +1,5 @@
 import { useState } from "react";
-import {
-  ChevronDown,
-  ChevronUp,
-  LogOut,
-  RefreshCw,
-} from "lucide-react";
+import { ChevronDown, ChevronUp, LogOut, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { AntigravityPlanTierBadge } from "./AntigravityPlanTierBadge.js";
@@ -25,6 +20,8 @@ const AUTH_METHOD_LABEL_IDS: Record<AntigravityAccountAuthMethod, string> = {
 export function AntigravityAccountCard({
   account,
   quota,
+  quotaSupported,
+  quotaBusy,
   busy,
   nowMs,
   onRefreshModels,
@@ -34,9 +31,11 @@ export function AntigravityAccountCard({
   readonly account: AntigravityAccountSummaryView;
   readonly quota?: AntigravityQuotaView | { readonly error: string };
   readonly busy: boolean;
+  readonly quotaSupported: boolean;
+  readonly quotaBusy: boolean;
   readonly nowMs: number;
   readonly onRefreshModels: (profileId: string) => void;
-  readonly onLoadQuota: (profileId: string) => void;
+  readonly onLoadQuota: (profileId: string, force?: boolean) => void;
   readonly onSignOut: (profileId: string) => void;
 }) {
   const { intl } = useZCodeIntl();
@@ -50,10 +49,8 @@ export function AntigravityAccountCard({
       return;
     }
     setQuotaExpanded(true);
-    // 尚未加载或上次失败时自动查询；已有缓存结果时直接展开，刷新交给面板内按钮，避免无效触发节流。
-    if (!quota || "error" in quota) {
-      onLoadQuota(account.profileId);
-    }
+    // 普通展开受共享缓存节流；只有显式点击刷新才传 force。
+    onLoadQuota(account.profileId);
   };
   const primaryLabel =
     account.displayName?.trim() ||
@@ -83,9 +80,7 @@ export function AntigravityAccountCard({
             </span>
           </div>
           {secondaryParts.length > 0 ? (
-            <div className="text-ui-sm text-foreground-subtle">
-              {secondaryParts.join(" · ")}
-            </div>
+            <div className="text-ui-sm text-foreground-subtle">{secondaryParts.join(" · ")}</div>
           ) : null}
         </div>
         <div className="flex flex-wrap gap-2">
@@ -99,26 +94,28 @@ export function AntigravityAccountCard({
             <RefreshCw className="size-3.5" />
             {intl.formatMessage({ id: "settings.modelProvider.antigravity.refreshModels" })}
           </Button>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={busy && !quotaExpanded}
-            aria-expanded={quotaExpanded}
-            data-antigravity-quota-toggle="true"
-            onClick={handleToggleQuota}
-          >
-            {intl.formatMessage({
-              id: quotaExpanded
-                ? "settings.modelProvider.antigravity.hideQuota"
-                : "settings.modelProvider.antigravity.viewQuota",
-            })}
-            {quotaExpanded ? (
-              <ChevronUp className="size-3.5" />
-            ) : (
-              <ChevronDown className="size-3.5" />
-            )}
-          </Button>
+          {quotaSupported ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={busy && !quotaExpanded}
+              aria-expanded={quotaExpanded}
+              data-antigravity-quota-toggle="true"
+              onClick={handleToggleQuota}
+            >
+              {intl.formatMessage({
+                id: quotaExpanded
+                  ? "settings.modelProvider.antigravity.hideQuota"
+                  : "settings.modelProvider.antigravity.viewQuota",
+              })}
+              {quotaExpanded ? (
+                <ChevronUp className="size-3.5" />
+              ) : (
+                <ChevronDown className="size-3.5" />
+              )}
+            </Button>
+          ) : null}
           <Button
             type="button"
             variant="outline"
@@ -137,8 +134,8 @@ export function AntigravityAccountCard({
           <AntigravityQuotaMatrix
             quota={quota}
             nowMs={nowMs}
-            busy={busy}
-            onRefresh={() => onLoadQuota(account.profileId)}
+            busy={busy || quotaBusy}
+            onRefresh={() => onLoadQuota(account.profileId, true)}
           />
         ) : (
           <div className="rounded-lg border border-border bg-background p-3 text-ui-xs text-foreground-subtle">

@@ -1,3 +1,4 @@
+import type { IPlatformService } from "@zcode/shared";
 import { join } from "node:path";
 import {
   TID_SIDE_PANE_FULL_VIEW_BUBBLE,
@@ -95,6 +96,25 @@ describe("Side Pane 完整视图（SPFV）", () => {
 
     await clickFullViewToggle();
     await waitForHostMode("floating");
+    // 全视图只是主窗口内的面板遮挡，后台回复不应打开另一个桌面窗口。
+    const miniBefore = await browser.execute(() =>
+      (
+        window as unknown as { zcode: IPlatformService }
+      ).zcode.getDesktopFloatingOverlayVisibility?.(),
+    );
+    expect(miniBefore?.miniWindowVisible).toBe(false);
+    const reply = await browser.execute(() =>
+      (
+        window as unknown as { zcode: IPlatformService }
+      ).zcode.revealMiniWindowForBackgroundReply?.(),
+    );
+    expect(reply?.revealed).toBe(false);
+    const miniAfter = await browser.execute(() =>
+      (
+        window as unknown as { zcode: IPlatformService }
+      ).zcode.getDesktopFloatingOverlayVisibility?.(),
+    );
+    expect(miniAfter?.miniWindowVisible).toBe(false);
     expect(
       await $(
         `[data-testid="${TID_SIDE_PANE_FULL_VIEW_TOGGLE}"] svg path:first-child`,
@@ -503,6 +523,33 @@ describe("Side Pane 完整视图（SPFV）", () => {
     expect(await $(HOST).getAttribute("data-side-pane-full-view-host")).toBe("normal");
     expect(await $(`[data-testid="${TID_WORKSPACE_HEADER}"]`).isExisting()).toBe(true);
     expect(await readMainPaneMarker()).toBe(PANE_MARKER);
+  });
+
+  it("左拖过冲可滞回取消，达阈值松手进入全视图且不重挂对话", async () => {
+    const handle = '[data-workspace-side-pane-resize-handle="true"]';
+    const column = '[data-panel][id="conversation-column"]';
+    const drag = async (releaseOvershoot: number) => {
+      const separator = await readRect(handle);
+      const edge = Math.round((await readRect(column)).left + 240);
+      const y = Math.round(centerY(separator));
+      await browser
+        .action("pointer", { parameters: { pointerType: "mouse" } })
+        .move({ x: Math.round((separator.left + separator.right) / 2), y })
+        .down({ button: 0 })
+        .move({ x: edge - 72, y, duration: 250 })
+        .move({ x: edge - releaseOvershoot, y, duration: 100 })
+        .up({ button: 0 })
+        .perform();
+    };
+
+    await drag(40);
+    await waitForHostMode("normal");
+    expect(Math.abs((await readRect(column)).width - 240)).toBeLessThanOrEqual(2);
+    await drag(56);
+    await waitForHostMode("floating");
+    expect(await readMainPaneMarker()).toBe(PANE_MARKER);
+    await clickFullViewToggle();
+    await waitForHostMode("normal");
   });
 });
 

@@ -827,8 +827,7 @@ contextBridge.exposeInMainWorld("zcode", {
   copyFilesToClipboard: (paths: string[]) =>
     ipcRenderer.invoke(PlatformChannels.CopyFilesToClipboard, paths),
   /** 读取系统文件剪贴板中的真实文件/文件夹路径列表 */
-  readFilePathsFromClipboard: () =>
-    ipcRenderer.invoke(PlatformChannels.ReadFilePathsFromClipboard),
+  readFilePathsFromClipboard: () => ipcRenderer.invoke(PlatformChannels.ReadFilePathsFromClipboard),
   /** 将文件或文件夹移入系统回收站/废纸篓 */
   trashFile: (path: string) => ipcRenderer.invoke(PlatformChannels.TrashFile, path),
   /** 使用系统默认应用打开本地文件 */
@@ -864,10 +863,8 @@ contextBridge.exposeInMainWorld("zcode", {
   onCuaToolInstallProgress: (
     callback: (progress: import("@zcode/shared").CuaToolInstallProgress) => void,
   ): (() => void) => {
-    const handler = (
-      _event: unknown,
-      progress: import("@zcode/shared").CuaToolInstallProgress,
-    ) => callback(progress);
+    const handler = (_event: unknown, progress: import("@zcode/shared").CuaToolInstallProgress) =>
+      callback(progress);
     ipcRenderer.on(PlatformChannels.CuaToolInstallProgress, handler);
     return () => ipcRenderer.removeListener(PlatformChannels.CuaToolInstallProgress, handler);
   },
@@ -1139,6 +1136,20 @@ contextBridge.exposeInMainWorld("zcode", {
     ipcRenderer.invoke(PlatformChannels.SetTitleBarTheme, theme),
   /** 获取桌面端设备标识符（deviceMid） */
   getDeviceId: () => ipcRenderer.invoke(PlatformChannels.GetDeviceId),
+  getDesktopFloatingOverlayVisibility: (): Promise<
+    import("@zcode/shared").DesktopFloatingOverlayVisibility
+  > => ipcRenderer.invoke(PlatformChannels.GetDesktopFloatingOverlayVisibility),
+  onDesktopFloatingOverlayVisibilityChanged: (
+    listener: (visibility: import("@zcode/shared").DesktopFloatingOverlayVisibility) => void,
+  ) => {
+    const handler = (
+      _event: unknown,
+      payload: import("@zcode/shared").DesktopFloatingOverlayVisibility,
+    ) => listener(payload);
+    ipcRenderer.on(PlatformChannels.DesktopFloatingOverlayVisibilityChanged, handler);
+    return () =>
+      ipcRenderer.removeListener(PlatformChannels.DesktopFloatingOverlayVisibilityChanged, handler);
+  },
   openScreenInkOverlay: (options?: import("@zcode/shared").OpenScreenInkOverlayOptions) =>
     ipcRenderer.invoke(PlatformChannels.OpenScreenInkOverlay, options),
   cancelScreenInkOverlay: (reason?: string) =>
@@ -1148,7 +1159,9 @@ contextBridge.exposeInMainWorld("zcode", {
   setScreenInkMouseChromeRegions: (
     rects: Array<{ x: number; y: number; width: number; height: number }>,
   ) => ipcRenderer.invoke(PlatformChannels.SetScreenInkMouseChromeRegions, { rects }),
-  onScreenInkResult: (callback: (result: import("@zcode/shared").ScreenInkOverlayEvent) => void) => {
+  onScreenInkResult: (
+    callback: (result: import("@zcode/shared").ScreenInkOverlayEvent) => void,
+  ) => {
     const handler = (_event: unknown, payload: import("@zcode/shared").ScreenInkOverlayEvent) =>
       callback(payload);
     ipcRenderer.on(PlatformChannels.ScreenInkOverlayResult, handler);
@@ -1210,8 +1223,7 @@ contextBridge.exposeInMainWorld("zcode", {
   revealMiniWindowForBackgroundReply: (
     options?: import("@zcode/shared").RevealMiniWindowForBackgroundReplyOptions,
   ) => ipcRenderer.invoke(PlatformChannels.RevealMiniWindowForBackgroundReply, options),
-  toggleMiniWindow: (): Promise<void> =>
-    ipcRenderer.invoke(PlatformChannels.ToggleMiniWindow),
+  toggleMiniWindow: (): Promise<void> => ipcRenderer.invoke(PlatformChannels.ToggleMiniWindow),
   getMiniSkydiveStatus: () =>
     ipcRenderer.invoke(PlatformChannels.GetMiniSkydiveStatus) as Promise<
       import("@zcode/shared").MiniSkydiveRuntimeStatus
@@ -1250,8 +1262,7 @@ contextBridge.exposeInMainWorld("zcode", {
       progress: import("@zcode/shared").MiniSkydiveInstallProgress,
     ) => callback(progress);
     ipcRenderer.on(PlatformChannels.MiniSkydiveInstallProgress, handler);
-    return () =>
-      ipcRenderer.removeListener(PlatformChannels.MiniSkydiveInstallProgress, handler);
+    return () => ipcRenderer.removeListener(PlatformChannels.MiniSkydiveInstallProgress, handler);
   },
   getMiniSkydiveDisplays: () =>
     ipcRenderer.invoke(PlatformChannels.GetMiniSkydiveDisplays) as Promise<{
@@ -1262,14 +1273,15 @@ contextBridge.exposeInMainWorld("zcode", {
     ipcRenderer.invoke(PlatformChannels.SetMiniSkydiveDisplay, displayTarget),
   toggleMiniSkydiveBar: (): Promise<boolean> =>
     ipcRenderer.invoke(PlatformChannels.ToggleMiniSkydiveBar),
-  showMiniSkydiveBar: (): Promise<void> =>
-    ipcRenderer.invoke(PlatformChannels.ShowMiniSkydiveBar),
-  hideMiniSkydiveBar: (): Promise<void> =>
-    ipcRenderer.invoke(PlatformChannels.HideMiniSkydiveBar),
+  showMiniSkydiveBar: (): Promise<void> => ipcRenderer.invoke(PlatformChannels.ShowMiniSkydiveBar),
+  hideMiniSkydiveBar: (): Promise<void> => ipcRenderer.invoke(PlatformChannels.HideMiniSkydiveBar),
   stopMiniSkydiveTask: (): Promise<void> =>
     ipcRenderer.invoke(PlatformChannels.StopMiniSkydiveTask),
-  dragMiniWindow: (payload: { phase: "start" | "move" | "end"; dx?: number; dy?: number }): Promise<void> =>
-    ipcRenderer.invoke(PlatformChannels.DragMiniWindow, payload),
+  dragMiniWindow: (payload: {
+    phase: "start" | "move" | "end";
+    dx?: number;
+    dy?: number;
+  }): Promise<void> => ipcRenderer.invoke(PlatformChannels.DragMiniWindow, payload),
   setMiniWindowPinned: (pinned: boolean): Promise<void> =>
     ipcRenderer.invoke(PlatformChannels.SetMiniWindowPinned, pinned),
   expandMiniWindowToMain: (
@@ -1278,7 +1290,10 @@ contextBridge.exposeInMainWorld("zcode", {
   onMiniWindowTargetSync: (
     callback: (target: import("@zcode/shared").ScreenInkTargetSession | null) => void,
   ): (() => void) => {
-    const handler = (_event: unknown, target: import("@zcode/shared").ScreenInkTargetSession | null) => callback(target);
+    const handler = (
+      _event: unknown,
+      target: import("@zcode/shared").ScreenInkTargetSession | null,
+    ) => callback(target);
     ipcRenderer.on(PlatformChannels.MiniWindowTargetSync, handler);
     return () => ipcRenderer.removeListener(PlatformChannels.MiniWindowTargetSync, handler);
   },
@@ -1312,13 +1327,10 @@ contextBridge.exposeInMainWorld("zcodeScreenInkOverlay", {
       import("@zcode/shared").ScreenInkSessionContext | null
     >,
   onContext: (callback: (session: import("@zcode/shared").ScreenInkSessionContext) => void) => {
-    const handler = (
-      _event: unknown,
-      session: import("@zcode/shared").ScreenInkSessionContext,
-    ) => callback(session);
+    const handler = (_event: unknown, session: import("@zcode/shared").ScreenInkSessionContext) =>
+      callback(session);
     ipcRenderer.on(InternalChannels.ScreenInkContextUpdated, handler);
-    return () =>
-      ipcRenderer.removeListener(InternalChannels.ScreenInkContextUpdated, handler);
+    return () => ipcRenderer.removeListener(InternalChannels.ScreenInkContextUpdated, handler);
   },
   onMouseModeChanged: (callback: (payload: { active: boolean }) => void) => {
     const handler = (_event: unknown, payload: { active?: unknown }) =>
@@ -1327,10 +1339,7 @@ contextBridge.exposeInMainWorld("zcodeScreenInkOverlay", {
     return () => ipcRenderer.removeListener(InternalChannels.ScreenInkMouseModeChanged, handler);
   },
   onStepTool: (callback: (payload: import("@zcode/shared").ScreenInkStepToolEvent) => void) => {
-    const handler = (
-      _event: unknown,
-      payload: import("@zcode/shared").ScreenInkStepToolEvent,
-    ) => {
+    const handler = (_event: unknown, payload: import("@zcode/shared").ScreenInkStepToolEvent) => {
       if (payload?.direction === "prev" || payload?.direction === "next") callback(payload);
     };
     ipcRenderer.on(InternalChannels.ScreenInkStepTool, handler);
@@ -1358,8 +1367,7 @@ contextBridge.exposeInMainWorld("zcodeScreenInkOverlay", {
     const handler = (_event: unknown, payload: { active?: unknown }) =>
       callback({ active: payload?.active === true });
     ipcRenderer.on(InternalChannels.ScreenInkDesktopVoiceCommand, handler);
-    return () =>
-      ipcRenderer.removeListener(InternalChannels.ScreenInkDesktopVoiceCommand, handler);
+    return () => ipcRenderer.removeListener(InternalChannels.ScreenInkDesktopVoiceCommand, handler);
   },
   capturePrimaryScreen: (sessionId: string) =>
     ipcRenderer.invoke(InternalChannels.ScreenInkCapturePrimaryScreen, sessionId) as Promise<{
@@ -1417,7 +1425,9 @@ contextBridge.exposeInMainWorld("zcodeMiniSkydiveBar", {
     ipcRenderer.invoke(InternalChannels.MiniSkydiveBarReady) as Promise<
       import("@zcode/shared").MiniSkydiveBarSnapshot | null
     >,
-  onStateChanged: (callback: (snapshot: import("@zcode/shared").MiniSkydiveBarSnapshot) => void) => {
+  onStateChanged: (
+    callback: (snapshot: import("@zcode/shared").MiniSkydiveBarSnapshot) => void,
+  ) => {
     const handler = (_event: unknown, payload: import("@zcode/shared").MiniSkydiveBarSnapshot) =>
       callback(payload);
     ipcRenderer.on(InternalChannels.MiniSkydiveBarStateChanged, handler);
@@ -1428,8 +1438,7 @@ contextBridge.exposeInMainWorld("zcodeMiniSkydiveBar", {
       ok: boolean;
       error?: string;
     }>,
-  stop: () =>
-    ipcRenderer.invoke(InternalChannels.MiniSkydiveBarStop) as Promise<{ ok: boolean }>,
+  stop: () => ipcRenderer.invoke(InternalChannels.MiniSkydiveBarStop) as Promise<{ ok: boolean }>,
   hide: () => ipcRenderer.send(InternalChannels.MiniSkydiveBarHide),
   setLive: (on: boolean) =>
     ipcRenderer.invoke(InternalChannels.MiniSkydiveBarLiveToggle, on) as Promise<{

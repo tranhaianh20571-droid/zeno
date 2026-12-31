@@ -49,3 +49,24 @@ Status: ready-for-agent
 
 - `core` / `adapters` / `bootstrap` 回归测试覆盖：普通模型与 Antigravity 产出非零 `modelDurationMs` 与 `toolDurationMs`、`firstModelTokenAt` 覆盖 `tool_input_delta`/`tool_call`、`runner-normalization` 识别 `prompt_cache_hit_tokens`、`acp-event-translator-utils` 正确处理 `thoughtTokens`。
 - UI 与小浮窗：在主窗和小浮窗中点击/悬停上下文圆环均正确呈现 2×2 四项统计且无横向溢出；`pnpm typecheck`、`pnpm lint`（含 React Hooks 复核）与 `pnpm architecture:check --changed` 全通过。
+
+## 5. 二次校准：单步有效解码口径、排队去噪、实时工具估算与卡片主格统一（2026-12-31 裁决）
+
+针对实机发现的「上游攒包突吐导致多步累加绕过 250ms 阈值爆出 `1,992.8 t/s`」「无 TTFT 样本与排队时间拉慢均速」「写文件时实时估算漏算工具参数暴跌」及「主格单轮估算与底行会话均速维度打架」四项问题，统一按以下口径收口：
+
+1. **单步有效解码样本过滤（CLI 权威聚合 + V4 `turnHeader` 透传）**：
+   - 单次模型请求仅在同时满足以下条件时才计入「有效解码测速样本」（`decodeOutputTokens` 与 `decodeDurationMs`）：
+     1. 具备真实正值首字延迟 `ttftMs >= 0` 且 `modelDurationMs > ttftMs`；
+     2. 单步纯解码耗时 `stepDecodeMs = modelDurationMs - ttftMs >= 250`（`MIN_STEP_DECODE_MS = 250`）；
+     3. 排除上游缓冲突吐异常步：若 `stepDecodeMs < 500` 且单步隐含速率 `outputTokens / (stepDecodeMs / 1000) > 1000`（如 13–98ms 一次性吐出整批工具 JSON），该步判定为上游攒包突吐，**不计入** `decodeOutputTokens` 与 `decodeDurationMs`（也不回退成 `modelDurationMs` 拉垮均速）。
+   - V4 `TurnHeaderRow`（`packages/shared/src/zcode-protocol-v4/`）additive 新增可选字段 `decodeOutputTokens?: number`、`decodeDurationMs?: number`（兼容旧快照缺省）；`ProductProjection`（`product-projection.ts`）与 `transcript-hydration.ts` 按单步实时/冷恢复累加有效解码样本（同时 `modelDurationMs`、`toolDurationMs`、`modelStepCount`、`ttftSamplesMs` 仍照常完整统计全部步骤，不丢任何总耗时与平均首字）。
+   - 旧快照缺少 `decodeOutputTokens` / `decodeDurationMs` 时，`sessionOutputSpeed.ts` 安全回退并按步数约束最小解码窗口（`MIN_DURATION_MS * Math.max(1, stepCount)`）且排除无有效 TTFT 或超 1000 t/s 短窗口异常轮，避免旧数据继续爆表或失真。
+2. **模型计时起点排除本地并发排队（`apps/zcode-cli/packages/adapters/src/model/runner-stream.ts`）**：
+   - `startedAt = Date.now()`（以及 `localAttemptStartedAt = performance.now()`）移至 `admitAttempt()` 获得并发槽位**之后**（若在 `admitAttempt` 阶段失败/取消，则使用排队前捕获的 `admitStartedAt` 记录失败耗时），彻底避免多 Worker 排队空等时间混入 `durationMs` 与 `timeToFirstContentMs`。
+3. **实时流式估算计入工具参数（`packages/ui/src/chat-input-toolbar/sessionOutputSpeed.ts`）**：
+   - 在 `running` 状态估算 `estimatedTokens` 时，除 `assistantText` 与 `reasoning` 的 `row.text` 外，同步纳入当前轮 `toolCall` 行的流式入参文本（如 `row.inputText` 或可序列化 `row.input` 字符），避免模型写大文件 / 生成长工具 JSON 时分子停滞导致实时 TPS 暴跌。
+4. **4 格卡片主格统一展示「会话均速」，底行精简为仅轮/步（选项 1）**：
+   - `ChatContextUsage` 的 2×2 主统计网格维度全部统一为**整场会话口径**（对齐 DeepSeek Harness）：
+     - 左上 `模型用时`、右上 `工具用时`、左下 `平均首字`、右下 `输出速度`；
+     - 右下「输出速度」优先显示整场会话的真实加权均速 `avgTps`（`Σ decodeOutputTokens / (Σ decodeDurationMs / 1000)`）；仅在尚无任何有效已完成轮（如首轮正在生成中）时，才临时回退展示当前轮 `~XX t/s` 实时估算（附呼吸绿点）；全部已完成轮均为突吐/不可测步且无实时估算时显示 `—`。
+   - 底行精简为**仅显示 `X 轮 · Y 步`**，移除底行重复的「会话均速」副标签，避免两个速度数字互相打架。

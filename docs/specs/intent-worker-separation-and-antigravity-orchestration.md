@@ -173,6 +173,16 @@
   - `zcode_worker_status` / `zcode_worker_message` 等既有桥接不变。
 - **提示词引导（静态）**：`Agent` 工具描述、`zcode_worker_dispatch` 工具描述与 `system-prompt-append.ts` Intent 段明确分工：搜索/定位优先 `Explore` / `research`；仅当需要另一模型独立审阅、明确角色/验收标准或可续接追问时，才传 `read_only: true` 派只读 Worker。
 
+#### 2.6 已派发 Worker 无决策变更续跑免重复弹窗（2026-12-31 裁决）
+
+- **背景与规则**：在 Intent 模式下，用户已在首次派发（`Agent` / `zcode_worker_dispatch`）时审阅并批准了该 Worker 的职责与工作范围。任务派发出去后，主代理审阅返工、补测试或继续推进同一既定任务时若仍对每次 `SendMessage` / `zcode_worker_message` 重复弹确认卡，会造成高频打扰。
+- **权限判定（Core 唯一收口）**：
+  - `resolveRuntimeSubagentAction`（`apps/zcode-cli/packages/core/src/runtime/helpers/runtime-tools.ts`）识别 `isResume === true`（`SendMessage` / `zcode_worker_message`）且目标 `targetAgentId` 命中**本会话已登记的子代理**（`runtime.runtimeTaskRegistry.get(to)` 或本会话 `sessionStore` / 历史子代理归属记录，防伪造未知目标绕过）时，返回 `intentSubagentAction: "worker_resume_ok"`；
+  - `PermissionService` / `decision-helpers.ts` 在项目显式 `deny` / `ask` 与 `disallowedTools` 判定之后，对 `worker_resume_ok` 直接返回 `allow`（`ruleId: "mode.intent.workerResumeApproved"`），不再弹出确认卡（同时不写入 `intentWorkerDispatchAuthorized`，不放宽新建派发闸门）；
+  - 新建可写 Worker 派发（`Agent` / `zcode_worker_dispatch`）与对未知/未登记目标的调用仍按既有 `worker_dispatch` 确认或正常失败路径处理，绝不放宽新派发把关。
+- **静态提示词与工具描述同步**（保持 `tools/list` 工具名与参数 schema 零变化；Antigravity `session/resume` 继续逐字节复用持久化 `systemPromptAppendOverride`）：
+  - `runtime-reminders.ts`、`system-prompt-append.ts` 与 `zcode_worker_message` / `SendMessage` 描述明确：对已获批 Worker 执行不涉及产品/方案/范围决策改变的续跑、返工或补测，直接发送续跑消息免重复确认；凡涉及产品/方案/范围决策改变，必须先在对话中与用户对齐，不得借续跑绕过用户决策。
+
 ---
 
 ## 3. 状态所有者与事件顺序
@@ -223,3 +233,4 @@ Zeno Core 后台子代理完成回调
 12. **单轮后续派发免重弹（§2.3.3 兜底路径）**：选择「批准并允许本轮后续派发」（`allowTurn`）后，本轮内后续 `zcode_worker_dispatch`（含串行多次调用）与原生 `Agent(subagent_type="worker")` 不再弹窗（`ruleId: "mode.intent.workerDispatchTurnAuthorized"`）；项目 `deny`/`ask` 规则仍优先拦截或询问；子代理 `runtimeScope="subagent"` 不继承该布尔；turn 结束/中止/异常/切 Native↔Intent 后布尔立即清零，下一轮再次确认；`allowTurn` 应答不含 `permissionUpdates`/`sessionPermissionUpdates`，不写任何项目规则；v3 legacy 客户端只收到 `Allow once` / `Deny`。
 13. **只读 Worker 派发免审批与真实只读边界（§2.5）**：原生 `Agent(subagent_type="worker", read_only: true)` 与 Antigravity `zcode_worker_dispatch({ ..., read_only: true })`（单条及 `workers[]`）均不弹派发确认卡并启动原生 Worker；其工具面不含 `Write` / `Edit` / `ApplyPatch` / 派发与会话控制工具，Bash 仅放行只读命令（非只读命令被拒绝，不放行不询问）；`SendMessage` / `zcode_worker_message` 续接该 `agentId` 仍走 `read_only_ok` 免弹；`read_only: true` 配 `isolation: "worktree"`、或对非内置 `worker` 传入 `read_only` 时预检返回明确错误且零启动；模型链仍拒绝 `antigravity-acp`。
 14. **只读 Worker 混合批量与分工引导（§2.5）**：`workers[]` 同时含只读与可写项时只弹 1 张卡且卡内仅列可写项；批准后全部并行启动，可写部分被拒绝则整批不启动；全部只读时零弹窗直接启动；任一项预检失败整批不启动。`Agent` 工具描述、`zcode_worker_dispatch` 描述与 Intent 静态提示均明确「搜索/定位优先 Explore / research，跨模型独立审阅才用只读 Worker」。
+15. **已派发 Worker 续跑免重复弹窗（§2.6）**：Intent 模式下首次派发可写 Worker 仍弹确认卡；批准后，对本会话已登记 `agentId` 调用 `SendMessage` 或 `zcode_worker_message` 直接放行（`ruleId: "mode.intent.workerResumeApproved"`），不再弹确认卡；项目显式 `deny`/`ask` 规则仍优先拦截或询问；未登记/伪造 `agentId` 不走 `worker_resume_ok` 免确认路径；新建可写 Worker 派发仍弹确认卡。

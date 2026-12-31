@@ -5,7 +5,6 @@ import type { ZCodeConfigOption } from "@zcode/shared";
 import {
   TID_CHAT_MODE_SELECT_TRIGGER,
   TID_CHAT_MODE_SELECT_ITEM,
-  TID_V4_COMPOSER_EXECUTION_POLICY_HINT,
   TID_V4_COMPOSER_INPUT,
   testId,
 } from "@zcode/shared/test-ids";
@@ -15,7 +14,6 @@ import {
   DropdownMenuContent,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
-  DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu.js";
 import { RollingToolbarLabel } from "@/chat-input-toolbar/RollingToolbarLabel.js";
 import { Button } from "@/components/ui/button.js";
@@ -35,12 +33,7 @@ function noop(): void {}
 
 const GOVERNANCE_MODES = ["native", "intent"] as const;
 
-/**
- * 输入框底部 2 档入口治理模式（Native / Intent）：
- * - Native：按 Settings 执行权限策略（Build / Guarded / YOLO）直接运行；
- * - Intent：意图层只读 + 独立实验目录免审批，越界走意图确认。
- * 执行权限策略统一由 Settings 管理，这里只做旁路轻提示，不再提供 Build/Guarded/YOLO 切换。
- */
+/** 输入框只切换 Native / Intent；执行策略固定为 YOLO。 */
 function V4ComposerModeSwitchImpl({
   draftConfig,
   disabled,
@@ -89,14 +82,6 @@ function V4ComposerModeSwitchImpl({
   if (!draftConfig) return null;
   const SelectedIcon = intentEnabled ? LightbulbIcon : ShieldCheckIcon;
   const selectedLabel = intl.formatMessage({ id: `chat.mode.${selectedMode}` });
-  const executionMode = draftConfig.mode ?? "build";
-  const executionPolicyLabel =
-    executionMode === "build" ||
-    executionMode === "guarded" ||
-    executionMode === "yolo" ||
-    executionMode === "edit"
-      ? intl.formatMessage({ id: `mode.label.glm.${executionMode}` })
-      : executionMode;
   return (
     <div className="flex min-w-0 items-center gap-1">
       <DropdownMenu
@@ -168,30 +153,8 @@ function V4ComposerModeSwitchImpl({
               );
             })}
           </DropdownMenuRadioGroup>
-          <DropdownMenuSeparator />
-          <div
-            data-testid="v4-composer-execution-policy-menu-hint"
-            className="px-2 py-1.5 text-ui-sm leading-5 text-foreground-subtle"
-          >
-            {intl.formatMessage(
-              { id: "chat.mode.executionPolicyHint" },
-              { policy: executionPolicyLabel },
-            )}
-          </div>
         </DropdownMenuContent>
       </DropdownMenu>
-      <ControlHintTooltip title={intl.formatMessage({ id: "chat.mode.executionPolicyManagedInSettings" })}>
-        <span
-          data-testid={TID_V4_COMPOSER_EXECUTION_POLICY_HINT}
-          data-composer-collapse-priority="3"
-          className="hidden px-1 text-ui-sm text-foreground-subtle min-[480px]:inline"
-        >
-          {intl.formatMessage(
-            { id: "chat.mode.executionPolicyHint" },
-            { policy: executionPolicyLabel },
-          )}
-        </span>
-      </ControlHintTooltip>
     </div>
   );
 }

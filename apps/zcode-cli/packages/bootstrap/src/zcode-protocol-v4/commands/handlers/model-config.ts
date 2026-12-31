@@ -3,6 +3,7 @@
 // + applyRequestedSessionConfig（createSession.config 消费共用件）。
 // 每个命令组一个文件：handler 纯函数 (host, envelope) → CommandResult|undefined，
 // 决策逻辑直驱 core（app.setModel / app.setMode / runtime.emit*），不经旧协议 op。
+import { isAntigravityAcpProvider } from "@zcode/shared/model-selection";
 import type { CollaborationMode, ModelSelection } from "@zcode/contracts";
 import type {
   CommandEnvelope,
@@ -135,6 +136,28 @@ async function switchModelConfig(
       // trace 链路结构透传自 record（会话根 trace），不在命令层另起无关联 traceId。
       traceContext: record.traceContext,
     });
+    return undefined;
+  });
+}
+
+async function switchSubagentModelConfig(
+  host: V4CommandCoreHost,
+  envelope: CommandEnvelope,
+): Promise<CommandResult | undefined> {
+  const payload = envelope.payload as CommandPayloadMap["switchSubagentModelConfig"];
+  const record = requireRecord(host, envelope.sessionId);
+  return runSessionModelConfigMutation(record.app, async () => {
+    const selection = createModelSelection(payload.provider, payload.model, payload.thought);
+    if (isAntigravityAcpProvider(payload.provider)) {
+      throw new Error("Antigravity ACP is not supported for native subagents");
+    }
+    await ensureProviderClientReady(host, record.app.sessionId, payload.provider);
+    const changed = await record.app.runtime.switchSubagentModelConfig({
+      childSessionId: payload.childSessionId,
+      modelSelection: selection,
+      traceContext: record.traceContext,
+    });
+    if (!changed) throw new V4CommandNoopError(CONFIG_UNCHANGED);
     return undefined;
   });
 }
@@ -286,4 +309,8 @@ export async function applyRequestedSessionConfig(
   }
 }
 
-export const modelConfigHandlers = { switchModelConfig, switchCollaborationMode };
+export const modelConfigHandlers = {
+  switchModelConfig,
+  switchSubagentModelConfig,
+  switchCollaborationMode,
+};

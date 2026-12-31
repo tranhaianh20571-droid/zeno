@@ -4,6 +4,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AntigravityProfileAuthMethod } from "@zcode/provider";
 import {
+  ANTIGRAVITY_QUOTA_DEFAULT_MIN_INTERVAL_MS,
+  ANTIGRAVITY_QUOTA_FORCE_MIN_INTERVAL_MS,
+  type AntigravityQuotaReadOptions,
+} from "@zcode/shared";
+import {
   ANTIGRAVITY_DEFAULT_SSH_CONNECTION,
   buildScrubbedAntigravityEnv,
   resolveAntigravityProfileDir,
@@ -15,7 +20,7 @@ import {
 } from "./auth-protocol.js";
 import { spawnAntigravityProcess } from "./runtime-discovery.js";
 
-export const ANTIGRAVITY_QUOTA_DEFAULT_MIN_INTERVAL_MS = 5 * 60 * 1000;
+export { ANTIGRAVITY_QUOTA_DEFAULT_MIN_INTERVAL_MS };
 
 export interface AntigravityQuotaWindow {
   readonly id: string;
@@ -252,6 +257,8 @@ function extractUsageIdentity(output: unknown): { email?: string; tokenSha256?: 
 export class AntigravityQuotaProbe {
   readonly #options: AntigravityQuotaProbeOptions;
   readonly #cache = new Map<string, CachedQuota>();
+  readonly #inFlight = new Map<string, Promise<AntigravityQuotaResult>>();
+  readonly #failures = new Map<string, { at: number; error: unknown }>();
   readonly #now: () => number;
   readonly #minIntervalMs: number;
 
@@ -265,22 +272,58 @@ export class AntigravityQuotaProbe {
   }
 
   clearThrottle(profileId?: string): void {
-    if (profileId === undefined) this.#cache.clear();
-    else this.#cache.delete(profileId.trim());
+    if (profileId === undefined) {
+      this.#cache.clear();
+      this.#failures.clear();
+    } else {
+      this.#cache.delete(profileId.trim());
+      this.#failures.delete(profileId.trim());
+    }
   }
 
-  async readQuota(input: ReadAntigravityQuotaInput): Promise<AntigravityQuotaResult> {
+  readQuota(
+    input: ReadAntigravityQuotaInput,
+    options?: AntigravityQuotaReadOptions,
+  ): Promise<AntigravityQuotaResult> {
     const profileId = input.profileId.trim();
-    if (!profileId) throw new Error("Antigravity profileId 不能为空");
+    if (!profileId) return Promise.reject(new Error("Antigravity profileId 不能为空"));
     const authMethod = input.authMethod ?? this.#options.authMethod ?? "oauth-personal";
     if (authMethod !== "oauth-personal" && authMethod !== "oauth-business") {
-      throw new Error(`Antigravity 配额查询不支持该认证方式: ${authMethod}`);
+      return Promise.reject(new Error(`Antigravity 配额查询不支持该认证方式: ${authMethod}`));
     }
     const now = this.#now();
+    const inFlight = this.#inFlight.get(profileId);
+    if (inFlight) return inFlight;
+    const minimumInterval =
+      options?.force === true ? ANTIGRAVITY_QUOTA_FORCE_MIN_INTERVAL_MS : this.#minIntervalMs;
+    const failed = this.#failures.get(profileId);
+    if (failed && now - failed.at < minimumInterval) return Promise.reject(failed.error);
     const cached = this.#cache.get(profileId);
-    if (cached && now - cached.lastRunAt < this.#minIntervalMs) {
-      return Object.freeze({ ...cached.result, throttled: true });
+    if (cached) {
+      const elapsed = now - cached.lastRunAt;
+      if (elapsed < minimumInterval) {
+        return Promise.resolve(Object.freeze({ ...cached.result, throttled: true }));
+      }
     }
+    const promise = this.#probeQuota(input, profileId)
+      .then((result) => {
+        this.#failures.delete(profileId);
+        this.#cache.set(profileId, { lastRunAt: this.#now(), result });
+        return result;
+      })
+      .catch((error: unknown) => {
+        this.#failures.set(profileId, { at: this.#now(), error });
+        throw error;
+      })
+      .finally(() => this.#inFlight.delete(profileId));
+    this.#inFlight.set(profileId, promise);
+    return promise;
+  }
+
+  async #probeQuota(
+    input: ReadAntigravityQuotaInput,
+    profileId: string,
+  ): Promise<AntigravityQuotaResult> {
     const profileDir =
       input.profileDir ?? resolveAntigravityProfileDir(this.#options.zcodeHome, profileId);
     const token = await readAntigravityTokenIdentity(profileDir);
@@ -353,7 +396,7 @@ export class AntigravityQuotaProbe {
       if (identity.tokenSha256 && identity.tokenSha256 !== token.tokenSha256) {
         throw new Error("Antigravity 配额返回 token 哈希与隔离副本不匹配，拒绝跨账号错标");
       }
-      const result: AntigravityQuotaResult = Object.freeze({
+      return Object.freeze({
         profileId,
         checkedAt: new Date(this.#now()).toISOString(),
         windows: Object.freeze(windows),
@@ -362,8 +405,6 @@ export class AntigravityQuotaProbe {
         tokenSha256: token.tokenSha256,
         throttled: false,
       });
-      this.#cache.set(profileId, { lastRunAt: this.#now(), result });
-      return result;
     } finally {
       await rm(tempHome, { recursive: true, force: true, maxRetries: 3 }).catch(() => undefined);
     }
@@ -393,18 +434,20 @@ export class AntigravityQuotaProbe {
     });
     const exit = await new Promise<{ code: number | null; signal: NodeJS.Signals | null }>(
       (resolve, reject) => {
+        let failure: Error | undefined;
         const timer = setTimeout(() => {
-          child.kill("SIGTERM");
-          reject(new Error("Antigravity 配额查询超时"));
+          failure = new Error("Antigravity 配额查询超时");
+          child.kill("SIGKILL");
         }, timeoutMs);
         timer.unref?.();
         child.once("error", (error) => {
-          clearTimeout(timer);
-          reject(error);
+          failure ??= error;
         });
-        child.once("exit", (code, signal) => {
+        // 进程及 stdio 关闭后才清理目录并放行下一账号，超时也不重叠 spawn。
+        child.once("close", (code, signal) => {
           clearTimeout(timer);
-          resolve({ code, signal });
+          if (failure) reject(failure);
+          else resolve({ code, signal });
         });
       },
     );

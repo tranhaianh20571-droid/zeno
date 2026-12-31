@@ -9,6 +9,7 @@ import {
   type PermissionBrokerResult,
   type SubagentPort,
 } from "@zcode/contracts";
+import { resolveRuntimeSubagentAction } from "../src/runtime/helpers/runtime-tools.js";
 import { createTestAgentRuntime } from "./test-agent-runtime.js";
 import { createTestModelFactory } from "./test-runtime-model.js";
 import { createTestSessionEventStore } from "./test-event-store.js";
@@ -354,6 +355,81 @@ describe("Antigravity 外部 turn 真实生命周期：串行多次 zcode_worker
     expect(runtime.isIntentWorkerDispatchAuthorized?.()).toBe(false);
     expect(runtime.isIntentCommandRunAuthorized?.()).toBe(false);
     expect(brokerRequests).toHaveLength(1);
+  });
+
+  it("worker_resume_ok 仅为登记在本会话的可写 Worker 放行，且不创建派发授权", () => {
+    const runtime = createTestAgentRuntime(
+      createSessionId("intent-worker-resume-guard"),
+      { mode: "build", governanceMode: "intent" },
+      {
+        eventStore: createTestSessionEventStore(),
+        modelFactory: createTestModelFactory({
+          async generateText() {
+            throw new Error("unused");
+          },
+        }),
+        subagentPort: {} as SubagentPort,
+      },
+    );
+    tempRuntimes.push(runtime);
+    const internal =
+      runtime as unknown as import("../src/runtime/internal.js").AgentRuntimeInternal;
+    internal.runtimeTaskRegistry.register({
+      taskId: "own-worker",
+      agentId: "own-worker",
+      agentType: "worker",
+      type: "local_agent",
+      description: "owned worker",
+      startedAt: new Date(),
+      parentSessionId: runtime.getSessionId(),
+      status: "completed",
+    } as never);
+    const resume = (agentId: string) =>
+      resolveRuntimeSubagentAction(internal, { to: agentId, message: "continue" }, "SendMessage");
+    expect(resume("own-worker")).toEqual({ action: "worker_resume_ok" });
+    const context = {
+      toolName: "SendMessage",
+      input: { to: "own-worker", message: "continue" },
+      riskLevel: "low" as const,
+      mode: "yolo" as const,
+      governanceMode: "intent" as const,
+    };
+    const capability = { intentSubagentAction: "worker_resume_ok" as const };
+    expect(internal.permissionService.checkPermission(context, capability)).toMatchObject({
+      decision: "allow",
+      ruleId: "mode.intent.workerResumeApproved",
+    });
+    for (const decision of ["ask", "deny"] as const) {
+      expect(
+        internal.permissionService.checkPermission(context, capability, {
+          version: 1,
+          [decision]: [{ toolName: "SendMessage" }],
+        }),
+      ).toMatchObject({ decision, ruleId: `rule.project.${decision}` });
+    }
+    expect(resume("unknown-worker")?.action).toBe("worker_dispatch");
+    expect(runtime.isIntentWorkerDispatchAuthorized?.()).toBe(false);
+    const other = createTestAgentRuntime(
+      createSessionId("intent-worker-resume-other"),
+      { mode: "build", governanceMode: "intent" },
+      {
+        eventStore: createTestSessionEventStore(),
+        modelFactory: createTestModelFactory({
+          async generateText() {
+            throw new Error("unused");
+          },
+        }),
+        subagentPort: {} as SubagentPort,
+      },
+    );
+    tempRuntimes.push(other);
+    expect(
+      resolveRuntimeSubagentAction(
+        other as unknown as import("../src/runtime/internal.js").AgentRuntimeInternal,
+        { to: "own-worker", message: "continue" },
+        "SendMessage",
+      )?.action,
+    ).toBe("worker_dispatch");
   });
 
   it("PermissionService：项目 deny / ask 规则优先于 intentWorkerDispatchAuthorized（Native 同源规则顺序）", () => {

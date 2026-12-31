@@ -16,15 +16,12 @@ import {
   type RevealMiniWindowForBackgroundReplyResult,
 } from "@zcode/shared";
 import { shouldRevealMiniWindowForBackgroundReply } from "./zcodeMiniWindowGeometry.js";
-import type {
-  MiniWindowLogger,
-  ZCodeMiniWindowController,
-} from "./zcodeMiniWindowTypes.js";
+import type { MiniWindowLogger, ZCodeMiniWindowController } from "./zcodeMiniWindowTypes.js";
 
 export interface MiniWindowMainWindowState {
   readonly visible: boolean;
   readonly minimized?: boolean;
-  readonly mainChatOccludedByFullView?: boolean;
+  readonly fullyOccluded?: boolean;
 }
 
 export interface CreateMiniWindowRevealHandlerOptions {
@@ -37,12 +34,14 @@ export interface CreateMiniWindowRevealHandlerOptions {
 /**
  * 后台画笔提问回复联动：
  * - 小浮窗未启用/已关闭/主窗不存在时安全降级；
- * - 主窗可见且未最小化时不重复弹小浮窗（返回 main_window_foreground）；
+ * - 主窗可见、未最小化且未被其他窗口完全遮挡时不重复弹小浮窗（返回 main_window_foreground）；
  * - 主窗隐藏/最小化时用 showInactive() 在记忆位置唤出，并把目标会话推给小浮窗。
  */
 export function createMiniWindowRevealHandler(
   options: CreateMiniWindowRevealHandlerOptions,
-): (payload?: RevealMiniWindowForBackgroundReplyOptions) => RevealMiniWindowForBackgroundReplyResult {
+): (
+  payload?: RevealMiniWindowForBackgroundReplyOptions,
+) => RevealMiniWindowForBackgroundReplyResult {
   return (payload) => {
     const state = options.controller.getState();
     if (state.disposed || state.mainWindowClosed) {
@@ -60,9 +59,11 @@ export function createMiniWindowRevealHandler(
     const background = {
       mainWindowVisible,
       mainWindowMinimized,
-      ...(mainState.mainChatOccludedByFullView === undefined ? {} : {
-        mainChatOccludedByFullView: mainState.mainChatOccludedByFullView,
-      }),
+      ...(mainState.fullyOccluded === undefined
+        ? {}
+        : {
+            mainWindowFullyOccluded: mainState.fullyOccluded,
+          }),
     };
     if (!shouldRevealMiniWindowForBackgroundReply(background)) {
       return { revealed: false, reason: "main_window_foreground" };
@@ -134,9 +135,7 @@ export function createMiniWindowExpandToMainHandler(
         win.sendFocusTask({
           taskId: context.sessionId,
           ...(context.workspacePath ? { workspacePath: context.workspacePath } : {}),
-          ...(context.workspaceIdentity
-            ? { workspaceIdentity: context.workspaceIdentity }
-            : {}),
+          ...(context.workspaceIdentity ? { workspaceIdentity: context.workspaceIdentity } : {}),
         });
       }
     } catch (error) {

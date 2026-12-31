@@ -141,7 +141,7 @@ window.addEventListener("message", (event: MessageEvent) => {
 
 function MiniWindowConnectingPlaceholder() {
   return (
-    <div className="flex h-full w-full min-w-80 flex-col overflow-hidden bg-background text-foreground ring-1 ring-inset ring-border">
+    <div className="flex h-full w-full min-w-0 flex-col overflow-hidden bg-background text-foreground ring-1 ring-inset ring-border">
       <header
         data-slot="mini-window-top-bar"
         className="flex h-10 shrink-0 items-center border-b border-border bg-header px-3 text-ui-caption text-foreground select-none [app-region:drag]"

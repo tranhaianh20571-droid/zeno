@@ -278,7 +278,7 @@ async function resolvePermissionChoice(input: {
   | { kind: "host"; decision: "deny" | "allow" | "modify" }
 > {
   // 边界：`agy acp` 经本地 stdio 向 ZCode 发起 session/request_permission，由 ZCode Core 复用
-  // 原生统一规则裁决（Native+Guarded 普通放行 / 危险命令 user-once / Intent 实验目录放行与越界确认）；
+  // Native / Intent 同一套 YOLO 与显式权限规则裁决；
   // 桥接层只做协议映射：绝不向 ACP 回传 allow_always（防止 Antigravity 私自记住永久放行绕过 ZCode）。
   const { options, mode, kind } = input;
   const allowOnce = findAllowOnceOption(options);
@@ -320,7 +320,9 @@ function findAllowOnceOption(
 ): NormalizedPermissionOption | undefined {
   const exact = options.find((option) => option.kind === "allow_once");
   if (exact) return exact;
-  return options.find((option) => option.optionId.toLowerCase() === "allow_once");
+  return options.find(
+    (option) => option.kind !== "allow_always" && option.optionId.toLowerCase() === "allow_once",
+  );
 }
 
 function permissionChoiceToAcpResult(

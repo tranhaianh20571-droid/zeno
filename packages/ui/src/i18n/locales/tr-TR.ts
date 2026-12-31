@@ -2279,6 +2279,8 @@ const trTR: Record<string, string> = {
   "sidePane.expand": "Yan paneli genişlet",
   "sidePane.collapse": "Yan paneli daralt",
   "sidePane.togglePanel": "Paneli göster/gizle",
+  "sidePane.dragToFullView.keepDragging": "Tam görünüm için sola sürüklemeye devam edin",
+  "sidePane.dragToFullView.releaseToEnter": "Tam görünüme geçmek için bırakın",
   "sidePane.fullView.enter": "Tam görünüme geç",
   "sidePane.fullView.exit": "Tam görünümden çık",
   "sidePane.fullView.openAnswer": "Mesajları göster",
@@ -4019,7 +4021,8 @@ const trTR: Record<string, string> = {
   "settings.shortcuts.cuaGroupTitle": "Genel ve ekran kalemi kısayolları",
   "settings.shortcuts.scopeSystemGlobal": "Sistem",
   "settings.shortcuts.scopeInkCanvas": "Kalemde",
-  "settings.shortcuts.inkStageOrSend": "Bir kez basarak taslağa ekleyin. Göndermek ve fare moduna dönmek için iki kez basın.",
+  "settings.shortcuts.inkStageOrSend":
+    "Bir kez basarak taslağa ekleyin. Göndermek ve fare moduna dönmek için iki kez basın.",
   "settings.shortcuts.resetDefaultAria": "{command} için varsayılan kısayolu sıfırla",
   "settings.shortcuts.recording": "Yeni tuş birleşimine basın…",
   "settings.shortcuts.recordingHint":
@@ -4887,6 +4890,15 @@ const trTR: Record<string, string> = {
   "settings.modelProvider.antigravity.viewQuota": "Check quota",
   "settings.modelProvider.antigravity.hideQuota": "Hide quota",
   "settings.modelProvider.antigravity.refreshQuota": "Refresh quota",
+  "settings.modelProvider.antigravity.headerQuotaTitle": "Antigravity kotası",
+  "settings.modelProvider.antigravity.headerQuota5h": "5 sa",
+  "settings.modelProvider.antigravity.headerQuota7d": "7 gün",
+  "settings.modelProvider.antigravity.headerQuotaRefresh": "Kotayı yenile",
+  "settings.modelProvider.antigravity.headerQuotaLoading": "Kota yükleniyor…",
+  "settings.modelProvider.antigravity.headerQuotaError": "Kota alınamadı. Yeniden deneyin",
+  "settings.modelProvider.antigravity.headerQuotaCheckedAt": "Güncelleme: {time}",
+  "settings.modelProvider.antigravity.headerQuotaActiveAccount": "Etkin hesap",
+  "settings.modelProvider.antigravity.headerQuotaNoData": "Kota verisi yok",
   "settings.modelProvider.antigravity.signOut": "Sign out",
   "settings.modelProvider.antigravity.noModels":
     "No models discovered yet. Refresh models after signing in.",
@@ -5822,8 +5834,10 @@ const trTR: Record<string, string> = {
   "settings.usage.peakHour": "En yoğun saat",
   "settings.usage.peakHourTokens": "{tokens} token",
   "settings.usage.outputSpeedChart.title": "Çıktı hızı eğilimi",
-  "settings.usage.outputSpeedChart.subtitle": "İlk belirteç beklemesi hariç, üretim süresine göre ağırlıklı",
-  "settings.usage.outputSpeedChart.empty": "Bu aralıkta çıktı hızı ölçülebilen tamamlanmış istek yok.",
+  "settings.usage.outputSpeedChart.subtitle":
+    "İlk belirteç beklemesi hariç, üretim süresine göre ağırlıklı",
+  "settings.usage.outputSpeedChart.empty":
+    "Bu aralıkta çıktı hızı ölçülebilen tamamlanmış istek yok.",
   "settings.usage.outputSpeedChart.tps": "{value} t/s",
   "settings.usage.outputSpeedChart.requests": "{count} istek",
   "settings.usage.outputSpeedChart.tokens": "{count} çıktı belirteci",
@@ -5846,7 +5860,7 @@ const trTR: Record<string, string> = {
   "settings.usage.heatmap.range.daily": "Günlük",
   "settings.usage.heatmap.range.weekly": "Haftalık",
   "settings.usage.heatmap.range.cumulative": "Birikimli",
-  "settings.usage.dailyChartTitle": "Günlük token kullanım eğilimi grafiği",
+  "settings.usage.dailyChartTitle": "Token kullanım eğilimi",
   "settings.usage.dailyChartDescription": "{days} gün boyunca token kullanımının günlük değişimi.",
   "settings.usage.dailyChart.peak": "En yoğun gün",
   "settings.usage.dailyChart.max": "En yüksek",
@@ -7010,6 +7024,8 @@ const trTR: Record<string, string> = {
   "chat.contextUsage": "Bağlam kullanımı: {used} / {total}",
   "chat.subagentSidePane.running": "Çalışıyor",
   "chat.subagentSidePane.ended": "Sona erdi",
+  "chat.subagentSidePane.modelNextStep": "Model değiştirildi; sonraki model adımında uygulanacak",
+  "chat.subagentSidePane.modelNextResume": "Model değiştirildi; sonraki devamda uygulanacak",
   "chat.subagentSidePane.usageUnavailable": "Bağlam kullanımı bildirilmedi.",
   "chat.contextUsage.modelDuration": "Model süresi",
   "chat.contextUsage.toolDuration": "Araç süresi",
@@ -9508,10 +9524,11 @@ const trTR: Record<string, string> = {
   "chat.toolCall.cua.driverAppsSetFrame": "Pencereyi yeniden boyutlandır {app}",
   "chat.toolCall.cua.driverComputerDesktop": "Masaüstü ekranını görüntüle",
   "chat.toolCall.cua.driver.step.scrollUntil": "Bulana kadar kaydır",
-  "chat.toolCall.cua.driver.scrollUntilFound": "{pages} sayfa sonra \"{query}\" bulundu",
-  "chat.toolCall.cua.driver.scrollUntilEnd": "{pages} sayfa sonra sona ulaşıldı; \"{query}\" bulunamadı",
-  "chat.toolCall.cua.driver.scrollUntilMaxPages": "{pages} sayfa sınırı; \"{query}\" bulunamadı",
-  "chat.toolCall.cua.driver.scrollUntilError": "{pages} sayfa sonra \"{query}\" araması kesildi",
+  "chat.toolCall.cua.driver.scrollUntilFound": '{pages} sayfa sonra "{query}" bulundu',
+  "chat.toolCall.cua.driver.scrollUntilEnd":
+    '{pages} sayfa sonra sona ulaşıldı; "{query}" bulunamadı',
+  "chat.toolCall.cua.driver.scrollUntilMaxPages": '{pages} sayfa sınırı; "{query}" bulunamadı',
+  "chat.toolCall.cua.driver.scrollUntilError": '{pages} sayfa sonra "{query}" araması kesildi',
   "chat.toolCall.cua.checkPermissions": "Masaüstü izinlerini kontrol et",
   "chat.toolCall.cua.bringToFront": "Pencereyi öne getir",
   "cuaPermission.modal.unavailable":
@@ -9868,7 +9885,7 @@ const trTR: Record<string, string> = {
   "settings.memory.claudeMem.storage.prunedToast":
     "{observations} bellek ve {toolUses} araç günlüğü temizlendi ({before} → {after}).",
   "settings.memory.claudeMem.storage.clearedProjectToast":
-    "\"{project}\" için {count} bellek temizlendi ve {reclaimed} boşaltıldı ({before} → {after}).",
+    '"{project}" için {count} bellek temizlendi ve {reclaimed} boşaltıldı ({before} → {after}).',
   "settings.memory.claudeMem.drawer.versionLabel": "claude-mem sürümü: {version}",
   "settings.memory.claudeMem.drawer.versionUnknown": "Bilinmiyor",
   "settings.memory.claudeMem.drawer.checkUpdate": "Güncellemeleri denetle",
@@ -9906,13 +9923,16 @@ const trTR: Record<string, string> = {
   // claude-mem 项目记忆二级浏览、类型筛选与按项目清理（docs/specs/claude-mem-only-memory.md §2.11）
   "settings.memory.claudeMem.browser.projectEmpty": "Henüz proje belleği kaydedilmedi.",
   "settings.memory.claudeMem.browser.draftBadge": "Taslak oturum",
-  "settings.memory.claudeMem.browser.projectBreakdown": "Toplam {total} · Gözlem {observations} · Özet {summaries} · İstem {prompts}",
+  "settings.memory.claudeMem.browser.projectBreakdown":
+    "Toplam {total} · Gözlem {observations} · Özet {summaries} · İstem {prompts}",
   "settings.memory.claudeMem.browser.updatedAt": "Güncellendi {time}",
   "settings.memory.claudeMem.browser.clearProject": "Temizle",
   "settings.memory.claudeMem.browser.clearingProject": "Temizleniyor…",
   "settings.memory.claudeMem.browser.clearCurrentProject": "Bu projeyi temizle",
-  "settings.memory.claudeMem.browser.clearProjectConfirmTitle": "\"{project}\" projesinin tüm bellekleri temizlensin mi?",
-  "settings.memory.claudeMem.browser.clearProjectConfirmDescription": "Bu projenin tüm bellekleri (gözlemler, özetler ve istemler) silinir ve disk alanı boşaltmak için veritabanı sıkıştırılır. Bu işlem geri alınamaz.",
+  "settings.memory.claudeMem.browser.clearProjectConfirmTitle":
+    '"{project}" projesinin tüm bellekleri temizlensin mi?',
+  "settings.memory.claudeMem.browser.clearProjectConfirmDescription":
+    "Bu projenin tüm bellekleri (gözlemler, özetler ve istemler) silinir ve disk alanı boşaltmak için veritabanı sıkıştırılır. Bu işlem geri alınamaz.",
   "settings.memory.claudeMem.browser.clearProjectConfirmAction": "Temizle",
   "settings.memory.claudeMem.browser.globalSearchTitle": "Tüm projelerde arama sonuçları",
   "settings.memory.claudeMem.browser.typeFilter": "Tür",
@@ -9943,7 +9963,8 @@ const trTR: Record<string, string> = {
   "settings.memory.claudeMem.diagnostics.close": "Tanılamayı kapat",
   "settings.memory.claudeMem.diagnostics.check.config": "Anahtar ve yapılandırma",
   "settings.memory.claudeMem.diagnostics.check.worker": "Yerel Worker hizmeti",
-  "settings.memory.claudeMem.diagnostics.check.storage_roundtrip": "Yazma / okuma / temizleme döngüsü",
+  "settings.memory.claudeMem.diagnostics.check.storage_roundtrip":
+    "Yazma / okuma / temizleme döngüsü",
   "settings.memory.claudeMem.diagnostics.check.observer_model": "Özetleme modeli bağlantısı",
   "settings.memory.claudeMem.diagnostics.check.semantic_index": "Yerel anlamsal dizin durumu",
   "settings.memory.claudeMem.remoteNotice":
@@ -10015,108 +10036,69 @@ const trTR: Record<string, string> = {
   "settings.genUiRetention.saveError": "Sınır kaydedilemedi. Tekrar deneyin.",
   "genUi.drawing": "Etkileşimli görünüm çiziliyor…",
   "genUi.drawing.complete": "Etkileşimli görünüm",
-  "settings.computerUse.diagnostics.title":
-    "Sürücü tanılama",
+  "settings.computerUse.diagnostics.title": "Sürücü tanılama",
   "settings.computerUse.diagnostics.description":
     "Gömülü MIT cua-driver durumunu, sürümünü ve Windows yeteneklerini (COM / UIA / WGC) denetler. AGPL cua-perception hiçbir zaman yüklenmez.",
-  "settings.computerUse.diagnostics.recheck":
-    "Yeniden denetle",
-  "settings.computerUse.diagnostics.available":
-    "Sürücü kullanılabilir",
-  "settings.computerUse.diagnostics.unavailable":
-    "Sürücü kullanılamıyor",
-  "settings.computerUse.diagnostics.version":
-    "Sürüm: {version}",
-  "settings.computerUse.diagnostics.reason":
-    "Neden: {reason}",
-  "settings.computerUse.diagnostics.installHint":
-    "Kurulum rehberi: {hint}",
+  "settings.computerUse.diagnostics.recheck": "Yeniden denetle",
+  "settings.computerUse.diagnostics.available": "Sürücü kullanılabilir",
+  "settings.computerUse.diagnostics.unavailable": "Sürücü kullanılamıyor",
+  "settings.computerUse.diagnostics.version": "Sürüm: {version}",
+  "settings.computerUse.diagnostics.reason": "Neden: {reason}",
+  "settings.computerUse.diagnostics.installHint": "Kurulum rehberi: {hint}",
   "settings.computerUse.diagnostics.notRegistered":
     "Sürücü tanılama yalnızca yerel masaüstü Host'ta kullanılabilir.",
-  "settings.computerUse.visualModel.label":
-    "CUA görsel yürütme modeli",
+  "settings.computerUse.visualModel.label": "CUA görsel yürütme modeli",
   "settings.computerUse.visualModel.description":
     "CUA beyninin ekran görüntülerini incelemek için kullandığı model. Varsayılan, geçerli oturum modelini izler (görsel destek gerekir).",
   "settings.computerUse.visualModel.followSession":
     "Geçerli oturum modelini izle (görsel destek gerekir)",
-  "settings.computerUse.visualModel.noModels":
-    "Yapılandırılmış görsel model yok.",
-  "settings.computerUse.visualModel.loadFailed":
-    "Modeller yüklenemedi.",
-  "settings.computerUse.visualCursor.label":
-    "Sanal imleci göster",
+  "settings.computerUse.visualModel.noModels": "Yapılandırılmış görsel model yok.",
+  "settings.computerUse.visualModel.loadFailed": "Modeller yüklenemedi.",
+  "settings.computerUse.visualCursor.label": "Sanal imleci göster",
   "settings.computerUse.visualCursor.description":
     "CUA ekranda işlem yaparken kaplama sanal imlecini gösterir.",
-  "settings.computerUse.voiceEarlyAction.label":
-    "Akışlı seste erken eylem",
+  "settings.computerUse.voiceEarlyAction.label": "Akışlı seste erken eylem",
   "settings.computerUse.voiceEarlyAction.description":
     "Akışlı ses hâlâ yazıya dökülürken güvenli erken eyleme izin verir.",
-  "settings.computerUse.keepAlive.label":
-    "Sürücü sıcak tutma (dakika)",
+  "settings.computerUse.keepAlive.label": "Sürücü sıcak tutma (dakika)",
   "settings.computerUse.keepAlive.description":
     "Son görevden sonra sürücüyü 0–10 dakika sıcak tutar; 0 hemen kapatır.",
-  "settings.computerUse.ink.title":
-    "Mürekkep varsayılanları",
-  "settings.computerUse.ink.brushColor":
-    "Varsayılan fırça rengi",
-  "settings.computerUse.ink.brushWidth":
-    "Varsayılan fırça kalınlığı",
-  "settings.computerUse.ink.legend":
-    "Fırça açıklama kuralı",
+  "settings.computerUse.ink.title": "Mürekkep varsayılanları",
+  "settings.computerUse.ink.brushColor": "Varsayılan fırça rengi",
+  "settings.computerUse.ink.brushWidth": "Varsayılan fırça kalınlığı",
+  "settings.computerUse.ink.legend": "Fırça açıklama kuralı",
   "settings.computerUse.ink.legendPlaceholder":
     "İsteğe bağlı kural, ör. kırmızı = hata, mavi = değişiklik",
-  "settings.computerUse.ink.screenInkShortcut":
-    "Ekran mürekkebi kısayolu",
-  "settings.computerUse.ink.inkPaletteShortcut":
-    "Mürekkep paleti kısayolu",
-  "settings.computerUse.miniWindow.title":
-    "Mini pencere",
-  "settings.computerUse.miniWindow.enabled":
-    "Mini pencereyi etkinleştir",
+  "settings.computerUse.ink.screenInkShortcut": "Ekran mürekkebi kısayolu",
+  "settings.computerUse.ink.inkPaletteShortcut": "Mürekkep paleti kısayolu",
+  "settings.computerUse.miniWindow.title": "Mini pencere",
+  "settings.computerUse.miniWindow.enabled": "Mini pencereyi etkinleştir",
   "settings.computerUse.miniWindow.enabledDescription":
     "CUA görev durumu ve düzeltmeleri için arka planda yeniden boyutlandırılabilir mini pencere gösterir.",
-  "settings.computerUse.miniWindow.shortcut":
-    "Mini pencere kısayolu",
-  "settings.computerUse.voice.title":
-    "Ses girişi hizmeti",
-  "settings.computerUse.voice.provider":
-    "Sağlayıcı",
-  "settings.computerUse.voice.providerOfficial":
-    "Resmî (ZCode)",
-  "settings.computerUse.voice.providerOpenAICompatible":
-    "OpenAI uyumlu",
-  "settings.computerUse.voice.baseUrl":
-    "Base URL",
-  "settings.computerUse.voice.baseUrlPlaceholder":
-    "https://api.example.com/v1",
-  "settings.computerUse.voice.apiKey":
-    "API Key",
-  "settings.computerUse.voice.apiKeyPlaceholder":
-    "API Key girin",
-  "settings.computerUse.voice.apiKeySaved":
-    "Kaydedildi (maskeli). Boş bırakırsanız korunur.",
-  "settings.computerUse.voice.apiKeyHint":
-    "Maskelenerek saklanır ve günlüklere asla yazılmaz.",
-  "settings.computerUse.voice.model":
-    "Model",
-  "settings.computerUse.voice.modelPlaceholder":
-    "ör. whisper-1 veya gpt-4o-transcribe",
-  "settings.computerUse.voice.language":
-    "Dil",
-  "settings.computerUse.voice.streamingOfficialHint":
-    "Resmî ses girişi akışlı tanımayı destekler.",
+  "settings.computerUse.miniWindow.shortcut": "Mini pencere kısayolu",
+  "settings.computerUse.voice.title": "Ses girişi hizmeti",
+  "settings.computerUse.voice.provider": "Sağlayıcı",
+  "settings.computerUse.voice.providerOfficial": "Resmî (ZCode)",
+  "settings.computerUse.voice.providerOpenAICompatible": "OpenAI uyumlu",
+  "settings.computerUse.voice.baseUrl": "Base URL",
+  "settings.computerUse.voice.baseUrlPlaceholder": "https://api.example.com/v1",
+  "settings.computerUse.voice.apiKey": "API Key",
+  "settings.computerUse.voice.apiKeyPlaceholder": "API Key girin",
+  "settings.computerUse.voice.apiKeySaved": "Kaydedildi (maskeli). Boş bırakırsanız korunur.",
+  "settings.computerUse.voice.apiKeyHint": "Maskelenerek saklanır ve günlüklere asla yazılmaz.",
+  "settings.computerUse.voice.model": "Model",
+  "settings.computerUse.voice.modelPlaceholder": "ör. whisper-1 veya gpt-4o-transcribe",
+  "settings.computerUse.voice.language": "Dil",
+  "settings.computerUse.voice.streamingOfficialHint": "Resmî ses girişi akışlı tanımayı destekler.",
   "settings.computerUse.voice.streamingCompatibleHint":
     "OpenAI uyumlu uç noktalar akış desteği için yoklanır; akış yoksa ses erken eylemi otomatik kapatılır.",
-  "settings.computerUse.advanced.title":
-    "CUA gelişmiş ayarları",
+  "settings.computerUse.advanced.title": "CUA gelişmiş ayarları",
   "settings.computerUse.advanced.invalidNumber":
     "Geçerli tam sayılar girin: sıcak tutma 0–10 dakika, fırça kalınlığı 1–32.",
   "settings.computerUse.advanced.invalidShortcut":
     "Geçersiz biçim. Genel kısayollar Ctrl/Alt/Shift + tuş (veya Space) veya F1–F12 olmalı; palet için tek harf yeterli. Esc ile iptal.",
-  "settings.computerUse.advanced.invalidBaseUrl":
-    "http(s) Base URL girin.",
-  "settings.computerUse.advanced.saveFailed":
-    "Kaydedilemedi: {error}",
+  "settings.computerUse.advanced.invalidBaseUrl": "http(s) Base URL girin.",
+  "settings.computerUse.advanced.saveFailed": "Kaydedilemedi: {error}",
   "screenInk.toolbar.aria": "Ekran çizim araç çubuğu",
   "screenInk.tool.pen": "Kalem",
   "screenInk.tool.label": "Etiket",
@@ -10130,7 +10112,8 @@ const trTR: Record<string, string> = {
   "screenInk.correction.hint": "Çalışan masaüstü görevini duraklat ve masaüstü yürütmeye geç",
   "screenInk.label.delete": "Etiketi sil",
   "screenInk.label.inputPlaceholder": "Not yazın…",
-  "screenInk.input.instructionPlaceholder": "Talimat ekleyin (Enter ile taslağa ekle, iki kez basarak gönder)…",
+  "screenInk.input.instructionPlaceholder":
+    "Talimat ekleyin (Enter ile taslağa ekle, iki kez basarak gönder)…",
   "screenInk.palette.aria": "Fırça paleti",
   "screenInk.palette.colors": "Renkler",
   "screenInk.palette.widths": "Kalınlık",
@@ -10143,7 +10126,8 @@ const trTR: Record<string, string> = {
   "screenInk.capsule.toDesktop": "Masaüstü yürütmeye geç",
   "screenInk.error.captureFailed": "Ekran yakalama başarısız: {error}",
   "screenInk.error.sendFailed": "Gönderme başarısız: {error}",
-  "screenInk.error.staleTask": "Görev zaten bitti veya artık çalışmıyor. Yeniden göndermek için \"Geçerli sohbet\" seçeneğine geçin.",
+  "screenInk.error.staleTask":
+    'Görev zaten bitti veya artık çalışmıyor. Yeniden göndermek için "Geçerli sohbet" seçeneğine geçin.',
   "screenInk.status.sending": "Açıklama gönderiliyor…",
   "screenInk.status.staged": "Taslağa eklendi. Göndermek için iki kez basın.",
   "screenInk.status.sent": "Gönderildi",
@@ -10167,16 +10151,21 @@ const trTR: Record<string, string> = {
   "settings.computerUse.voice.transportSse": "SSE akışı (stream=true)",
   "settings.computerUse.voice.transportRealtimeWs": "OpenAI Realtime WebSocket",
   "settings.computerUse.voice.transportSensevoiceWs": "SenseVoice yerel WebSocket",
-  "settings.computerUse.voice.nonStreamingDegradation": "Erken eylem kullanılamıyor (konuşma bitince çalışır): HTTP akışsız mod yalnızca konuşma bittikten sonra metne çevirir. Sesle erken eylem için SSE veya WebSocket kullanın.",
-  "settings.computerUse.ink.canvasShortcutsHelp": "Tuval kısayolları: Ctrl+Ok Fare/Kalem/Etiket/Silgi arasında geçer; Kalem düğmesine sağ tık renk ve kalınlığı açar (4 hızlı renk); Enter veya Gönder düğmesine bir kez basarak taslağa ekleyin, iki kez basarak gönderip fare moduna dönün (otomatik temizleme ayarlanabilir); C temizler; Ctrl+Z / Ctrl+Shift+Z geri al/yinele; Esc kapatır.",
-  "settings.computerUse.ink.legendExamples": "Açıklama örneği: «Kırmızı daire = değiştirilecek alan, mavi ok = tıklanacak yer». Satırı eklememek için boş bırakın.",
+  "settings.computerUse.voice.nonStreamingDegradation":
+    "Erken eylem kullanılamıyor (konuşma bitince çalışır): HTTP akışsız mod yalnızca konuşma bittikten sonra metne çevirir. Sesle erken eylem için SSE veya WebSocket kullanın.",
+  "settings.computerUse.ink.canvasShortcutsHelp":
+    "Tuval kısayolları: Ctrl+Ok Fare/Kalem/Etiket/Silgi arasında geçer; Kalem düğmesine sağ tık renk ve kalınlığı açar (4 hızlı renk); Enter veya Gönder düğmesine bir kez basarak taslağa ekleyin, iki kez basarak gönderip fare moduna dönün (otomatik temizleme ayarlanabilir); C temizler; Ctrl+Z / Ctrl+Shift+Z geri al/yinele; Esc kapatır.",
+  "settings.computerUse.ink.legendExamples":
+    "Açıklama örneği: «Kırmızı daire = değiştirilecek alan, mavi ok = tıklanacak yer». Satırı eklememek için boş bırakın.",
   "settings.computerUse.diagnostics.notInstalled": "Yüklü değil",
-  "settings.computerUse.diagnostics.notInstalledHint": "Yerel MIT cua-driver henüz yüklü değil (AGPL cua-perception asla yüklenmez). İndirmek, SHA-256 doğrulamak ve başlatmak için Tek tıkla yükle'ye tıklayın.",
+  "settings.computerUse.diagnostics.notInstalledHint":
+    "Yerel MIT cua-driver henüz yüklü değil (AGPL cua-perception asla yüklenmez). İndirmek, SHA-256 doğrulamak ve başlatmak için Tek tıkla yükle'ye tıklayın.",
   "settings.computerUse.diagnostics.install": "Tek tıkla yükle",
   "settings.computerUse.diagnostics.reinstall": "Yeniden yükle",
   "settings.computerUse.diagnostics.uninstall": "Kaldır",
   "settings.computerUse.diagnostics.capabilities": "Yetenekler: {capabilities}",
-  "settings.computerUse.diagnostics.pipeErrorHint": "Masaüstü sürücüsüne bağlanılamadı. Yeniden denetle veya Yeniden yükle'yi deneyin.",
+  "settings.computerUse.diagnostics.pipeErrorHint":
+    "Masaüstü sürücüsüne bağlanılamadı. Yeniden denetle veya Yeniden yükle'yi deneyin.",
   "settings.computerUse.tool.phase.downloading": "İndiriliyor…",
   "settings.computerUse.tool.phase.verifying": "SHA-256 doğrulanıyor…",
   "settings.computerUse.tool.phase.extracting": "Çıkarılıyor ve yükleniyor…",
@@ -10185,32 +10174,45 @@ const trTR: Record<string, string> = {
   "settings.computerUse.tool.progressIndeterminate": "{downloaded} indirildi",
   "settings.computerUse.tool.installFailed": "Yükleme başarısız: {error}",
   "settings.computerUse.tool.uninstallFailed": "Kaldırma başarısız: {error}",
-  "settings.computerUse.tool.remoteUnavailable": "Uzak veya masaüstü olmayan ortamlarda yerel araç indirme kullanılamaz.",
+  "settings.computerUse.tool.remoteUnavailable":
+    "Uzak veya masaüstü olmayan ortamlarda yerel araç indirme kullanılamaz.",
   "settings.computerUse.tool.installedSize": "Disk kullanımı: {size}",
   "settings.computerUse.tool.cancel": "İptal",
   "settings.computerUse.tool.installed": "Yüklü",
   "settings.computerUse.tool.notInstalled": "Yüklü değil",
-  "settings.computerUse.diagnostics.cuaDriverHint": "Saf MIT lisanslı trycua/cua-driver kullanır (AGPL cua-perception asla yüklenmez). Sohbet veya kodlamada sıfır yerleşik işlem; ihtiyaçta başlar ve boşta kalınca belleği bırakır.",
-  "settings.computerUse.diagnostics.enableToCheckHint": "Sürücü yüklü. Canlı tanılama çalıştırmak için yukarıdan bilgisayar kontrolünü açın.",
-  "settings.computerUse.keepAlive.cuaDriverHint": "Bu kadar dakika boşta kaldığında (0–10, varsayılan 3) cua-driver işlemini durdurur; 0 hemen kapatır.",
-  "settings.computerUse.links.screenInkHint": "Açıklamaları ve ekran görüntülerini yalnızca mevcut sohbete gönderen bağımsız ekran kalemi (Alt+D).",
-  "settings.computerUse.links.miniSkydiveHint": "Bağımsız kurulum ve ayarlara sahip isteğe bağlı masaüstü görüntü ve ses yardımcısı uzantısı.",
+  "settings.computerUse.diagnostics.cuaDriverHint":
+    "Saf MIT lisanslı trycua/cua-driver kullanır (AGPL cua-perception asla yüklenmez). Sohbet veya kodlamada sıfır yerleşik işlem; ihtiyaçta başlar ve boşta kalınca belleği bırakır.",
+  "settings.computerUse.diagnostics.enableToCheckHint":
+    "Sürücü yüklü. Canlı tanılama çalıştırmak için yukarıdan bilgisayar kontrolünü açın.",
+  "settings.computerUse.keepAlive.cuaDriverHint":
+    "Bu kadar dakika boşta kaldığında (0–10, varsayılan 3) cua-driver işlemini durdurur; 0 hemen kapatır.",
+  "settings.computerUse.links.screenInkHint":
+    "Açıklamaları ve ekran görüntülerini yalnızca mevcut sohbete gönderen bağımsız ekran kalemi (Alt+D).",
+  "settings.computerUse.links.miniSkydiveHint":
+    "Bağımsız kurulum ve ayarlara sahip isteğe bağlı masaüstü görüntü ve ses yardımcısı uzantısı.",
   "settings.computerUse.links.open": "Aç",
   "settings.computerUse.voice.providerLocalSenseVoice": "Yerel çevrimdışı (SenseVoice-Small)",
-  "settings.computerUse.voice.localSenseVoiceTitle": "Yerel çevrimdışı ses motoru (SenseVoice-Small int8)",
-  "settings.computerUse.voice.localSenseVoiceSizeHint": "Yerel sherpa-onnx çalışma zamanını ve kuantize edilmiş SenseVoice-Small int8 modelini içerir (Python, oturum açma ve API anahtarı gerekmez; boşta otomatik kapanır). Kesin boyut indirme sırasında gösterilir.",
+  "settings.computerUse.voice.localSenseVoiceTitle":
+    "Yerel çevrimdışı ses motoru (SenseVoice-Small int8)",
+  "settings.computerUse.voice.localSenseVoiceSizeHint":
+    "Yerel sherpa-onnx çalışma zamanını ve kuantize edilmiş SenseVoice-Small int8 modelini içerir (Python, oturum açma ve API anahtarı gerekmez; boşta otomatik kapanır). Kesin boyut indirme sırasında gösterilir.",
   "settings.computerUse.voice.localSenseVoiceDownload": "Tek tıkla indir",
   "settings.computerUse.voice.localSenseVoiceUninstall": "Kaldır ve temizle",
   "settings.computerUse.voice.localSenseVoicePath": "Kurulum klasörü: {path}",
-  "settings.computerUse.voice.streamingLocalHint": "Yerel çevrimdışı SenseVoice-Small, oturum açma veya API anahtarı olmadan düşük gecikmeli akış tanıma sunar ve bekleme süresinden sonra belleği otomatik boşaltır.",
+  "settings.computerUse.voice.streamingLocalHint":
+    "Yerel çevrimdışı SenseVoice-Small, oturum açma veya API anahtarı olmadan düşük gecikmeli akış tanıma sunar ve bekleme süresinden sonra belleği otomatik boşaltır.",
   "settings.computerUse.voiceCommand.shortcut": "Masaüstü sesli komut",
-  "settings.computerUse.voiceCommand.shortcutDescription": "Masaüstü sesli komut modunu başlatmak için global kısayol (varsayılan Alt+Shift+Space); çizim sırasında canlı kare gönderimiyle çalışır.",
+  "settings.computerUse.voiceCommand.shortcutDescription":
+    "Masaüstü sesli komut modunu başlatmak için global kısayol (varsayılan Alt+Shift+Space); çizim sırasında canlı kare gönderimiyle çalışır.",
 
   "miniSkydive.title": "MiniSkydive",
-  "miniSkydive.authority.desktopLocalOnly": "MiniSkydive yalnızca yerel masaüstü ortamında kullanılabilir. Uzak oturumlar ve bağımsız Web desteklemez.",
+  "miniSkydive.authority.desktopLocalOnly":
+    "MiniSkydive yalnızca yerel masaüstü ortamında kullanılabilir. Uzak oturumlar ve bağımsız Web desteklemez.",
   "miniSkydive.runtime.title": "MiniSkydive Çalışma Zamanı",
-  "miniSkydive.runtime.hint": "Açık kaynak MiG-NJU/MiniSkydive (Apache-2.0) ile yalıtılmış Python venv içinde çalışır ve Bilgisayar Kontrolünden (CUA) tamamen ayrılmıştır. Varsayılan olarak yüklü değildir.",
-  "miniSkydive.runtime.pathHint": "Sistem Python kurulumunu değiştirmeden uygulama veri klasöründeki .zcode/tools/miniskydive/.venv altında yönetilir.",
+  "miniSkydive.runtime.hint":
+    "Açık kaynak MiG-NJU/MiniSkydive (Apache-2.0) ile yalıtılmış Python venv içinde çalışır ve Bilgisayar Kontrolünden (CUA) tamamen ayrılmıştır. Varsayılan olarak yüklü değildir.",
+  "miniSkydive.runtime.pathHint":
+    "Sistem Python kurulumunu değiştirmeden uygulama veri klasöründeki .zcode/tools/miniskydive/.venv altında yönetilir.",
   "miniSkydive.status.installed": "Yüklü (isteğe bağlı başlatılır)",
   "miniSkydive.status.notInstalled": "Yüklü değil",
   "miniSkydive.status.running": "Çalışıyor (PID {pid})",
@@ -10219,9 +10221,11 @@ const trTR: Record<string, string> = {
   "miniSkydive.uninstall": "Kaldır",
   "miniSkydive.uninstalling": "Kaldırılıyor…",
   "miniSkydive.uninstall.confirmTitle": "MiniSkydive kaldırılsın mı?",
-  "miniSkydive.uninstall.confirmDescription": "Çalışan işlemi durdurur, genel kısayolları kaldırır, MiniSkydive'ı kapatır ve .zcode/tools/miniskydive klasörünü siler.",
+  "miniSkydive.uninstall.confirmDescription":
+    "Çalışan işlemi durdurur, genel kısayolları kaldırır, MiniSkydive'ı kapatır ve .zcode/tools/miniskydive klasörünü siler.",
   "miniSkydive.uninstalledToast": "MiniSkydive kaldırıldı",
-  "miniSkydive.notInstalledGuide": "MiniSkydive, kısayol ve sürekli sesle masaüstünü yöneten bağımsız bir yardımcı uzantıdır (kayan çubuk, konuşarak kesme, fiziksel Esc acil durdurma, çok turlu bellek).",
+  "miniSkydive.notInstalledGuide":
+    "MiniSkydive, kısayol ve sürekli sesle masaüstünü yöneten bağımsız bir yardımcı uzantıdır (kayan çubuk, konuşarak kesme, fiziksel Esc acil durdurma, çok turlu bellek).",
   "miniSkydive.phase.creating-venv": "Yalıtılmış Python ortamı oluşturuluyor…",
   "miniSkydive.phase.installing-base": "Temel bağımlılıklar kuruluyor…",
   "miniSkydive.phase.installing-audio": "Yerel ses bileşenleri kuruluyor…",
@@ -10229,74 +10233,94 @@ const trTR: Record<string, string> = {
   "miniSkydive.phase.cancelled": "Kurulum iptal edildi",
   "miniSkydive.phase.error": "Kurulum başarısız",
   "miniSkydive.audio.title": "Yerel ses bileşenleri (isteğe bağlı)",
-  "miniSkydive.audio.hint": "SileroVAD, yerel ASR ve Python mikrofon yakalama için onnxruntime, sherpa-onnx ve sounddevice kurar. EnergyVAD ve paylaşılan SenseVoice bunlar olmadan çalışır.",
+  "miniSkydive.audio.hint":
+    "SileroVAD, yerel ASR ve Python mikrofon yakalama için onnxruntime, sherpa-onnx ve sounddevice kurar. EnergyVAD ve paylaşılan SenseVoice bunlar olmadan çalışır.",
   "miniSkydive.audio.install": "Ses bileşenlerini kur",
   "miniSkydive.enabled.label": "MiniSkydive'ı etkinleştir",
-  "miniSkydive.enabled.hint": "Bilgisayar kontrolünden bağımsızdır. Kapatıldığında genel kısayolları hemen kaldırır, çubuğu yok eder ve alt işlemi durdurur.",
-  "miniSkydive.enabled.description": "Çağırma ve çubuk kısayollarını kaydeder; kullanıldığında çalışma zamanını başlatır.",
+  "miniSkydive.enabled.hint":
+    "Bilgisayar kontrolünden bağımsızdır. Kapatıldığında genel kısayolları hemen kaldırır, çubuğu yok eder ve alt işlemi durdurur.",
+  "miniSkydive.enabled.description":
+    "Çağırma ve çubuk kısayollarını kaydeder; kullanıldığında çalışma zamanını başlatır.",
   "miniSkydive.enabledToast": "MiniSkydive etkinleştirildi",
   "miniSkydive.disabledToast": "MiniSkydive kapatıldı",
   "miniSkydive.saveFailed": "Kaydedilemedi: {error}",
   "miniSkydive.keepAlive.label": "Boşta kapatma süresi (dk)",
-  "miniSkydive.keepAlive.hint": "Etkin ses veya görev olmadan ve çubuk gizliyken bu süre (0–10, varsayılan 3) geçince Python işlemini ve çubuğu kapatır; 0 hemen kapatır.",
+  "miniSkydive.keepAlive.hint":
+    "Etkin ses veya görev olmadan ve çubuk gizliyken bu süre (0–10, varsayılan 3) geçince Python işlemini ve çubuğu kapatır; 0 hemen kapatır.",
   "miniSkydive.proactiveWatch.label": "Boşta proaktif ekran izleme",
-  "miniSkydive.proactiveWatch.hint": "Boşta ekran değişikliklerini düzenli kontrol edip görsel modeli çağırır (token ve CPU kullanır). Kapalıyken sıfır yakalama.",
+  "miniSkydive.proactiveWatch.hint":
+    "Boşta ekran değişikliklerini düzenli kontrol edip görsel modeli çağırır (token ve CPU kullanır). Kapalıyken sıfır yakalama.",
   "miniSkydive.visualModel.label": "Ana görsel model",
-  "miniSkydive.visualModel.hint": "Ekran görüntülerini incelemek için MiniSkydive'ın kullandığı model; varsayılan olarak mevcut oturum modelini izler.",
+  "miniSkydive.visualModel.hint":
+    "Ekran görüntülerini incelemek için MiniSkydive'ın kullandığı model; varsayılan olarak mevcut oturum modelini izler.",
   "miniSkydive.fallbackModel.label": "Yedek görsel model",
-  "miniSkydive.fallbackModel.hint": "Ana model 502/503/504 döndürdüğünde veya başarısız olduğunda otomatik kullanılır.",
+  "miniSkydive.fallbackModel.hint":
+    "Ana model 502/503/504 döndürdüğünde veya başarısız olduğunda otomatik kullanılır.",
   "miniSkydive.realtimeModel.label": "Gerçek zamanlı ses modeli (isteğe bağlı)",
-  "miniSkydive.realtimeModel.hint": "Ayarlandığında tam çift yönlü gerçek zamanlı ses + görüntü köprüsünü etkinleştirir; boşsa ek yük yoktur.",
+  "miniSkydive.realtimeModel.hint":
+    "Ayarlandığında tam çift yönlü gerçek zamanlı ses + görüntü köprüsünü etkinleştirir; boşsa ek yük yoktur.",
   "miniSkydive.model.followSession": "Mevcut oturum modelini izle",
   "miniSkydive.model.disabled": "Kapalı",
   "miniSkydive.earlyAction.label": "Konuşurken erken işlem",
-  "miniSkydive.earlyAction.hint": "Gecikmeyi azaltmak için kısmi dökümlerden güvenli ön işlemleri hazırlar.",
+  "miniSkydive.earlyAction.hint":
+    "Gecikmeyi azaltmak için kısmi dökümlerden güvenli ön işlemleri hazırlar.",
   "miniSkydive.slowBash.label": "Yavaş beyin Bash aracı",
-  "miniSkydive.slowBash.hint": "Planlama ve doğrulama sırasında kontrollü kabuk komutları çalıştırılmasına izin verir.",
+  "miniSkydive.slowBash.hint":
+    "Planlama ve doğrulama sırasında kontrollü kabuk komutları çalıştırılmasına izin verir.",
   "miniSkydive.memory.label": "Turlar arası masaüstü belleği",
   "miniSkydive.memory.hint": "Kalıcı çubuk oturumlarında çok turlu belleği ve sıcak bağlamı korur.",
   "miniSkydive.virtualCursor.label": "AI sanal imleç",
   "miniSkydive.virtualCursor.hint": "İşlem sırasında akıcı AI sanal işaretçisini gösterir.",
   "miniSkydive.displayTarget.label": "Hedef ekran",
-  "miniSkydive.displayTarget.hint": "Varsayılan olarak imleci veya etkin pencere ekranını izler; bağlı monitör seçmek için menüyü açın.",
+  "miniSkydive.displayTarget.hint":
+    "Varsayılan olarak imleci veya etkin pencere ekranını izler; bağlı monitör seçmek için menüyü açın.",
   "miniSkydive.displayTarget.auto": "Otomatik izle",
   "miniSkydive.displayTarget.monitor": "Ekran",
   "miniSkydive.micSource.label": "Mikrofon kaynağı",
-  "miniSkydive.micSource.hint": "İşleyici yakalama Chromium yankı giderme kullanır; Python mic.py için isteğe bağlı ses bileşenleri gerekir.",
+  "miniSkydive.micSource.hint":
+    "İşleyici yakalama Chromium yankı giderme kullanır; Python mic.py için isteğe bağlı ses bileşenleri gerekir.",
   "miniSkydive.micSource.renderer": "İşleyici (yankı giderme)",
   "miniSkydive.micSource.python": "Python yerel mic.py",
   "miniSkydive.vad.label": "VAD konuşma sonu algılama",
-  "miniSkydive.vad.hint": "EnergyVAD ONNX yükü oluşturmaz; SileroVAD gürültüye daha dayanıklıdır ancak ses bileşenleri gerektirir.",
+  "miniSkydive.vad.hint":
+    "EnergyVAD ONNX yükü oluşturmaz; SileroVAD gürültüye daha dayanıklıdır ancak ses bileşenleri gerektirir.",
   "miniSkydive.vad.hangoverLabel": "Sessizlik bekleme (ms)",
   "miniSkydive.asr.label": "Konuşma tanıma (ASR)",
-  "miniSkydive.asr.hint": "WS paylaşılan SenseVoice'u kullanır; Local sherpa-onnx modellerini; HTTP OpenAI uyumlu uç noktayı kullanır.",
+  "miniSkydive.asr.hint":
+    "WS paylaşılan SenseVoice'u kullanır; Local sherpa-onnx modellerini; HTTP OpenAI uyumlu uç noktayı kullanır.",
   "miniSkydive.asr.ws": "WS (SenseVoice kullan)",
   "miniSkydive.asr.local": "Local (yerel model)",
   "miniSkydive.asr.http": "HTTP (OpenAI uyumlu)",
   "miniSkydive.asr.profileLabel": "Yerel ASR modeli",
   "miniSkydive.tts.label": "Sesli okuma (TTS)",
-  "miniSkydive.tts.hint": "Varsayılan olarak kapalıdır; açıldığında yanıtları okur ve konuşarak kesmeyi destekler.",
+  "miniSkydive.tts.hint":
+    "Varsayılan olarak kapalıdır; açıldığında yanıtları okur ve konuşarak kesmeyi destekler.",
   "miniSkydive.tts.modeLabel": "TTS modu",
   "miniSkydive.tts.native": "Sistem yerel",
   "miniSkydive.tts.http": "HTTP uç noktası",
   "miniSkydive.shortcuts.summon": "Çağırma kısayolu",
-  "miniSkydive.shortcuts.summonHint": "MiniSkydive'ı ses/metin komut modunda çağıran genel kısayol.",
+  "miniSkydive.shortcuts.summonHint":
+    "MiniSkydive'ı ses/metin komut modunda çağıran genel kısayol.",
   "miniSkydive.shortcuts.toggleBar": "Çubuk kısayolu",
   "miniSkydive.shortcuts.toggleBarHint": "MiniSkydive kayan çubuğunu hızlıca gösterir veya gizler.",
   "miniSkydive.shortcuts.defaultHint": "Varsayılan: {key}",
   "settings.screenInk.title": "Screen Ink",
   "settings.screenInk.appearanceTitle": "Ink Appearance",
   "settings.screenInk.helpLabel": "Screen Ink help",
-  "settings.screenInk.standaloneHint": "Standalone single-screen pen that sends annotations and a screenshot only to the current ZCode chat without starting desktop control.",
-  "settings.screenInk.legendHint": "Optional short legend (up to 500 chars) attached alongside ink annotations.",
+  "settings.screenInk.standaloneHint":
+    "Standalone single-screen pen that sends annotations and a screenshot only to the current ZCode chat without starting desktop control.",
+  "settings.screenInk.legendHint":
+    "Optional short legend (up to 500 chars) attached alongside ink annotations.",
   "settings.screenInk.legendPlaceholder": "e.g. Red box marks area to update",
   "settings.screenInk.shortcutsTitle": "Shortcuts (Pen / Palette)",
-  "settings.screenInk.autoClearAfterSend": "Auto-clear canvas after sending",
-  "settings.screenInk.autoClearAfterSendHint": "When enabled, strokes, labels, and instruction text are cleared automatically after a successful send when returning to mouse mode (still undoable with Ctrl+Z).",
+  "settings.screenInk.autoClearAfterSend": "Taslak veya gönderimden sonra tuvali temizle",
+  "settings.screenInk.autoClearAfterSendHint":
+    "Etkinleştirildiğinde çizimler, açıklamalar ve talimat metni taslak veya gönderim başarılı olduktan hemen sonra temizlenir ve fare geçiş moduna dönülür (Ctrl+Z ile geri alınabilir).",
   "settings.screenInk.saved": "Screen ink settings saved",
   "settings.imageGeneration.protocol.imagesApi": "Images API (/images/generations and /edits)",
   "settings.imageGeneration.protocol.chat": "Chat completions",
-  "chat.imageGeneration.attachedForEdit": "Image attached to the composer — type your edit and send",
+  "chat.imageGeneration.attachedForEdit":
+    "Image attached to the composer — type your edit and send",
   "chat.imageGeneration.copied": "Görsel kopyalandı",
   "chat.imageGeneration.copy": "Görseli kopyala",
   "chat.imageGeneration.copyFailed": "Copy failed; try saving the image instead",
@@ -10313,7 +10337,8 @@ const trTR: Record<string, string> = {
   "chat.imageGeneration.hidePrompt": "Hide prompt",
   "chat.imageGeneration.inspected": "Inspected {count} image(s)",
   "chat.imageGeneration.inspecting": "Inspecting images…",
-  "chat.imageGeneration.notConfigured": "Image generation is not enabled or configured yet. Configure Base URL, API Key and model in Settings.",
+  "chat.imageGeneration.notConfigured":
+    "Image generation is not enabled or configured yet. Configure Base URL, API Key and model in Settings.",
   "chat.imageGeneration.openSettings": "Open Settings → Image Generation",
   "chat.imageGeneration.playLargeGif": "Load & play GIF ({sizeMb} MB)",
   "chat.imageGeneration.regenerate": "Yeniden üret",
@@ -10329,11 +10354,14 @@ const trTR: Record<string, string> = {
   "settings.imageGeneration.allProjects": "All projects",
   "settings.imageGeneration.apiKey": "API Key",
   "settings.imageGeneration.apiKeyConfigured": "Key configured: {masked}. Leave blank to keep it.",
-  "settings.imageGeneration.apiKeyDescription": "Enter a new key to update it; leaving blank preserves the stored key.",
-  "settings.imageGeneration.availabilityDescription": "Run a free /models check first, then optionally probe a real static image or GIF.",
+  "settings.imageGeneration.apiKeyDescription":
+    "Enter a new key to update it; leaving blank preserves the stored key.",
+  "settings.imageGeneration.availabilityDescription":
+    "Run a free /models check first, then optionally probe a real static image or GIF.",
   "settings.imageGeneration.availabilityTitle": "Kullanılabilirlik kontrolü",
   "settings.imageGeneration.baseUrl": "Base URL",
-  "settings.imageGeneration.baseUrlDescription": "OpenAI-compatible API root, e.g. https://api.openai.com/v1.",
+  "settings.imageGeneration.baseUrlDescription":
+    "OpenAI-compatible API root, e.g. https://api.openai.com/v1.",
   "settings.imageGeneration.baseUrlInvalid": "Invalid Base URL. Use an http:// or https:// URL.",
   "settings.imageGeneration.batch": "Toplu yönetim",
   "settings.imageGeneration.cancel": "İptal",
@@ -10344,22 +10372,28 @@ const trTR: Record<string, string> = {
   "settings.imageGeneration.connectionFailed": "Connection check failed",
   "settings.imageGeneration.connectionOk": "Connection OK",
   "settings.imageGeneration.delete": "Sil",
-  "settings.imageGeneration.deleteConfirmDescription": "{count} görsel kalıcı olarak silinecek ve yaklaşık {bytes} alan boşalacak.",
-  "settings.imageGeneration.deleteConfirmHistory": "Görsel dosyaları diskten kalıcı olarak silinir ve geçmiş konuşmalarda yerlerinde silindi kartı görünür. Konuşma metni değişmez.",
+  "settings.imageGeneration.deleteConfirmDescription":
+    "{count} görsel kalıcı olarak silinecek ve yaklaşık {bytes} alan boşalacak.",
+  "settings.imageGeneration.deleteConfirmHistory":
+    "Görsel dosyaları diskten kalıcı olarak silinir ve geçmiş konuşmalarda yerlerinde silindi kartı görünür. Konuşma metni değişmez.",
   "settings.imageGeneration.deleteConfirmTitle": "Üretilen görseller silinsin mi?",
   "settings.imageGeneration.deleteFailed": "Delete failed. Please try again.",
   "settings.imageGeneration.deleteSelected": "Seçilenleri sil",
   "settings.imageGeneration.deleted": "Deleted {count} image(s), freed {bytes}.",
-  "settings.imageGeneration.description": "Configure native image generation with GPT-Image-2.6 GIF support, and manage the standalone image library.",
+  "settings.imageGeneration.description":
+    "Configure native image generation with GPT-Image-2.6 GIF support, and manage the standalone image library.",
   "settings.imageGeneration.empty": "No generated images yet.",
   "settings.imageGeneration.enabled": "Enable native image generation",
-  "settings.imageGeneration.enabledDescription": "Allow the agent to use GenerateImage and on-demand inspection tools.",
+  "settings.imageGeneration.enabledDescription":
+    "Allow the agent to use GenerateImage and on-demand inspection tools.",
   "settings.imageGeneration.exitBatch": "Exit batch mode",
   "settings.imageGeneration.format": "Format",
   "settings.imageGeneration.freeCheck": "Free GET /models request — no image charges",
-  "settings.imageGeneration.galleryDescription": "Generated images are stored in the Host-managed library, never polluting your workspace by default.",
+  "settings.imageGeneration.galleryDescription":
+    "Generated images are stored in the Host-managed library, never polluting your workspace by default.",
   "settings.imageGeneration.galleryTitle": "Görsel kitaplığı",
-  "settings.imageGeneration.gifProbeOk": "Probe succeeded: real animated GIF returned (magic bytes verified)",
+  "settings.imageGeneration.gifProbeOk":
+    "Probe succeeded: real animated GIF returned (magic bytes verified)",
   "settings.imageGeneration.hideKey": "Hide API key",
   "settings.imageGeneration.imageDetails": "Image details",
   "settings.imageGeneration.images": "images",
@@ -10370,8 +10404,10 @@ const trTR: Record<string, string> = {
   "settings.imageGeneration.modeStatic": "Statik görsel testi",
   "settings.imageGeneration.model": "Default model",
   "settings.imageGeneration.modelFound": "Model found in upstream model list",
-  "settings.imageGeneration.modelNotFound": "Model not found in /models list; you can still try a real probe",
-  "settings.imageGeneration.modelsUnsupported": "This proxy does not support free /models checks. Use the real generation probe below.",
+  "settings.imageGeneration.modelNotFound":
+    "Model not found in /models list; you can still try a real probe",
+  "settings.imageGeneration.modelsUnsupported":
+    "This proxy does not support free /models checks. Use the real generation probe below.",
   "settings.imageGeneration.modelsUnsupportedTitle": "Proxy does not expose /models",
   "settings.imageGeneration.openSession": "Orijinal oturumu aç",
   "settings.imageGeneration.outputFormat": "Default output format",
@@ -10382,7 +10418,8 @@ const trTR: Record<string, string> = {
   "settings.imageGeneration.quality": "Default quality",
   "settings.imageGeneration.qualityAutoHint": "otomatik",
   "settings.imageGeneration.realProbe": "Gerçek üretim testi",
-  "settings.imageGeneration.realProbeDescription": "Sends one minimal real generation request at a tiny API cost. The test image is only previewed here and never saved to the library.",
+  "settings.imageGeneration.realProbeDescription":
+    "Sends one minimal real generation request at a tiny API cost. The test image is only previewed here and never saved to the library.",
   "settings.imageGeneration.refresh": "Refresh",
   "settings.imageGeneration.runTestGif": "Run GIF probe",
   "settings.imageGeneration.runTestStatic": "Run static probe",
@@ -10390,11 +10427,13 @@ const trTR: Record<string, string> = {
   "settings.imageGeneration.saved": "Tüm değişiklikler kaydedildi",
   "settings.imageGeneration.savedToast": "Image generation settings saved",
   "settings.imageGeneration.search": "Search prompt or label",
-  "settings.imageGeneration.searchDescription": "Image generation, image models, GPT-Image-2.6, GIF animation, image library, cleanup generated images",
+  "settings.imageGeneration.searchDescription":
+    "Image generation, image models, GPT-Image-2.6, GIF animation, image library, cleanup generated images",
   "settings.imageGeneration.searchPlaceholder": "Filter by prompt / label…",
   "settings.imageGeneration.selectAll": "Select all in list",
   "settings.imageGeneration.selected": "{count} selected · frees {bytes}",
-  "settings.imageGeneration.serviceDescription": "Supports standard Images API and Chat Completions image output. API keys stay on the Host and are never returned in plaintext to the UI.",
+  "settings.imageGeneration.serviceDescription":
+    "Supports standard Images API and Chat Completions image output. API keys stay on the Host and are never returned in plaintext to the UI.",
   "settings.imageGeneration.serviceTitle": "Servis yapılandırması",
   "settings.imageGeneration.showKey": "Show API key",
   "settings.imageGeneration.staticImages": "Static images",
@@ -10402,24 +10441,31 @@ const trTR: Record<string, string> = {
   "settings.imageGeneration.tabService": "Servis",
   "settings.imageGeneration.testConnection": "Bağlantıyı test et (ücretsiz)",
   "settings.imageGeneration.testPreview": "Probe preview image",
-  "settings.imageGeneration.modelDescription": "Model kimliklerini kendiniz girin (birden fazla eklenebilir). İlk model birincildir; yalnızca model bulunamadı veya kullanılabilir kanal yok hatalarında sıradaki model otomatik denenir. Kimlik doğrulama, hız sınırı, zaman aşımı veya içerik hatalarında çift ücret ödememek için model değiştirilmez.",
-  "settings.imageGeneration.modelInputPlaceholder": "Model ID girin (boşluk veya virgülle ayırın), Enter ile ekleyin",
+  "settings.imageGeneration.modelDescription":
+    "Model kimliklerini kendiniz girin (birden fazla eklenebilir). İlk model birincildir; yalnızca model bulunamadı veya kullanılabilir kanal yok hatalarında sıradaki model otomatik denenir. Kimlik doğrulama, hız sınırı, zaman aşımı veya içerik hatalarında çift ücret ödememek için model değiştirilmez.",
+  "settings.imageGeneration.modelInputPlaceholder":
+    "Model ID girin (boşluk veya virgülle ayırın), Enter ile ekleyin",
   "settings.imageGeneration.addModel": "Model ekle",
   "settings.imageGeneration.modelPrimaryBadge": "Birincil",
   "settings.imageGeneration.modelMoveUp": "Yukarı taşı",
   "settings.imageGeneration.modelMoveDown": "Aşağı taşı",
   "settings.imageGeneration.modelRequired": "En az bir model ID ekleyin",
   "settings.imageGeneration.modelDuplicate": "Girilen model zaten listede",
-  "settings.imageGeneration.modelLimitReached": "En fazla {count} varsayılan model ekleyebilirsiniz",
-  "settings.imageGeneration.qualityHint": "Kalite ayrıntı ve işlem yükünü belirler, piksel boyutunu değil. Gerektiğinde boyutu veya en boy oranını her istekte belirtin.",
+  "settings.imageGeneration.modelLimitReached":
+    "En fazla {count} varsayılan model ekleyebilirsiniz",
+  "settings.imageGeneration.qualityHint":
+    "Kalite ayrıntı ve işlem yükünü belirler, piksel boyutunu değil. Gerektiğinde boyutu veya en boy oranını her istekte belirtin.",
   "settings.imageGeneration.qualityGeneralGroup": "Genel seviyeler",
   "settings.imageGeneration.qualityHighEndGroup": "Üst seviyeler (yalnızca belirli modeller)",
-  "settings.imageGeneration.outputFormatGifHint": "GIF yalnızca metinden üretilir (referans görselle düzenlenemez); belirtilmezse 9 kare × 200 ms kullanılır. Bazı modeller veya kanallar GIF sunmaz.",
+  "settings.imageGeneration.outputFormatGifHint":
+    "GIF yalnızca metinden üretilir (referans görselle düzenlenemez); belirtilmezse 9 kare × 200 ms kullanılır. Bazı modeller veya kanallar GIF sunmaz.",
   "settings.imageGeneration.fallbackNotice": "Model yedeği: {from} kullanılamıyor, {to} kullanıldı",
-  "chat.imageGeneration.modelFallbackNote": "Model yedeği: {from} kullanılamadı, görseli {to} oluşturdu",
+  "chat.imageGeneration.modelFallbackNote":
+    "Model yedeği: {from} kullanılamadı, görseli {to} oluşturdu",
   "settings.imageGeneration.title": "Görsel Üretimi",
   "settings.webSearch.title": "Web Araması",
-  "settings.webSearch.searchDescription": "Tavily / AnySearch öncelikli anahtarları, bekleme ve kotasını yapılandır",
+  "settings.webSearch.searchDescription":
+    "Tavily / AnySearch öncelikli anahtarları, bekleme ve kotasını yapılandır",
   "settings.imageGeneration.unavailable": "Image generation service is unavailable on this Host.",
   "settings.imageGeneration.uncategorizedProject": "Uncategorized",
   "settings.imageGeneration.unsavedChanges": "Kaydedilmemiş değişiklikler",

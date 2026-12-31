@@ -82,7 +82,13 @@ const VIEW_MODE_ORDER: readonly MiniWindowSessionViewMode[] = [
   "unread",
 ];
 
-function ViewModeIcon({ mode, className }: { mode: MiniWindowSessionViewMode; className?: string }) {
+function ViewModeIcon({
+  mode,
+  className,
+}: {
+  mode: MiniWindowSessionViewMode;
+  className?: string;
+}) {
   switch (mode) {
     case "project":
       return <Folder className={className} aria-hidden="true" />;
@@ -137,10 +143,10 @@ export function MiniWindowTopBar({
 
   const hasProjectUi = Boolean(
     (projects && projects.length > 0) ||
-      (taskGroups && taskGroups.length > 0) ||
-      onSessionViewModeChange ||
-      onNewSession ||
-      onAddProjectDirectory,
+    (taskGroups && taskGroups.length > 0) ||
+    onSessionViewModeChange ||
+    onNewSession ||
+    onAddProjectDirectory,
   );
   const effectiveViewMode: MiniWindowSessionViewMode = onSessionViewModeChange
     ? (sessionViewMode ?? "project")
@@ -191,15 +197,16 @@ export function MiniWindowTopBar({
   );
 
   const activeSession =
-    sessions.find((item) => item.id === activeSessionId) ??
-    sessions[0] ??
-    undefined;
+    sessions.find((item) => item.id === activeSessionId) ?? sessions[0] ?? undefined;
 
-  const activeProject =
-    activeSession?.projectId ? projectById.get(activeSession.projectId) : undefined;
-  const activeProjectLabel = draftProjectName ?? (hasProjectUi
-    ? activeProject?.name ?? (activeSession ? labels.projectUngroupedLabel : undefined)
-    : undefined);
+  const activeProject = activeSession?.projectId
+    ? projectById.get(activeSession.projectId)
+    : undefined;
+  const activeProjectLabel =
+    draftProjectName ??
+    (hasProjectUi
+      ? (activeProject?.name ?? (activeSession ? labels.projectUngroupedLabel : undefined))
+      : undefined);
 
   const handleMoveToProject = async (targetProject: MiniWindowProjectOption) => {
     if (!activeSession || !onMoveSessionToProject) return;
@@ -230,7 +237,8 @@ export function MiniWindowTopBar({
 
   const triggerTitle = [
     activeProjectLabel,
-    activeSession?.title ?? (draftProjectName ? labels.projectNewSessionLabel : labels.sessionPlaceholder),
+    activeSession?.title ??
+      (draftProjectName ? labels.projectNewSessionLabel : labels.sessionPlaceholder),
     activeSession?.workspacePath,
   ]
     .filter(Boolean)
@@ -304,14 +312,14 @@ export function MiniWindowTopBar({
               aria-label={labels.sessionSwitcherLabel}
               title={triggerTitle}
               data-testid="mini-window-session-trigger"
-              className="flex h-7 min-w-0 max-w-full items-center gap-1.5 rounded-lg border border-transparent px-2 text-left text-ui-caption text-foreground transition-colors hover:bg-hover focus-visible:ring-1 focus-visible:ring-ring/40 focus-visible:outline-none [app-region:no-drag]"
+              className="flex h-7 min-w-0 max-w-full items-center gap-1.5 rounded-lg border border-transparent px-2 text-left [@media(max-width:300px)]:flex-1 [@media(max-width:300px)]:gap-1 [@media(max-width:300px)]:px-1 text-ui-caption text-foreground transition-colors hover:bg-hover focus-visible:ring-1 focus-visible:ring-ring/40 focus-visible:outline-none [app-region:no-drag]"
             >
               {activeProjectLabel ? (
                 <>
                   <Folder className="size-3.5 shrink-0 text-foreground-subtle" aria-hidden="true" />
                   <span
                     data-testid="mini-window-active-project"
-                    className="max-w-24 shrink-0 truncate text-ui-xs text-foreground-subtle"
+                    className="max-w-24 shrink-0 truncate text-ui-xs text-foreground-subtle [@media(max-width:300px)]:max-w-12"
                   >
                     {activeProjectLabel}
                   </span>
@@ -320,10 +328,14 @@ export function MiniWindowTopBar({
                   </span>
                 </>
               ) : (
-                <MessageSquare className="size-3.5 shrink-0 text-foreground-subtle" aria-hidden="true" />
+                <MessageSquare
+                  className="size-3.5 shrink-0 text-foreground-subtle"
+                  aria-hidden="true"
+                />
               )}
-              <span className="min-w-0 truncate">
-                {activeSession?.title ?? (draftProjectName ? labels.projectNewSessionLabel : labels.sessionPlaceholder)}
+              <span className="min-w-0 flex-1 truncate">
+                {activeSession?.title ??
+                  (draftProjectName ? labels.projectNewSessionLabel : labels.sessionPlaceholder)}
               </span>
               <ChevronDown className="size-3 shrink-0 text-foreground-subtle" aria-hidden="true" />
             </button>
@@ -389,15 +401,19 @@ export function MiniWindowTopBar({
                       }}
                       className={cn(
                         "flex h-7 w-full items-center gap-2 rounded-md px-2 text-left text-ui-caption transition-colors",
-                        selected
-                          ? "bg-selected text-foreground"
-                          : "text-foreground hover:bg-hover",
+                        selected ? "bg-selected text-foreground" : "text-foreground hover:bg-hover",
                       )}
                     >
-                      <ViewModeIcon mode={mode} className="size-3.5 shrink-0 text-foreground-subtle" />
+                      <ViewModeIcon
+                        mode={mode}
+                        className="size-3.5 shrink-0 text-foreground-subtle"
+                      />
                       <span className="flex-1 truncate">{viewModeLabel(mode, labels)}</span>
                       {selected ? (
-                        <Check className="size-3.5 shrink-0 text-foreground-subtle" aria-hidden="true" />
+                        <Check
+                          className="size-3.5 shrink-0 text-foreground-subtle"
+                          aria-hidden="true"
+                        />
                       ) : null}
                     </button>
                   );
@@ -419,7 +435,8 @@ export function MiniWindowTopBar({
 
             {/* 独立滚动列表区（min-h-0 flex-1，确保固定头尾永不挤压变形） */}
             <div className="min-h-0 flex-1 overflow-y-auto py-0.5">
-              {hasProjectUi && (effectiveViewMode === "project" || effectiveViewMode === "group") ? (
+              {hasProjectUi &&
+              (effectiveViewMode === "project" || effectiveViewMode === "group") ? (
                 viewData.sections.length === 0 ? (
                   <div className="px-2 py-3 text-center text-ui-caption text-foreground-subtle">
                     {labels.noSessions}
@@ -615,7 +632,10 @@ export function MiniWindowTopBar({
         >
           <div className="min-w-0 truncate">
             {labels.projectConfirmAddRootTitle}{" "}
-            <span className="font-mono text-foreground-subtle" title={pendingRootConfirm.workspacePath}>
+            <span
+              className="font-mono text-foreground-subtle"
+              title={pendingRootConfirm.workspacePath}
+            >
               {pendingRootConfirm.workspacePath}
             </span>
           </div>

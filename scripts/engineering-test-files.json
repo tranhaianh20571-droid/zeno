@@ -1,4 +1,5 @@
 [
+  "packages/provider-node/test/antigravityQuotaProbe.test.ts",
   ".agents/skills/zcode-large-task-fixture/scripts/generate-large-task-fixture.test.mjs",
   "packages/desktop/scripts/gen-ui-runtime-assets.test.ts",
   "packages/desktop/test/app-asar-repack.test.ts",
@@ -201,6 +202,7 @@
   "packages/services/test/cuaBrainService.test.ts",
   "packages/services/test/cuaOperationTurnTracker.test.ts",
   "packages/shared/test/cuaSteerWorkerCommand.test.ts",
+  "packages/desktop/test/browserGuestManagerLoopback.test.ts",
   "packages/desktop/test/zcodeMiniWindow.test.ts",
   "packages/desktop/test/zcodeMiniWindowIntegration.test.ts",
   "packages/ui/test/mini-window/miniWindow.test.ts",

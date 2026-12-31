@@ -1,6 +1,6 @@
 import { RefreshCcw } from "lucide-react";
 import { Fragment, lazy, useState } from "react";
-import type { AppUsageSnapshot } from "@zcode/shared";
+import { resolveAutoCacheBucketMs, type AppUsageSnapshot } from "@zcode/shared";
 import { Button } from "@/components/ui/button.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { useAppUsageStats } from "@/hooks/useUsageStats.js";
@@ -49,10 +49,12 @@ export function AppUsagePanel() {
   );
   const [trendRefreshToken, setTrendRefreshToken] = useState(0);
   const { snapshot: lifetimeSnapshot, refresh: refreshLifetime } = useAppUsageStats("all");
+  const tokenBucketMs = resolveAutoCacheBucketMs(dateRange.until - dateRange.since);
   const { snapshot, loading, error, refresh } = useAppUsageStats({
     range: "custom",
     since: dateRange.since,
     until: dateRange.until,
+    tokenBucketMs,
   });
 
   const rangeHeader = (

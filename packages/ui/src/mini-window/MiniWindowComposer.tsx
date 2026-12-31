@@ -15,10 +15,7 @@ import { Lightbulb, Loader2, Mic, MicOff, SendHorizontal, ShieldCheck, Square } 
 import type { ModelSelection } from "@zcode/shared";
 import { Button } from "../components/ui/button.js";
 import { cn } from "../components/lib/utils.js";
-import {
-  canSubmitMiniWindowDraft,
-  isMiniWindowComposerSubmitKey,
-} from "./formatters.js";
+import { canSubmitMiniWindowDraft, isMiniWindowComposerSubmitKey } from "./formatters.js";
 import { MiniWindowModelPicker } from "./MiniWindowModelPicker.js";
 import type {
   MiniWindowLabels,
@@ -100,8 +97,10 @@ export function MiniWindowComposer({
     if (!isControlled) setInternalDraft("");
   }, [sessionId, isControlled]);
 
-  const voiceBusy = voiceState === "recording" || voiceState === "finishing" || voiceState === "requesting";
-  const canSend = isConnected && !voiceBusy && (canSubmitMiniWindowDraft(value, voiceBusy) || hasStagedInk);
+  const voiceBusy =
+    voiceState === "recording" || voiceState === "finishing" || voiceState === "requesting";
+  const canSend =
+    isConnected && !voiceBusy && (canSubmitMiniWindowDraft(value, voiceBusy) || hasStagedInk);
 
   const submit = useCallback(() => {
     if (!canSend) return;
@@ -138,6 +137,14 @@ export function MiniWindowComposer({
             ? labels.voiceStartLabel
             : labels.voiceUnavailableHint;
 
+  const governanceLabel = governanceMode === "intent" ? "Intent" : "Native";
+  const governanceDescription = intl?.formatMessage({
+    id: `chat.mode.${governanceMode}.description`,
+  });
+  const governanceHint = governanceDescription
+    ? `${governanceLabel} · ${governanceDescription}`
+    : governanceLabel;
+
   const placeholder = voiceBusy
     ? voiceState === "recording"
       ? labels.voiceStopLabel
@@ -148,7 +155,7 @@ export function MiniWindowComposer({
     <div
       data-testid="mini-window-composer"
       aria-label={labels.composerLabel}
-      className="shrink-0 border-t border-border bg-background p-2 [app-region:no-drag]"
+      className="shrink-0 border-t border-border bg-background p-2 [app-region:no-drag] [@media(max-width:300px)]:p-1.5"
     >
       <div className="rounded-xl border border-input-border bg-input p-1.5 transition-colors focus-within:border-input-border-focused focus-within:bg-input-focused hover:border-input-border-hover">
         {stagedInkSlot ? <div className="mb-1.5">{stagedInkSlot}</div> : null}
@@ -169,19 +176,19 @@ export function MiniWindowComposer({
           className="max-h-32 min-h-9 w-full resize-none bg-transparent px-1 py-0.5 text-ui-caption leading-relaxed text-foreground outline-none placeholder:text-foreground-subtlest"
         />
 
-        <div className="mt-1 flex items-center gap-1">
+        <div className="mt-1 flex min-w-0 items-center gap-1 [@media(max-width:300px)]:gap-0.5">
           <Button
             type="button"
             variant="ghost"
             size="sm"
             data-testid="mini-window-governance-mode-toggle"
             data-governance-mode={governanceMode}
-            aria-label={governanceMode === "intent" ? "Intent" : "Native"}
-            title={governanceMode === "intent" ? "Intent（点击切换到 Native）" : "Native（点击切换到 Intent）"}
+            aria-label={governanceHint}
+            title={governanceHint}
             disabled={governanceModeSwitching || !onToggleGovernanceMode}
             onClick={() => void onToggleGovernanceMode?.()}
             className={cn(
-              "h-7 gap-1 rounded-lg px-2 text-ui-xs",
+              "h-7 shrink-0 gap-1 rounded-lg px-2 text-ui-xs [@media(max-width:300px)]:size-7 [@media(max-width:300px)]:px-0",
               governanceMode === "intent"
                 ? "bg-accent text-foreground"
                 : "text-foreground-subtle hover:text-foreground",
@@ -192,7 +199,7 @@ export function MiniWindowComposer({
             ) : (
               <ShieldCheck className="size-3.5 shrink-0" aria-hidden="true" />
             )}
-            <span>{governanceMode === "intent" ? "Intent" : "Native"}</span>
+            <span className="[@media(max-width:300px)]:hidden">{governanceLabel}</span>
           </Button>
 
           <Button
@@ -207,7 +214,7 @@ export function MiniWindowComposer({
             disabled={!voiceEnabled || !onToggleVoice}
             onClick={() => void onToggleVoice?.()}
             className={cn(
-              "size-7 rounded-lg",
+              "size-7 shrink-0 rounded-lg",
               voiceState === "recording"
                 ? "bg-voice-input-surface text-voice-input-wave"
                 : "text-foreground-subtle hover:text-foreground",
@@ -233,9 +240,14 @@ export function MiniWindowComposer({
             />
           ) : null}
 
-          <div className="ml-auto flex items-center gap-1">
+          <div className="ml-auto flex shrink-0 items-center gap-1 [@media(max-width:300px)]:gap-0.5">
             {taskUsage !== undefined && intl ? (
-              <ChatContextUsage taskUsage={taskUsage} showUnavailableUsage intl={intl} locale={locale} />
+              <ChatContextUsage
+                taskUsage={taskUsage}
+                showUnavailableUsage
+                intl={intl}
+                locale={locale}
+              />
             ) : null}
             {isStreaming ? (
               <Button
@@ -247,7 +259,7 @@ export function MiniWindowComposer({
                 title={labels.stopGenerationLabel}
                 disabled={!onStopGeneration}
                 onClick={() => void onStopGeneration?.()}
-                className="h-7 gap-1 rounded-lg px-2 text-ui-xs"
+                className="h-7 gap-1 rounded-lg px-2 text-ui-xs [@media(max-width:300px)]:size-7 [@media(max-width:300px)]:px-0"
               >
                 <Square className="size-3 fill-current text-destructive" aria-hidden="true" />
                 <span className="max-sm:hidden">{labels.stopGenerationLabel}</span>

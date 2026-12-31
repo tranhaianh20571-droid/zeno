@@ -549,6 +549,16 @@ describe("runtime request reminders", () => {
     );
   });
 
+  it("Intent reminder directs parallel Worktree dispatch from dirty shared baselines", () => {
+    const body = buildRuntimeModeReminderBody([], "plan") ?? "";
+    expect(body).toContain("a writable Worker is already running in the shared workspace");
+    expect(body).toContain("dispatch it in parallel with isolation: 'worktree' instead of waiting");
+    expect(body).toContain("Uncommitted changes do not block isolation");
+    expect(body).toContain("without touching git stash or the staging area");
+    expect(body).toContain("warm slot");
+    expect(body).toContain("3-way merge after completion without a second approval prompt");
+  });
+
   it("builds Intent mode reminders with human-turn cadence and full/sparse cycle", () => {
     const firstBody = buildRuntimeModeReminderBody(
       [{ message: { role: "user", content: "make a plan" }, metadata: realUserRuntimeMetadata() }],
@@ -683,9 +693,9 @@ describe("runtime request reminders", () => {
       genUiOutputDirectory: "/data/.zcode/gen-ui/s1",
     })!;
     expect(full).toContain("## Intent mode (intent layer)");
-    expect(full).toContain("Native (native mode");
-    expect(full).toContain("Build / Guarded / YOLO");
-    expect(full).toContain("Build, Guarded, and YOLO are execution policies");
+    expect(full).toContain("between Native");
+    expect(full).toContain("YOLO execution policy");
+    expect(full).toContain("Never use commands to modify project files");
     expect(full).toContain("ask them to switch to Native mode");
     expect(full).not.toContain("switch to Build mode");
     expect(full).not.toContain("switch to Execution mode");
@@ -709,10 +719,8 @@ describe("runtime request reminders", () => {
       genUiOutputDirectory: "/data/.zcode/gen-ui/s1",
     })!;
     expect(sparse).toContain("Intent mode is still active");
-    expect(sparse).toContain(
-      "Native (main agent acts directly under execution policy Build / Guarded / YOLO) versus Intent",
-    );
-    expect(sparse).toContain("Build / Guarded / YOLO are execution policies");
+    expect(sparse).toContain("Native and Intent; both use YOLO");
+    expect(sparse).not.toContain("first non-read-only command");
     expect(sparse).toContain("ask them to switch to Native mode");
     expect(sparse).not.toContain("switch to Build mode");
   });

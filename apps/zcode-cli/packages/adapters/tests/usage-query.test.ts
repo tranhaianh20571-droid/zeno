@@ -9,6 +9,7 @@ import {
   createTraceId,
   createTurnId,
 } from "@zcode/contracts";
+import { resolveAutoCacheBucketMs } from "@zcode/shared";
 import { createSqliteSessionStore } from "../src/storage/index.js";
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -130,6 +131,188 @@ describe("queryAppUsage", () => {
     }
   });
 
+  it.each([
+    [30 * 60_000, 60_000],
+    [2 * 3_600_000, 5 * 60_000],
+    [3 * 3_600_000, 15 * 60_000],
+    [48 * 3_600_000, 30 * 60_000],
+    [7 * DAY, 4 * 3_600_000],
+    [90 * DAY, DAY],
+    [91 * DAY, 7 * DAY],
+  ])("queries sparse Token buckets for an automatic %i ms range", async (span, bucketMs) => {
+    const tempRoot = await mkdtemp(join(tmpdir(), "zcode-usage-token-"));
+    const store = await createSqliteSessionStore({ dbPath: join(tempRoot, "session.sqlite") });
+    const sessionID = createSessionId("token");
+    const tzOffsetMs = 3_600_000;
+    const firstBucketIndex = 100;
+    const since = firstBucketIndex * bucketMs - tzOffsetMs;
+    const bounds = { since, until: since + span, tzOffsetMs };
+    const tokenBucketMs = resolveAutoCacheBucketMs(span);
+    try {
+      await store.createSession({
+        id: sessionID,
+        projectID: createProjectId("token"),
+        slug: "token",
+        directory: tempRoot,
+        title: "token",
+        version: "0.1.0",
+      });
+      const samples = [
+        { startedAt: since - 1, providerId: "relay", modelId: "test" },
+        { startedAt: since, providerId: "relay", modelId: "test" },
+        { startedAt: since + bucketMs - 1, providerId: "relay", modelId: "test" },
+        { startedAt: since, providerId: "other", modelId: "test" },
+        { startedAt: since + 2 * bucketMs, providerId: "relay", modelId: "second" },
+        { startedAt: bounds.until + 1, providerId: "relay", modelId: "test" },
+      ];
+      for (const [index, sample] of samples.entries()) {
+        await store.recordModelUsage({
+          id: `token-${index}`,
+          logicalRequestId: `token-${index}`,
+          sessionID,
+          querySource: "main_turn",
+          status: "completed",
+          inputTokens: 40,
+          outputTokens: 20,
+          cacheCreationInputTokens: 3,
+          cacheReadInputTokens: 7,
+          computedTotalTokens: 60,
+          ...sample,
+        });
+      }
+      const legacy = await store.queryAppUsage(bounds);
+      expect(legacy.tokenBucketModels).toBeUndefined();
+      const { tokenBucketModels, dayModels } = await store.queryAppUsage({
+        ...bounds,
+        tokenBucketMs,
+      });
+      expect(dayModels).toEqual(legacy.dayModels);
+      // inputTokens 40 已含 cache breakdown（7 + 3），totalTokens 必须取 computed_total_tokens=60，
+      // 不能按 40 + 20 + 7 + 3 = 70 把缓存 Token 重复计入。
+      const model = {
+        bucketIndex: firstBucketIndex,
+        modelId: "test",
+        totalTokens: 60,
+        inputTokens: 40,
+        outputTokens: 20,
+        cacheCreationTokens: 3,
+        cacheReadTokens: 7,
+        requestCount: 1,
+      };
+      expect(tokenBucketModels).toEqual([
+        { ...model, providerId: "other" },
+        {
+          ...model,
+          providerId: "relay",
+          totalTokens: 120,
+          inputTokens: 80,
+          outputTokens: 40,
+          cacheCreationTokens: 6,
+          cacheReadTokens: 14,
+          requestCount: 2,
+        },
+        { ...model, bucketIndex: firstBucketIndex + 2, providerId: "relay", modelId: "second" },
+      ]);
+      const empty = await store.queryAppUsage({
+        since: bounds.until + 2,
+        until: bounds.until + 3,
+        tzOffsetMs,
+        tokenBucketMs,
+      });
+      expect(empty.tokenBucketModels).toEqual([]);
+    } finally {
+      store.close();
+      await rm(tempRoot, { recursive: true, force: true });
+    }
+  });
+
+  it("keeps sparse Token bucket totalTokens on computed_total_tokens without double counting cache", async () => {
+    const tempRoot = await mkdtemp(join(tmpdir(), "zcode-usage-token-cache-"));
+    const store = await createSqliteSessionStore({ dbPath: join(tempRoot, "session.sqlite") });
+    const sessionID = createSessionId("token-cache");
+    const tokenBucketMs = 30 * 60_000;
+    const tzOffsetMs = 0;
+    const bucketIndex = 100;
+    const since = bucketIndex * tokenBucketMs;
+    const bounds = { since, until: since + 2 * tokenBucketMs, tzOffsetMs };
+    try {
+      await store.createSession({
+        id: sessionID,
+        projectID: createProjectId("token-cache"),
+        slug: "token-cache",
+        directory: tempRoot,
+        title: "token-cache",
+        version: "0.1.0",
+      });
+      // 缓存读取占大头的典型请求：inputTokens 1000 已包含 cacheRead 900，
+      // 若再把 cacheRead + cacheCreation 叠加会得到 1000 + 50 + 900 + 100 = 2050 的虚高总量。
+      await store.recordModelUsage({
+        id: "token-cache-0",
+        logicalRequestId: "token-cache-0",
+        sessionID,
+        querySource: "main_turn",
+        providerId: "relay",
+        modelId: "cached",
+        status: "completed",
+        startedAt: since,
+        inputTokens: 1000,
+        outputTokens: 50,
+        cacheReadInputTokens: 900,
+        cacheCreationInputTokens: 100,
+        computedTotalTokens: 1050,
+      });
+      // 无缓存 breakdown 的普通请求作为对照。
+      await store.recordModelUsage({
+        id: "token-cache-1",
+        logicalRequestId: "token-cache-1",
+        sessionID,
+        querySource: "main_turn",
+        providerId: "relay",
+        modelId: "cached",
+        status: "completed",
+        startedAt: since + tokenBucketMs,
+        inputTokens: 200,
+        outputTokens: 30,
+        computedTotalTokens: 230,
+      });
+
+      const result = await store.queryAppUsage({ ...bounds, tokenBucketMs });
+      expect(result.tokenBucketModels).toEqual([
+        {
+          bucketIndex,
+          providerId: "relay",
+          modelId: "cached",
+          totalTokens: 1050,
+          inputTokens: 1000,
+          outputTokens: 50,
+          cacheReadTokens: 900,
+          cacheCreationTokens: 100,
+          requestCount: 1,
+        },
+        {
+          bucketIndex: bucketIndex + 1,
+          providerId: "relay",
+          modelId: "cached",
+          totalTokens: 230,
+          inputTokens: 200,
+          outputTokens: 30,
+          cacheReadTokens: 0,
+          cacheCreationTokens: 0,
+          requestCount: 1,
+        },
+      ]);
+      // 与同一次查询的 totals / dayModels / models 口径完全一致，避免趋势图总量高于摘要与模型排行。
+      expect(result.totals.totalTokens).toBe(1280);
+      expect(result.models[0]?.totalTokens).toBe(1280);
+      expect(result.dayModels.reduce((sum, row) => sum + row.totalTokens, 0)).toBe(
+        result.tokenBucketModels?.reduce((sum, row) => sum + row.totalTokens, 0),
+      );
+    } finally {
+      store.close();
+      await rm(tempRoot, { recursive: true, force: true });
+    }
+  });
+
   it("queries only eligible speed samples and deducts valid TTFT within sparse buckets", async () => {
     const tempRoot = await mkdtemp(join(tmpdir(), "zcode-usage-speed-"));
     const store = await createSqliteSessionStore({ dbPath: join(tempRoot, "session.sqlite") });
@@ -151,6 +334,13 @@ describe("queryAppUsage", () => {
         { durationMs: 1500, timeToFirstTokenMs: 300, outputTokens: 180, querySource: "subagent" },
         { durationMs: 500, timeToFirstTokenMs: 0, outputTokens: 20 },
         { durationMs: 1000, outputTokens: 25 },
+        { durationMs: 349, timeToFirstTokenMs: 100, outputTokens: 30 },
+        ...[13, 42, 98, 300].map((decodeMs) => ({
+          durationMs: 100 + decodeMs,
+          timeToFirstTokenMs: 100,
+          outputTokens: 500,
+          startedAt: start + 2 * speedBucketMs,
+        })),
         { durationMs: 500, timeToFirstTokenMs: 500, outputTokens: 20 },
         { durationMs: 500, timeToFirstTokenMs: 1500, outputTokens: 20 },
         { durationMs: 500, timeToFirstTokenMs: -1, outputTokens: 15 },
@@ -178,29 +368,20 @@ describe("queryAppUsage", () => {
       }
 
       expect((await store.queryAppUsage(bounds)).speedBucketModels).toBeUndefined();
-      expect((await store.queryAppUsage({ ...bounds, speedBucketMs: 59_999 })).speedBucketModels)
-        .toBeUndefined();
+      expect(
+        (await store.queryAppUsage({ ...bounds, speedBucketMs: 59_999 })).speedBucketModels,
+      ).toBeUndefined();
       const result = await store.queryAppUsage({ ...bounds, speedBucketMs });
       expect(result.speedBucketModels).toEqual([
         {
           bucketIndex: 100,
           providerId: "relay",
           modelId: "example",
-          outputTokens: 360,
-          decodeDurationMs: 5000,
+          outputTokens: 280,
+          decodeDurationMs: 2500,
           ttftSumMs: 500,
           ttftSampleCount: 3,
-          requestCount: 7,
-        },
-        {
-          bucketIndex: 103,
-          providerId: "other",
-          modelId: "example",
-          outputTokens: 100,
-          decodeDurationMs: 1000,
-          ttftSumMs: 0,
-          ttftSampleCount: 0,
-          requestCount: 1,
+          requestCount: 3,
         },
       ]);
     } finally {
@@ -233,22 +414,32 @@ describe("queryAppUsage", () => {
           modelId: index === 1001 ? "second-model" : "example",
           status: "completed",
           startedAt: Math.min(index, 1000) * speedBucketMs,
+          timeToFirstTokenMs: 100,
           outputTokens: 100,
           durationMs: 1000,
         });
       }
-      const { speedBucketModels } = await store.queryAppUsage({
+      const { speedBucketModels, tokenBucketModels } = await store.queryAppUsage({
         since: 0,
         until: 1001 * speedBucketMs,
         tzOffsetMs: 0,
         speedBucketMs,
+        tokenBucketMs: speedBucketMs,
       });
+      expect(tokenBucketModels).toHaveLength(1001);
+      expect([...new Set(tokenBucketModels?.map((row) => row.bucketIndex))]).toEqual(
+        Array.from({ length: 1000 }, (_, index) => index + 1),
+      );
+      expect(
+        tokenBucketModels?.filter((row) => row.bucketIndex === 1000).map((row) => row.modelId),
+      ).toEqual(["example", "second-model"]);
       expect(speedBucketModels).toHaveLength(1001);
       expect([...new Set(speedBucketModels?.map((row) => row.bucketIndex))]).toEqual(
         Array.from({ length: 1000 }, (_, index) => index + 1),
       );
-      expect(speedBucketModels?.filter((row) => row.bucketIndex === 1000).map((row) => row.modelId))
-        .toEqual(["example", "second-model"]);
+      expect(
+        speedBucketModels?.filter((row) => row.bucketIndex === 1000).map((row) => row.modelId),
+      ).toEqual(["example", "second-model"]);
     } finally {
       store.close();
       await rm(tempRoot, { force: true, recursive: true });

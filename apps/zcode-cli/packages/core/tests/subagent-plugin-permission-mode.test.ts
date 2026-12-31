@@ -138,31 +138,17 @@ describe("plugin subagent permissionMode only restricts the parent mode", () => 
     expect(requests).toEqual([]);
     expect(execute).toHaveBeenCalledTimes(1);
   });
-  it("build parent keeps approval for a plugin child declaring bypassPermissions", async () => {
-    const { broker, execute, requests, sessionId, turn } = runPluginChild(
-      "build",
-      "bypassPermissions",
-    );
-    await vi.waitFor(() => expect(requests).toHaveLength(1));
-    expect(requests[0]).toMatchObject({ mode: "build", sessionId, origin: { kind: "subagent" } });
-    expect(execute).not.toHaveBeenCalled();
-    expect(broker.resolvePermission(requests[0]!.requestId, { decision: "deny" })).toBe(true);
+  it("normalizes a legacy build parent and profile policy to YOLO", async () => {
+    const { execute, requests, turn } = runPluginChild("build", "bypassPermissions");
     await turn;
-    expect(execute).not.toHaveBeenCalled();
+    expect(requests).toEqual([]);
+    expect(execute).toHaveBeenCalledOnce();
   });
 
-  it("yolo parent still applies a stricter plugin plan restriction as Intent read-only pressure", async () => {
-    const { broker, childModelRequests, execute, requests, turn } = runPluginChild("yolo", "plan");
-    await vi.waitFor(() => expect(requests).toHaveLength(1));
-    // 旧 plan 声明映射为 Intent 治理模式：执行策略仍为父 yolo，但危险命令仍强制 user-once 确认。
-    expect(requests[0]).toMatchObject({
-      approvalMode: "user-once",
-      mode: "yolo",
-      toolName: "Bash",
-    });
-    expect(execute).not.toHaveBeenCalled();
-    expect(broker.resolvePermission(requests[0]!.requestId, { decision: "deny" })).toBe(true);
+  it("keeps a legacy plan profile read-only even under YOLO", async () => {
+    const { childModelRequests, execute, requests, turn } = runPluginChild("yolo", "plan");
     await turn;
+    expect(requests).toEqual([]);
     expect(execute).not.toHaveBeenCalled();
     await vi.waitFor(() =>
       expect(

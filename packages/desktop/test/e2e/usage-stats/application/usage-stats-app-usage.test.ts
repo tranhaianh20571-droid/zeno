@@ -23,7 +23,7 @@ describe("Usage Stats App Usage E2E", () => {
 
     await assertBodyIncludes(["e2e-model-alpha", "e2e-model-beta"]);
     await assertBodyIncludesAny(["Token Activity", "Token 活动"]);
-    await assertBodyIncludesAny(["Daily Token Trend", "每日 Token 趋势图"]);
+    await assertBodyIncludesAny(["Token Trend", "Token 趋势图"]);
     await assertBodyIncludesAny(["Cache hit trend", "缓存命中趋势图"]);
     await assertBodyIncludesAny(["Output speed trend", "输出速度趋势图"]);
     const speedChart = await $('[data-testid="app-usage-output-speed-trend"]');
@@ -56,6 +56,7 @@ describe("Usage Stats App Usage E2E", () => {
 
     await openDateRangePicker();
     await clickButtonByText(["Last 7 days", "近 7 天"]);
+    await assertTokenBucketWidth(4 * 3_600_000);
     await assertBodyIncludes(["e2e-model-alpha", "e2e-model-beta"]);
     // 7d 使用精确时间戳边界，恰好第 7 天的 fixture 会落在窗口外。
     await assertBodyIncludesAny(["2.4K", "2,406", "2406"]);
@@ -67,6 +68,7 @@ describe("Usage Stats App Usage E2E", () => {
 
     await openDateRangePicker();
     await clickButtonByText(["Last 30 days", "近 30 天"]);
+    await assertTokenBucketWidth(86_400_000);
     await assertBodyIncludes(["e2e-model-gamma"]);
     await assertBodyIncludesAny(["4.5K", "4,510", "4510"]);
   });
@@ -104,6 +106,11 @@ async function openAppUsage(): Promise<void> {
     async () => /Token activity|Token 活动/i.test(await $("body").getText()),
     { timeout: 30_000, timeoutMsg: "App Usage 数据没有完成加载" },
   );
+}
+
+async function assertTokenBucketWidth(bucketMs: number): Promise<void> {
+  const chart = await $(`[data-testid="app-usage-token-trend"][data-bucket-ms="${bucketMs}"]`);
+  await chart.waitForDisplayed({ timeout: 20_000 });
 }
 
 async function openDateRangePicker(): Promise<void> {

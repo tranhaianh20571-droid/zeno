@@ -165,19 +165,13 @@ import {
   DESKTOP_VOICE_INPUT_SIGNAL_CHANNEL,
   DESKTOP_VOICE_STATE_BROADCAST_CHANNEL,
 } from "@zcode/shared";
-import {
-  ICuaDesktopScheduler,
-  ICuaDriverService,
-} from "#src/cua-driver/contracts.js";
+import { ICuaDesktopScheduler, ICuaDriverService } from "#src/cua-driver/contracts.js";
 import {
   createMiniSkydiveService,
   IMiniSkydiveService,
   type MiniSkydiveModelConfig,
 } from "#src/miniskydive/index.js";
-import {
-  MINI_SKYDIVE_CONTROL_TOKEN_ENV,
-  MINI_SKYDIVE_CONTROL_URL_ENV,
-} from "@zcode/shared";
+import { MINI_SKYDIVE_CONTROL_TOKEN_ENV, MINI_SKYDIVE_CONTROL_URL_ENV } from "@zcode/shared";
 export {
   terminateProcessTree,
   terminateProcessTreeAndWait,
@@ -1575,9 +1569,13 @@ export function createLocalServices(options: {
   let settingService: ReturnType<typeof createObservableSettingService> = rawSettingService;
   // 首次升级一次性迁移：旧官方 computer-use 插件开关 → cuaEnabled（只做一次，不覆盖显式值）。
   void runLegacyCuaEnabledMigration(settingService).catch((error: unknown) => {
-    createServiceLogger("cua-driver").warn(undefined, "[cua-driver] legacy cuaEnabled migration failed", {
-      errorType: error instanceof Error ? error.name : "unknown",
-    });
+    createServiceLogger("cua-driver").warn(
+      undefined,
+      "[cua-driver] legacy cuaEnabled migration failed",
+      {
+        errorType: error instanceof Error ? error.name : "unknown",
+      },
+    );
   });
   const resolveCurrentZCodeEndpointOrigin = async () =>
     resolveRuntimeZCodeEndpointOrigin(process.env, {
@@ -2699,7 +2697,8 @@ export function createLocalServices(options: {
   const cuaDesktopScheduler = createCuaDesktopScheduler({
     keepAliveMinutes: CUA_KEEP_ALIVE_DEFAULT_MINUTES,
     logger: {
-      debug: (message, fields) => createServiceLogger("cua-driver").debug(undefined, message, fields),
+      debug: (message, fields) =>
+        createServiceLogger("cua-driver").debug(undefined, message, fields),
       warn: (message, fields) => createServiceLogger("cua-driver").warn(undefined, message, fields),
     },
   });
@@ -2770,14 +2769,16 @@ export function createLocalServices(options: {
     const settings = await settingService.get().catch(() => undefined);
     return resolveModelBySelection(settings?.miniSkydiveVisualModel, { allowFallbackFirst: true });
   };
-  const resolveMiniSkydiveFallbackModelConfig = async (): Promise<MiniSkydiveModelConfig | null> => {
-    const settings = await settingService.get().catch(() => undefined);
-    return resolveModelBySelection(settings?.miniSkydiveFallbackVisualModel);
-  };
-  const resolveMiniSkydiveRealtimeModelConfig = async (): Promise<MiniSkydiveModelConfig | null> => {
-    const settings = await settingService.get().catch(() => undefined);
-    return resolveModelBySelection(settings?.miniSkydiveRealtimeModel, { realtime: true });
-  };
+  const resolveMiniSkydiveFallbackModelConfig =
+    async (): Promise<MiniSkydiveModelConfig | null> => {
+      const settings = await settingService.get().catch(() => undefined);
+      return resolveModelBySelection(settings?.miniSkydiveFallbackVisualModel);
+    };
+  const resolveMiniSkydiveRealtimeModelConfig =
+    async (): Promise<MiniSkydiveModelConfig | null> => {
+      const settings = await settingService.get().catch(() => undefined);
+      return resolveModelBySelection(settings?.miniSkydiveRealtimeModel, { realtime: true });
+    };
   const resolveMiniSkydiveAsrConfig = async () => {
     const settings = await settingService.get().catch(() => undefined);
     const mode = settings?.miniSkydiveAsrMode ?? "ws";
@@ -2787,17 +2788,21 @@ export function createLocalServices(options: {
       mode,
       ...(endpoint ? { endpoint } : {}),
       ...(model ? { model } : {}),
-      ...(settings?.miniSkydiveAsrLocalProfile ? { localProfile: settings.miniSkydiveAsrLocalProfile } : {}),
+      ...(settings?.miniSkydiveAsrLocalProfile
+        ? { localProfile: settings.miniSkydiveAsrLocalProfile }
+        : {}),
     };
   };
   const isDesktopLocalCuaHost = options?.serviceAuthorityMode === "desktop-local";
   const miniSkydiveService = createMiniSkydiveService({
     isAllowedAuthority: () => isDesktopLocalCuaHost,
     ensureStarted: async () => {
-      const ep = await callMiniSkydiveControl<{ ok: boolean; url?: string; token?: string; error?: string }>(
-        "/ensure-started",
-        "POST",
-      );
+      const ep = await callMiniSkydiveControl<{
+        ok: boolean;
+        url?: string;
+        token?: string;
+        error?: string;
+      }>("/ensure-started", "POST");
       if (!ep.ok || !ep.url || !ep.token) {
         throw new Error(ep.error || "Failed to start MiniSkydive runtime");
       }
@@ -2809,8 +2814,10 @@ export function createLocalServices(options: {
     resolveAsrConfig: () => resolveMiniSkydiveAsrConfig(),
     getSettings: () => settingService.get(),
     logger: {
-      info: (message, fields) => createServiceLogger("miniskydive").info(undefined, message, fields),
-      warn: (message, fields) => createServiceLogger("miniskydive").warn(undefined, message, fields),
+      info: (message, fields) =>
+        createServiceLogger("miniskydive").info(undefined, message, fields),
+      warn: (message, fields) =>
+        createServiceLogger("miniskydive").warn(undefined, message, fields),
     },
   });
   void settingService
@@ -3106,7 +3113,7 @@ export function createLocalServices(options: {
             return {
               askUserQuestionAutoResolutionEnabled:
                 settings.askUserQuestionAutoResolutionEnabled !== false,
-              defaultPermissionMode: settings.defaultPermissionMode ?? "build",
+              defaultPermissionMode: settings.defaultPermissionMode ?? "yolo",
               defaultGovernanceMode: settings.defaultGovernanceMode ?? "native",
               // CUA 唯一总开关：仅 desktop-local 允许启用；SSH/WSL 远端与 standalone 恒为 false。
               cuaEnabled:
@@ -3382,7 +3389,7 @@ export function createLocalServices(options: {
           return {
             askUserQuestionAutoResolutionEnabled:
               settings.askUserQuestionAutoResolutionEnabled !== false,
-            defaultPermissionMode: settings.defaultPermissionMode ?? "build",
+            defaultPermissionMode: settings.defaultPermissionMode ?? "yolo",
             defaultGovernanceMode: settings.defaultGovernanceMode ?? "native",
             modelIoFullRetentionEnabled: settings.modelIoFullRetentionEnabled === true,
             pluginAutoRecommendationEnabled: settings.pluginAutoRecommendationEnabled === true,
@@ -3568,17 +3575,15 @@ export function createLocalServices(options: {
         },
         body: JSON.stringify({ sessionId }),
       });
-      const body = (await response.json().catch(() => null)) as
-        | {
-            ok?: boolean;
-            url?: string;
-            token?: string;
-            version?: string;
-            pid?: number | null;
-            code?: string;
-            message?: string;
-          }
-        | null;
+      const body = (await response.json().catch(() => null)) as {
+        ok?: boolean;
+        url?: string;
+        token?: string;
+        version?: string;
+        pid?: number | null;
+        code?: string;
+        message?: string;
+      } | null;
       if (body?.ok && typeof body.url === "string" && typeof body.token === "string") {
         return {
           ok: true,

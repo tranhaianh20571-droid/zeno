@@ -10,6 +10,7 @@ import type { IServiceAccessor } from "@zcode/services";
 import type { ScreenInkSessionContext, ScreenInkTargetSession } from "@zcode/shared";
 import { cn } from "../../../../ui/src/components/lib/utils.js";
 import { useZCodeIntl } from "../../../../ui/src/i18n/IntlProvider.js";
+import { useOptionalPlatform } from "../../../../ui/src/hooks/usePlatform.js";
 import { logger } from "../../../../ui/src/logger.js";
 import {
   DEFAULT_LABEL_METRICS,
@@ -121,8 +122,7 @@ function ScreenInkTargetPicker(props: {
         list.items
           .slice()
           .sort(
-            (a, b) =>
-              (b.updatedAt ?? 0) - (a.updatedAt ?? 0) || b.taskId.localeCompare(a.taskId),
+            (a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0) || b.taskId.localeCompare(a.taskId),
           )
           .map((item) => {
             const projectName = extractScreenInkFolderName(item.workspacePath) || undefined;
@@ -225,7 +225,10 @@ function ScreenInkTargetPicker(props: {
     }
     const merged: ScreenInkTargetPickerOption[] = [];
     const seen = new Set<string>();
-    const pushUnique = (target: ScreenInkTargetSession | null | undefined, explicitProject?: string) => {
+    const pushUnique = (
+      target: ScreenInkTargetSession | null | undefined,
+      explicitProject?: string,
+    ) => {
       if (!target) return;
       const k = buildScreenInkTargetKey(target);
       if (seen.has(k)) return;
@@ -276,7 +279,11 @@ function ScreenInkTargetPicker(props: {
       <button
         type="button"
         data-testid="screen-ink-target-picker-trigger"
-        title={isZh ? "选择发送到的会话（默认当前显示）" : "Choose target session (defaults to displayed)"}
+        title={
+          isZh
+            ? "选择发送到的会话（默认当前显示）"
+            : "Choose target session (defaults to displayed)"
+        }
         onClick={() =>
           setOpen((prev) => {
             if (prev) {
@@ -332,7 +339,8 @@ function ScreenInkTargetPicker(props: {
               options.map(({ target: item, projectName }) => {
                 const k = buildScreenInkTargetKey(item);
                 const isSelected = buildScreenInkTargetKey(active) === k;
-                const isDefault = defaultTarget !== null && buildScreenInkTargetKey(defaultTarget) === k;
+                const isDefault =
+                  defaultTarget !== null && buildScreenInkTargetKey(defaultTarget) === k;
                 const label =
                   item.title?.trim() ||
                   (item.sessionId ? item.sessionId : isZh ? "当前新对话" : "New chat");
@@ -467,6 +475,7 @@ export function ScreenInkOverlayWindowApp(props: {
   servicesReady: IServiceAccessor | null;
 }): JSX.Element {
   const { initialContext } = props;
+  const platform = useOptionalPlatform();
   const { intl, locale } = useZCodeIntl();
   const [ctx, setCtx] = useState(initialContext);
   const [chromeHidden, setChromeHidden] = useState(false);
@@ -484,6 +493,30 @@ export function ScreenInkOverlayWindowApp(props: {
   const selectedTargetRef = useRef(selectedTarget);
   selectedTargetRef.current = selectedTarget;
   const widthPersistTimerRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (!platform?.onSettingsChanged) return;
+    let active = true;
+    const refresh = () => {
+      void props.servicesReady?.settingService
+        .get()
+        .then((settings) => {
+          if (!active) return;
+          setCtx((current) => ({
+            ...current,
+            settings: {
+              ...current.settings,
+              cuaInkAutoClearAfterSend: settings.cuaInkAutoClearAfterSend,
+            },
+          }));
+        })
+        .catch(() => undefined);
+    };
+    const unsubscribe = platform.onSettingsChanged(refresh);
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [platform, props.servicesReady]);
 
   const bridge = getPenOverlayBridge();
   const sessionIdRef = useRef(ctx.sessionId);
@@ -738,7 +771,7 @@ export function ScreenInkOverlayWindowApp(props: {
         if (event.button !== 0 || strokeNotifiedForPressRef.current) return;
         if (
           event.target instanceof HTMLElement &&
-          event.target.closest("button, input, [role='dialog']")
+          event.target.closest('button, input, [role="dialog"], [data-ink-chrome="true"]')
         ) {
           return;
         }
@@ -773,6 +806,7 @@ export function ScreenInkOverlayWindowApp(props: {
         onSend={handleSend}
         onStage={handleStage}
         onRequestSendStaged={handleRequestSendStaged}
+        onAutoClear={() => setVoiceCaption(null)}
         onClose={handleClose}
         footerLeading={
           <ScreenInkTargetPicker

@@ -33,24 +33,22 @@ export function isValidScreenInkSubmitCompositeRequest(
   const req = raw as ScreenInkSendResultRequest | null;
   return Boolean(
     req &&
-      typeof req.sessionId === "string" &&
-      typeof req.dataBase64 === "string" &&
-      (req.target === "current-chat" || req.target === "correct-cua-task"),
+    typeof req.sessionId === "string" &&
+    typeof req.dataBase64 === "string" &&
+    (req.target === "current-chat" || req.target === "correct-cua-task"),
   );
 }
 
 /** 校验画笔实时帧 IPC 载荷（纯函数，与 screenInkOverlay.ts 共享）。 */
-export function isValidScreenInkLiveFrameRequest(
-  raw: unknown,
-): raw is ScreenInkLiveFrameRequest {
+export function isValidScreenInkLiveFrameRequest(raw: unknown): raw is ScreenInkLiveFrameRequest {
   const req = raw as ScreenInkLiveFrameRequest | null;
   return Boolean(
     req &&
-      typeof req.sessionId === "string" &&
-      typeof req.inkRevision === "number" &&
-      typeof req.dataBase64 === "string" &&
-      typeof req.annotationBlock === "string" &&
-      (req.mime === "image/jpeg" || req.mime === "image/png"),
+    typeof req.sessionId === "string" &&
+    typeof req.inkRevision === "number" &&
+    typeof req.dataBase64 === "string" &&
+    typeof req.annotationBlock === "string" &&
+    (req.mime === "image/jpeg" || req.mime === "image/png"),
   );
 }
 
@@ -100,9 +98,7 @@ export function createScreenInkOperationHandlers(ctx: ScreenInkOperationHandlers
   const isSenderPenWindow = (event: unknown): boolean => {
     const senderId = (event as { sender?: { id?: number } } | null)?.sender?.id;
     const pen = ctx.getPenWindow();
-    return Boolean(
-      ctx.isWindowAlive(pen) && ctx.getSession() && senderId === pen.webContents.id,
-    );
+    return Boolean(ctx.isWindowAlive(pen) && ctx.getSession() && senderId === pen.webContents.id);
   };
 
   const capturePrimaryScreen = async (
@@ -312,7 +308,10 @@ export function createScreenInkOperationHandlers(ctx: ScreenInkOperationHandlers
  * - 每次变更广播给全部存活主窗口与小浮屏。
  */
 export function createScreenInkStagedDraftManager(input: {
-  options: Pick<ScreenInkOverlayControllerOptions, "getMainApplicationWindows" | "getMiniWindow" | "logger">;
+  options: Pick<
+    ScreenInkOverlayControllerOptions,
+    "getMainApplicationWindows" | "getMiniWindow" | "logger"
+  >;
   isWindowAlive: (
     win: ScreenInkOverlayWindowLike | null | undefined,
   ) => win is ScreenInkOverlayWindowLike;
@@ -505,9 +504,14 @@ export function normalizeScreenInkTargetSession(raw: unknown): ScreenInkTargetSe
 }
 
 /** 主窗与小浮屏当前显示会话独立追踪器（唯一所有者，互不覆盖）。 */
-export function createScreenInkDisplayedTargetTracker(resolveMainWindowId?: () => number | undefined) {
+export function createScreenInkDisplayedTargetTracker(
+  resolveMainWindowId?: () => number | undefined,
+) {
   // 多主窗各有自己的 Host，后台 renderer 不能覆盖实际将与小浮窗共享 Host 的主窗目标。
-  const mainReports = new Map<number, { target: ScreenInkTargetSession | null; occluded: boolean }>();
+  const mainReports = new Map<
+    number,
+    { target: ScreenInkTargetSession | null; occluded: boolean }
+  >();
   const readMain = () => mainReports.get(resolveMainWindowId?.() ?? 0);
   let lastDisplayedMiniTarget: ScreenInkTargetSession | null = null;
   return {
@@ -578,12 +582,12 @@ export function registerScreenInkDraftAndTargetIpc(
     displayedTargets: ReturnType<typeof createScreenInkDisplayedTargetTracker>;
     getMainSenderId?: (event: unknown) => number | undefined;
     getMiniSenderId?: (event: unknown) => number | undefined;
-    onMainDisplayReport?: () => void;
     getMiniWindowInitialTarget?: () => ScreenInkTargetSession | null;
   },
 ): void {
   ipcMain.handle(PlatformChannels.GetScreenInkStagedDraft, (event) => {
-    if (!input.isAuthorizedDraftSender(event)) return { revision: 0, entries: [], formattedText: "" };
+    if (!input.isAuthorizedDraftSender(event))
+      return { revision: 0, entries: [], formattedText: "" };
     return input.stagedDraft.getSnapshot();
   });
 
@@ -612,18 +616,27 @@ export function registerScreenInkDraftAndTargetIpc(
     if (payload.surface !== "main" && payload.surface !== "mini") return;
     const mainWindowId = input.getMainSenderId?.(event);
     if (payload.surface === "main" && input.getMainSenderId && mainWindowId === undefined) return;
-    if (payload.surface === "mini" && input.getMiniSenderId && input.getMiniSenderId(event) === undefined) return;
+    if (
+      payload.surface === "mini" &&
+      input.getMiniSenderId &&
+      input.getMiniSenderId(event) === undefined
+    )
+      return;
     input.displayedTargets.report(payload.surface, payload.target, {
       mainWindowId,
-      mainChatOccludedByFullView: typeof payload.mainChatOccludedByFullView === "boolean"
-        ? payload.mainChatOccludedByFullView
-        : undefined,
+      mainChatOccludedByFullView:
+        typeof payload.mainChatOccludedByFullView === "boolean"
+          ? payload.mainChatOccludedByFullView
+          : undefined,
     });
-    if (payload.surface === "main") input.onMainDisplayReport?.();
   });
 
   ipcMain.handle(PlatformChannels.GetMiniWindowInitialTarget, (event) => {
-    if (!input.isAuthorizedDraftSender(event) || (input.getMiniSenderId && input.getMiniSenderId(event) === undefined)) return null;
+    if (
+      !input.isAuthorizedDraftSender(event) ||
+      (input.getMiniSenderId && input.getMiniSenderId(event) === undefined)
+    )
+      return null;
     return input.getMiniWindowInitialTarget
       ? input.getMiniWindowInitialTarget()
       : input.displayedTargets.getMainTarget();

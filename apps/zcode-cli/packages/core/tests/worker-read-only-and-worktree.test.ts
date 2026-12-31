@@ -21,6 +21,7 @@ describe("只读 Worker 变体与 WorkerWorktree 工具", () => {
     expect(variant.readOnly).toBe(true);
     expect(variant.tools).toContain("Read");
     expect(variant.tools).toContain("Bash");
+    expect(variant.tools).toContain("WebCrawl");
     expect(variant.tools).not.toContain("Write");
     expect(variant.tools).not.toContain("Edit");
     expect(variant.tools).not.toContain("Agent");
@@ -49,17 +50,11 @@ describe("只读 Worker 变体与 WorkerWorktree 工具", () => {
       includePatch: true,
       maxBytes: 4096,
     });
-    await workerWorktreeToolEntry.handler!(
-      { agentId: "agent_1", action: "merge" },
-      context,
-    );
+    await workerWorktreeToolEntry.handler!({ agentId: "agent_1", action: "merge" }, context);
     expect(port.merge).toHaveBeenCalledWith("agent_1", {
       operationId: "toolu_worker_worktree_1",
     });
-    await workerWorktreeToolEntry.handler!(
-      { agentId: "agent_1", action: "discard" },
-      context,
-    );
+    await workerWorktreeToolEntry.handler!({ agentId: "agent_1", action: "discard" }, context);
     expect(port.discard).toHaveBeenCalledWith("agent_1", {
       operationId: "toolu_worker_worktree_1",
     });
@@ -67,10 +62,9 @@ describe("只读 Worker 变体与 WorkerWorktree 工具", () => {
 
   it("无 Host 端口时 WorkerWorktree fail-closed", async () => {
     await expect(
-      workerWorktreeToolEntry.handler!(
-        { agentId: "agent_1", action: "diff" },
-        { toolCallId: "toolu_x" } as unknown as ToolExecutionContext,
-      ),
+      workerWorktreeToolEntry.handler!({ agentId: "agent_1", action: "diff" }, {
+        toolCallId: "toolu_x",
+      } as unknown as ToolExecutionContext),
     ).rejects.toThrow(/not available/i);
   });
 

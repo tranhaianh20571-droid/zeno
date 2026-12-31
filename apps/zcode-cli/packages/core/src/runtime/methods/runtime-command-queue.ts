@@ -534,3 +534,7 @@ export function stopActiveForegroundExecution(
 export function getActiveForegroundExecutionId(this: AgentRuntimeInternal): string | undefined {
   return this.activeForegroundExecution?.foregroundExecutionId;
 }
+
+export function isRuntimeCommandDrainActive(this: AgentRuntimeInternal): boolean {
+  return this.runtimeCommandDrainActive;
+}

@@ -81,15 +81,6 @@ async function createSession(
     try {
       await applyRequestedSessionConfig(host, record, payload.config);
     } catch (error) {
-      if (payload.config.mode === "guarded" || payload.firstInput?.mode === "guarded") {
-        // 根因：旧 catch 吞掉模式应用失败后仍提交首轮，Guarded 会静默退化。
-        try {
-          await host.deleteSession?.(sessionId);
-        } catch (closeError) {
-          host.logger?.warn?.("v4 guarded draft cleanup failed", { sessionId, closeError });
-        }
-        throw error;
-      }
       host.logger?.warn?.("v4 createSession config apply failed; session keeps runtime defaults", {
         error: error instanceof Error ? error.message : String(error),
         sessionId,

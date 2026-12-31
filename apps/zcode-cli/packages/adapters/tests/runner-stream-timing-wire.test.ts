@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   runWithModelInvocationContext,
   type ModelNetworkStatusEvent,
+  type ModelRequestAdmission,
+  type ModelRequestAdmissionTicket,
   type ModelStreamEvent,
 } from "@zcode/contracts";
 import { calculateOutputTps } from "@zcode/shared";
@@ -134,21 +136,23 @@ function harness(kind: "anthropic" | "openai-compatible" = "anthropic") {
   return {
     status,
     visible,
-    async run() {
-      const stream = runWithModelInvocationContext({ metadata: { querySource: "main_turn" } }, () =>
-        model.streamText({
-          messages: [{ role: "user", content: "read" }],
-          tools: [
-            {
-              name: "Read",
-              inputSchema: {
-                type: "object",
-                properties: { path: { type: "string" } },
-                required: ["path"],
+    async run(modelRequestAdmission?: ModelRequestAdmission) {
+      const stream = runWithModelInvocationContext(
+        { metadata: { querySource: "main_turn" }, modelRequestAdmission },
+        () =>
+          model.streamText({
+            messages: [{ role: "user", content: "read" }],
+            tools: [
+              {
+                name: "Read",
+                inputSchema: {
+                  type: "object",
+                  properties: { path: { type: "string" } },
+                  required: ["path"],
+                },
               },
-            },
-          ],
-        }),
+            ],
+          }),
       );
       for await (const event of stream) visible.push({ at: Date.now() - ORIGIN, event });
     },
@@ -170,6 +174,21 @@ describe("provider receive timing before stream buffers", () => {
     vi.useRealTimers();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
+  });
+
+  it("excludes admission queue time from request duration and wire TTFT", async () => {
+    const started = installTransport(() => response(anthropicFrames("text")));
+    const wait = Promise.withResolvers<ModelRequestAdmissionTicket>();
+    const acquire = vi.fn(() => wait.promise);
+    const run = harness();
+    const done = run.run({ acquire });
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(acquire).toHaveBeenCalledOnce();
+    wait.resolve({ publish() {}, release() {} });
+    await started();
+    await vi.advanceTimersByTimeAsync(END_MS);
+    await done;
+    expect(run.completed()).toMatchObject({ durationMs: END_MS, timeToFirstContentMs: 300 });
   });
 
   it.each(["tool", "text", "reasoning"] as const)(

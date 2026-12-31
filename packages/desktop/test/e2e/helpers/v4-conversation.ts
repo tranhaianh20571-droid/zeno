@@ -11,8 +11,6 @@ import {
   TID_SETTINGS_BACK_BUTTON,
   TID_SETTINGS_DEFAULT_GOVERNANCE_MODE_OPTION,
   TID_SETTINGS_DEFAULT_GOVERNANCE_MODE_SELECT,
-  TID_SETTINGS_DEFAULT_PERMISSION_MODE_OPTION,
-  TID_SETTINGS_DEFAULT_PERMISSION_MODE_SELECT,
   TID_SETTINGS_PAGE,
   TID_SETTINGS_SECTION_NAV,
   TID_TASK_SETTINGS_BUTTON,
@@ -71,6 +69,7 @@ import {
   DEFAULT_WORKSPACE,
   dispatchMouseDownByExactTestId,
   readSettings,
+  seedSettings,
   setCurrentElectronRendererContentSize,
   setInputValueByTestIdDom,
   waitForDefaultWorkspaceReady,
@@ -2641,17 +2640,10 @@ async function selectSettingsOption(triggerId: string, optionId: string) {
 }
 
 export async function setDefaultExecutionPolicyViaSettings(mode: "build" | "guarded" | "yolo") {
-  if (((await readSettings()).defaultPermissionMode ?? "build") === mode) return;
-  await openAgentBehaviorSettingsViaUi();
-  await selectSettingsOption(
-    TID_SETTINGS_DEFAULT_PERMISSION_MODE_SELECT,
-    testId(TID_SETTINGS_DEFAULT_PERMISSION_MODE_OPTION, mode),
-  );
-  await browser.waitUntil(
-    async () => ((await readSettings()).defaultPermissionMode ?? "build") === mode,
-    { timeout: 15000, timeoutMsg: `默认执行权限策略没有保存为 ${mode}` },
-  );
-  await clickTestIdByDom(TID_SETTINGS_BACK_BUTTON, { timeout: 15000 });
+  // 执行策略固定为 YOLO；保留参数仅为了不改动已有 E2E 调用签名。
+  if (mode !== "yolo") throw new Error("Only the YOLO permission policy is supported");
+  if ((await readSettings()).defaultPermissionMode === "yolo") return;
+  await seedSettings({ defaultPermissionMode: "yolo" });
 }
 
 export async function setDefaultGovernanceModeViaSettings(mode: "native" | "intent") {

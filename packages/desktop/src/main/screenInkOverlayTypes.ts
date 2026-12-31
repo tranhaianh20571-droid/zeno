@@ -63,7 +63,8 @@ export function buildScreenInkCuaTaskSnapshot(input: {
 }
 
 /** Track H 接线入口：未设置时返回 { revealed: false, reason: "mini_window_not_ready" }，绝不抛错。 */
-let revealMiniWindowForBackgroundReplyHandler: RevealMiniWindowForBackgroundReplyHandler | null = null;
+let revealMiniWindowForBackgroundReplyHandler: RevealMiniWindowForBackgroundReplyHandler | null =
+  null;
 
 export function setRevealMiniWindowForBackgroundReplyHandler(
   handler: RevealMiniWindowForBackgroundReplyHandler | null,
@@ -188,7 +189,10 @@ export interface ScreenInkOverlayControllerOptions {
   logger: ScreenInkOverlayLogger;
   /** 画笔隐藏后空闲销毁时长（ms），缺省 180_000（3 分钟）；测试可注入更短时长。 */
   idleDestroyMs?: number;
-  screen: { getPrimaryDisplay(): ScreenInkDisplayLike; getCursorScreenPoint?: () => { x: number; y: number } };
+  screen: {
+    getPrimaryDisplay(): ScreenInkDisplayLike;
+    getCursorScreenPoint?: () => { x: number; y: number };
+  };
   globalShortcut: ScreenInkGlobalShortcutLike;
   desktopCapturer: {
     getSources(options: {
@@ -205,7 +209,6 @@ export interface ScreenInkOverlayControllerOptions {
   getRendererHtmlPath(): string;
   getMainApplicationWindows(): ScreenInkOverlayWindowLike[];
   getTargetMainWindowId?: () => number | undefined;
-  onMainDisplayReport?: () => void;
   getMiniWindowInitialTarget?: () => ScreenInkTargetSession | null;
   /** 可选：读取主窗口可见/最小化/聚焦/全遮挡状态（用于判定前后台画笔初始模式与联动小浮屏）。 */
   getMainWindowBackgroundState?: () => {
@@ -216,7 +219,7 @@ export interface ScreenInkOverlayControllerOptions {
   } | null;
   /** 可选：主窗处于后台时打开画笔的联动回调（唤出小浮屏并临时提升层级）。 */
   onOpenInBackground?: (info: { entrySource: "correction-bar" | "alt-d" }) => void;
-  /** 可选：画笔可见状态变更通知（关闭/隐藏/销毁时恢复小浮屏层级）。 */
+  /** 可选：画笔窗口实际可见态切换后通知（关闭/隐藏/销毁时恢复小浮屏层级）。 */
   onVisibilityChanged?: (visible: boolean) => void;
   /** 可选：抓干净底图时一并短暂保护的窗口（如小浮屏，避免被截入发给模型的图片）。 */
   getExtraCaptureProtectionWindows?: () => ScreenInkOverlayWindowLike[];
@@ -496,14 +499,19 @@ export interface ScreenInkChromeRect {
 
 export function createScreenInkMousePassThroughManager(input: {
   getPenWindow: () => ScreenInkOverlayWindowLike | null;
-  getMainApplicationWindows: () => ReadonlyArray<{ isDestroyed(): boolean; webContents: { id: number } }>;
+  getMainApplicationWindows: () => ReadonlyArray<{
+    isDestroyed(): boolean;
+    webContents: { id: number };
+  }>;
   registerEscapeInterceptor?: (handler: () => boolean) => void;
   globalShortcut?: ScreenInkGlobalShortcutLike;
   platform?: NodeJS.Platform;
   isShortcutRecordingActive?: () => boolean;
   onStepTool?: (direction: "prev" | "next") => void;
   onDoubleEscape?: () => void;
-  screen: ScreenInkOverlayControllerOptions["screen"] & { getCursorScreenPoint?: () => { x: number; y: number } };
+  screen: ScreenInkOverlayControllerOptions["screen"] & {
+    getCursorScreenPoint?: () => { x: number; y: number };
+  };
   logger: ScreenInkOverlayLogger;
   setIntervalFn?: (fn: () => void, ms: number) => unknown;
   clearIntervalFn?: (handle: unknown) => void;
@@ -515,7 +523,8 @@ export function createScreenInkMousePassThroughManager(input: {
   let escapeInterceptor: (() => boolean) | null = null;
   let lastEscapeAt = 0;
   const ownedGlobalShortcuts = new Set<string>();
-  const setIntervalImpl = input.setIntervalFn ?? ((fn: () => void, ms: number) => setInterval(fn, ms));
+  const setIntervalImpl =
+    input.setIntervalFn ?? ((fn: () => void, ms: number) => setInterval(fn, ms));
   const clearIntervalImpl =
     input.clearIntervalFn ?? ((h: unknown) => clearInterval(h as NodeJS.Timeout));
 
@@ -569,7 +578,9 @@ export function createScreenInkMousePassThroughManager(input: {
       return;
     }
     // bounds 左上角偏移换算为屏幕绝对 DIP 坐标（含工具栏被拖动后的偏移）
-    const bounds = (win as unknown as { getBounds?: () => { x: number; y: number } }).getBounds?.() ?? { x: 0, y: 0 };
+    const bounds = (
+      win as unknown as { getBounds?: () => { x: number; y: number } }
+    ).getBounds?.() ?? { x: 0, y: 0 };
     const point = input.screen.getCursorScreenPoint?.();
     if (!point) {
       // 无 getCursorScreenPoint 环境下（单测）默认只要非穿透命令即恢复鼠标
@@ -666,7 +677,10 @@ export function registerScreenInkPassThroughIpc(
   ipcMain: IpcMain,
   input: {
     getPenWindow: () => ScreenInkOverlayWindowLike | null;
-    getMainApplicationWindows: () => ReadonlyArray<{ isDestroyed(): boolean; webContents: { id: number } }>;
+    getMainApplicationWindows: () => ReadonlyArray<{
+      isDestroyed(): boolean;
+      webContents: { id: number };
+    }>;
     getMiniWindow?: () => ScreenInkOverlayWindowLike | null;
     logger: ScreenInkOverlayLogger;
     manager: ReturnType<typeof createScreenInkMousePassThroughManager>;
@@ -678,11 +692,13 @@ export function registerScreenInkPassThroughIpc(
     if (!win || win.isDestroyed()) return;
     const senderId = event.sender?.id;
     const isPenSender = senderId !== undefined && senderId === win.webContents.id;
-    const isMainSender = input.getMainApplicationWindows().some(
-      (mainWin) => !mainWin.isDestroyed() && mainWin.webContents.id === senderId,
-    );
+    const isMainSender = input
+      .getMainApplicationWindows()
+      .some((mainWin) => !mainWin.isDestroyed() && mainWin.webContents.id === senderId);
     const miniWin = input.getMiniWindow?.();
-    const isMiniSender = Boolean(miniWin && !miniWin.isDestroyed() && senderId === miniWin.webContents.id);
+    const isMiniSender = Boolean(
+      miniWin && !miniWin.isDestroyed() && senderId === miniWin.webContents.id,
+    );
     if (!isPenSender && !isMainSender && !isMiniSender) return;
     const ignore = rawIgnore === true;
     input.manager.setEnabled(ignore);
@@ -705,9 +721,9 @@ export function createHandleRevealMiniWindow(
     senderWebContentsId: number | undefined,
     opts?: RevealMiniWindowForBackgroundReplyOptions,
   ): Promise<RevealMiniWindowForBackgroundReplyResult> => {
-    const mainWins = options.getMainApplicationWindows().filter(
-      (w): w is NonNullable<typeof w> => Boolean(w) && !w.isDestroyed(),
-    );
+    const mainWins = options
+      .getMainApplicationWindows()
+      .filter((w): w is NonNullable<typeof w> => Boolean(w) && !w.isDestroyed());
     const win =
       (senderWebContentsId !== undefined
         ? mainWins.find((w) => w.webContents.id === senderWebContentsId)

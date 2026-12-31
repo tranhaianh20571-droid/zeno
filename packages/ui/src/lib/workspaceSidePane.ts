@@ -1604,10 +1604,12 @@ export function applyBrowserUseSidePaneEvent(
     tabId: string;
     browserId?: string;
     browserGeneration?: number;
+    reveal?: boolean;
   },
   activeScope: BrowserUseSidePaneScope,
 ): { state: WorkspaceSidePaneState; shouldReveal: boolean } {
   const shouldReveal =
+    options.reveal !== false &&
     options.workspaceKey === activeScope.workspaceKey &&
     (options.remoteSessionId ?? "") === (activeScope.remoteSessionId ?? "") &&
     options.sessionId === activeScope.ownerTaskId;

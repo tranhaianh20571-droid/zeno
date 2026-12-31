@@ -93,6 +93,7 @@ import type {
   DesktopWindowChromeState,
   WindowControlsOverlayMetrics,
   WindowControlsOverlayReadyPayload,
+  DesktopFloatingOverlayVisibility,
   OpenScreenInkOverlayOptions,
   OpenScreenInkOverlayResult,
   RevealMiniWindowForBackgroundReplyOptions,
@@ -110,11 +111,7 @@ import type {
   OpenCuaPermissionOnboardingOptions,
   PrepareCuaHelperPermissionDragResult,
 } from "./cuaAccessibilitySettings.js";
-import type {
-  CuaToolId,
-  CuaToolInstallProgress,
-  CuaToolInstallStatus,
-} from "./cuaDriver.js";
+import type { CuaToolId, CuaToolInstallProgress, CuaToolInstallStatus } from "./cuaDriver.js";
 
 // ============================================================================
 // RPC 服务频道 —— 通过 ChannelServer/ChannelClient 传输
@@ -407,6 +404,8 @@ export const PlatformChannels = {
   /** Main → Renderer：打开我的工单面板 */
   OpenTicketsPanel: "zcode:open-tickets-panel",
   /** Renderer → Main：呼出单屏画笔（Alt+D 或浮条纠偏） */
+  GetDesktopFloatingOverlayVisibility: "zcode:get-desktop-floating-overlay-visibility",
+  DesktopFloatingOverlayVisibilityChanged: "zcode:desktop-floating-overlay-visibility-changed",
   OpenScreenInkOverlay: "zcode:open-screen-ink-overlay",
   /** Renderer → Main：取消并关闭单屏画笔 */
   CancelScreenInkOverlay: "zcode:cancel-screen-ink-overlay",
@@ -1309,6 +1308,7 @@ export interface PlatformChannelMap {
       tabId: string;
       browserId: string;
       browserGeneration: number;
+      reveal?: boolean;
     };
     response: void;
   };
@@ -1630,6 +1630,14 @@ export interface PlatformChannelMap {
   };
   [PlatformChannels.SettingsChanged]: {
     request: void;
+    response: void;
+  };
+  [PlatformChannels.GetDesktopFloatingOverlayVisibility]: {
+    request: void;
+    response: DesktopFloatingOverlayVisibility;
+  };
+  [PlatformChannels.DesktopFloatingOverlayVisibilityChanged]: {
+    request: DesktopFloatingOverlayVisibility;
     response: void;
   };
   [PlatformChannels.OpenScreenInkOverlay]: {

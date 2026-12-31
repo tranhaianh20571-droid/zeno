@@ -30,6 +30,19 @@ export type FloatingAnchor =
 
 export type SidePaneFullViewHostMode = "normal" | "conversation" | "floating";
 
+export interface SidePaneFullViewConversationHostProps {
+  mode: SidePaneFullViewHostMode;
+  /** 桌面悬浮层占用屏幕时仅抑制 floating 展示，不更改对话实例或浮窗状态。 */
+  suppressed?: boolean;
+  floating: SidePaneFullViewFloating;
+  anchor: FloatingAnchor;
+  slotElement: HTMLElement | null;
+  onFloatingChange: (floating: SidePaneFullViewFloating) => void;
+  onAnchorChange: (anchor: FloatingAnchor) => void;
+  onOpenConversation: () => void;
+  children: import("react").ReactNode;
+}
+
 export type ConversationPanePresentation = "docked" | "floating";
 
 export interface FloatingAnswer {

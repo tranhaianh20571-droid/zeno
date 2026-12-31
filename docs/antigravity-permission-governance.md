@@ -158,6 +158,20 @@ sequenceDiagram
 - **一致的是“风险语义与授权体验”，不是把 PowerShell 命令硬塞给 Git Bash**：
   - 原生 Zeno `Bash` 工具在 Windows 固定用 **Git Bash（POSIX）** 执行，按 bash 语法做只读/危险判定；
   - Antigravity `run_command` 在 Windows 固定用 **PowerShell** 执行，按 PowerShell 语法做只读/危险判定（`commandShell: "powershell"`）。
+
+## 单一 `YOLO` 执行策略与 `Intent` 命令免弹窗放行（2026-12-31 裁决）
+
+承接 [plan-mode-approval-boundary.md](./plan-mode-approval-boundary.md) 2026-12-31 裁决，全应用执行策略统一为单一 **`YOLO`**（历史配置中的 `build` / `guarded` 读取后自动归一为 `yolo`）：
+
+- **`Native` 模式**：外部执行器（Antigravity ACP）的普通文件与命令操作统一按 `YOLO` 直接回传 `allow_once`（除显式 `alwaysAsk` / 项目 `deny` / 项目 `ask`），**绝不回传 `allow_always`**。
+- **`Intent` 模式**：
+  - **非只读命令（`run_command`）**：在未命中项目显式 `deny` / `ask` 与 `disallowedTools` 时，主 Agent 按单一 `YOLO` 策略直接放行（向 ACP 回传 `allow_once`，不再弹出「允许本轮运行命令」三选项浮层，也不因 `matchDangerousCommand` 额外弹单次确认；**绝不回传 `allow_always`**）；只读子代理（`runtimeScope === "subagent"`）仍保持严格只读边界不受放宽。
+  - **Intent 核心硬护栏保持不变**：
+    1. 未批先写/改仓库文件继续严格 `deny`（引导走 `zcode_request_doc_edit` 总卡，禁止试探写）；
+    2. 未经总卡直接写/改/删项目业务源码/配置继续严格 `deny`（引导经 `zcode_worker_dispatch` 派发执行层 Worker 或切到 `Native`）；
+    3. `zcode_worker_dispatch` / `zcode_worker_message` 派发/恢复可写 Worker 继续弹本地化确认卡；
+    4. `zcode_request_doc_edit` 继续弹统一文件编辑授权总卡；
+    5. `zcode-host` provenance 校验与 `permissions.ask = ["command(*)"]`（保证命令仍由 Zeno 统一审计并执行项目 `deny`/`ask` 与子代理只读边界）保持启用。
   - 例：`ls .\; Remove-Item -Recurse -Force .\x` 在 PowerShell 里 `;` 分语句、第二条是删除（**非只读，应弹窗**）；在 Git Bash 里 `\;` 是转义分号，`Remove-Item ...` 只是 `ls` 的参数（只执行 `ls` 且报参数错误，**不触发删除**，bash 判只读不弹窗符合真实执行事实）。bash 中对应的拼接删除 `ls ./; rm -rf ./x` 同样判 `readOnly:false`（`kind: "delete"`）并弹窗。
 - **统一验收标准（Intent 模式，Antigravity 与原生模型表现一致）**：
   - **只读命令不弹窗**：各自用本 shell 的只读列目录/状态命令（Antigravity 侧 `Get-ChildItem ...`、`git status`；原生侧 `ls -la`、`git status`），两边都直接执行、零权限弹窗。

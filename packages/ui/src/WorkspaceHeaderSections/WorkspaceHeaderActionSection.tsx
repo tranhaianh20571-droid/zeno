@@ -1,4 +1,5 @@
 import { WorkspaceEditorButtonGroup } from "@/WorkspaceEditorButtonGroup.js";
+import { AntigravityQuotaRing } from "@/WorkspaceHeaderSections/AntigravityQuotaRing.js";
 import { WorkspaceSidePaneToggleButton } from "@/WorkspaceSidePaneToggleButton.js";
 import { WorkspaceTerminalToggleButton } from "@/WorkspaceTerminalToggleButton.js";
 import { cn } from "@/components/lib/utils.js";
@@ -12,10 +13,12 @@ export type { WorkspaceHeaderActionSectionProps } from "@/WorkspaceHeaderSection
 export function WorkspaceHeaderActionSection({
   variant = "task",
   activeTaskId,
+  activeSessionId,
   user,
   readOnlyReason,
   workspaceAbsPath,
   workspaceIdentity,
+  remoteSessionId,
   remoteTarget,
   isWebRemoteControl = false,
   isDesktop,
@@ -39,6 +42,13 @@ export function WorkspaceHeaderActionSection({
         useWindowsCaptionSpacing ? "-my-2 h-12 gap-0" : "gap-0.5",
       )}
     >
+      {variant === "task" && !simplifyForNarrowRemote ? (
+        <AntigravityQuotaRing
+          workspaceKey={workspaceIdentity?.trim() || workspaceAbsPath}
+          activeSessionId={activeSessionId}
+          remoteSessionId={remoteSessionId}
+        />
+      ) : null}
       {variant === "task" ? (
         <WorkspaceEditorButtonGroup
           disabledReason={readOnlyReason}

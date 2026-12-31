@@ -1,7 +1,15 @@
 import { z } from "zod";
+import { normalizeExecutionPermissionMode } from "./app-runtime-preferences.js";
 
-/** auto 保留为内部权限；plan 仅在旧格式读取边界接受。 */
-export const executionPermissionModeSchema = z.enum(["build", "edit", "yolo", "guarded", "auto"]);
+/** 保留旧会话和协议的反序列化兼容；执行策略由 resolveExecutionState 归一。 */
+export const executionPermissionModeSchema = z.enum([
+  "build",
+  "edit",
+  "yolo",
+  "guarded",
+  "auto",
+  "plan",
+]);
 /** 会话入口治理模式：native = 原生模式；intent = 意图层 + 执行层。 */
 export const governanceModeSchema = z.enum(["native", "intent"]);
 export type GovernanceMode = z.infer<typeof governanceModeSchema>;
@@ -20,7 +28,7 @@ export type ExecutionState = z.infer<typeof executionStateSchema>;
 
 /** 归一后的执行状态：governanceMode 始终有值，planEnabled 与其保持派生一致。 */
 export interface ResolvedExecutionState {
-  mode: Exclude<ExecutionState["mode"], "auto"> | "auto";
+  mode: ReturnType<typeof normalizeExecutionPermissionMode>;
   planEnabled: boolean;
   governanceMode: GovernanceMode;
 }
@@ -39,7 +47,7 @@ export function resolveExecutionState(
     planEnabled: boolean;
     governanceMode?: GovernanceMode;
   } = {
-    mode: "build",
+    mode: normalizeExecutionPermissionMode(),
     planEnabled: false,
     governanceMode: "native",
   },
@@ -61,7 +69,7 @@ export function resolveExecutionState(
     governanceMode = currentGovernance;
   }
   return {
-    mode: mode.success ? mode.data : current.mode,
+    mode: normalizeExecutionPermissionMode(),
     planEnabled: governanceMode === "intent",
     governanceMode,
   };

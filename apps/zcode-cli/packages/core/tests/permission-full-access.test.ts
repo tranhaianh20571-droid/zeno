@@ -83,32 +83,30 @@ describe("审批框完全访问", () => {
     expect(runtime.createEvent).toHaveBeenCalledTimes(2);
     expect(runtime.appendEvent.mock.calls[0]?.[0]).toBe(runtime.appendEvent.mock.calls[1]?.[0]);
     expect(published).toHaveLength(2);
-    expect(runtime.config).toEqual({ governanceMode: "native", mode: "build", planEnabled: false });
+    expect(runtime.config).toEqual({ governanceMode: "native", mode: "yolo", planEnabled: false });
   });
   it.each(["guarded", "yolo"] as const)(
-    "保留 Runtime 和每项 Plan，只更新本次目标为 %s",
+    "旧 %s 请求统一提交 YOLO，并保留 Runtime 与各项入口治理模式",
     async (mode) => {
       const { runtime, grant } = fixture();
       await grant(mode);
-      expect(runtime.config).toEqual({ mode, planEnabled: true });
+      expect(runtime.config).toEqual({ mode: "yolo", planEnabled: true });
       expect(runtime.activeTurn.pendingInputs.map((item) => item.intent)).toEqual([
-        { mode, planEnabled: true, modelSelection: { modelId: "one" } },
-        { mode, planEnabled: false },
+        { mode: "yolo", planEnabled: true, modelSelection: { modelId: "one" } },
+        { mode: "yolo", planEnabled: false },
       ]);
       expect(runtime.sessionStore.commitPermissionFullAccess).toHaveBeenCalledOnce();
       expect(runtime.appendEvent).toHaveBeenCalledOnce();
     },
   );
-  it("重试同一请求不能把已保存的自主授权升级为完全访问", async () => {
+  it("旧策略请求与 YOLO 重试共用同一回执，不重复提交", async () => {
     const { runtime, grant } = fixture();
     runtime.appendEvent.mockRejectedValueOnce(new Error("event failed"));
     await expect(grant("guarded")).rejects.toThrow("event failed");
-    await expect(grant("yolo")).rejects.toMatchObject({
-      reasonCode: "fault.permissionGrant.committed.guarded",
-    });
+    await grant("yolo");
     await grant("guarded");
     expect(runtime.sessionStore.commitPermissionFullAccess).toHaveBeenCalledOnce();
-    expect(runtime.config.mode).toBe("guarded");
+    expect(runtime.config.mode).toBe("yolo");
   });
   it("授权重试仍严格拒绝损坏 receipt，不重新抓取队列或提交权限", async () => {
     const { runtime, grant } = fixture();
@@ -169,9 +167,9 @@ describe("审批框完全访问", () => {
       { mode: "build", planEnabled: false },
       { source: "command" },
     );
-    expect(published.map((event: any) => event.payload.mode)).toEqual(["yolo", "build"]);
+    expect(published.map((event: any) => event.payload.planEnabled)).toEqual([true, false]);
     await grant();
-    expect(runtime.config).toEqual({ governanceMode: "native", mode: "build", planEnabled: false });
+    expect(runtime.config).toEqual({ governanceMode: "native", mode: "yolo", planEnabled: false });
     expect(published).toHaveLength(2);
   });
 });

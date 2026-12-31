@@ -174,7 +174,7 @@ export async function requestWorkerPermission(
     toolInput: Record<string, unknown>;
     toolCallId: string;
     fallbackEntry?: ToolEntry;
-    intentSubagentAction?: "read_only_ok" | "worker_dispatch";
+    intentSubagentAction?: "read_only_ok" | "worker_resume_ok" | "worker_dispatch";
     workerDispatch?: PermissionWorkerDispatchContext;
     traceContext: TraceContext;
     events: SessionEvent[];
@@ -210,11 +210,8 @@ export async function requestWorkerPermission(
     input.toolInput,
     runtimeCapabilityContext,
   );
-  // 修复原因：
-  // 1. 旧实现只手抄 5 个 metadata 字段，漏透传 alwaysAsk / allowedInPlanMode / userApprovalRule /
-  //    permissionCapabilityGroup 与 resolvePermissionCapability / resolvePermissionRulePolicy；
-  // 2. 当 runtime.registry 缺少该工具且无受控 fallbackEntry 时，旧实现默认 readOnly:true / needsApproval:false，
-  //    属于 fail-open，可能导致未注册写工具绕过确认静默放行；此处改为完整透传并严格 fail-closed 兜底。
+  // YOLO 只放行已知工具；没有注册声明或受控 fallback 时无法验证边界。
+  if (!resolvedEntry) return { allowed: false, reason: "Worker tool is not registered." };
   const { permission: runtimePermissionOverride, ...runtimeCapabilityRest } =
     runtimeCapability ?? {};
   const mergedPermission = resolvedEntry?.permission
@@ -223,26 +220,16 @@ export async function requestWorkerPermission(
         ...runtimePermissionOverride,
       }
     : undefined;
-  const capability: PermissionToolCapability = resolvedEntry
-    ? {
-        ...resolvedEntry.metadata,
-        ...runtimeCapabilityRest,
-        ...(resolvedEntry.permissionCapabilityGroup
-          ? { permissionCapabilityGroup: resolvedEntry.permissionCapabilityGroup }
-          : {}),
-        ...(mergedPermission ? { permission: mergedPermission } : {}),
-        ...(input.intentSubagentAction ? { intentSubagentAction: input.intentSubagentAction } : {}),
-        ...(input.workerDispatch ? { workerDispatch: input.workerDispatch } : {}),
-      }
-    : {
-        readOnly: false,
-        destructive: false,
-        sideEffectScope: "workspace",
-        riskLevel: "medium",
-        needsApproval: true,
-        ...(input.intentSubagentAction ? { intentSubagentAction: input.intentSubagentAction } : {}),
-        ...(input.workerDispatch ? { workerDispatch: input.workerDispatch } : {}),
-      };
+  const capability: PermissionToolCapability = {
+    ...resolvedEntry.metadata,
+    ...runtimeCapabilityRest,
+    ...(resolvedEntry.permissionCapabilityGroup
+      ? { permissionCapabilityGroup: resolvedEntry.permissionCapabilityGroup }
+      : {}),
+    ...(mergedPermission ? { permission: mergedPermission } : {}),
+    ...(input.intentSubagentAction ? { intentSubagentAction: input.intentSubagentAction } : {}),
+    ...(input.workerDispatch ? { workerDispatch: input.workerDispatch } : {}),
+  };
   const permissionContext = {
     toolName: input.toolName,
     input: input.toolInput,

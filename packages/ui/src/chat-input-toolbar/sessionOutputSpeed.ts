@@ -32,6 +32,17 @@ function estimateTokensFromText(text: string): number {
   return cjkCount / 1.5 + Math.max(0, text.length - cjkCount) / 4;
 }
 
+function toolInputText(row: Extract<ConversationRow, { kind: "toolCall" }>): string {
+  if (row.inputText) return row.inputText;
+  if (typeof row.input === "string") return row.input;
+  if (row.input == null) return "";
+  try {
+    return JSON.stringify(row.input) ?? "";
+  } catch {
+    return "";
+  }
+}
+
 function sumIntervals(intervals: Interval[], from: number): number {
   // 并行工具共享同一段墙钟时间，扣总工时时只扣并集，否则会重复扣除模型时间。
   intervals.sort(([left], [right]) => left - right);
@@ -82,6 +93,7 @@ function measureTurn(
       if (running) estimatedTokens += estimateTokensFromText(row.text);
       continue;
     }
+    if (running) estimatedTokens += estimateTokensFromText(toolInputText(row));
     toolCount += 1;
     legacyHasTool = true;
     if (row.status === "pendingApproval" && running && !interactionWaits.length) {
@@ -122,17 +134,20 @@ function measureTurn(
     }
     waitingSince = step.toolEndedAt;
   }
-  const authoritativeTtft = header.ttftSamplesMs?.filter((sample) => sample > 0);
+  const authoritativeTtft = header.ttftSamplesMs?.filter(
+    (sample) => Number.isFinite(sample) && sample >= 0,
+  );
   return {
     modelDurationMs,
     exact: exactModelMs !== undefined,
     toolDurationMs,
     ttftSamples: authoritativeTtft?.length
       ? authoritativeTtft
-      : header.ttftMs && header.ttftMs > 0
+      : header.ttftMs !== undefined && Number.isFinite(header.ttftMs) && header.ttftMs >= 0
         ? [header.ttftMs]
         : ttftSamples,
     estimatedTokens,
+    modelSteps: header.modelStepCount ?? steps.size,
     stepCount: (header.modelStepCount ?? steps.size) + toolCount,
   };
 }
@@ -183,7 +198,7 @@ export function computeSessionOutputSpeed(
       ttftSum += ttftMs;
       ttftCount += stats.ttftSamples.length;
 
-      // 只有收到新正文/思考才推进实时速度的时钟；工具之后仍照常累计工具工时。
+      // 只有收到新正文、思考或工具参数才推进实时速度的时钟；工具之后仍照常累计工具工时。
       const outputStats =
         running && lastOutputAt !== undefined && lastOutputAt < nowMs
           ? measureTurn(
@@ -198,17 +213,33 @@ export function computeSessionOutputSpeed(
       const decodeMs =
         outputStats.modelDurationMs -
         outputStats.ttftSamples.reduce((sum, sample) => sum + sample, 0);
-      // 短轮/时间戳倒挂不放大 TPS；实时估算则始终扣首字和工具，再以最小窗口抑制抖动。
+      const decodeTokens = header.decodeOutputTokens;
+      const decodeDuration = header.decodeDurationMs;
+      const hasDecodeSample = decodeTokens !== undefined && decodeDuration !== undefined;
+      const tokens = running
+        ? outputStats.estimatedTokens
+        : hasDecodeSample
+          ? decodeTokens
+          : (header.outputTokens ?? 0);
       const durationMs = running
         ? Math.max(MIN_DURATION_MS, decodeMs)
-        : decodeMs >= MIN_DURATION_MS
-          ? decodeMs
-          : stats.modelDurationMs;
-      const tokens = running ? outputStats.estimatedTokens : (header.outputTokens ?? 0);
-      if (running ? tokens >= 4 : tokens > 0 && durationMs >= MIN_DURATION_MS) {
+        : hasDecodeSample
+          ? decodeDuration
+          : decodeMs;
+      // 旧快照按模型步约束窗口；无首字或短时突吐不能回退为总模型时间。
+      const valid = running
+        ? tokens >= 4
+        : tokens > 0 &&
+          (hasDecodeSample
+            ? durationMs > 0
+            : stats.ttftSamples.length > 0 &&
+              durationMs >= MIN_DURATION_MS * Math.max(1, stats.modelSteps) &&
+              !(durationMs < 500 && (tokens * 1000) / durationMs > 1000));
+      if (valid) {
+        const estimated = running || (!hasDecodeSample && !stats.exact);
         latest = {
           tps: tokens / (durationMs / 1000),
-          estimated: running || !stats.exact,
+          estimated,
           streaming: running,
           outputTokens: Math.round(tokens),
           durationMs,
@@ -216,7 +247,7 @@ export function computeSessionOutputSpeed(
         if (!running) {
           completedTokens += tokens;
           completedDecodeMs += durationMs;
-          avgTpsEstimated ||= !stats.exact;
+          avgTpsEstimated ||= estimated;
         }
       }
     }
@@ -254,18 +285,16 @@ export function useSessionOutputSpeed(snapshot: ConversationSnapshot | null | un
   const running = latestHeader?.state === "running";
   const turnKey = running ? `${snapshot?.sessionId}:${latestHeader.turnId}` : null;
   const startedAt = running ? latestHeader.startedAt : 0;
-  const outputRows = rows?.filter(
-    (row) =>
-      row.turnId === latestHeader?.turnId &&
-      (row.kind === "assistantText" || row.kind === "reasoning"),
-  );
-  // 同一轮的最后插入行不一定是正在流式更新的思考行，用累积长度观察实际输出增长。
-  const outputLength =
-    outputRows?.reduce(
-      (length, row) =>
-        length + (row.kind === "assistantText" || row.kind === "reasoning" ? row.text.length : 0),
-      0,
-    ) ?? 0;
+  // 正文、思考或工具参数增长时才推进实时解码时钟。
+  const outputLength = running
+    ? (rows?.reduce((length, row) => {
+        if (row.turnId !== latestHeader.turnId) return length;
+        if (row.kind === "toolCall") return length + toolInputText(row).length;
+        if (row.kind === "assistantText" || row.kind === "reasoning")
+          return length + row.text.length;
+        return length;
+      }, 0) ?? 0)
+    : 0;
   const interactionStart =
     snapshot?.pendingInteractions.reduce<number | null>(
       (start, interaction) =>

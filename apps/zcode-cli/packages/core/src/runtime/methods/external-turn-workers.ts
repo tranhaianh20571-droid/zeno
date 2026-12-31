@@ -1,3 +1,5 @@
+import { agentToolEntry } from "../../tool/handlers/agent.js";
+import { sendMessageToolEntry } from "../../tool/handlers/send-message.js";
 // 外部意图层（Antigravity）经 zcode-host MCP 触达 Zeno 唯一 subagentPort 的宿主实现。
 // 状态与权限唯一所有者都在 Core：模型目录只读现取、派发审批走 permissionService + permissionBroker
 // （与原生 Agent/SendMessage 同一张 workerDispatch 确认卡），启动与续接走 runtime.subagentPort。
@@ -351,6 +353,7 @@ export function createExternalTurnWorkerHost(
     };
     const approval = await requestWorkerPermission(runtime, {
       toolName: AGENT_TOOL_NAME,
+      fallbackEntry: agentToolEntry,
       toolInput: agentInput,
       toolCallId,
       intentSubagentAction: intentAction?.action ?? "worker_dispatch",
@@ -457,6 +460,7 @@ export function createExternalTurnWorkerHost(
     };
     const approval = await requestWorkerPermission(runtime, {
       toolName: SEND_MESSAGE_TOOL_NAME,
+      fallbackEntry: sendMessageToolEntry,
       toolInput: sendInput,
       toolCallId,
       ...(intentAction?.action ? { intentSubagentAction: intentAction.action } : {}),

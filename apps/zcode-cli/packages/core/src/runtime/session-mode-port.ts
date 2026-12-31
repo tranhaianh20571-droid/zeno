@@ -15,7 +15,7 @@ import {
 export function createRuntimeSessionModePort(runtime: AgentRuntimeInternal): SessionModePort {
   return {
     supportsPermissionFullAccess: () => Boolean(runtime.sessionStore?.commitPermissionFullAccess),
-    getMode: () => runtime.config.mode ?? "build",
+    getMode: () => runtime.config.mode ?? "yolo",
     getPrePlanMode: () => undefined,
     isPlanEnabled: () => readRuntimeExecutionState(runtime).planEnabled,
     getGovernanceMode: () => readRuntimeExecutionState(runtime).governanceMode,

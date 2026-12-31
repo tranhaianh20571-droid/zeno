@@ -13,6 +13,8 @@ Status: in-progress
   - `map`：仅枚举站点 URL 清单（0 正文，默认 `limit=50`，硬上限 `100`）；
   - `batch_extract`：传入 1–10 个已知 URL 并行提取正文（复用 `webCrawl` 优先级，若无 Firecrawl/Tavily 可回退 DeepSeek/AnySearch）；
   - `crawl`：有界多页抓取（默认 `limit=10` 硬上限 `25`、`maxDepth=1` 硬上限 `2`、`maxBreadth=10` 硬上限 `25` 仅 Tavily），支持 `includePaths` / `excludePaths` / `instructions` / `onlyMainContent`（默认 `true`）。
+  - **只读子智能体放行（2026-12-31 裁决）**：因 `WebCrawl` 仅写应用数据目录 `cli/artifacts/` 缓存、绝不改动用户工作区，将其纳入 `Explore` 与内置只读 `worker`（`read_only: true`）的工具白名单（`EXPLORE_AGENT_ALLOWED_TOOLS`、`EXPLORE_AGENT_EMBEDDED_SEARCH_ALLOWED_TOOLS`、`EXPLORE_AGENT_DESCRIPTION_TOOL_PRIORITY` 与 `createBuiltInExploreAgentProfile`）；严格只读 `/side` 辅助会话白名单仍排除 `WebCrawl`。
+  - **子运行时端口继承（2026-12-31 裁决）**：`subagent.ts` 及工作流子运行时（`script-workflow-child-runtime.ts`、`workflow-facade.ts`）必须继承父运行时 `webSearchPort`，确保子智能体调用 `WebCrawl` 与 `WebFetch` 云端兜底/专用摘要正常工作。
 - **Antigravity ACP**：通过 `zcode-host` 本地 HTTP MCP **静态**注入两个不撞名原生 `search_web` / `read_url_content` 的工具：
   - `zcode_web_crawl`（复用同一 `WebSearchPort.crawl`）
   - `zcode_image_search`（复用同一 `WebSearchPort.search`，支持 `text_to_image` / `image_to_image` + `region` + 无 DeepSeek 语义兜底指引）
@@ -44,3 +46,4 @@ Status: in-progress
 3. `WebCrawl` 参数超限被硬夹紧；全文写盘至 `cli/artifacts/<sessionId>/web-crawl/<jobId>/`，返回模型摘要 ≤ 24 KB。
 4. Firecrawl `crawl` 支持内部轮询及超时/取消主动 `DELETE`；7 天懒清理与「立即清理」按钮均生效。
 5. Antigravity `zcode-host` 静态暴露 `zcode_web_crawl` 与 `zcode_image_search`，不撞名原生工具。
+6. `Explore` 与只读 `worker` 工具集包含 `WebCrawl`，且所有子智能体与工作流子运行时继承父 `webSearchPort`，调用 `WebCrawl` 不报 `not configured`、`WebFetch` 可触发云端兜底与专用摘要。

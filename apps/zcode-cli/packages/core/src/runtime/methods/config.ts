@@ -114,7 +114,7 @@ export function getSessionShellSelection(
 }
 
 export function getMode(this: AgentRuntimeInternal): CollaborationMode {
-  return this.config.mode ?? "build";
+  return resolveExecutionState(this.config).mode;
 }
 
 export function getPlanEnabled(this: AgentRuntimeInternal): boolean {

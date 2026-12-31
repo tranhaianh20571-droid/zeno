@@ -76,14 +76,33 @@ export function createScreenInkOverlayController(
   let openSequence = 0;
   let focusOnNextMouseExit = false;
   let isClosing = false;
+  let lastNotifiedVisibility = false;
   let lastOpenedInBackground = false;
   let lastForegroundMainWebContentsId: number | undefined;
-  const displayedTargets = createScreenInkDisplayedTargetTracker(options.getTargetMainWindowId);
-
   const isWindowAlive = (
     win: ScreenInkOverlayWindowLike | null | undefined,
   ): win is ScreenInkOverlayWindowLike =>
     Boolean(win && !win.isDestroyed() && !win.webContents.isDestroyed());
+
+  // 原因：未显式传入 getTargetMainWindowId 时，ReportDisplayedSession 按主窗 webContents.id 写入
+  // mainReports，旧默认回退键 0 会导致始终读不到主窗目标与全视图遮挡态；
+  // 依据：补默认解析器取当前聚焦或首个存活主窗的 webContents.id，显式传参时原行为不变。
+  const displayedTargets = createScreenInkDisplayedTargetTracker(
+    options.getTargetMainWindowId ??
+      (() => {
+        const alive = options.getMainApplicationWindows().filter((win) => isWindowAlive(win));
+        return (alive.find((win) => win.isFocused()) ?? alive[0])?.webContents.id;
+      }),
+  );
+
+  const isOpen = () => isWindowAlive(penWindow) && activeSession !== null && penWindow.isVisible();
+  const syncVisibility = (): void => {
+    const visible = isOpen();
+    if (lastNotifiedVisibility === visible) return;
+    // 以真正显示的窗口为准，冷启动等待首帧和隐藏后的回收不会产生虚假通知。
+    lastNotifiedVisibility = visible;
+    options.onVisibilityChanged?.(visible);
+  };
 
   const setMainWindowsThrottling = createMainWindowsThrottlingGuard(
     options.getMainApplicationWindows,
@@ -91,7 +110,9 @@ export function createScreenInkOverlayController(
   );
   const resolveDefaultTargetSession = (isBackground: boolean): ScreenInkTargetSession | null =>
     // 隐藏的小浮窗保留的是上次本地选择；重开会同步主窗，画笔也应使用同一个新目标。
-    displayedTargets.resolveDefault(isBackground && (options.getMiniWindow?.()?.isVisible() ?? false));
+    displayedTargets.resolveDefault(
+      isBackground && (options.getMiniWindow?.()?.isVisible() ?? false),
+    );
 
   let pendingColdOpenShow: { sessionId: string; isBackground: boolean } | null = null;
 
@@ -195,6 +216,7 @@ export function createScreenInkOverlayController(
     }
     // 释放 Main 侧 Host MessagePort 与广播订阅，下次 Alt+D 按需懒重建 attachment。
     detachHostAttachment();
+    syncVisibility();
   };
 
   const scheduleIdleDestroy = (): void => {
@@ -313,6 +335,8 @@ export function createScreenInkOverlayController(
         hostAttachments.detachRenderer();
         penWindow = null;
         activeSession = null;
+        setMainWindowsThrottling(true);
+        syncVisibility();
       }
     });
     return win;
@@ -370,8 +394,8 @@ export function createScreenInkOverlayController(
     } else {
       setMainWindowsThrottling(false);
     }
-    options.onVisibilityChanged?.(true);
     applyWindowPresentation(penWindow, pending.isBackground);
+    syncVisibility();
   };
 
   const open = async (
@@ -389,9 +413,7 @@ export function createScreenInkOverlayController(
     const mainChatOccludedByFullView = displayedTargets.isMainChatOccludedByFullView();
     const isBackground =
       mainChatOccludedByFullView ||
-      (options.getMainWindowBackgroundState
-        ? isMainWindowInBackgroundState(mainBgState)
-        : false);
+      (options.getMainWindowBackgroundState ? isMainWindowInBackgroundState(mainBgState) : false);
     lastOpenedInBackground = isBackground;
     let resolvedOriginWebContentsId = opts.originWebContentsId;
     if (!isBackground && resolvedOriginWebContentsId === undefined) {
@@ -465,8 +487,8 @@ export function createScreenInkOverlayController(
           // 前台画笔覆盖主窗期间临时取消节流，让相关更新立即可见。
           setMainWindowsThrottling(false);
         }
-        options.onVisibilityChanged?.(true);
         applyWindowPresentation(penWindow, isBackground);
+        syncVisibility();
       }
       penWindow.webContents.send(InternalChannels.ScreenInkContextUpdated, nextContext);
       logger.info?.(
@@ -561,7 +583,7 @@ export function createScreenInkOverlayController(
         scheduleIdleDestroy();
       }
       // 先隐藏画笔再通知宿主同步隐藏小浮窗，避免 miniWindow onVisibilityChanged 反向重入 close()。
-      options.onVisibilityChanged?.(false);
+      syncVisibility();
     } finally {
       isClosing = false;
     }
@@ -659,13 +681,13 @@ export function createScreenInkOverlayController(
       getMainSenderId: (event) => {
         const senderId = (event as { sender?: { id?: number } }).sender?.id;
         return options.getMainApplicationWindows().some((win) => win.webContents.id === senderId)
-          ? senderId : undefined;
+          ? senderId
+          : undefined;
       },
       getMiniSenderId: (event) => {
         const senderId = (event as { sender?: { id?: number } }).sender?.id;
         return options.getMiniWindow?.()?.webContents.id === senderId ? senderId : undefined;
       },
-      onMainDisplayReport: options.onMainDisplayReport,
       getMiniWindowInitialTarget: options.getMiniWindowInitialTarget,
     });
 
@@ -746,7 +768,7 @@ export function createScreenInkOverlayController(
     close,
     cancelFromPlatform: (reason?: string) => close(reason ?? "platform_cancel"),
     ownsWindow: (candidate: object) => Boolean(penWindow && candidate === penWindow),
-    isOpen: () => isWindowAlive(penWindow) && activeSession !== null && penWindow.isVisible(),
+    isOpen,
     isMainChatOccludedByFullView: displayedTargets.isMainChatOccludedByFullView,
     getMainTarget: displayedTargets.getMainTarget,
     forgetMainWindow: displayedTargets.forgetMainWindow,
@@ -780,7 +802,6 @@ export function createScreenInkOverlayController(
       setMainWindowsThrottling(true);
       stagedDraft.reset();
       mousePassThroughManager.dispose();
-      options.onVisibilityChanged?.(false);
       unregisterGlobalShortcuts(globalShortcut, [registeredShortcut]);
       registeredShortcut = null;
       desktopVoiceActive = false;
@@ -796,6 +817,7 @@ export function createScreenInkOverlayController(
         }
       }
       detachHostAttachment();
+      syncVisibility();
     },
   };
 }

@@ -87,23 +87,42 @@ function createFakePort(options?: {
         return { elapsedMs: 1, ok: true, tabs: [...tabs] };
       }
       if (command.method === "listUserTabs") {
-        return { elapsedMs: 1, ok: true, userTabs: [{ id: "user-tab-9", title: "User page", url: "https://user.example" }] };
+        return {
+          elapsedMs: 1,
+          ok: true,
+          userTabs: [{ id: "user-tab-9", title: "User page", url: "https://user.example" }],
+        };
       }
       if (command.method === "newTab") {
-        const summary = { tabId: `tab-${counter++}`, title: "New tab", url: "about:blank", viewport: { width: 1280, height: 720 } };
+        const summary = {
+          tabId: `tab-${counter++}`,
+          title: "New tab",
+          url: "about:blank",
+          viewport: { width: 1280, height: 720 },
+        };
         tabs.push(summary);
         return { elapsedMs: 1, ok: true, tab: summary };
       }
       if (command.method === "activateTab") {
         const found = tabs.find((t) => t.tabId === command.tabId);
-        if (!found) return { elapsedMs: 1, ok: false, error: { code: "backend_unavailable", message: "missing tab" } };
+        if (!found)
+          return {
+            elapsedMs: 1,
+            ok: false,
+            error: { code: "backend_unavailable", message: "missing tab" },
+          };
         return { elapsedMs: 1, ok: true, tab: found };
       }
       if (command.method === "claimTab") {
         return {
           elapsedMs: 1,
           ok: true,
-          tab: { tabId: command.tabId, title: "Claimed", url: "https://user.example", viewport: { width: 1280, height: 720 } },
+          tab: {
+            tabId: command.tabId,
+            title: "Claimed",
+            url: "https://user.example",
+            viewport: { width: 1280, height: 720 },
+          },
         };
       }
       if (command.method === "close") {
@@ -117,15 +136,28 @@ function createFakePort(options?: {
         return {
           elapsedMs: 10,
           ok: true,
-          tab: found ?? { tabId: command.tabId, title: command.url, url: command.url, viewport: { width: 1280, height: 720 } },
+          tab: found ?? {
+            tabId: command.tabId,
+            title: command.url,
+            url: command.url,
+            viewport: { width: 1280, height: 720 },
+          },
         };
       }
       if (command.method === "screenshot") {
         return {
           elapsedMs: 4,
-          image: { base64: Buffer.from("fake-png-bytes").toString("base64"), mimeType: "image/png" },
+          image: {
+            base64: Buffer.from("fake-png-bytes").toString("base64"),
+            mimeType: "image/png",
+          },
           ok: true,
-          state: { canGoBack: false, canGoForward: false, title: "Shot", url: "https://example.com" },
+          state: {
+            canGoBack: false,
+            canGoForward: false,
+            title: "Shot",
+            url: "https://example.com",
+          },
         };
       }
       if (command.method === "evaluate") {
@@ -146,7 +178,10 @@ function createFakePort(options?: {
             },
           });
         }
-        return axResult(tabs.find((t) => "tabId" in command && t.tabId === command.tabId)?.url ?? "http://localhost:5173/");
+        return axResult(
+          tabs.find((t) => "tabId" in command && t.tabId === command.tabId)?.url ??
+            "http://localhost:5173/",
+        );
       }
       return { elapsedMs: 1, ok: true };
     },
@@ -190,7 +225,10 @@ describe("zcode-host 6 compact browser tools (Ticket 05 §2.2)", () => {
       expect(ZCODE_HOST_BROWSER_TOOL_NAMES).not.toContain(retired);
       expect(ZCODE_HOST_SAFE_TOOL_NAMES).not.toContain(retired);
     }
-    expect(ZCODE_HOST_BROWSER_READ_TOOL_NAMES).toEqual(["zcode_browser_list", "zcode_browser_screenshot"]);
+    expect(ZCODE_HOST_BROWSER_READ_TOOL_NAMES).toEqual([
+      "zcode_browser_list",
+      "zcode_browser_screenshot",
+    ]);
     expect([...ZCODE_HOST_BROWSER_TOOL_NAMES].sort()).toEqual([...names].sort());
     expect(ZCODE_HOST_BROWSER_MUTATION_TOOL_NAMES).toEqual([
       "zcode_browser_open",
@@ -210,7 +248,9 @@ describe("zcode-host 6 compact browser tools (Ticket 05 §2.2)", () => {
     });
     expect(isVerifiedSafeZcodeHostPermission(permissionFor("zcode_browser_list"))).toBe(true);
     expect(isVerifiedSafeZcodeHostPermission(permissionFor("zcode_browser_screenshot"))).toBe(true);
-    expect(shouldAutoAllowZcodeHostPermission(permissionFor("zcode_browser_list"), "auto")).toBe(true);
+    expect(shouldAutoAllowZcodeHostPermission(permissionFor("zcode_browser_list"), "auto")).toBe(
+      true,
+    );
     for (const mutating of [
       "zcode_browser_open",
       "zcode_browser_tabs",
@@ -228,7 +268,10 @@ describe("zcode-host 6 compact browser tools (Ticket 05 §2.2)", () => {
 
   it("routes localhost open to IAB, auto-reveals side pane, reuses same-domain tab, and returns initial AX", async () => {
     const { calls, port } = createFakePort({
-      browsers: [descriptor("iab:1", "iab"), descriptor("ext:1", "extension", { browserName: "Google Chrome" })],
+      browsers: [
+        descriptor("iab:1", "iab"),
+        descriptor("ext:1", "extension", { browserName: "Google Chrome" }),
+      ],
     });
     const tools = buildZcodeHostBrowserTools(context(port), port);
     const open = toolByName(tools, "zcode_browser_open");
@@ -236,9 +279,15 @@ describe("zcode-host 6 compact browser tools (Ticket 05 §2.2)", () => {
     const first = await open.execute({ url: "http://localhost:5173/home" });
     expect(first.isError).toBeUndefined();
     const firstPayload = first.payload as Record<string, unknown>;
-    expect(firstPayload).toMatchObject({ browserId: "iab:1", reused: false, url: "http://localhost:5173/home" });
+    expect(firstPayload).toMatchObject({
+      browserId: "iab:1",
+      reused: false,
+      url: "http://localhost:5173/home",
+    });
     expect(firstPayload.ax).toBeDefined();
-    expect(calls.some((c) => c.command.method === "browserVisibilitySet" && c.command.visible === true)).toBe(true);
+    expect(
+      calls.some((c) => c.command.method === "browserVisibilitySet" && c.command.visible === true),
+    ).toBe(true);
 
     const second = await open.execute({ url: "http://localhost:5173/other-path" });
     const secondPayload = second.payload as Record<string, unknown>;
@@ -271,7 +320,10 @@ describe("zcode-host 6 compact browser tools (Ticket 05 §2.2)", () => {
 
     // list 报告 defaultBrowserConnected=false
     const listed = await toolByName(tools, "zcode_browser_list").execute({});
-    expect(listed.payload).toMatchObject({ defaultBrowser: "Google Chrome", defaultBrowserConnected: false });
+    expect(listed.payload).toMatchObject({
+      defaultBrowser: "Google Chrome",
+      defaultBrowserConnected: false,
+    });
   });
 
   it("honors explicit browserId and errors when unknown without silent fallback", async () => {
@@ -314,10 +366,16 @@ describe("zcode-host 6 compact browser tools (Ticket 05 §2.2)", () => {
       ],
     });
     expect(batch.isError).toBeUndefined();
-    const sent = calls.at(-1)?.command as Extract<BrowserCommand, { method: "ax"; action: "batch" }>;
+    const sent = calls.at(-1)?.command as Extract<
+      BrowserCommand,
+      { method: "ax"; action: "batch" }
+    >;
     expect(sent.steps).toHaveLength(2);
     expect(sent.returnState).toBe(true);
-    expect((batch.payload as Record<string, unknown>).action).toMatchObject({ kind: "batch", completed: 2 });
+    expect((batch.payload as Record<string, unknown>).action).toMatchObject({
+      kind: "batch",
+      completed: 2,
+    });
 
     // JS 弹窗中止：backend 返回 dialog + aborted，原样透出给模型处理
     const dialogPort = createFakePort({
@@ -327,12 +385,24 @@ describe("zcode-host 6 compact browser tools (Ticket 05 §2.2)", () => {
               ax: {
                 ...axResult("https://example.com").ax!,
                 dialog: { type: "confirm", message: "Leave?" },
-                action: { kind: "click", nodeId: 11, navigated: false, settled: true, elapsedMs: 5, aborted: true, abortReason: "dialog", dialog: { type: "confirm", message: "Leave?" } },
+                action: {
+                  kind: "click",
+                  nodeId: 11,
+                  navigated: false,
+                  settled: true,
+                  elapsedMs: 5,
+                  aborted: true,
+                  abortReason: "dialog",
+                  dialog: { type: "confirm", message: "Leave?" },
+                },
               },
             })
           : undefined,
     });
-    const dialogAx = toolByName(buildZcodeHostBrowserTools(context(dialogPort.port), dialogPort.port), "zcode_browser_ax");
+    const dialogAx = toolByName(
+      buildZcodeHostBrowserTools(context(dialogPort.port), dialogPort.port),
+      "zcode_browser_ax",
+    );
     const aborted = await dialogAx.execute({ action: "click", nodeId: 11 });
     expect(JSON.stringify(aborted.payload)).toContain("dialog");
     expect(JSON.stringify(aborted.payload)).toContain("Leave?");
@@ -352,11 +422,22 @@ describe("zcode-host 6 compact browser tools (Ticket 05 §2.2)", () => {
     expect(JSON.stringify(shot.payload)).not.toContain("base64");
 
     // escape 转发 click 坐标、handle_dialog 和 evaluate
-    await toolByName(tools, "zcode_browser_escape").execute({ kind: "click", x: 10, y: 20, button: "right" });
+    await toolByName(tools, "zcode_browser_escape").execute({
+      kind: "click",
+      x: 10,
+      y: 20,
+      button: "right",
+    });
     expect(calls.at(-1)?.command).toMatchObject({ method: "click", x: 10, y: 20, button: "right" });
-    await toolByName(tools, "zcode_browser_escape").execute({ kind: "handle_dialog", accept: true });
+    await toolByName(tools, "zcode_browser_escape").execute({
+      kind: "handle_dialog",
+      accept: true,
+    });
     expect(calls.at(-1)?.command).toEqual({ method: "handleDialog", accept: true });
-    const evaluated = await toolByName(tools, "zcode_browser_escape").execute({ kind: "evaluate", expression: "1+1" });
+    const evaluated = await toolByName(tools, "zcode_browser_escape").execute({
+      kind: "evaluate",
+      expression: "1+1",
+    });
     expect(evaluated.payload).toMatchObject({ ok: true, value: 42 });
   });
 });
@@ -369,6 +450,9 @@ describe("Antigravity browser system-prompt contract & prompt cache (Ticket 05 �
       instructionFiles: [],
     });
     expect(append).toContain("### Browser control");
+    expect(append).toContain(
+      "close that temporary tab after verification; keep it open only when the user explicitly asks to leave it for viewing",
+    );
     for (const name of [
       "`zcode_browser_list`",
       "`zcode_browser_open`",
@@ -380,8 +464,12 @@ describe("Antigravity browser system-prompt contract & prompt cache (Ticket 05 �
       expect(append).toContain(name);
     }
     expect(append).toContain("You do not have the native `agent.browsers` JavaScript API");
-    expect(append).toContain("do not mention `zcode_browser_*`, tool names, MCP, CDP, or cua-driver");
-    expect(append).toContain("Antigravity built-in browser and computer-use (CUA) tools. Those surfaces do not exist inside Zeno");
+    expect(append).toContain(
+      "do not mention `zcode_browser_*`, tool names, MCP, CDP, or cua-driver",
+    );
+    expect(append).toContain(
+      "Antigravity built-in browser and computer-use (CUA) tools. Those surfaces do not exist inside Zeno",
+    );
   });
 
   it("reuses session/new systemPromptAppend byte-identically on session/resume via systemPromptAppendOverride", async () => {
@@ -405,7 +493,8 @@ describe("Antigravity browser system-prompt contract & prompt cache (Ticket 05 �
       platform: "win32",
       request,
     });
-    const stored = ((newParams._meta as Record<string, any>).antigravity.systemPrompt.append ?? "") as string;
+    const stored = ((newParams._meta as Record<string, any>).antigravity.systemPrompt.append ??
+      "") as string;
     expect(stored).toContain("### Browser control");
 
     const resumeParams = await buildAntigravitySessionParams({
@@ -416,7 +505,8 @@ describe("Antigravity browser system-prompt contract & prompt cache (Ticket 05 �
       request,
       systemPromptAppendOverride: stored,
     });
-    const resumed = ((resumeParams._meta as Record<string, any>).antigravity.systemPrompt.append ?? "") as string;
+    const resumed = ((resumeParams._meta as Record<string, any>).antigravity.systemPrompt.append ??
+      "") as string;
     expect(resumed).toBe(stored);
     expect(resumed).not.toContain("MUST-NOT-BE-APPENDED");
   });

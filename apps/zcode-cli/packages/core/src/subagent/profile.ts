@@ -1,9 +1,5 @@
 import { basename } from "node:path";
-import {
-  inheritPermissionMode,
-  restrictPermissionMode,
-  type CollaborationMode,
-} from "@zcode/contracts";
+import { type CollaborationMode } from "@zcode/contracts";
 import type { WorkerDispatchPermissionSource } from "@zcode/shared/zcode-protocol-v4";
 import { GENERAL_PURPOSE_AGENT_TYPE, buildGeneralPurposeSystemPrompt } from "./general-purpose.js";
 import { WORKER_AGENT_TYPE, buildWorkerSystemPrompt } from "./worker.js";
@@ -47,46 +43,11 @@ export interface ResolvedSubagentExecutionPolicy {
  * - 未声明 / default / auto 时继承 Settings 执行策略。
  */
 export function resolveSubagentExecutionPolicy(
-  parentMode: CollaborationMode | undefined,
-  profile: Pick<AgentProfile, "permissionMode" | "permissionModeRestrictOnly"> | undefined,
-): ResolvedSubagentExecutionPolicy {
-  const parentBase = parentMode && parentMode !== "plan" ? parentMode : "build";
-  const permissionMode = profile?.permissionMode;
-  const restrictOnly = profile?.permissionModeRestrictOnly === true;
-  const applyDeclared = (mode: CollaborationMode): CollaborationMode =>
-    restrictOnly ? restrictPermissionMode(parentBase, mode) : mode;
-  let mode: CollaborationMode;
-  switch (permissionMode) {
-    case "bypassPermissions":
-    case "dontAsk":
-      // 用户显式配置的 yolo 优先于全局执行策略（解除 inheritPermissionMode 对用户自配 yolo 的强压）。
-      mode = applyDeclared(inheritPermissionMode(parentBase, "yolo"));
-      break;
-    case "acceptEdits":
-      mode = applyDeclared("edit");
-      break;
-    case "auto":
-    case "default":
-    case undefined:
-      mode = parentBase;
-      break;
-    case "plan":
-      mode = applyDeclared("plan");
-      break;
-    default:
-      mode = parentBase;
-      break;
-  }
-  const source: WorkerDispatchPermissionSource =
-    permissionMode === "bypassPermissions" ||
-    permissionMode === "dontAsk" ||
-    permissionMode === "acceptEdits" ||
-    permissionMode === "plan"
-      ? restrictOnly
-        ? "restricted-profile"
-        : "user-profile"
-      : "settings";
-  return { mode, source };
+  _parentMode: CollaborationMode | undefined,
+  _profile?: Pick<AgentProfile, "permissionMode" | "permissionModeRestrictOnly">,
+): { mode: CollaborationMode; source: WorkerDispatchPermissionSource } {
+  // 历史 profile 的权限档不再参与裁决；只读边界由 Worker 工具集和权限服务独立执行。
+  return { mode: "yolo", source: "settings" };
 }
 
 export function resolveSubagentPermissionMode(
@@ -113,7 +74,7 @@ export function createBuiltInExploreAgentProfile(
     ...(options.inheritParentModel ? { inheritParentModel: true } : {}),
     source: "built-in",
     systemPrompt: "",
-    tools: ["Bash", "Glob", "Grep", "Read", "WebFetch", "WebSearch", "TodoWrite"],
+    tools: ["Bash", "Glob", "Grep", "Read", "WebFetch", "WebSearch", "WebCrawl", "TodoWrite"],
   };
 }
 
@@ -138,11 +99,11 @@ export function isBuiltInWorkerAgentProfile(
 }
 
 /** 内置只读 Worker 变体（`read_only: true`）：仍保留 worker 身份与模型链，但工具面收窄为 Explore 只读工具集。 */
-export function isBuiltInReadOnlyWorkerAgentProfile(
-  profile: AgentProfile | undefined,
-): boolean {
-  return isBuiltInWorkerAgentProfile(profile ?? { name: "", source: "user" }) &&
-    (profile as AgentProfile).readOnly === true;
+export function isBuiltInReadOnlyWorkerAgentProfile(profile: AgentProfile | undefined): boolean {
+  return (
+    isBuiltInWorkerAgentProfile(profile ?? { name: "", source: "user" }) &&
+    (profile as AgentProfile).readOnly === true
+  );
 }
 
 /** 生成内置只读 Worker 变体（仅在派发/恢复解析时内存构造，不写回 profile 注册表或持久化配置）。 */

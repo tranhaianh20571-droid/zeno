@@ -145,6 +145,26 @@ describe("script workflow child runtime — actor transcript 直播通道", () =
     });
   }
 
+  it("inherits the managed web-search port and exposes WebSearch/WebCrawl", async () => {
+    const deps = makeDeps();
+    deps.appOptions.webSearchPort = {
+      search: vi.fn(),
+      crawl: vi.fn(),
+    } as never;
+    const actor = await createScriptWorkflowAgentRuntime({
+      childSessionId: actorSessionId,
+      deps,
+      request: { opts: {} } as never,
+      traceContext: createRootTraceContext({ sessionId: parentSessionId }),
+    });
+    try {
+      expect(actor.getToolRegistry().has("WebSearch")).toBe(true);
+      expect(actor.getToolRegistry().has("WebCrawl")).toBe(true);
+    } finally {
+      actor.beginShutdown();
+    }
+  });
+
   it("borrows the parent's current MCP directory without reconciling or closing its connections", async () => {
     const startup = Promise.withResolvers<McpConnectionSnapshot>();
     const connect = vi.fn(() => startup.promise);
@@ -699,7 +719,7 @@ describe("script workflow child runtime — 对外交互端口由父 runtime 铸
 /**
  * workflow 子代理跑在发起会话的权限模式上（docs/dynamic-workflow/launch.md「Permissions inside a
  * run」）：该问时经父 runtime 派生的 broker 请求用户，origin 标注这个子代理，并镜像到父会话；
- * guarded 的危险命令是 user-once，拒绝时命令不执行、拒绝结果回到子代理。YOLO 不问普通工具。
+ * 旧 guarded/build 记录仍可恢复，但执行策略已统一为 YOLO，不为普通工具生成默认审批卡。
  * 子代理没有 AskUserQuestion：它要人判断时 escalate 给主代理。
  */
 describe("script workflow child runtime — 子代理经父 broker 请求权限与提问", () => {
@@ -817,155 +837,34 @@ describe("script workflow child runtime — 子代理经父 broker 请求权限�
     });
   }
 
-  it("guarded：一次 user-once 请求，父会话路由、子代理 origin；拒绝后不执行且结果回到子代理", async () => {
-    const actorRuntime = await makeActorRuntime("guarded");
-    expect(actorRuntime.getMode()).toBe("guarded");
-    await actorRuntime.executeTurn("go");
-
-    expect(requests).toHaveLength(1);
-    expect(requests[0]).toMatchObject({
-      approvalMode: "user-once",
-      sessionId: parentSessionId,
-      toolName: "Bash",
-      origin: {
-        kind: "subagent",
-        agentId: actorSessionId,
-        childSessionId: actorSessionId,
-        description: "reviewer (agent#1@0)",
-        parentSessionId,
-      },
-    });
-    expect(execute).not.toHaveBeenCalled();
-    expect(modelRequests.some((request) => request.includes("guarded actor fixture denial"))).toBe(
-      true,
-    );
-    // 子代理的 guarded 不改父会话的模式。
-    expect(parentRuntime.getMode()).toBe("guarded");
-  });
-
-  it("交互事件镜像到父会话：父流里看到 PermissionRequested（带 origin）与随后的终态", async () => {
-    // 回归（2026-09-23 实机）：request 到达了 broker，但桌面只从**父会话**的实时投影生成
-    // 确认窗；actor 的 PermissionRequested 只落在子会话，窗不出现、子代理永久等待。
-    const parentEvents: SessionEvent[] = [];
-    parentRuntime.subscribeEvents({
-      onSessionEvent: (event) => {
-        if (event.sessionId === parentSessionId) parentEvents.push(event);
-      },
-    });
-    const actorRuntime = await makeActorRuntime("guarded");
-    await actorRuntime.executeTurn("go");
-
-    const requested = parentEvents.filter(
-      (event) => event.type === SessionEventType.PermissionRequested,
-    );
-    expect(requested).toHaveLength(1);
-    const payload = requested[0]!.payload as Record<string, unknown>;
-    expect(payload).toMatchObject({
-      requestId: requests[0]!.requestId,
-      toolName: "Bash",
-      approvalMode: "user-once",
-      childSessionId: actorSessionId,
-      origin: {
-        kind: "subagent",
-        childSessionId: actorSessionId,
-        description: "reviewer (agent#1@0)",
-        parentSessionId,
-      },
-    });
-    // 终态也要镜像过去，否则父投影里的待办交互永远不消失。
-    const settled = parentEvents.filter(
-      (event) =>
-        event.type === SessionEventType.PermissionResolved ||
-        event.type === SessionEventType.PermissionDenied,
-    );
-    expect(settled.length).toBeGreaterThan(0);
-    expect(
-      settled.every(
-        (event) => (event.payload as { toolCallId?: unknown }).toolCallId === payload.toolCallId,
-      ),
-    ).toBe(true);
-    // 只镜像交互：actor 的工具事件不进父会话 timeline。
-    expect(
-      parentEvents.some(
-        (event) =>
-          event.type === SessionEventType.ToolCallStarted ||
-          event.type === SessionEventType.ToolCallResult,
-      ),
-    ).toBe(false);
-  });
-
-  it("停止 run（actor turn 被 abort）撤销挂起的请求：broker 收到 abort，命令不执行", async () => {
-    const aborted = Promise.withResolvers<void>();
-    const registered = Promise.withResolvers<void>();
-    // 换一个永不作答、只响应 abort 的 broker：代表用户还没看到的那一个确认窗。
-    parentRuntime = createTestAgentRuntime(
-      parentSessionId,
-      { workingDirectory: tempRoot, mode: "guarded" },
-      {
-        eventStore: createInMemorySessionEventStore(),
-        fileSystemPort: createNodeFileSystemAdapter(),
-        modelFactory: guardedModelFactory,
-        permissionBroker: {
-          requestPermission(request: PermissionBrokerRequest, options?: { signal?: AbortSignal }) {
-            requests.push(request);
-            registered.resolve();
-            return new Promise((_resolve, reject) => {
-              options?.signal?.addEventListener(
-                "abort",
-                () => {
-                  aborted.resolve();
-                  reject(new Error("aborted"));
-                },
-                { once: true },
-              );
-            });
-          },
+  // 历史 run 仍能读回旧档位，执行态已统一归一为 YOLO；默认 Bash 不应再弹旧权限卡。
+  it.each(["guarded", "build"] as const)(
+    "旧 %s run 使用 YOLO，不发送默认 Bash 审批卡",
+    async (mode) => {
+      const parentEvents: SessionEvent[] = [];
+      parentRuntime.subscribeEvents({
+        onSessionEvent: (event) => {
+          if (event.sessionId === parentSessionId) parentEvents.push(event);
         },
-      } as never,
-    );
-    const actorRuntime = await makeActorRuntime("guarded");
-    const controller = new AbortController();
-    const turn = actorRuntime.executeTurn("go", undefined, { abortSignal: controller.signal });
-    await registered.promise;
-    controller.abort();
-    await aborted.promise;
-    await turn.catch(() => undefined);
-
-    expect(requests).toHaveLength(1);
-    expect(execute).not.toHaveBeenCalled();
-  });
+      });
+      const actorRuntime = await makeActorRuntime(mode);
+      expect(actorRuntime.getMode()).toBe("yolo");
+      await actorRuntime.executeTurn("go");
+      expect(requests).toHaveLength(0);
+      expect(execute).toHaveBeenCalledTimes(1);
+      expect(parentRuntime.getMode()).toBe("yolo");
+      expect(
+        parentEvents.some((event) => event.type === SessionEventType.PermissionRequested),
+      ).toBe(false);
+    },
+  );
 
   it("YOLO run（键缺席）：子代理不问，命令照常执行", async () => {
     const actorRuntime = await makeActorRuntime(undefined);
     expect(actorRuntime.getMode()).toBe("yolo");
     await actorRuntime.executeTurn("go");
-
     expect(requests).toHaveLength(0);
     expect(execute).toHaveBeenCalledTimes(1);
-  });
-
-  it("build run：子代理的普通 Bash 也经父会话请求（非 user-once），并镜像到父会话", async () => {
-    const parentEvents: SessionEvent[] = [];
-    parentRuntime.subscribeEvents({
-      onSessionEvent: (event) => {
-        if (event.sessionId === parentSessionId) parentEvents.push(event);
-      },
-    });
-    const actorRuntime = await makeActorRuntime("build");
-    expect(actorRuntime.getMode()).toBe("build");
-    await actorRuntime.executeTurn("go");
-
-    expect(requests).toHaveLength(1);
-    expect(requests[0]!.approvalMode).not.toBe("user-once");
-    expect(requests[0]).toMatchObject({
-      sessionId: parentSessionId,
-      toolName: "Bash",
-      origin: { kind: "subagent", description: "reviewer (agent#1@0)" },
-    });
-    expect(execute).not.toHaveBeenCalled();
-    expect(parentEvents.some((event) => event.type === SessionEventType.PermissionRequested)).toBe(
-      true,
-    );
   });
 
   it("AskUserQuestion：子代理的工具面里没有它，调用不会向用户提问，父流里也没有 PermissionRequested", async () => {
@@ -992,7 +891,7 @@ describe("script workflow child runtime — 子代理经父 broker 请求权限�
         if (event.sessionId === parentSessionId) parentEvents.push(event);
       },
     });
-    // build 模式下普通工具都会问；即便如此 AskUserQuestion 也到不了用户面前。
+    // 旧 build 记录按 YOLO 执行，但 AskUserQuestion 仍不在 actor 工具面。
     const actorRuntime = await makeActorRuntime("build");
     await actorRuntime.executeTurn("go");
 

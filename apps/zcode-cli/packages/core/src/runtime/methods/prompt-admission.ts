@@ -45,11 +45,22 @@ export async function admitPrompt(
   const promotionLeaseOnly =
     options?.requireIdle === true &&
     this.foregroundPromotionLease !== undefined &&
+    options.inputId !== undefined &&
+    options.inputId === this.foregroundPromotionLease.promotedInputId &&
     this.activeForegroundExecution === undefined &&
     this.runtimeCommandDrainActive === false &&
-    this.runtimeCommandQueue.hasPending() === false &&
+    !this.runtimeCommandQueue
+      .snapshot()
+      .some(
+        (command) =>
+          command.mode === "prompt" ||
+          command.mode === "target-continuation" ||
+          command.mode === "target-continuation-loop",
+      ) &&
     this.activeTurn === undefined &&
     this.activeTurnStartReservation === undefined;
+  // 根因：hasPending() 把可安全留队的后台通知也算成忙碌，导致持有提升租约的新用户输入被误拒。
+  // 仅允许租约对应 inputId 越过通知；队列中的其它前台 prompt 仍严格阻止抢占。
   const busy = this.hasActiveOrQueuedTurnWork() && !promotionLeaseOnly;
   if (busy) {
     if (options?.requireIdle === true || options?.modelExecution !== undefined) {

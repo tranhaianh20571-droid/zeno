@@ -26,6 +26,7 @@ import {
   InMemoryRuntimeTaskRegistry,
   type RuntimeTaskSnapshot,
 } from "../src/runtime-task/registry.js";
+import { PermissionService, defaultPermissionConfig } from "../src/permission/service.js";
 import { createTestAgentRuntime } from "./test-agent-runtime.js";
 import { createTestModelFactory } from "./test-runtime-model.js";
 import { createTestSessionEventStore } from "./test-event-store.js";
@@ -620,10 +621,27 @@ describe("通用 Worker 的 role 与验收要求", () => {
         };
       },
     } as ExecutionPort;
+    // 单一 YOLO 执行策略下，通过项目级 Bash ask 规则构造受控权限边界，
+    // 验证 role 与验收要求不会绕过或扩大 Worker 既有的权限约束。
+    const projectAskBashService = new (class extends PermissionService {
+      override checkPermission(
+        context: Parameters<PermissionService["checkPermission"]>[0],
+        toolCapability?: Parameters<PermissionService["checkPermission"]>[1],
+        projectRules?: Parameters<PermissionService["checkPermission"]>[2],
+        rulePolicy?: Parameters<PermissionService["checkPermission"]>[3],
+      ) {
+        return super.checkPermission(
+          context,
+          toolCapability,
+          projectRules ?? { version: 1, ask: [{ toolName: "Bash" }] },
+          rulePolicy,
+        );
+      }
+    })(defaultPermissionConfig);
     const runtime = createTestAgentRuntime(
       createSessionId("worker-role-permission"),
       {
-        mode: "build",
+        mode: "yolo",
         governanceMode: "intent",
         workingDirectory: "/workspace/worker-role-plan",
         bashShellSelection: {
@@ -636,6 +654,7 @@ describe("通用 Worker 的 role 与验收要求", () => {
       {
         eventStore: createTestSessionEventStore(),
         executionPort,
+        permissionService: projectAskBashService,
         permissionBroker: {
           async requestPermission(request: { toolName?: string }) {
             // Intent 下可写 worker 派发确认放行，Worker 内部的 Bash 写命令仍走权限拒绝验证边界。

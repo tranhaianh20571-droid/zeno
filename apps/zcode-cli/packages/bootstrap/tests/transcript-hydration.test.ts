@@ -189,6 +189,42 @@ describe("transcript→event 合成", () => {
       ttftSamplesMs: [100, 120],
     });
   });
+  it("hydrates decode speed exactly once per stored assistant step", () => {
+    const user = userMessage("u-decode", "measure", 1000);
+    const steps = [
+      ...[42, 69, 87, 98].map((ms) => ({ duration: 100 + ms, ttft: [100], output: 500 })),
+      { duration: 400, ttft: [100], output: 500 },
+      { duration: 1500, ttft: [], output: 100 },
+      { duration: 1100, ttft: [100], output: 72 },
+      { duration: 1200, ttft: [200], output: 88 },
+    ].map(({ duration, ttft, output }, index) => {
+      const start = 1200 + index * 2000;
+      const step = assistantMessage(
+        `a-decode-${index}`,
+        "u-decode",
+        "result",
+        start,
+        start + duration,
+      );
+      if (step.info.role !== "assistant") throw new Error("expected assistant");
+      step.info.tokens.output = output;
+      step.info.metadata = {
+        modelTiming: { modelDurationMs: duration, modelStepCount: 1, ttftSamplesMs: ttft },
+      };
+      return step;
+    });
+    expect(
+      reduce([user, ...steps])
+        .projection.getSnapshot()
+        .rows.window.find((row) => row.kind === "turnHeader"),
+    ).toMatchObject({
+      modelStepCount: 8,
+      modelDurationMs: 4896,
+      ttftSamplesMs: [100, 100, 100, 100, 100, 100, 200],
+      decodeOutputTokens: 160,
+      decodeDurationMs: 2000,
+    });
+  });
   it.each([
     { output: "任务完成", expectedType: "frontend-demo" },
     { output: JSON.stringify({ agentType: "Explore" }), expectedType: "Explore" },

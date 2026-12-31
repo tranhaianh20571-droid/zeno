@@ -8,10 +8,16 @@ export type AppToolSearchMode = z.infer<typeof appToolSearchModeSchema>;
  */
 export const DEFAULT_APP_TOOL_SEARCH_MODE: AppToolSearchMode = "off";
 
-/** 执行权限策略（Settings 统一管理）：build / guarded / yolo 三档（不新增编辑档）。 */
-export const defaultPermissionModeSchema = z.enum(["build", "guarded", "yolo"]);
+/** 执行策略恒为 YOLO；仍接受旧设置和会话的策略值。 */
+export const DEFAULT_NEW_SESSION_PERMISSION_MODE = "yolo";
+export function normalizeExecutionPermissionMode(): typeof DEFAULT_NEW_SESSION_PERMISSION_MODE {
+  return DEFAULT_NEW_SESSION_PERMISSION_MODE;
+}
+
+export const defaultPermissionModeSchema = z
+  .enum(["build", "guarded", "edit", "plan", "yolo"])
+  .transform(normalizeExecutionPermissionMode);
 export type DefaultPermissionMode = z.infer<typeof defaultPermissionModeSchema>;
-export const DEFAULT_NEW_SESSION_PERMISSION_MODE: DefaultPermissionMode = "build";
 
 /** 会话入口治理模式（Composer 2 档切换）：native（原生模式，默认）/ intent（意图层 + 执行层）。 */
 export const defaultGovernanceModeSchema = z.enum(["native", "intent"]);

@@ -1666,7 +1666,8 @@ function collectTurnOutput(options: {
           content: "",
           querySource: "main_turn",
           stopReason: "end_turn",
-          usage: {},
+          // timingOnly 交给投影走同一套单步过滤，不重复增加会话 usage。
+          usage: { outputTokens: message.info.tokens?.output },
           timingOnly: true,
           modelTiming,
         },

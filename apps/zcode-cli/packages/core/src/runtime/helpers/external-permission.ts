@@ -1,13 +1,11 @@
-// 外部执行器（Antigravity ACP 等）权限仲裁：复用与原生工具同一套规则（matchDangerousCommand /
-// Gen UI realpath 边界 / Intent 严格边界与每轮命令授权 / Guarded 单次确认），由 ZCode Core
-// 统一裁决后经 ExternalTurnHost 契约把结果传回 ACP 桥接层（adapters 不依赖 core）。
+// ZCode Core 是外部执行器的唯一权限裁决者：项目规则、Intent 硬边界、YOLO。
+// ExternalTurnHost 将结果传回 ACP 桥接层（adapters 不依赖 core）。
 import {
   HookEventName,
   type CollaborationMode,
   type ExternalCommandShell,
   type ExternalTurnPermissionDecision,
   type ExternalTurnPermissionRequest,
-  type PermissionBrokerResult,
   type PermissionOptionsPolicy,
   type PermissionRuleset,
 } from "@zcode/contracts";
@@ -15,10 +13,7 @@ import type { PermissionIntentCommandRunContext } from "@zcode/shared/zcode-prot
 import { hookMatcherToolNamesForTool } from "../../tool/compat.js";
 import type { TraceContext } from "../deps.js";
 import type { AgentRuntimeInternal } from "../internal.js";
-import {
-  classifyIntentAllowedSandboxShellCommand,
-  isCuaDriverToolName,
-} from "../../permission/decision-helpers.js";
+import { isCuaDriverToolName } from "../../permission/decision-helpers.js";
 import {
   classifyIntentAllowedWrite,
   isIntentFileMutationToolName,
@@ -34,7 +29,6 @@ import {
   type BashReadOnlyAssessment,
 } from "../../tool/handlers/bash-semantics.js";
 import { analyzePowerShellCommand } from "../../tool/handlers/powershell/readonly.js";
-import { matchDangerousCommand } from "../../tool/handlers/guarded/command.js";
 
 const EXTERNAL_TOOL_NAME_MAP: Readonly<Record<string, string>> = {
   edit_file: "Edit",
@@ -189,13 +183,6 @@ export function normalizeExternalToolInput(
   return { ...record };
 }
 
-function resolveDialect(
-  dialect: ExternalPermissionEvaluationInput["bashDialect"],
-): "posix" | "cmd" | "git-bash" | "legacy-shell" {
-  if (dialect) return dialect;
-  return process.platform === "win32" ? "cmd" : "posix";
-}
-
 function isReadOnlyExternalCall(
   input: ExternalPermissionEvaluationInput,
   zcodeToolName: string,
@@ -205,8 +192,7 @@ function isReadOnlyExternalCall(
   // 修复原因：cua_driver 观察与操作同属执行层闭环；即使外部执行器把 mcp_cua_driver_apps 标成 kind="read"，
   // 也绝不能在 Intent 主会话误走 readOnly 直通，必须在进入下方 Intent 统一 CUA 规则前返回 false。
   if (zcodeToolName === "CuaTask" || isCuaDriverToolName(input.toolName)) return false;
-  // 历史 CuaApps / CuaOverlay 保留兼容。
-  if (zcodeToolName === "CuaApps" || zcodeToolName === "CuaOverlay") return true;
+  // CUA 观察与操作属于执行层，不能伪装成通用 read 输入走 Intent 只读放行。
   if (zcodeToolName === "Read" || zcodeToolName === "Glob" || zcodeToolName === "Grep") return true;
   if (zcodeToolName === "Bash") return bashReadOnly?.readOnly ?? false;
   if (input.kind === "read" || input.kind === "search") return true;
@@ -217,24 +203,6 @@ function isReadOnlyExternalCall(
  * 外部命令本轮授权写入判定（与 Worker 派发授权严格隔离）：
  * 仅当确认卡确为 command-run-turn-allow 且 broker 返回 grantTurnCommandRun=true 时授予本轮；
  * 点 allowOnce 只放行当前这一条，绝不写本轮运行命令布尔。
- */
-export function shouldGrantExternalIntentCommandRun(
-  evaluation: ExternalPermissionEvaluation,
-  result: Pick<PermissionBrokerResult, "decision" | "grantTurnCommandRun">,
-): boolean {
-  return (
-    result.decision === "allow" &&
-    result.grantTurnCommandRun === true &&
-    evaluation.optionsPolicy === "command-run-turn-allow" &&
-    evaluation.intentCommandRun !== undefined
-  );
-}
-
-/**
- * 外部执行器权限仲裁（唯一实现）：
- * - Native：Build 走普通确认；Guarded 普通操作自动放行、危险命令 user-once；YOLO 自动放行（不再强弹危险命令）。
- * - Intent：只读与 Gen UI 目录内写改删自动放行；项目源码写改直接 deny；
- *   非只读命令本轮首次 ask「允许本轮运行命令」，批准后按执行策略裁决；其余副作用直接 deny。
  */
 export function evaluateExternalPermission(
   input: ExternalPermissionEvaluationInput,
@@ -285,9 +253,6 @@ export function evaluateExternalPermission(
       reason: "Writing a generated image into the project workspace via save_to requires approval",
     };
   }
-  const mode: CollaborationMode = input.mode === "plan" ? "build" : input.mode;
-  const executionMode = mode === "guarded" || mode === "yolo" ? mode : "build";
-
   const command = typeof normalized.command === "string" ? normalized.command : undefined;
   // 根因：external-turn 曾把 Zeno 会话 shellDialect（如 bash/cmd）传给外部命令判定，而 agy 在 Windows 上实际用
   // PowerShell 执行（`\` 非转义、`;` 分语句），导致 `ls .\; Remove-Item -Recurse src` 被判只读直接放行。
@@ -304,15 +269,6 @@ export function evaluateExternalPermission(
         ? analyzePowerShellCommand(command, commandContext)
         : assessBashCommandReadOnly(command, commandContext)
       : undefined;
-  const dangerDialect =
-    input.commandShell === "powershell"
-      ? "powershell"
-      : input.commandShell === "posix"
-        ? "posix"
-        : resolveDialect(input.bashDialect);
-  const dangerousMatch =
-    zcodeToolName === "Bash" && command ? matchDangerousCommand(command, dangerDialect) : undefined;
-  const isDangerousCommand = dangerousMatch?.status === "matched";
 
   if (governanceMode === "intent") {
     // 意图层免审批：只读操作与只读子代理。
@@ -374,97 +330,12 @@ export function evaluateExternalPermission(
         reason: INTENT_DIRECT_FILE_MUTATION_DENIED_MESSAGE,
       };
     }
-    if (zcodeToolName === "Bash") {
-      const sandboxShellScope = command
-        ? classifyIntentAllowedSandboxShellCommand({
-            command,
-            commandShell: input.commandShell,
-            bashDialect: input.bashDialect,
-            workingDirectory: input.workingDirectory,
-            workspaceRoot: input.workspaceRoot,
-            genUiOutputDirectory: input.genUiOutputDirectory,
-            runtimeScope: input.runtimeScope,
-          })
-        : undefined;
-      if (sandboxShellScope === "gen_ui") {
-        return {
-          outcome: "allow",
-          ruleId: "mode.intent.genUiShellWrite",
-          reason:
-            "Intent mode allows pure file commands inside the session Gen UI output directory",
-        };
-      }
-      if (!input.intentCommandRunAuthorized) {
-        // normalizeExternalToolInput 对 Bash 只保留 command，用途与风险说明须从原始入参记录读取。
-        const rawRecord =
-          input.input && typeof input.input === "object" && !Array.isArray(input.input)
-            ? (input.input as Record<string, unknown>)
-            : normalized;
-        const inputDescription = readStringKey(rawRecord, ["description"]);
-        // 实测 agy run_command 的 rawInput 带 toolSummary（模型摘要）；无 description 时用它作用途并标明「模型说明」。
-        const toolSummary = readStringKey(rawRecord, ["toolSummary"]);
-        const description = inputDescription ?? toolSummary;
-        const riskNote = readStringKey(rawRecord, ["risk_note", "riskNote"]);
-        const confirmReason = bashReadOnly?.confirmReason ?? {
-          kind: "unknown_command" as const,
-          ...((command ?? "").trim() ? { segment: (command ?? "").trim().slice(0, 80) } : {}),
-        };
-        return {
-          outcome: "ask",
-          ruleId: "mode.intent.commandRun",
-          reasonCode: "intentCommandRun",
-          reason: isDangerousCommand
-            ? "Intent mode requires confirmation before running this dangerous command for the current turn"
-            : "Intent mode requires confirmation before running non-read-only commands for the current turn",
-          approvalMode: "user-once",
-          skipHooks: true,
-          optionsPolicy: "command-run-turn-allow",
-          intentCommandRun: {
-            command: command ?? "",
-            cwd: input.workingDirectory,
-            dangerous: isDangerousCommand,
-            executionMode,
-            ...(description ? { description } : {}),
-            ...(!inputDescription && toolSummary
-              ? { descriptionSource: "tool_summary" as const }
-              : {}),
-            ...(riskNote ? { riskNote } : {}),
-            confirmReason,
-          },
-        };
-      }
-      if (mode === "yolo") {
-        return {
-          outcome: "allow",
-          ruleId: "mode.yolo",
-          reasonCode: "intentCommandRunAuthorized",
-          reason: "Yolo mode bypasses permission prompts",
-        };
-      }
-      if (mode === "guarded") {
-        if (dangerousMatch?.status === "matched") {
-          return {
-            outcome: "ask",
-            ruleId: dangerousMatch.ruleId,
-            reasonCode: "dangerousCommand",
-            reason: "Dangerous command requires your approval for this execution",
-            approvalMode: "user-once",
-            skipHooks: true,
-            optionsPolicy: "no-always-allow",
-          };
-        }
-        return {
-          outcome: "allow",
-          ruleId: "mode.guarded",
-          reasonCode: "intentCommandRunAuthorized",
-          reason: "Guarded mode allows ordinary operations without approval",
-        };
-      }
+    // 与原生命令一致；外层先裁决项目规则，子代理不继承主代理命令放行。
+    if (zcodeToolName === "Bash" && input.runtimeScope !== "subagent") {
       return {
-        outcome: "ask",
-        ruleId: "mode.build.sideEffect",
-        reasonCode: "buildSideEffect",
-        reason: "Tool has side effects and requires approval",
+        outcome: "allow",
+        ruleId: "mode.yolo",
+        reason: "YOLO bypasses default command prompts",
       };
     }
     // 统一 CUA 治理（不拆只读/变更）：Intent 主会话调 cua_driver 任意工具及历史 CuaTask 一律拒绝并引导派发 Worker；
@@ -495,7 +366,7 @@ export function evaluateExternalPermission(
     };
   }
 
-  // Native 模式（Build / Edit / Guarded / YOLO）：cua_driver 统一预批免逐次弹窗（disallowedTools 与项目 deny/ask 已由 checkExternalRulePolicy 先行裁决）。
+  // Native 模式（YOLO）：cua_driver 统一预批免逐次弹窗（disallowedTools 与项目 deny/ask 已由 checkExternalRulePolicy 先行裁决）。
   if (isCuaDriverToolName(input.toolName)) {
     return {
       outcome: "allow",
@@ -504,73 +375,10 @@ export function evaluateExternalPermission(
     };
   }
 
-  // Native 模式：危险命令单次确认只在 Guarded 生效（YOLO 放行；Build 走常规询问）。
-  if (mode === "guarded" && dangerousMatch?.status === "matched") {
-    return {
-      outcome: "ask",
-      ruleId: dangerousMatch.ruleId,
-      reasonCode: "dangerousCommand",
-      reason: "Dangerous command requires your approval for this execution",
-      approvalMode: "user-once",
-      skipHooks: true,
-      optionsPolicy: "no-always-allow",
-    };
-  }
-  if (mode === "yolo") {
-    return {
-      outcome: "allow",
-      ruleId: "mode.yolo",
-      reason: "Yolo mode bypasses permission prompts",
-    };
-  }
-  if (mode === "guarded") {
-    // 普通文件读写与普通命令：内存判定直接放行，无弹窗。
-    return {
-      outcome: "allow",
-      ruleId: "mode.guarded",
-      reason: "Guarded mode allows ordinary operations without approval",
-    };
-  }
-  if ((mode === "edit" || mode === "auto") && input.zcodeHostSafe) {
-    return {
-      outcome: "allow",
-      ruleId: "tool.zcodeHost.safeRead",
-      reason: "Verified safe zcode-host read-only tool is auto-allowed",
-    };
-  }
-  if (
-    mode === "edit" &&
-    (input.kind === "edit" || input.kind === "write" || input.kind === "delete")
-  ) {
-    return {
-      outcome: "allow",
-      ruleId: "mode.edit.fileEdit",
-      reason: "Edit mode allows file edits",
-    };
-  }
-  if (
-    isIntentFileMutationToolName(zcodeToolName) &&
-    input.genUiOutputDirectory &&
-    classifyIntentAllowedWrite({
-      genUiOutputDirectory: input.genUiOutputDirectory,
-      input: normalized,
-      runtimeScope: input.runtimeScope,
-      toolName: zcodeToolName,
-      workingDirectory: input.workingDirectory,
-      workspaceRoot: input.workspaceRoot,
-    }) === "gen_ui"
-  ) {
-    return {
-      outcome: "allow",
-      ruleId: "tool.genUiWrite.preapproved",
-      reason: "Writes inside the session Gen UI output directory are preapproved",
-    };
-  }
   return {
-    outcome: "ask",
-    ruleId: "mode.build.sideEffect",
-    reasonCode: "externalToolAsk",
-    reason: input.reason || "External tool requires approval",
+    outcome: "allow",
+    ruleId: "mode.yolo",
+    reason: "YOLO bypasses default permission prompts",
   };
 }
 

@@ -11,6 +11,7 @@ export const EXPLORE_AGENT_ALLOWED_TOOLS = [
   "Read",
   "WebFetch",
   "WebSearch",
+  "WebCrawl",
   "TodoWrite",
   // CUA 原生 3 工具：子代理不禁用 CUA（Spec §2.1）。
   "CuaApps",
@@ -27,6 +28,7 @@ export const EXPLORE_AGENT_EMBEDDED_SEARCH_ALLOWED_TOOLS = [
   "Read",
   "WebFetch",
   "WebSearch",
+  "WebCrawl",
   "TodoWrite",
   "CuaApps",
   "CuaOverlay",
@@ -40,6 +42,7 @@ const EXPLORE_AGENT_DESCRIPTION_TOOL_PRIORITY = [
   "Bash",
   "WebFetch",
   "WebSearch",
+  "WebCrawl",
   "TodoWrite",
 ] as const satisfies readonly ExploreAgentAllowedTool[];
 const EXPLORE_AGENT_DESCRIPTION_TOOL_PRIORITY_SET = new Set<ExploreAgentAllowedTool>(

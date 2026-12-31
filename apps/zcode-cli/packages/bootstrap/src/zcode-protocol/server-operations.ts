@@ -224,7 +224,7 @@ interface SessionStartupPreferences {
   claudeMemEnabled: boolean;
   modelContextBudgetStrategy: ZCodeModelContextBudgetStrategy;
   nativeSearchEnhancementsEnabled: boolean;
-  /** 执行权限策略（build / guarded / yolo）；只在创建新会话且请求未显式指定 mode 时生效。 */
+  /** 执行权限策略兼容字段；新会话统一使用 YOLO。 */
   defaultPermissionMode?: DefaultPermissionMode;
   /** 新会话默认入口模式（native / intent）；物化到 runtime，仅决定新建会话初始入口模式。 */
   defaultGovernanceMode?: DefaultGovernanceMode;
@@ -2126,6 +2126,7 @@ export async function getUsageStats(context: ZCodeProtocolAgentServerContext, ra
     until,
     ...(params.cacheBucketMs !== undefined ? { cacheBucketMs: params.cacheBucketMs } : {}),
     ...(params.speedBucketMs !== undefined ? { speedBucketMs: params.speedBucketMs } : {}),
+    ...(params.tokenBucketMs !== undefined ? { tokenBucketMs: params.tokenBucketMs } : {}),
     resolveProviderName: (providerId: string) =>
       context.deps.providerRegistry?.getProvider(providerId)?.providerName?.trim() || undefined,
   };
@@ -2170,6 +2171,7 @@ export async function getUsageStats(context: ZCodeProtocolAgentServerContext, ra
     tzOffsetMs,
     ...(params.cacheBucketMs !== undefined ? { cacheBucketMs: params.cacheBucketMs } : {}),
     ...(params.speedBucketMs !== undefined ? { speedBucketMs: params.speedBucketMs } : {}),
+    ...(params.tokenBucketMs !== undefined ? { tokenBucketMs: params.tokenBucketMs } : {}),
   });
   return buildAppUsageSnapshot(result, buildOptions);
 }
@@ -3814,7 +3816,7 @@ async function requestSessionRuntimePreferences(
         claudeMemEnabled: false,
         modelContextBudgetStrategy: DEFAULT_ZCODE_MODEL_CONTEXT_BUDGET_STRATEGY,
         nativeSearchEnhancementsEnabled: true,
-        defaultPermissionMode: "build",
+        defaultPermissionMode: "yolo",
         defaultGovernanceMode: "native",
         // 旧 Host 不知道精准取消开关，按产品缺省关闭。
         workerToolCancellationEnabled: false,
@@ -3845,7 +3847,7 @@ async function resolveSessionStartupPreferences(
       subagentRuntimeConfigEnabled: source.parent.subagentRuntimeConfigEnabled,
       modelContextBudgetStrategy: DEFAULT_ZCODE_MODEL_CONTEXT_BUDGET_STRATEGY,
       nativeSearchEnhancementsEnabled: source.parent.nativeSearchEnhancementsEnabled,
-      defaultPermissionMode: source.parent.defaultPermissionMode ?? "build",
+      defaultPermissionMode: source.parent.defaultPermissionMode ?? "yolo",
       defaultGovernanceMode: source.parent.defaultGovernanceMode ?? "native",
       cuaEnabled: source.parent.cuaEnabled === true,
       workerToolCancellationEnabled: source.parent.workerToolCancellationEnabled === true,
@@ -3876,7 +3878,7 @@ async function resolveSessionStartupPreferences(
     claudeMemEnabled: runtimePreferences.claudeMemEnabled === true,
     modelContextBudgetStrategy: DEFAULT_ZCODE_MODEL_CONTEXT_BUDGET_STRATEGY,
     nativeSearchEnhancementsEnabled: runtimePreferences.nativeSearchEnhancementsEnabled,
-    defaultPermissionMode: runtimePreferences.defaultPermissionMode ?? "build",
+    defaultPermissionMode: runtimePreferences.defaultPermissionMode ?? "yolo",
     defaultGovernanceMode: runtimePreferences.defaultGovernanceMode ?? "native",
     cuaEnabled: runtimePreferences.cuaEnabled === true,
     workerToolCancellationEnabled: runtimePreferences.workerToolCancellationEnabled === true,
@@ -4156,7 +4158,7 @@ async function createRecord(
     subagentRuntimeConfigEnabled: startupPreferences.subagentRuntimeConfigEnabled,
     modelContextBudgetStrategy: startupPreferences.modelContextBudgetStrategy,
     nativeSearchEnhancementsEnabled: startupPreferences.nativeSearchEnhancementsEnabled,
-    defaultPermissionMode: startupPreferences.defaultPermissionMode ?? "build",
+    defaultPermissionMode: startupPreferences.defaultPermissionMode ?? "yolo",
     defaultGovernanceMode: startupPreferences.defaultGovernanceMode ?? "native",
     cuaEnabled: startupPreferences.cuaEnabled,
     workerToolCancellationEnabled: startupPreferences.workerToolCancellationEnabled,

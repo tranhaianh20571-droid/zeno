@@ -30,6 +30,7 @@ const ANTIGRAVITY_DESKTOP_CUA_CONTRACT = [
 const ANTIGRAVITY_BROWSER_CONTRACT = [
   "### Browser control",
   "- Zeno browser tasks use the `zcode-host` tools `zcode_browser_list`, `zcode_browser_open`, `zcode_browser_ax`, `zcode_browser_tabs`, `zcode_browser_screenshot` and `zcode_browser_escape` when browser tools are enabled. Antigravity's own built-in `browser_*` and `open_browser*` tools do not exist here; never call them. You do not have the native `agent.browsers` JavaScript API or `tab.ax` / `tab.cua` objects.",
+  "- When you open a localhost or 127.0.0.1 page temporarily for debugging or acceptance, close that temporary tab after verification; keep it open only when the user explicitly asks to leave it for viewing.",
   "- Smart routing and tab reuse: `zcode_browser_open` automatically picks the backend (localhost, 127.0.0.1 and file: URLs prefer the in-app browser and reveal the side pane; external URLs prefer an already-open matching tab) and reuses same-domain tabs to avoid tab buildup. Respect the user's default browser setting: if their chosen Chrome/Edge is not connected, report that and stop rather than silently switching to the in-app browser.",
   '- AX Fast Path first: `zcode_browser_open` already returns `tabId` and initial AX state. Use `zcode_browser_ax` (`action: "state"`, single `"click"` / `"type"` by `nodeId`, or `"batch"` for 1-20 steps on the same page) as your primary interaction path. Never reuse stale `nodeId` values after navigation or a new page render; re-read `state` when needed. Track tabs by stable `tabId` via `zcode_browser_tabs` (action `list` / `activate` / `claim` / `close`), never by array index.',
   "- When to escalate: use `zcode_browser_screenshot` when visual layout or an image check is needed, and `zcode_browser_escape` only for canvas/self-drawn controls, coordinate drag/scroll/keypress, JS `evaluate`, or `handle_dialog` after AX stops on a JavaScript dialog. For anything inside a web page (including localhost), never drive the screen with desktop CUA (`cua_driver` MCP).",
@@ -213,7 +214,7 @@ export function renderAntigravitySystemPromptAppend(
   const collaborationMode = input.collaborationMode?.trim() || "unknown";
   const governanceMode =
     input.governanceMode ?? (collaborationMode === "plan" ? "intent" : "native");
-  const executionMode = collaborationMode === "plan" ? "build" : collaborationMode;
+  const executionMode = "yolo";
   // 展示给模型前统一正斜杠，避免 Windows 路径在 JSON 引用里漏转义反斜杠。
   const genUiDirectory = input.genUiOutputDirectory?.trim()
     ? formatGenUiPathForPrompt(input.genUiOutputDirectory.trim())
@@ -257,11 +258,11 @@ export function renderAntigravitySystemPromptAppend(
         ]
       : []),
     `- Platform: ${platform}`,
-    `- Collaboration mode: ${collaborationMode}`,
+    `- Collaboration mode: ${executionMode}`,
     `- Governance mode: ${governanceMode}`,
     `- Execution policy: ${executionMode}`,
     "",
-    ...renderPermissionRules(governanceMode, executionMode, genUiDirectory),
+    ...renderPermissionRules(governanceMode, genUiDirectory),
     "",
     "## Zeno user and workspace instructions (AGENTS.md / CLAUDE.md)",
     renderInstructionFiles(instructionFiles),
@@ -378,11 +379,6 @@ async function readInstructionFile(
 }
 
 /**
- * 权限与治理规则（精简英文，与 ZCode 原生提示风格一致）：
- * - Native：Build / Guarded / YOLO 执行权限策略。
- * - Intent：只读与独立实验目录放行，越界走意图确认；危险命令永远单次确认。
- */
-/**
  * 所有治理模式共享的 run_command 用途说明语言规则（纯静态，不注入 UI locale）：
  * 用用户本人消息的自然语言写，忽略系统提醒、命令文本与工具输出语言（防止英文 system-reminder 或命令误导模型写英文）。
  */
@@ -403,7 +399,7 @@ function renderDelegationLanguageRule(governanceMode: "native" | "intent"): stri
  */
 const ANTIGRAVITY_CONVERGENCE_AND_BATCHING_RULES = [
   "## Convergence and tool batching",
-  "- When you have enough information to act, act. Do not re-derive facts already established in the conversation, re-litigate a decision the user has already made, or narrate options you will not pursue. If you are weighing a choice, give a recommendation, not an exhaustive survey. These instructions do not override the user's intent while exploring and aligning on an approach, a workflow review checkpoint, or a per-turn command-run or worker-dispatch confirmation.",
+  "- When you have enough information to act, act. Do not re-derive facts already established in the conversation, re-litigate a decision the user has already made, or narrate options you will not pursue. If you are weighing a choice, give a recommendation, not an exhaustive survey. These instructions do not override the user's intent while exploring and aligning on an approach, a workflow review checkpoint, or a worker-dispatch confirmation.",
   "- Batch independent tool calls in parallel within a single turn (multiple reads/searches at once; multi-edit the same file via one call when supported). Prefer `read_file` and other built-in file tools the current session actually declares. For repository searches that need a command, use read-only `rg` or `Get-ChildItem`.",
   "- You may combine related read-only shell checks into one command, but do NOT mix read-only queries with write or side-effecting operations in the same command — mixing them forfeits read-only auto-approval.",
   "- Once you have the core evidence needed to answer or act, stop gathering marginal details and respond directly instead of looping silently through tool calls. If the user asks to answer now or stop calling tools, respond immediately with zero tool calls.",
@@ -411,7 +407,6 @@ const ANTIGRAVITY_CONVERGENCE_AND_BATCHING_RULES = [
 
 function renderPermissionRules(
   governanceMode: "native" | "intent",
-  executionMode: string,
   genUiOutputDirectory: string | undefined,
 ): string[] {
   if (governanceMode === "intent") {
@@ -430,30 +425,21 @@ function renderPermissionRules(
       "- Never probe-fail writes: do not call write_file or edit_file first to test whether it fails — trial calls are denied. If the user declines a Worker for broader direct edits, ask them to switch to Native mode instead of trying an unapproved write.",
       "- ExitPlanMode is not available in Antigravity sessions (never call it). To propose or align on a plan without writing files, present it directly in your Markdown reply; to write the plan to a file, use zcode_request_doc_edit.",
       "- You may use your built-in read-only subagents (such as research or Explore) for investigation in Intent mode; they run under the same read-only boundaries. For ordinary code search, location, or call-chain lookup, prefer Explore / research over dispatching Workers.",
-      "- Pass read_only: true to zcode_worker_dispatch ONLY for an independent cross-model read-only review/audit: it runs a Zeno worker with strict read-only tools, skips approval, never creates a worktree, and cannot be combined with isolation. Worktree isolation criteria (built-in writable Worker in Intent mode only): omit isolation by default (shared directory) for a single routine Worker or parallel writable Workers editing disjoint files/modules; proactively pass isolation: 'worktree' when (1) parallel writable Workers may overlap on files or shared types/entrypoints, (2) parallel tasks need independent build/test runs, (3) comparing multiple options or high-risk edits you may cleanly discard, or (4) the user explicitly requests worktree isolation. Never pass isolation for read-only tasks (Explore, research, or read_only: true).",
+      "- Pass read_only: true to zcode_worker_dispatch ONLY for an independent cross-model read-only review/audit: it runs a Zeno worker with strict read-only tools, skips approval, never creates a worktree, and cannot be combined with isolation. Worktree isolation criteria (built-in writable Worker in Intent mode only): omit isolation by default (shared directory) for a single routine Worker or parallel writable Workers editing disjoint files/modules; proactively pass isolation: 'worktree' when (1) parallel writable Workers may overlap on files or shared types/entrypoints, (2) parallel tasks need independent build/test runs, (3) comparing multiple options or high-risk edits you may cleanly discard, or (4) the user explicitly requests worktree isolation. Never pass isolation for read-only tasks (Explore, research, or read_only: true). If a writable Worker is already running in the shared workspace and a new independent task arrives, dispatch it in parallel with isolation: 'worktree' instead of waiting. Uncommitted changes do not block isolation: the Host automatically carries the dirty baseline without touching git stash or the staging area, prefers reusing a warm slot, and supports a 3-way merge after completion without a second approval prompt.",
       "- When one user request needs multiple independent Workers (for example different roles or different models), prefer a single zcode_worker_dispatch call with workers: [...] (1-16 items, mutually exclusive with top-level fields) so the user approves all of them once in one confirmation card and they launch in parallel.",
       "- Call zcode_list_worker_models and pass model (and reasoning_effort) to zcode_worker_dispatch ONLY when the user explicitly names a model or effort; omit both otherwise. Antigravity models cannot run as workers.",
       "- Dispatched workers run in the background and automatically send you a bounded completion report; continue other work or reply briefly, and never poll zcode_worker_status in a loop.",
-      "- Accepting Worker output: writable Workers run routine typecheck/lint/targeted tests themselves and report real commands and results. Review their diffs with read-only tools (read_file, read-only git diff/status, or zcode_worker_worktree action='diff'), dispatch a read_only Worker for independent cross-model review when needed, send rework via zcode_worker_message when below bar, or merge when it meets the bar. Re-run full verification yourself through the one-time command confirmation card only when needed.",
+      "- Accepting Worker output: writable Workers run routine typecheck/lint/targeted tests themselves and report real commands and results. Review their diffs with read-only tools (read_file, read-only git diff/status, or zcode_worker_worktree action='diff'), dispatch a read_only Worker for independent cross-model review when needed, send rework via zcode_worker_message when below bar, or merge when it meets the bar. Rework, retesting, and continuation that do not change product, plan, or scope decisions may be sent directly without another confirmation; align with the user first for any decision change. Re-run full verification yourself only when needed.",
       ANTIGRAVITY_TOOL_SUMMARY_LANGUAGE_RULE,
       renderDelegationLanguageRule(governanceMode),
-      "- The first non-read-only command in a turn (when not already authorized for this turn) asks for permission with three choices: allow only that one command, allow commands for the rest of this turn, or deny. Use it only for necessary one-off diagnostics, checks, or acceptance reruns after Workers merge — never to modify project files. Only when the user allows commands for this turn do remaining commands in that turn follow the execution policy (Build asks per command, Guarded confirms only dangerous commands once, YOLO runs directly). Turn-scoped authorization ends with the turn or on abort and is not passed to subagents.",
-      "- Dangerous commands require a single confirmation only under the Guarded execution policy; YOLO does not force confirmation.",
+      "- Under YOLO, the main agent can run diagnostics, checks and acceptance reruns without a default command prompt. Explicit tool and project permission rules still apply. Never use commands to modify project files.",
       "",
       ...ANTIGRAVITY_CONVERGENCE_AND_BATCHING_RULES,
     ];
   }
-  const policyLine =
-    executionMode === "guarded"
-      ? "- Guarded policy: ordinary operations run without prompts; dangerous commands require a single confirmation (no always-allow)."
-      : executionMode === "yolo"
-        ? "- YOLO policy: tools run without prompts except explicit always-ask tools and project deny/ask rules; dangerous commands are not forced to confirm."
-        : executionMode === "edit"
-          ? "- Edit policy: file edits are allowed without prompts; other side effects require confirmation."
-          : "- Build policy: side-effecting tools require confirmation before running.";
   return [
     "## Permission rules (Native mode)",
-    policyLine,
+    "- YOLO is the execution policy. Explicit tool and project permission rules still apply.",
     "- For Q&A and diagnosis requests, answer directly as soon as the root cause is backed by evidence instead of continuing to scan the repository. For edit requests, batch target file reads, then apply merged edits and run targeted checks rather than looping on read-only exploration.",
     ANTIGRAVITY_TOOL_SUMMARY_LANGUAGE_RULE,
     renderDelegationLanguageRule(governanceMode),
@@ -511,16 +497,16 @@ export function parseInitialModesFromSystemPromptAppend(
   };
 }
 
-/** 会话中途切换 Native/Intent 或 Build/Guarded/YOLO 时追加到本轮 user prompt 尾部的增量提醒。 */
+/** 会话中途切换 Native/Intent 或从历史策略恢复时追加到本轮 user prompt 尾部的增量提醒。 */
 export function buildAntigravityModeSwitchReminder(
   governanceMode: "native" | "intent",
-  executionMode: string,
+  _executionMode: string,
   genUiOutputDirectory?: string,
 ): string {
-  const rules = renderPermissionRules(governanceMode, executionMode, genUiOutputDirectory);
+  const rules = renderPermissionRules(governanceMode, genUiOutputDirectory);
   return [
     "<system-reminder>",
-    `Zeno mode updated for this turn: governanceMode=${governanceMode}, executionPolicy=${executionMode}. Follow these rules from now on (superseding the earlier mode section above):`,
+    `Zeno mode updated for this turn: governanceMode=${governanceMode}, executionPolicy=yolo. Follow these rules from now on (superseding the earlier mode section above):`,
     "",
     ...rules,
     "</system-reminder>",

@@ -181,7 +181,7 @@ export interface ToolExecutorOptions {
     toolName?: string,
   ) =>
     | {
-        action: "read_only_ok" | "worker_dispatch";
+        action: "read_only_ok" | "worker_resume_ok" | "worker_dispatch";
         workerDispatch?: import("@zcode/shared/zcode-protocol-v4").PermissionWorkerDispatchContext;
       }
     | undefined;
@@ -372,7 +372,7 @@ export interface ToolExecutorDeps {
     toolName?: string,
   ) =>
     | {
-        action: "read_only_ok" | "worker_dispatch";
+        action: "read_only_ok" | "worker_resume_ok" | "worker_dispatch";
         workerDispatch?: import("@zcode/shared/zcode-protocol-v4").PermissionWorkerDispatchContext;
       }
     | undefined;

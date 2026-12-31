@@ -2287,6 +2287,9 @@ const ptBR: Record<string, string> = {
   "sidePane.expand": "Expandir painel lateral",
   "sidePane.collapse": "Recolher painel lateral",
   "sidePane.togglePanel": "Alternar painel",
+  "sidePane.dragToFullView.keepDragging":
+    "Continue arrastando para a esquerda para a visão completa",
+  "sidePane.dragToFullView.releaseToEnter": "Solte para entrar na visão completa",
   "sidePane.fullView.enter": "Entrar na visualização completa",
   "sidePane.fullView.exit": "Sair da visualização completa",
   "sidePane.fullView.openAnswer": "Mostrar mensagens",
@@ -4040,7 +4043,8 @@ const ptBR: Record<string, string> = {
   "settings.shortcuts.cuaGroupTitle": "Atalhos globais e da caneta",
   "settings.shortcuts.scopeSystemGlobal": "Sistema",
   "settings.shortcuts.scopeInkCanvas": "Na caneta",
-  "settings.shortcuts.inkStageOrSend": "Pressione uma vez para adicionar ao rascunho. Pressione duas vezes para enviar e voltar ao modo mouse.",
+  "settings.shortcuts.inkStageOrSend":
+    "Pressione uma vez para adicionar ao rascunho. Pressione duas vezes para enviar e voltar ao modo mouse.",
   "settings.shortcuts.resetDefaultAria": "Restaurar atalho padrão de {command}",
   "settings.shortcuts.recording": "Pressione a nova combinação…",
   "settings.shortcuts.recordingHint":
@@ -4915,6 +4919,16 @@ const ptBR: Record<string, string> = {
   "settings.modelProvider.antigravity.viewQuota": "Check quota",
   "settings.modelProvider.antigravity.hideQuota": "Hide quota",
   "settings.modelProvider.antigravity.refreshQuota": "Refresh quota",
+  "settings.modelProvider.antigravity.headerQuotaTitle": "Cota do Antigravity",
+  "settings.modelProvider.antigravity.headerQuota5h": "5 h",
+  "settings.modelProvider.antigravity.headerQuota7d": "7 d",
+  "settings.modelProvider.antigravity.headerQuotaRefresh": "Atualizar cota",
+  "settings.modelProvider.antigravity.headerQuotaLoading": "Carregando cota…",
+  "settings.modelProvider.antigravity.headerQuotaError":
+    "Não foi possível carregar a cota. Tente novamente",
+  "settings.modelProvider.antigravity.headerQuotaCheckedAt": "Atualizado {time}",
+  "settings.modelProvider.antigravity.headerQuotaActiveAccount": "Conta ativa",
+  "settings.modelProvider.antigravity.headerQuotaNoData": "Sem dados de cota",
   "settings.modelProvider.antigravity.signOut": "Sign out",
   "settings.modelProvider.antigravity.noModels":
     "No models discovered yet. Refresh models after signing in.",
@@ -5845,8 +5859,10 @@ const ptBR: Record<string, string> = {
   "settings.usage.peakHour": "Horário de pico",
   "settings.usage.peakHourTokens": "{tokens} tokens",
   "settings.usage.outputSpeedChart.title": "Tendência da velocidade de saída",
-  "settings.usage.outputSpeedChart.subtitle": "Ponderada pelo tempo de geração, sem a espera pelo primeiro token",
-  "settings.usage.outputSpeedChart.empty": "Não há solicitações concluídas com velocidade mensurável neste período.",
+  "settings.usage.outputSpeedChart.subtitle":
+    "Ponderada pelo tempo de geração, sem a espera pelo primeiro token",
+  "settings.usage.outputSpeedChart.empty":
+    "Não há solicitações concluídas com velocidade mensurável neste período.",
   "settings.usage.outputSpeedChart.tps": "{value} t/s",
   "settings.usage.outputSpeedChart.requests": "{count} solicitações",
   "settings.usage.outputSpeedChart.tokens": "{count} tokens de saída",
@@ -5869,7 +5885,7 @@ const ptBR: Record<string, string> = {
   "settings.usage.heatmap.range.daily": "Diário",
   "settings.usage.heatmap.range.weekly": "Semanal",
   "settings.usage.heatmap.range.cumulative": "Acumulado",
-  "settings.usage.dailyChartTitle": "Gráfico de tendência diária de tokens",
+  "settings.usage.dailyChartTitle": "Tendência de uso de tokens",
   "settings.usage.dailyChartDescription":
     "Tendência de uso de tokens por dia ao longo de {days} dias.",
   "settings.usage.dailyChart.peak": "Dia de pico",
@@ -7031,6 +7047,9 @@ const ptBR: Record<string, string> = {
   "chat.contextUsage": "Uso de contexto: {used} de {total}",
   "chat.subagentSidePane.running": "Em execução",
   "chat.subagentSidePane.ended": "Encerrado",
+  "chat.subagentSidePane.modelNextStep":
+    "Modelo alterado; será aplicado na próxima etapa do modelo",
+  "chat.subagentSidePane.modelNextResume": "Modelo alterado; será aplicado ao retomar",
   "chat.subagentSidePane.usageUnavailable": "O uso de contexto não foi informado.",
   "chat.contextUsage.modelDuration": "Tempo do modelo",
   "chat.contextUsage.toolDuration": "Tempo das ferramentas",
@@ -9524,7 +9543,8 @@ const ptBR: Record<string, string> = {
   "chat.toolCall.cua.driver.deliveryBackground": "Segundo plano",
   "chat.toolCall.cua.driver.deliveryForeground": "Primeiro plano",
   "chat.toolCall.cua.driver.query": "Consulta",
-  "chat.toolCall.cua.driver.disabled": "O controle do computador está desativado ou o driver não está disponível",
+  "chat.toolCall.cua.driver.disabled":
+    "O controle do computador está desativado ou o driver não está disponível",
   "chat.toolCall.cua.driver.step.click": "Clique",
   "chat.toolCall.cua.driver.step.doubleClick": "Clique duplo",
   "chat.toolCall.cua.driver.step.tripleClick": "Clique triplo",
@@ -9544,10 +9564,13 @@ const ptBR: Record<string, string> = {
   "chat.toolCall.cua.driverAppsSetFrame": "Redimensionar janela {app}",
   "chat.toolCall.cua.driverComputerDesktop": "Ver tela da área de trabalho",
   "chat.toolCall.cua.driver.step.scrollUntil": "Rolar até encontrar",
-  "chat.toolCall.cua.driver.scrollUntilFound": "\"{query}\" encontrado após {pages} página(s)",
-  "chat.toolCall.cua.driver.scrollUntilEnd": "Fim atingido após {pages} página(s); \"{query}\" não encontrado",
-  "chat.toolCall.cua.driver.scrollUntilMaxPages": "Limite de {pages} página(s); \"{query}\" não encontrado",
-  "chat.toolCall.cua.driver.scrollUntilError": "Busca por \"{query}\" interrompida após {pages} página(s)",
+  "chat.toolCall.cua.driver.scrollUntilFound": '"{query}" encontrado após {pages} página(s)',
+  "chat.toolCall.cua.driver.scrollUntilEnd":
+    'Fim atingido após {pages} página(s); "{query}" não encontrado',
+  "chat.toolCall.cua.driver.scrollUntilMaxPages":
+    'Limite de {pages} página(s); "{query}" não encontrado',
+  "chat.toolCall.cua.driver.scrollUntilError":
+    'Busca por "{query}" interrompida após {pages} página(s)',
   "chat.toolCall.cua.checkPermissions": "Verificar permissões da área de trabalho",
   "chat.toolCall.cua.bringToFront": "Trazer janela para frente",
   "cuaPermission.modal.unavailable":
@@ -9915,7 +9938,7 @@ const ptBR: Record<string, string> = {
   "settings.memory.claudeMem.storage.prunedToast":
     "{observations} memórias e {toolUses} logs removidos ({before} → {after}).",
   "settings.memory.claudeMem.storage.clearedProjectToast":
-    "{count} memórias de \"{project}\" limpas e {reclaimed} liberados ({before} → {after}).",
+    '{count} memórias de "{project}" limpas e {reclaimed} liberados ({before} → {after}).',
   "settings.memory.claudeMem.drawer.versionLabel": "Versão do claude-mem: {version}",
   "settings.memory.claudeMem.drawer.versionUnknown": "Desconhecida",
   "settings.memory.claudeMem.drawer.checkUpdate": "Verificar atualizações",
@@ -9953,13 +9976,16 @@ const ptBR: Record<string, string> = {
   // claude-mem 项目记忆二级浏览、类型筛选与按项目清理（docs/specs/claude-mem-only-memory.md §2.11）
   "settings.memory.claudeMem.browser.projectEmpty": "Nenhuma memória de projeto registrada ainda.",
   "settings.memory.claudeMem.browser.draftBadge": "Sessão rascunho",
-  "settings.memory.claudeMem.browser.projectBreakdown": "{total} no total · Observações {observations} · Resumos {summaries} · Prompts {prompts}",
+  "settings.memory.claudeMem.browser.projectBreakdown":
+    "{total} no total · Observações {observations} · Resumos {summaries} · Prompts {prompts}",
   "settings.memory.claudeMem.browser.updatedAt": "Atualizado {time}",
   "settings.memory.claudeMem.browser.clearProject": "Limpar",
   "settings.memory.claudeMem.browser.clearingProject": "Limpando…",
   "settings.memory.claudeMem.browser.clearCurrentProject": "Limpar este projeto",
-  "settings.memory.claudeMem.browser.clearProjectConfirmTitle": "Limpar todas as memórias de \"{project}\"?",
-  "settings.memory.claudeMem.browser.clearProjectConfirmDescription": "Isso exclui todas as memórias deste projeto (observações, resumos e prompts) e compacta o banco de dados para liberar espaço em disco. Esta ação não pode ser desfeita.",
+  "settings.memory.claudeMem.browser.clearProjectConfirmTitle":
+    'Limpar todas as memórias de "{project}"?',
+  "settings.memory.claudeMem.browser.clearProjectConfirmDescription":
+    "Isso exclui todas as memórias deste projeto (observações, resumos e prompts) e compacta o banco de dados para liberar espaço em disco. Esta ação não pode ser desfeita.",
   "settings.memory.claudeMem.browser.clearProjectConfirmAction": "Limpar",
   "settings.memory.claudeMem.browser.globalSearchTitle": "Resultados da busca em todos os projetos",
   "settings.memory.claudeMem.browser.typeFilter": "Tipo",
@@ -9985,13 +10011,17 @@ const ptBR: Record<string, string> = {
   "settings.memory.claudeMem.recovery.checkConfig": "Verificar configuração",
   "settings.memory.claudeMem.diagnostics.action": "Testar",
   "settings.memory.claudeMem.diagnostics.running": "Testando…",
-  "settings.memory.claudeMem.diagnostics.passedSummary": "Fluxo de memória saudável ({durationMs} ms)",
-  "settings.memory.claudeMem.diagnostics.failedSummary": "{count} problema(s) encontrado(s) ({durationMs} ms)",
+  "settings.memory.claudeMem.diagnostics.passedSummary":
+    "Fluxo de memória saudável ({durationMs} ms)",
+  "settings.memory.claudeMem.diagnostics.failedSummary":
+    "{count} problema(s) encontrado(s) ({durationMs} ms)",
   "settings.memory.claudeMem.diagnostics.close": "Fechar diagnóstico",
   "settings.memory.claudeMem.diagnostics.check.config": "Chave e configuração",
   "settings.memory.claudeMem.diagnostics.check.worker": "Serviço Worker local",
-  "settings.memory.claudeMem.diagnostics.check.storage_roundtrip": "Ciclo escrita / leitura / limpeza",
-  "settings.memory.claudeMem.diagnostics.check.observer_model": "Conectividade do modelo observador",
+  "settings.memory.claudeMem.diagnostics.check.storage_roundtrip":
+    "Ciclo escrita / leitura / limpeza",
+  "settings.memory.claudeMem.diagnostics.check.observer_model":
+    "Conectividade do modelo observador",
   "settings.memory.claudeMem.diagnostics.check.semantic_index": "Status do índice semântico local",
   "settings.memory.claudeMem.remoteNotice":
     "Os detalhes da memória só podem ser visualizados no aplicativo Desktop local. Este dispositivo mantém apenas o interruptor principal.",
@@ -10063,108 +10093,70 @@ const ptBR: Record<string, string> = {
   "settings.genUiRetention.saveError": "Não foi possível salvar o limite. Tente novamente.",
   "genUi.drawing": "Desenhando a visualização interativa…",
   "genUi.drawing.complete": "Visualização interativa",
-  "settings.computerUse.diagnostics.title":
-    "Diagnóstico do driver",
+  "settings.computerUse.diagnostics.title": "Diagnóstico do driver",
   "settings.computerUse.diagnostics.description":
     "Verifica status, versão e recursos do Windows (COM / UIA / WGC) do cua-driver MIT integrado. AGPL cua-perception nunca é carregado.",
-  "settings.computerUse.diagnostics.recheck":
-    "Verificar novamente",
-  "settings.computerUse.diagnostics.available":
-    "Driver disponível",
-  "settings.computerUse.diagnostics.unavailable":
-    "Driver indisponível",
-  "settings.computerUse.diagnostics.version":
-    "Versão: {version}",
-  "settings.computerUse.diagnostics.reason":
-    "Motivo: {reason}",
-  "settings.computerUse.diagnostics.installHint":
-    "Guia de instalação: {hint}",
+  "settings.computerUse.diagnostics.recheck": "Verificar novamente",
+  "settings.computerUse.diagnostics.available": "Driver disponível",
+  "settings.computerUse.diagnostics.unavailable": "Driver indisponível",
+  "settings.computerUse.diagnostics.version": "Versão: {version}",
+  "settings.computerUse.diagnostics.reason": "Motivo: {reason}",
+  "settings.computerUse.diagnostics.installHint": "Guia de instalação: {hint}",
   "settings.computerUse.diagnostics.notRegistered":
     "O diagnóstico só está disponível no Host desktop local.",
-  "settings.computerUse.visualModel.label":
-    "Modelo visual de execução CUA",
+  "settings.computerUse.visualModel.label": "Modelo visual de execução CUA",
   "settings.computerUse.visualModel.description":
     "Usado pelo cérebro CUA para analisar capturas. O padrão segue o modelo da sessão atual (precisa de visão).",
   "settings.computerUse.visualModel.followSession":
     "Seguir o modelo da sessão atual (requer visão)",
-  "settings.computerUse.visualModel.noModels":
-    "Nenhum modelo com visão configurado.",
-  "settings.computerUse.visualModel.loadFailed":
-    "Não foi possível carregar os modelos.",
-  "settings.computerUse.visualCursor.label":
-    "Mostrar cursor virtual",
+  "settings.computerUse.visualModel.noModels": "Nenhum modelo com visão configurado.",
+  "settings.computerUse.visualModel.loadFailed": "Não foi possível carregar os modelos.",
+  "settings.computerUse.visualCursor.label": "Mostrar cursor virtual",
   "settings.computerUse.visualCursor.description":
     "Exibe o cursor virtual sobreposto enquanto o CUA age na tela.",
-  "settings.computerUse.voiceEarlyAction.label":
-    "Ação antecipada de voz em streaming",
+  "settings.computerUse.voiceEarlyAction.label": "Ação antecipada de voz em streaming",
   "settings.computerUse.voiceEarlyAction.description":
     "Permite agir com segurança enquanto a voz em streaming ainda é transcrita.",
-  "settings.computerUse.keepAlive.label":
-    "Manter driver ativo (minutos)",
+  "settings.computerUse.keepAlive.label": "Manter driver ativo (minutos)",
   "settings.computerUse.keepAlive.description":
     "Mantém o driver aquecido por 0–10 minutos após a última tarefa; 0 encerra imediatamente.",
-  "settings.computerUse.ink.title":
-    "Padrões de tinta",
-  "settings.computerUse.ink.brushColor":
-    "Cor padrão do pincel",
-  "settings.computerUse.ink.brushWidth":
-    "Espessura padrão do pincel",
-  "settings.computerUse.ink.legend":
-    "Convenção de legenda do pincel",
+  "settings.computerUse.ink.title": "Padrões de tinta",
+  "settings.computerUse.ink.brushColor": "Cor padrão do pincel",
+  "settings.computerUse.ink.brushWidth": "Espessura padrão do pincel",
+  "settings.computerUse.ink.legend": "Convenção de legenda do pincel",
   "settings.computerUse.ink.legendPlaceholder":
     "Convenção opcional, ex.: vermelho = erro, azul = alteração",
-  "settings.computerUse.ink.screenInkShortcut":
-    "Atalho de tinta na tela",
-  "settings.computerUse.ink.inkPaletteShortcut":
-    "Atalho da paleta de tinta",
-  "settings.computerUse.miniWindow.title":
-    "Janela mini",
-  "settings.computerUse.miniWindow.enabled":
-    "Ativar janela mini",
+  "settings.computerUse.ink.screenInkShortcut": "Atalho de tinta na tela",
+  "settings.computerUse.ink.inkPaletteShortcut": "Atalho da paleta de tinta",
+  "settings.computerUse.miniWindow.title": "Janela mini",
+  "settings.computerUse.miniWindow.enabled": "Ativar janela mini",
   "settings.computerUse.miniWindow.enabledDescription":
     "Mostra uma janela mini redimensionável em segundo plano com status e correções do CUA.",
-  "settings.computerUse.miniWindow.shortcut":
-    "Atalho da janela mini",
-  "settings.computerUse.voice.title":
-    "Serviço de entrada de voz",
-  "settings.computerUse.voice.provider":
-    "Provedor",
-  "settings.computerUse.voice.providerOfficial":
-    "Oficial (ZCode)",
-  "settings.computerUse.voice.providerOpenAICompatible":
-    "Compatível com OpenAI",
-  "settings.computerUse.voice.baseUrl":
-    "Base URL",
-  "settings.computerUse.voice.baseUrlPlaceholder":
-    "https://api.example.com/v1",
-  "settings.computerUse.voice.apiKey":
-    "API Key",
-  "settings.computerUse.voice.apiKeyPlaceholder":
-    "Digite a API Key",
-  "settings.computerUse.voice.apiKeySaved":
-    "Salva (mascarada). Deixe vazio para mantê-la.",
-  "settings.computerUse.voice.apiKeyHint":
-    "Armazenada mascarada e nunca gravada em logs.",
-  "settings.computerUse.voice.model":
-    "Modelo",
-  "settings.computerUse.voice.modelPlaceholder":
-    "ex.: whisper-1 ou gpt-4o-transcribe",
-  "settings.computerUse.voice.language":
-    "Idioma",
+  "settings.computerUse.miniWindow.shortcut": "Atalho da janela mini",
+  "settings.computerUse.voice.title": "Serviço de entrada de voz",
+  "settings.computerUse.voice.provider": "Provedor",
+  "settings.computerUse.voice.providerOfficial": "Oficial (ZCode)",
+  "settings.computerUse.voice.providerOpenAICompatible": "Compatível com OpenAI",
+  "settings.computerUse.voice.baseUrl": "Base URL",
+  "settings.computerUse.voice.baseUrlPlaceholder": "https://api.example.com/v1",
+  "settings.computerUse.voice.apiKey": "API Key",
+  "settings.computerUse.voice.apiKeyPlaceholder": "Digite a API Key",
+  "settings.computerUse.voice.apiKeySaved": "Salva (mascarada). Deixe vazio para mantê-la.",
+  "settings.computerUse.voice.apiKeyHint": "Armazenada mascarada e nunca gravada em logs.",
+  "settings.computerUse.voice.model": "Modelo",
+  "settings.computerUse.voice.modelPlaceholder": "ex.: whisper-1 ou gpt-4o-transcribe",
+  "settings.computerUse.voice.language": "Idioma",
   "settings.computerUse.voice.streamingOfficialHint":
     "A entrada de voz oficial suporta reconhecimento em streaming.",
   "settings.computerUse.voice.streamingCompatibleHint":
     "Endpoints compatíveis com OpenAI são testados para streaming; sem streaming, a ação antecipada de voz é desativada automaticamente.",
-  "settings.computerUse.advanced.title":
-    "Configurações avançadas de CUA",
+  "settings.computerUse.advanced.title": "Configurações avançadas de CUA",
   "settings.computerUse.advanced.invalidNumber":
     "Informe inteiros válidos: manter 0–10 minutos, espessura 1–32.",
   "settings.computerUse.advanced.invalidShortcut":
     "Formato inválido. Atalhos globais exigem Ctrl/Alt/Shift + tecla (ou Space) ou F1–F12; a paleta aceita uma letra. Esc para cancelar.",
-  "settings.computerUse.advanced.invalidBaseUrl":
-    "Informe uma Base URL http(s).",
-  "settings.computerUse.advanced.saveFailed":
-    "Não foi possível salvar: {error}",
+  "settings.computerUse.advanced.invalidBaseUrl": "Informe uma Base URL http(s).",
+  "settings.computerUse.advanced.saveFailed": "Não foi possível salvar: {error}",
   "screenInk.toolbar.aria": "Barra de anotação na tela",
   "screenInk.tool.pen": "Caneta",
   "screenInk.tool.label": "Etiqueta",
@@ -10175,10 +10167,12 @@ const ptBR: Record<string, string> = {
   "screenInk.action.close": "Fechar",
   "screenInk.action.send": "Enviar",
   "screenInk.action.correct": "Corrigir com tinta",
-  "screenInk.correction.hint": "Pausa a tarefa de desktop em execução e muda para execução na área de trabalho",
+  "screenInk.correction.hint":
+    "Pausa a tarefa de desktop em execução e muda para execução na área de trabalho",
   "screenInk.label.delete": "Excluir etiqueta",
   "screenInk.label.inputPlaceholder": "Digite a anotação…",
-  "screenInk.input.instructionPlaceholder": "Adicione instruções (Enter para adicionar ao rascunho, duas vezes para enviar)…",
+  "screenInk.input.instructionPlaceholder":
+    "Adicione instruções (Enter para adicionar ao rascunho, duas vezes para enviar)…",
   "screenInk.palette.aria": "Paleta do pincel",
   "screenInk.palette.colors": "Cores",
   "screenInk.palette.widths": "Espessura",
@@ -10191,7 +10185,8 @@ const ptBR: Record<string, string> = {
   "screenInk.capsule.toDesktop": "Mudar para execução na área de trabalho",
   "screenInk.error.captureFailed": "Falha na captura de tela: {error}",
   "screenInk.error.sendFailed": "Falha ao enviar: {error}",
-  "screenInk.error.staleTask": "A tarefa já terminou ou não está mais em execução. Mude para \"Conversa atual\" para reenviar.",
+  "screenInk.error.staleTask":
+    'A tarefa já terminou ou não está mais em execução. Mude para "Conversa atual" para reenviar.',
   "screenInk.status.sending": "Enviando anotação…",
   "screenInk.status.staged": "Adicionado ao rascunho. Pressione duas vezes para enviar.",
   "screenInk.status.sent": "Enviado",
@@ -10209,22 +10204,28 @@ const ptBR: Record<string, string> = {
   "screenInk.bar.continuePlaceholder": "Digite uma instrução, Enter para enviar",
   "screenInk.bar.startPlaceholder": "Digite um comando da área de trabalho, Enter para enviar",
   "screenInk.bar.hint": "Digite ou fale para orientar, Enter para enviar",
-  "voiceInput.earlyAction.unavailableHint": "Ação antecipada indisponível (executa após terminar de falar)",
+  "voiceInput.earlyAction.unavailableHint":
+    "Ação antecipada indisponível (executa após terminar de falar)",
   "settings.computerUse.voice.transport": "Transporte",
   "settings.computerUse.voice.transportHttp": "HTTP não streaming (transcreve após falar)",
   "settings.computerUse.voice.transportSse": "Streaming SSE (stream=true)",
   "settings.computerUse.voice.transportRealtimeWs": "OpenAI Realtime WebSocket",
   "settings.computerUse.voice.transportSensevoiceWs": "WebSocket local SenseVoice",
-  "settings.computerUse.voice.nonStreamingDegradation": "Ação antecipada indisponível (executa após terminar de falar): o modo HTTP não streaming só transcreve quando a fala termina. Use SSE ou WebSocket para ação antecipada por voz.",
-  "settings.computerUse.ink.canvasShortcutsHelp": "Atalhos da tela: Ctrl+Seta alterna Mouse/Caneta/Etiqueta/Borracha; botão direito na Caneta abre cor e espessura (4 cores rápidas); Pressione Enter ou clique em Enviar uma vez para adicionar ao rascunho e duas vezes para enviar e voltar ao modo mouse (limpeza automática configurável); C limpa; Ctrl+Z / Ctrl+Shift+Z desfaz/refaz; Esc fecha.",
-  "settings.computerUse.ink.legendExamples": "Exemplo de legenda: \"Círculo vermelho = área a alterar, seta azul = onde clicar.\" Deixe vazio para omitir a linha de legenda.",
+  "settings.computerUse.voice.nonStreamingDegradation":
+    "Ação antecipada indisponível (executa após terminar de falar): o modo HTTP não streaming só transcreve quando a fala termina. Use SSE ou WebSocket para ação antecipada por voz.",
+  "settings.computerUse.ink.canvasShortcutsHelp":
+    "Atalhos da tela: Ctrl+Seta alterna Mouse/Caneta/Etiqueta/Borracha; botão direito na Caneta abre cor e espessura (4 cores rápidas); Pressione Enter ou clique em Enviar uma vez para adicionar ao rascunho e duas vezes para enviar e voltar ao modo mouse (limpeza automática configurável); C limpa; Ctrl+Z / Ctrl+Shift+Z desfaz/refaz; Esc fecha.",
+  "settings.computerUse.ink.legendExamples":
+    'Exemplo de legenda: "Círculo vermelho = área a alterar, seta azul = onde clicar." Deixe vazio para omitir a linha de legenda.',
   "settings.computerUse.diagnostics.notInstalled": "Não instalado",
-  "settings.computerUse.diagnostics.notInstalledHint": "O driver local MIT cua-driver ainda não está instalado (o AGPL cua-perception nunca é carregado). Clique em Instalar em um clique para baixar, verificar o SHA-256 e iniciar.",
+  "settings.computerUse.diagnostics.notInstalledHint":
+    "O driver local MIT cua-driver ainda não está instalado (o AGPL cua-perception nunca é carregado). Clique em Instalar em um clique para baixar, verificar o SHA-256 e iniciar.",
   "settings.computerUse.diagnostics.install": "Instalar em um clique",
   "settings.computerUse.diagnostics.reinstall": "Reinstalar",
   "settings.computerUse.diagnostics.uninstall": "Desinstalar",
   "settings.computerUse.diagnostics.capabilities": "Recursos: {capabilities}",
-  "settings.computerUse.diagnostics.pipeErrorHint": "Não foi possível conectar ao driver de área de trabalho. Tente verificar novamente ou reinstalar.",
+  "settings.computerUse.diagnostics.pipeErrorHint":
+    "Não foi possível conectar ao driver de área de trabalho. Tente verificar novamente ou reinstalar.",
   "settings.computerUse.tool.phase.downloading": "Baixando…",
   "settings.computerUse.tool.phase.verifying": "Verificando SHA-256…",
   "settings.computerUse.tool.phase.extracting": "Extraindo e instalando…",
@@ -10233,32 +10234,45 @@ const ptBR: Record<string, string> = {
   "settings.computerUse.tool.progressIndeterminate": "{downloaded} baixados",
   "settings.computerUse.tool.installFailed": "Falha na instalação: {error}",
   "settings.computerUse.tool.uninstallFailed": "Falha ao desinstalar: {error}",
-  "settings.computerUse.tool.remoteUnavailable": "O download de ferramentas locais não está disponível em ambientes remotos.",
+  "settings.computerUse.tool.remoteUnavailable":
+    "O download de ferramentas locais não está disponível em ambientes remotos.",
   "settings.computerUse.tool.installedSize": "Uso de disco: {size}",
   "settings.computerUse.tool.cancel": "Cancelar",
   "settings.computerUse.tool.installed": "Instalado",
   "settings.computerUse.tool.notInstalled": "Não instalado",
-  "settings.computerUse.diagnostics.cuaDriverHint": "Usa trycua/cua-driver sob licença MIT pura (AGPL cua-perception nunca é carregado). Zero processos residentes ao conversar ou programar; inicia sob demanda e libera memória após inatividade.",
-  "settings.computerUse.diagnostics.enableToCheckHint": "Driver instalado. Ative o controle do computador acima para executar diagnósticos ao vivo.",
-  "settings.computerUse.keepAlive.cuaDriverHint": "Encerra o processo cua-driver após esses minutos ocioso (0–10, padrão 3); 0 libera imediatamente.",
-  "settings.computerUse.links.screenInkHint": "Caneta de tela independente (Alt+D) que envia anotações e capturas apenas para o chat atual.",
-  "settings.computerUse.links.miniSkydiveHint": "Extensão opcional independente de visão e voz para desktop com instalação e ajustes próprios.",
+  "settings.computerUse.diagnostics.cuaDriverHint":
+    "Usa trycua/cua-driver sob licença MIT pura (AGPL cua-perception nunca é carregado). Zero processos residentes ao conversar ou programar; inicia sob demanda e libera memória após inatividade.",
+  "settings.computerUse.diagnostics.enableToCheckHint":
+    "Driver instalado. Ative o controle do computador acima para executar diagnósticos ao vivo.",
+  "settings.computerUse.keepAlive.cuaDriverHint":
+    "Encerra o processo cua-driver após esses minutos ocioso (0–10, padrão 3); 0 libera imediatamente.",
+  "settings.computerUse.links.screenInkHint":
+    "Caneta de tela independente (Alt+D) que envia anotações e capturas apenas para o chat atual.",
+  "settings.computerUse.links.miniSkydiveHint":
+    "Extensão opcional independente de visão e voz para desktop com instalação e ajustes próprios.",
   "settings.computerUse.links.open": "Abrir",
   "settings.computerUse.voice.providerLocalSenseVoice": "Local offline (SenseVoice-Small)",
-  "settings.computerUse.voice.localSenseVoiceTitle": "Mecanismo de voz local offline (SenseVoice-Small int8)",
-  "settings.computerUse.voice.localSenseVoiceSizeHint": "Inclui o runtime nativo sherpa-onnx e o modelo quantizado SenseVoice-Small int8 (sem Python, sem login e sem chave de API; encerra automaticamente quando ocioso). O tamanho exato aparece durante o download.",
+  "settings.computerUse.voice.localSenseVoiceTitle":
+    "Mecanismo de voz local offline (SenseVoice-Small int8)",
+  "settings.computerUse.voice.localSenseVoiceSizeHint":
+    "Inclui o runtime nativo sherpa-onnx e o modelo quantizado SenseVoice-Small int8 (sem Python, sem login e sem chave de API; encerra automaticamente quando ocioso). O tamanho exato aparece durante o download.",
   "settings.computerUse.voice.localSenseVoiceDownload": "Baixar em um clique",
   "settings.computerUse.voice.localSenseVoiceUninstall": "Desinstalar e limpar",
   "settings.computerUse.voice.localSenseVoicePath": "Pasta de instalação: {path}",
-  "settings.computerUse.voice.streamingLocalHint": "O SenseVoice-Small local offline oferece reconhecimento em streaming de baixa latência sem login ou chave de API e libera memória automaticamente após o tempo de espera.",
+  "settings.computerUse.voice.streamingLocalHint":
+    "O SenseVoice-Small local offline oferece reconhecimento em streaming de baixa latência sem login ou chave de API e libera memória automaticamente após o tempo de espera.",
   "settings.computerUse.voiceCommand.shortcut": "Comando de voz da área de trabalho",
-  "settings.computerUse.voiceCommand.shortcutDescription": "Atalho global (padrão Alt+Shift+Space) para ativar o modo de comando de voz; funciona com envio em tempo real de quadros da caneta.",
+  "settings.computerUse.voiceCommand.shortcutDescription":
+    "Atalho global (padrão Alt+Shift+Space) para ativar o modo de comando de voz; funciona com envio em tempo real de quadros da caneta.",
 
   "miniSkydive.title": "MiniSkydive",
-  "miniSkydive.authority.desktopLocalOnly": "MiniSkydive está disponível apenas no ambiente desktop local. Sessões remotas e Web independente não podem instalá-lo nem controlá-lo.",
+  "miniSkydive.authority.desktopLocalOnly":
+    "MiniSkydive está disponível apenas no ambiente desktop local. Sessões remotas e Web independente não podem instalá-lo nem controlá-lo.",
   "miniSkydive.runtime.title": "Ambiente MiniSkydive",
-  "miniSkydive.runtime.hint": "Baseado no projeto de código aberto MiG-NJU/MiniSkydive (Apache-2.0) em um venv Python isolado, totalmente desacoplado do Controle do computador (CUA). Não instalado e sem uso em segundo plano por padrão.",
-  "miniSkydive.runtime.pathHint": "Gerenciado em .zcode/tools/miniskydive/.venv no diretório de dados do app sem alterar o Python do sistema.",
+  "miniSkydive.runtime.hint":
+    "Baseado no projeto de código aberto MiG-NJU/MiniSkydive (Apache-2.0) em um venv Python isolado, totalmente desacoplado do Controle do computador (CUA). Não instalado e sem uso em segundo plano por padrão.",
+  "miniSkydive.runtime.pathHint":
+    "Gerenciado em .zcode/tools/miniskydive/.venv no diretório de dados do app sem alterar o Python do sistema.",
   "miniSkydive.status.installed": "Instalado (sob demanda)",
   "miniSkydive.status.notInstalled": "Não instalado",
   "miniSkydive.status.running": "Em execução (PID {pid})",
@@ -10267,9 +10281,11 @@ const ptBR: Record<string, string> = {
   "miniSkydive.uninstall": "Desinstalar",
   "miniSkydive.uninstalling": "Desinstalando…",
   "miniSkydive.uninstall.confirmTitle": "Desinstalar MiniSkydive?",
-  "miniSkydive.uninstall.confirmDescription": "Isso interromperá o processo em execução, removerá os atalhos globais, desativará o MiniSkydive e excluirá o diretório .zcode/tools/miniskydive.",
+  "miniSkydive.uninstall.confirmDescription":
+    "Isso interromperá o processo em execução, removerá os atalhos globais, desativará o MiniSkydive e excluirá o diretório .zcode/tools/miniskydive.",
   "miniSkydive.uninstalledToast": "MiniSkydive desinstalado",
-  "miniSkydive.notInstalledGuide": "MiniSkydive é um companheiro de desktop independente para atalhos e voz contínua (barra flutuante, interrupção por fala, Esc físico de emergência, memória entre turnos). Instale sob demanda.",
+  "miniSkydive.notInstalledGuide":
+    "MiniSkydive é um companheiro de desktop independente para atalhos e voz contínua (barra flutuante, interrupção por fala, Esc físico de emergência, memória entre turnos). Instale sob demanda.",
   "miniSkydive.phase.creating-venv": "Criando ambiente Python isolado…",
   "miniSkydive.phase.installing-base": "Instalando dependências básicas…",
   "miniSkydive.phase.installing-audio": "Instalando componentes nativos de áudio…",
@@ -10277,74 +10293,97 @@ const ptBR: Record<string, string> = {
   "miniSkydive.phase.cancelled": "Instalação cancelada",
   "miniSkydive.phase.error": "Falha na instalação",
   "miniSkydive.audio.title": "Componentes nativos de áudio (opcional)",
-  "miniSkydive.audio.hint": "Instala onnxruntime, sherpa-onnx e sounddevice para SileroVAD, ASR local e captura de microfone Python. EnergyVAD e SenseVoice compartilhado funcionam sem eles.",
+  "miniSkydive.audio.hint":
+    "Instala onnxruntime, sherpa-onnx e sounddevice para SileroVAD, ASR local e captura de microfone Python. EnergyVAD e SenseVoice compartilhado funcionam sem eles.",
   "miniSkydive.audio.install": "Instalar áudio",
   "miniSkydive.enabled.label": "Ativar MiniSkydive",
-  "miniSkydive.enabled.hint": "Independente do Controle do computador. Desativar remove imediatamente os atalhos globais, destrói a barra flutuante e encerra o subprocesso.",
-  "miniSkydive.enabled.description": "Registra atalhos para chamar e alternar a barra; inicia o ambiente sob demanda.",
+  "miniSkydive.enabled.hint":
+    "Independente do Controle do computador. Desativar remove imediatamente os atalhos globais, destrói a barra flutuante e encerra o subprocesso.",
+  "miniSkydive.enabled.description":
+    "Registra atalhos para chamar e alternar a barra; inicia o ambiente sob demanda.",
   "miniSkydive.enabledToast": "MiniSkydive ativado",
   "miniSkydive.disabledToast": "MiniSkydive desativado",
   "miniSkydive.saveFailed": "Falha ao salvar: {error}",
   "miniSkydive.keepAlive.label": "Tempo ocioso para liberar (min)",
-  "miniSkydive.keepAlive.hint": "Encerra o processo Python e destrói a barra flutuante após esses minutos ocioso (0–10, padrão 3); 0 libera imediatamente.",
+  "miniSkydive.keepAlive.hint":
+    "Encerra o processo Python e destrói a barra flutuante após esses minutos ocioso (0–10, padrão 3); 0 libera imediatamente.",
   "miniSkydive.proactiveWatch.label": "Monitoramento proativo em repouso",
-  "miniSkydive.proactiveWatch.hint": "Verifica mudanças na tela durante inatividade e chama o modelo visual (consome tokens e CPU). Desativado significa zero capturas.",
+  "miniSkydive.proactiveWatch.hint":
+    "Verifica mudanças na tela durante inatividade e chama o modelo visual (consome tokens e CPU). Desativado significa zero capturas.",
   "miniSkydive.visualModel.label": "Modelo visual principal",
-  "miniSkydive.visualModel.hint": "Modelo visual usado pelo MiniSkydive para inspecionar capturas; padrão segue o modelo da sessão atual.",
+  "miniSkydive.visualModel.hint":
+    "Modelo visual usado pelo MiniSkydive para inspecionar capturas; padrão segue o modelo da sessão atual.",
   "miniSkydive.fallbackModel.label": "Modelo visual de reserva",
-  "miniSkydive.fallbackModel.hint": "Usado automaticamente se o modelo principal retornar 502/503/504 ou falhar.",
+  "miniSkydive.fallbackModel.hint":
+    "Usado automaticamente se o modelo principal retornar 502/503/504 ou falhar.",
   "miniSkydive.realtimeModel.label": "Modelo de voz em tempo real (opcional)",
-  "miniSkydive.realtimeModel.hint": "Ativa ponte full-duplex de voz + visão em tempo real quando configurado; zero custo quando vazio.",
+  "miniSkydive.realtimeModel.hint":
+    "Ativa ponte full-duplex de voz + visão em tempo real quando configurado; zero custo quando vazio.",
   "miniSkydive.model.followSession": "Seguir modelo da sessão atual",
   "miniSkydive.model.disabled": "Desativado",
   "miniSkydive.earlyAction.label": "Ação antecipada ao falar",
-  "miniSkydive.earlyAction.hint": "Prepara ações seguras preliminares com transcrições parciais para reduzir a latência.",
+  "miniSkydive.earlyAction.hint":
+    "Prepara ações seguras preliminares com transcrições parciais para reduzir a latência.",
   "miniSkydive.slowBash.label": "Ferramenta Bash do cérebro lento",
-  "miniSkydive.slowBash.hint": "Permite que o cérebro lento do MiniSkydive execute comandos shell controlados ao planejar ou verificar.",
+  "miniSkydive.slowBash.hint":
+    "Permite que o cérebro lento do MiniSkydive execute comandos shell controlados ao planejar ou verificar.",
   "miniSkydive.memory.label": "Memória de desktop entre turnos",
-  "miniSkydive.memory.hint": "Mantém memória multiturno e contexto aquecido nas sessões persistentes da barra.",
+  "miniSkydive.memory.hint":
+    "Mantém memória multiturno e contexto aquecido nas sessões persistentes da barra.",
   "miniSkydive.virtualCursor.label": "Cursor virtual de IA",
-  "miniSkydive.virtualCursor.hint": "Exibe o indicador suave do ponteiro virtual de IA durante ações.",
+  "miniSkydive.virtualCursor.hint":
+    "Exibe o indicador suave do ponteiro virtual de IA durante ações.",
   "miniSkydive.displayTarget.label": "Monitor de destino",
-  "miniSkydive.displayTarget.hint": "Segue automaticamente o cursor ou a janela ativa; abra o menu para escolher um monitor conectado.",
+  "miniSkydive.displayTarget.hint":
+    "Segue automaticamente o cursor ou a janela ativa; abra o menu para escolher um monitor conectado.",
   "miniSkydive.displayTarget.auto": "Seguir automaticamente",
   "miniSkydive.displayTarget.monitor": "Monitor",
   "miniSkydive.micSource.label": "Origem do microfone",
-  "miniSkydive.micSource.hint": "A captura do renderizador usa cancelamento de eco do Chromium; Python mic.py exige extras de áudio opcionais.",
+  "miniSkydive.micSource.hint":
+    "A captura do renderizador usa cancelamento de eco do Chromium; Python mic.py exige extras de áudio opcionais.",
   "miniSkydive.micSource.renderer": "Renderizador (cancelamento de eco)",
   "miniSkydive.micSource.python": "Python nativo mic.py",
   "miniSkydive.vad.label": "Fim de fala automático (VAD)",
-  "miniSkydive.vad.hint": "EnergyVAD sem custo ONNX; SileroVAD resiste melhor a ruído, mas exige extras de áudio.",
+  "miniSkydive.vad.hint":
+    "EnergyVAD sem custo ONNX; SileroVAD resiste melhor a ruído, mas exige extras de áudio.",
   "miniSkydive.vad.hangoverLabel": "Tempo de silêncio (ms)",
   "miniSkydive.asr.label": "Reconhecimento de fala (ASR)",
-  "miniSkydive.asr.hint": "WS reutiliza SenseVoice compartilhado; Local usa sherpa-onnx; HTTP usa endpoint compatível com OpenAI.",
+  "miniSkydive.asr.hint":
+    "WS reutiliza SenseVoice compartilhado; Local usa sherpa-onnx; HTTP usa endpoint compatível com OpenAI.",
   "miniSkydive.asr.ws": "WS (reutilizar SenseVoice)",
   "miniSkydive.asr.local": "Local (modelo no dispositivo)",
   "miniSkydive.asr.http": "HTTP (compatível com OpenAI)",
   "miniSkydive.asr.profileLabel": "Modelo ASR local",
   "miniSkydive.tts.label": "Saída de voz (TTS)",
-  "miniSkydive.tts.hint": "Desativada por padrão; lê respostas em voz alta e aceita interrupção ao falar.",
+  "miniSkydive.tts.hint":
+    "Desativada por padrão; lê respostas em voz alta e aceita interrupção ao falar.",
   "miniSkydive.tts.modeLabel": "Modo TTS",
   "miniSkydive.tts.native": "Nativo do sistema",
   "miniSkydive.tts.http": "Endpoint HTTP",
   "miniSkydive.shortcuts.summon": "Atalho para chamar",
-  "miniSkydive.shortcuts.summonHint": "Atalho global para chamar o MiniSkydive em modo de comando por voz/texto.",
+  "miniSkydive.shortcuts.summonHint":
+    "Atalho global para chamar o MiniSkydive em modo de comando por voz/texto.",
   "miniSkydive.shortcuts.toggleBar": "Atalho da barra flutuante",
-  "miniSkydive.shortcuts.toggleBarHint": "Mostra ou oculta rapidamente a barra flutuante do MiniSkydive.",
+  "miniSkydive.shortcuts.toggleBarHint":
+    "Mostra ou oculta rapidamente a barra flutuante do MiniSkydive.",
   "miniSkydive.shortcuts.defaultHint": "Padrão: {key}",
   "settings.screenInk.title": "Screen Ink",
   "settings.screenInk.appearanceTitle": "Ink Appearance",
   "settings.screenInk.helpLabel": "Screen Ink help",
-  "settings.screenInk.standaloneHint": "Standalone single-screen pen that sends annotations and a screenshot only to the current ZCode chat without starting desktop control.",
-  "settings.screenInk.legendHint": "Optional short legend (up to 500 chars) attached alongside ink annotations.",
+  "settings.screenInk.standaloneHint":
+    "Standalone single-screen pen that sends annotations and a screenshot only to the current ZCode chat without starting desktop control.",
+  "settings.screenInk.legendHint":
+    "Optional short legend (up to 500 chars) attached alongside ink annotations.",
   "settings.screenInk.legendPlaceholder": "e.g. Red box marks area to update",
   "settings.screenInk.shortcutsTitle": "Shortcuts (Pen / Palette)",
-  "settings.screenInk.autoClearAfterSend": "Auto-clear canvas after sending",
-  "settings.screenInk.autoClearAfterSendHint": "When enabled, strokes, labels, and instruction text are cleared automatically after a successful send when returning to mouse mode (still undoable with Ctrl+Z).",
+  "settings.screenInk.autoClearAfterSend": "Limpar a tela após preparar ou enviar",
+  "settings.screenInk.autoClearAfterSendHint":
+    "Quando ativado, os traços, as anotações e o texto da instrução são apagados imediatamente após preparar ou enviar com sucesso; em seguida, volta ao modo de passagem do mouse (Ctrl+Z ainda desfaz).",
   "settings.screenInk.saved": "Screen ink settings saved",
   "settings.imageGeneration.protocol.imagesApi": "Images API (/images/generations and /edits)",
   "settings.imageGeneration.protocol.chat": "Chat completions",
-  "chat.imageGeneration.attachedForEdit": "Image attached to the composer — type your edit and send",
+  "chat.imageGeneration.attachedForEdit":
+    "Image attached to the composer — type your edit and send",
   "chat.imageGeneration.copied": "Imagem copiada",
   "chat.imageGeneration.copy": "Copiar imagem",
   "chat.imageGeneration.copyFailed": "Copy failed; try saving the image instead",
@@ -10361,7 +10400,8 @@ const ptBR: Record<string, string> = {
   "chat.imageGeneration.hidePrompt": "Hide prompt",
   "chat.imageGeneration.inspected": "Inspected {count} image(s)",
   "chat.imageGeneration.inspecting": "Inspecting images…",
-  "chat.imageGeneration.notConfigured": "Image generation is not enabled or configured yet. Configure Base URL, API Key and model in Settings.",
+  "chat.imageGeneration.notConfigured":
+    "Image generation is not enabled or configured yet. Configure Base URL, API Key and model in Settings.",
   "chat.imageGeneration.openSettings": "Open Settings → Image Generation",
   "chat.imageGeneration.playLargeGif": "Load & play GIF ({sizeMb} MB)",
   "chat.imageGeneration.regenerate": "Gerar novamente",
@@ -10377,11 +10417,14 @@ const ptBR: Record<string, string> = {
   "settings.imageGeneration.allProjects": "All projects",
   "settings.imageGeneration.apiKey": "API Key",
   "settings.imageGeneration.apiKeyConfigured": "Key configured: {masked}. Leave blank to keep it.",
-  "settings.imageGeneration.apiKeyDescription": "Enter a new key to update it; leaving blank preserves the stored key.",
-  "settings.imageGeneration.availabilityDescription": "Run a free /models check first, then optionally probe a real static image or GIF.",
+  "settings.imageGeneration.apiKeyDescription":
+    "Enter a new key to update it; leaving blank preserves the stored key.",
+  "settings.imageGeneration.availabilityDescription":
+    "Run a free /models check first, then optionally probe a real static image or GIF.",
   "settings.imageGeneration.availabilityTitle": "Verificar disponibilidade",
   "settings.imageGeneration.baseUrl": "Base URL",
-  "settings.imageGeneration.baseUrlDescription": "OpenAI-compatible API root, e.g. https://api.openai.com/v1.",
+  "settings.imageGeneration.baseUrlDescription":
+    "OpenAI-compatible API root, e.g. https://api.openai.com/v1.",
   "settings.imageGeneration.baseUrlInvalid": "Invalid Base URL. Use an http:// or https:// URL.",
   "settings.imageGeneration.batch": "Gerenciamento em lote",
   "settings.imageGeneration.cancel": "Cancelar",
@@ -10392,22 +10435,28 @@ const ptBR: Record<string, string> = {
   "settings.imageGeneration.connectionFailed": "Connection check failed",
   "settings.imageGeneration.connectionOk": "Connection OK",
   "settings.imageGeneration.delete": "Excluir",
-  "settings.imageGeneration.deleteConfirmDescription": "Isso excluirá permanentemente {count} imagem(ns) e liberará cerca de {bytes} de disco.",
-  "settings.imageGeneration.deleteConfirmHistory": "Os arquivos serão removidos permanentemente do disco. No histórico, aparecerá um espaço reservado de excluído, mas o texto da conversa não será alterado.",
+  "settings.imageGeneration.deleteConfirmDescription":
+    "Isso excluirá permanentemente {count} imagem(ns) e liberará cerca de {bytes} de disco.",
+  "settings.imageGeneration.deleteConfirmHistory":
+    "Os arquivos serão removidos permanentemente do disco. No histórico, aparecerá um espaço reservado de excluído, mas o texto da conversa não será alterado.",
   "settings.imageGeneration.deleteConfirmTitle": "Excluir imagens geradas?",
   "settings.imageGeneration.deleteFailed": "Delete failed. Please try again.",
   "settings.imageGeneration.deleteSelected": "Excluir selecionadas",
   "settings.imageGeneration.deleted": "Deleted {count} image(s), freed {bytes}.",
-  "settings.imageGeneration.description": "Configure native image generation with GPT-Image-2.6 GIF support, and manage the standalone image library.",
+  "settings.imageGeneration.description":
+    "Configure native image generation with GPT-Image-2.6 GIF support, and manage the standalone image library.",
   "settings.imageGeneration.empty": "No generated images yet.",
   "settings.imageGeneration.enabled": "Enable native image generation",
-  "settings.imageGeneration.enabledDescription": "Allow the agent to use GenerateImage and on-demand inspection tools.",
+  "settings.imageGeneration.enabledDescription":
+    "Allow the agent to use GenerateImage and on-demand inspection tools.",
   "settings.imageGeneration.exitBatch": "Exit batch mode",
   "settings.imageGeneration.format": "Format",
   "settings.imageGeneration.freeCheck": "Free GET /models request — no image charges",
-  "settings.imageGeneration.galleryDescription": "Generated images are stored in the Host-managed library, never polluting your workspace by default.",
+  "settings.imageGeneration.galleryDescription":
+    "Generated images are stored in the Host-managed library, never polluting your workspace by default.",
   "settings.imageGeneration.galleryTitle": "Biblioteca de imagens",
-  "settings.imageGeneration.gifProbeOk": "Probe succeeded: real animated GIF returned (magic bytes verified)",
+  "settings.imageGeneration.gifProbeOk":
+    "Probe succeeded: real animated GIF returned (magic bytes verified)",
   "settings.imageGeneration.hideKey": "Hide API key",
   "settings.imageGeneration.imageDetails": "Image details",
   "settings.imageGeneration.images": "images",
@@ -10418,8 +10467,10 @@ const ptBR: Record<string, string> = {
   "settings.imageGeneration.modeStatic": "Testar imagem estática",
   "settings.imageGeneration.model": "Default model",
   "settings.imageGeneration.modelFound": "Model found in upstream model list",
-  "settings.imageGeneration.modelNotFound": "Model not found in /models list; you can still try a real probe",
-  "settings.imageGeneration.modelsUnsupported": "This proxy does not support free /models checks. Use the real generation probe below.",
+  "settings.imageGeneration.modelNotFound":
+    "Model not found in /models list; you can still try a real probe",
+  "settings.imageGeneration.modelsUnsupported":
+    "This proxy does not support free /models checks. Use the real generation probe below.",
   "settings.imageGeneration.modelsUnsupportedTitle": "Proxy does not expose /models",
   "settings.imageGeneration.openSession": "Abrir sessão original",
   "settings.imageGeneration.outputFormat": "Default output format",
@@ -10430,7 +10481,8 @@ const ptBR: Record<string, string> = {
   "settings.imageGeneration.quality": "Default quality",
   "settings.imageGeneration.qualityAutoHint": "automático",
   "settings.imageGeneration.realProbe": "Teste real de geração",
-  "settings.imageGeneration.realProbeDescription": "Sends one minimal real generation request at a tiny API cost. The test image is only previewed here and never saved to the library.",
+  "settings.imageGeneration.realProbeDescription":
+    "Sends one minimal real generation request at a tiny API cost. The test image is only previewed here and never saved to the library.",
   "settings.imageGeneration.refresh": "Refresh",
   "settings.imageGeneration.runTestGif": "Run GIF probe",
   "settings.imageGeneration.runTestStatic": "Run static probe",
@@ -10438,11 +10490,13 @@ const ptBR: Record<string, string> = {
   "settings.imageGeneration.saved": "Alterações salvas",
   "settings.imageGeneration.savedToast": "Image generation settings saved",
   "settings.imageGeneration.search": "Search prompt or label",
-  "settings.imageGeneration.searchDescription": "Image generation, image models, GPT-Image-2.6, GIF animation, image library, cleanup generated images",
+  "settings.imageGeneration.searchDescription":
+    "Image generation, image models, GPT-Image-2.6, GIF animation, image library, cleanup generated images",
   "settings.imageGeneration.searchPlaceholder": "Filter by prompt / label…",
   "settings.imageGeneration.selectAll": "Select all in list",
   "settings.imageGeneration.selected": "{count} selected · frees {bytes}",
-  "settings.imageGeneration.serviceDescription": "Supports standard Images API and Chat Completions image output. API keys stay on the Host and are never returned in plaintext to the UI.",
+  "settings.imageGeneration.serviceDescription":
+    "Supports standard Images API and Chat Completions image output. API keys stay on the Host and are never returned in plaintext to the UI.",
   "settings.imageGeneration.serviceTitle": "Configuração do serviço",
   "settings.imageGeneration.showKey": "Show API key",
   "settings.imageGeneration.staticImages": "Static images",
@@ -10450,8 +10504,10 @@ const ptBR: Record<string, string> = {
   "settings.imageGeneration.tabService": "Serviço",
   "settings.imageGeneration.testConnection": "Testar conexão (grátis)",
   "settings.imageGeneration.testPreview": "Probe preview image",
-  "settings.imageGeneration.modelDescription": "Digite os IDs de modelo livremente (vários permitidos). O primeiro é o principal; apenas em erros de modelo inexistente ou sem canal disponível o próximo é testado automaticamente. Erros de autenticação, limite, tempo esgotado ou conteúdo não alternam para evitar cobrança duplicada.",
-  "settings.imageGeneration.modelInputPlaceholder": "Digite ID(s) de modelo separados por espaços ou vírgulas e pressione Enter",
+  "settings.imageGeneration.modelDescription":
+    "Digite os IDs de modelo livremente (vários permitidos). O primeiro é o principal; apenas em erros de modelo inexistente ou sem canal disponível o próximo é testado automaticamente. Erros de autenticação, limite, tempo esgotado ou conteúdo não alternam para evitar cobrança duplicada.",
+  "settings.imageGeneration.modelInputPlaceholder":
+    "Digite ID(s) de modelo separados por espaços ou vírgulas e pressione Enter",
   "settings.imageGeneration.addModel": "Adicionar modelo",
   "settings.imageGeneration.modelPrimaryBadge": "Principal",
   "settings.imageGeneration.modelMoveUp": "Mover para cima",
@@ -10459,15 +10515,20 @@ const ptBR: Record<string, string> = {
   "settings.imageGeneration.modelRequired": "Adicione pelo menos um ID de modelo",
   "settings.imageGeneration.modelDuplicate": "O modelo informado já está na lista",
   "settings.imageGeneration.modelLimitReached": "Você pode adicionar até {count} modelos padrão",
-  "settings.imageGeneration.qualityHint": "A qualidade controla detalhes e processamento, não os pixels. Informe tamanho ou proporção por requisição quando necessário.",
+  "settings.imageGeneration.qualityHint":
+    "A qualidade controla detalhes e processamento, não os pixels. Informe tamanho ou proporção por requisição quando necessário.",
   "settings.imageGeneration.qualityGeneralGroup": "Níveis gerais",
   "settings.imageGeneration.qualityHighEndGroup": "Níveis avançados (apenas alguns modelos)",
-  "settings.imageGeneration.outputFormatGifHint": "GIF é apenas texto para imagem (sem edição por imagem de referência) e usa 9 quadros a 200 ms por padrão. Alguns modelos ou canais não oferecem GIF.",
-  "settings.imageGeneration.fallbackNotice": "Alternância de modelo: {from} indisponível, usando {to}",
-  "chat.imageGeneration.modelFallbackNote": "Alternância de modelo: {from} indisponível; gerado por {to}",
+  "settings.imageGeneration.outputFormatGifHint":
+    "GIF é apenas texto para imagem (sem edição por imagem de referência) e usa 9 quadros a 200 ms por padrão. Alguns modelos ou canais não oferecem GIF.",
+  "settings.imageGeneration.fallbackNotice":
+    "Alternância de modelo: {from} indisponível, usando {to}",
+  "chat.imageGeneration.modelFallbackNote":
+    "Alternância de modelo: {from} indisponível; gerado por {to}",
   "settings.imageGeneration.title": "Geração de imagens",
   "settings.webSearch.title": "Busca na web",
-  "settings.webSearch.searchDescription": "Configurar chaves prioritárias, cooldown e cota de Tavily / AnySearch",
+  "settings.webSearch.searchDescription":
+    "Configurar chaves prioritárias, cooldown e cota de Tavily / AnySearch",
   "settings.imageGeneration.unavailable": "Image generation service is unavailable on this Host.",
   "settings.imageGeneration.uncategorizedProject": "Uncategorized",
   "settings.imageGeneration.unsavedChanges": "Alterações não salvas",

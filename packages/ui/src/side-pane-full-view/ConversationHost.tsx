@@ -13,7 +13,6 @@ import {
   useState,
   type FocusEvent,
   type PointerEvent as ReactPointerEvent,
-  type ReactNode,
 } from "react";
 import {
   ChevronDownIcon,
@@ -69,10 +68,8 @@ import {
 import type {
   ConversationPaneFloatingStatus,
   ConversationPanePresentationValue,
-  FloatingAnchor,
   FloatingAnswerBubbleState,
-  SidePaneFullViewFloating,
-  SidePaneFullViewHostMode,
+  SidePaneFullViewConversationHostProps,
 } from "@/side-pane-full-view/contract.js";
 import { ConversationPanePresentationContext } from "@/side-pane-full-view/conversationPanePresentation.js";
 
@@ -102,6 +99,7 @@ function readSlotRect(slot: HTMLElement): FloatingRect {
 
 export function SidePaneFullViewConversationHost({
   mode,
+  suppressed,
   floating,
   anchor,
   slotElement,
@@ -109,19 +107,11 @@ export function SidePaneFullViewConversationHost({
   onAnchorChange,
   onOpenConversation,
   children,
-}: {
-  mode: SidePaneFullViewHostMode;
-  floating: SidePaneFullViewFloating;
-  anchor: FloatingAnchor;
-  slotElement: HTMLElement | null;
-  onFloatingChange: (floating: SidePaneFullViewFloating) => void;
-  onAnchorChange: (anchor: FloatingAnchor) => void;
-  onOpenConversation: () => void;
-  children: ReactNode;
-}) {
+}: SidePaneFullViewConversationHostProps) {
   const { intl } = useZCodeIntl();
   const hostRef = useRef<HTMLDivElement | null>(null);
   const isFloating = mode === "floating";
+  const isSuppressedFloating = isFloating && suppressed === true;
   const isMinimized = isFloating && floating === "minimized";
   const isExpanded = isFloating && floating === "expanded";
   const [status, setStatus] = useState<
@@ -269,7 +259,11 @@ export function SidePaneFullViewConversationHost({
         void host.offsetWidth;
         host.style.removeProperty("transition");
       }
-      if (crossingMinimized) {
+      if (
+        crossingMinimized &&
+        !isSuppressedFloating &&
+        !window.matchMedia("(prefers-reduced-motion: reduce)").matches
+      ) {
         host.style.transformOrigin = resolveFloatingTransformOrigin(anchor);
         host.animate?.(
           [
@@ -289,7 +283,7 @@ export function SidePaneFullViewConversationHost({
       resizeObserver?.disconnect();
       window.removeEventListener("resize", apply);
     };
-  }, [anchor, isMinimized, mode, resolveFrameSize, slotElement]);
+  }, [anchor, isMinimized, isSuppressedFloating, mode, resolveFrameSize, slotElement]);
 
   // 最小化时出现新的阻塞交互（权限 / 问答）自动恢复为收起态，卡片替换输入框显示在浮窗内。
   // 只响应新的请求 id：用户在请求等待期间再次最小化，不会被同一个请求反复弹开。
@@ -382,6 +376,14 @@ export function SidePaneFullViewConversationHost({
     applyGeometryRef.current();
   }, []);
 
+  useLayoutEffect(() => {
+    if (!isSuppressedFloating) return;
+    // 隐藏宿主时一并关闭 portaled 操作菜单，保留输入层与回答气泡的已有状态。
+    setMenuOpen(false);
+    setFocusWithin(false);
+    if (dragRef.current) cancelDrag();
+  }, [cancelDrag, isSuppressedFloating]);
+
   const handleToggleExpanded = useCallback(() => {
     onFloatingChange(isExpanded ? "collapsed" : "expanded");
   }, [isExpanded, onFloatingChange]);
@@ -421,6 +423,8 @@ export function SidePaneFullViewConversationHost({
       data-testid={TID_SIDE_PANE_FULL_VIEW_HOST}
       data-side-pane-full-view-host={mode}
       data-floating={isFloating ? floating : undefined}
+      aria-hidden={isSuppressedFloating || undefined}
+      inert={isSuppressedFloating || undefined}
       data-header-visible={headerVisible ? "true" : "false"}
       data-dragging={dragging ? "true" : undefined}
       data-running={status.running ? "true" : "false"}
@@ -430,7 +434,9 @@ export function SidePaneFullViewConversationHost({
         mode === "normal" && "relative h-full w-full",
         mode === "conversation" && "fixed z-30 flex flex-col",
         isFloating &&
-          "fixed z-30 transition-[left,top,width,height] duration-150 ease-out data-[dragging=true]:transition-none",
+          "fixed z-30 transition-[left,top,width,height,opacity,visibility] duration-150 ease-out data-[dragging=true]:transition-[opacity,visibility] motion-reduce:!transition-none",
+        // visibility 与 opacity 同时过渡，inert 则立即阻断焦点与点击，不卸载 SessionPane。
+        isSuppressedFloating && "pointer-events-none invisible opacity-0",
       )}
     >
       <ConversationPanePresentationContext.Provider value={presentationValue}>
@@ -522,7 +528,11 @@ export function SidePaneFullViewConversationHost({
                   </span>
                 ) : null}
                 <div className="min-w-0 flex-1" />
-                <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen} modal={false}>
+                <DropdownMenu
+                  open={menuOpen && !isSuppressedFloating}
+                  onOpenChange={setMenuOpen}
+                  modal={false}
+                >
                   <ControlHintTooltip title={handleLabel} side="top" align="end">
                     <DropdownMenuTrigger asChild>
                       <Button

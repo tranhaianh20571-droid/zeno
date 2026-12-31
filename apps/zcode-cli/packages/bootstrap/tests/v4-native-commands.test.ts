@@ -1092,7 +1092,9 @@ describe("v4 原生 sendText", () => {
             modelId: "model-b",
             options: { reasoningLevel: "high" },
           },
-          mode: "build",
+          // 执行策略已收口为单一 YOLO（docs/plan-mode-approval-boundary.md 2026-12-31 裁决）；
+          // plan 意图改由 planEnabled 承载，mode 不再回落到 build。
+          mode: "yolo",
           planEnabled: true,
         }),
       }),
@@ -1293,7 +1295,9 @@ describe("v4 原生 sendText", () => {
           requestedDelivery: "guide",
           admittedDelivery: "guide",
           modelSelection: { providerId, modelId: modelSegments.join("/") },
-          mode: "build",
+          // 执行策略已收口为单一 YOLO（docs/plan-mode-approval-boundary.md 2026-12-31 裁决）：
+          // 命令里旧枚举 mode: "build" 仅作只读兼容解析，物化后的 intent.mode 统一为 yolo。
+          mode: "yolo",
         }),
       }),
     );
@@ -2150,6 +2154,7 @@ describe("sendText 挂起阻塞交互普通新消息抢占（2026-12-23）", () 
   }
 
   function makeIdleAfterAbortApp(abortController: AbortController) {
+    const drainActive = vi.fn().mockReturnValueOnce(true).mockReturnValue(false);
     return makeApp({
       runtime: {
         acquireForegroundPromotionLease: vi.fn().mockReturnValue({ kind: "acquired" }),
@@ -2160,6 +2165,7 @@ describe("sendText 挂起阻塞交互普通新消息抢占（2026-12-23）", () 
           return { kind: "stopped", foregroundExecutionId: "fg-1" };
         }),
         getActiveForegroundExecutionId: vi.fn().mockReturnValue(undefined),
+        isRuntimeCommandDrainActive: drainActive,
         getActiveTurnInfo: vi.fn().mockReturnValue(undefined),
       },
     });
@@ -2261,6 +2267,11 @@ describe("sendText 挂起阻塞交互普通新消息抢占（2026-12-23）", () 
       app.sendInput.mock.invocationCallOrder[0]!,
     );
     expect(runtime.releaseForegroundPromotionLease).toHaveBeenCalledWith("send-now:cmd-1");
+    const drain = vi.mocked(record.app.runtime.isRuntimeCommandDrainActive!);
+    expect(drain).toHaveBeenCalledTimes(2);
+    expect(drain.mock.invocationCallOrder[1]).toBeLessThan(
+      app.sendInput.mock.invocationCallOrder[0]!,
+    );
   });
 
   it("仅有 workspaceHookReview 挂起时不触发挂起清理，startNow 原行为不变", async () => {

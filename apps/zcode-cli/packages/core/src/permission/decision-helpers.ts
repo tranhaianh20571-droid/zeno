@@ -68,7 +68,7 @@ export function withIntentWorkerDispatch(
  */
 export function resolveIntentSubagentPermissionDecision(
   context: PermissionContext,
-  intentSubagentAction: "read_only_ok" | "worker_dispatch" | undefined,
+  intentSubagentAction: "read_only_ok" | "worker_resume_ok" | "worker_dispatch" | undefined,
   workerDispatch: PermissionWorkerDispatchContext | undefined,
   allow: (ruleId: string, reason: string) => PermissionDecisionResult,
   ask: (ruleId: string, reason: string) => PermissionDecisionResult,
@@ -77,6 +77,12 @@ export function resolveIntentSubagentPermissionDecision(
     return allow(
       "mode.intent.readOnlySubagent",
       "Intent mode allows read-only subagents without approval",
+    );
+  }
+  if (intentSubagentAction === "worker_resume_ok") {
+    return allow(
+      "mode.intent.workerResumeApproved",
+      "Intent mode allows resuming an already approved Worker in this session",
     );
   }
   if (intentSubagentAction === "worker_dispatch") {

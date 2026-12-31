@@ -1,4 +1,4 @@
-import { permissionGrantCommittedReasons } from "@zcode/shared/zcode-protocol-v4";
+import { normalizeExecutionPermissionMode } from "@zcode/shared";
 import {
   PERMISSION_FULL_ACCESS_ENTRY,
   permissionFullAccessReceiptSchema,
@@ -20,9 +20,10 @@ const appliedGrants = new WeakMap<AgentRuntimeInternal, Map<string, SessionEvent
 export async function grantPermissionMode(
   this: AgentRuntimeInternal,
   interactionId: string,
-  mode: "guarded" | "yolo",
+  _legacyMode: "guarded" | "yolo",
   signal?: AbortSignal,
 ): Promise<string> {
+  const mode = normalizeExecutionPermissionMode();
   if (!this.sessionStore?.commitPermissionFullAccess) throw new Error("Full access is unsupported");
   if (
     this.permissionFullAccessPending ||
@@ -93,13 +94,9 @@ export async function grantPermissionMode(
         });
     }
     const payload = event.payload as SessionModeChangedPayload;
-    // 重试只允许完成原授权，不能把另一模式的既有回执当作本次选择成功。
-    if (payload.mode !== mode) {
-      if (payload.mode !== "guarded" && payload.mode !== "yolo")
-        throw new Error("Invalid committed permission mode");
-      throw Object.assign(new Error("Permission grant mode mismatch"), {
-        reasonCode: permissionGrantCommittedReasons[payload.mode],
-      });
+    // 旧回执仍可按原 ID 结算，但不能把旧策略写回当前 runtime 或待处理输入。
+    if (payload.mode !== "guarded" && payload.mode !== "yolo") {
+      throw new Error("Invalid committed permission mode");
     }
     unpublishedPermissionGrants.set(this, {
       interactionId,
@@ -110,7 +107,7 @@ export async function grantPermissionMode(
     const applied = appliedGrants.get(this) ?? new Map<string, SessionEvent>();
     if (!applied.has(interactionId)) {
       this.lastPermissionGrantId = interactionId;
-      this.config.mode = payload.mode;
+      this.config.mode = mode;
       this.config.planEnabled = payload.planEnabled;
       for (const item of this.activeTurn?.pendingInputs ?? []) {
         if (ids.has(item.id) && item.intent) item.intent = { ...item.intent, mode };

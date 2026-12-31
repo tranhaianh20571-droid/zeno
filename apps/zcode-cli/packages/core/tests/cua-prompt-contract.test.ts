@@ -14,6 +14,7 @@ import {
 const EXPECTED_CUA_CONTRACT = [
   "### Desktop control and screen annotation",
   "- For anything inside a web page (including localhost, 127.0.0.1, and the in-app browser pane), use Browser Use (`agent.browsers`) instead of Computer Use. Follow the Browser Use selection rules: the user's explicit backend choice first, otherwise `getForUrl(url)` / `getDefault()`; never switch backends silently. If the user's default browser is Chrome/Edge and it is not connected, report it and stop. For canvas or non-DOM controls inside a page, use `tab.ax`, Playwright, or `tab.cua`, never desktop CUA.",
+  "- When you open a localhost or 127.0.0.1 page temporarily for debugging or acceptance, close that temporary tab after verification; keep it open only when the user explicitly asks to leave it for viewing.",
   "- Use Computer Use (`cua_driver` MCP: `apps` and `computer`) only for native desktop apps, OS dialogs/settings, or a black-box VM GUI; prefer a dedicated CLI, API, or connector (or SSH for VMs) when available. In Intent mode, the main agent must dispatch a writable execution Worker for desktop control tasks rather than calling `cua_driver` directly; approved Workers run the full observe-and-act loop directly.",
   '- Actions default to `background` (virtual agent cursor, no focus steal). Escalate only a rejected step (`background_unavailable`) to `delivery_mode: "foreground"` or set `foreground_fallback: true`; use `scroll_until` inside `computer` for multi-page list searches, and never force windows forward via shell commands.',
   "- For screen annotation or questions about visible content, use the standalone screen pen (shortcut configurable in Settings → Screen Ink); it does not start Computer Use.",
@@ -24,7 +25,9 @@ const EXPECTED_CUA_CONTRACT = [
 describe("CUA prompt contract (Spec §2.4)", () => {
   it("pins the exact contract text and keeps it byte-stable across calls", () => {
     expect(DESKTOP_CUA_CONTRACT_TEXT).toBe(EXPECTED_CUA_CONTRACT);
-    expect(DESKTOP_CUA_CONTRACT_TEXT).not.toMatch(/MiniSkydive|CuaTask|CuaOverlay|Alt\+Shift\+H|\bEsc\b/);
+    expect(DESKTOP_CUA_CONTRACT_TEXT).not.toMatch(
+      /MiniSkydive|CuaTask|CuaOverlay|Alt\+Shift\+H|\bEsc\b/,
+    );
     expect(buildSubagentCuaNotes(true)).toBe(EXPECTED_CUA_CONTRACT);
     expect(buildSubagentCuaNotes(true)).toBe(buildSubagentCuaNotes(true));
     expect(Buffer.from(buildSubagentCuaNotes(true), "utf8")).toEqual(
@@ -33,6 +36,12 @@ describe("CUA prompt contract (Spec §2.4)", () => {
     // 关闭门控时返回空串，Notes 其余字节保持不变。
     expect(buildSubagentCuaNotes(false)).toBe("");
     expect(buildSubagentCommonNotes()).not.toContain("### Desktop control and screen annotation");
+  });
+
+  it("closes temporary local debugging tabs after verification unless the user asks to keep them", () => {
+    expect(DESKTOP_CUA_CONTRACT_TEXT).toContain(
+      "close that temporary tab after verification; keep it open only when the user explicitly asks to leave it for viewing",
+    );
   });
 
   it("embeds the contract in the Desktop context announcement with stable bytes", () => {

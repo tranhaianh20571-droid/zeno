@@ -129,10 +129,7 @@ describe("ZCodeMiniWindowView 组件渲染与回调（暗亮主题/窄宽/交互
 
     // 非空草稿 Enter 发送（调用方受控更新 draft 后触发提交）
     await act(async () => {
-      const setter = Object.getOwnPropertyDescriptor(
-        HTMLTextAreaElement.prototype,
-        "value",
-      )!.set!;
+      const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!;
       setter.call(textarea, "帮我继续执行");
       textarea.dispatchEvent(new Event("input", { bubbles: true }));
     });
@@ -207,7 +204,7 @@ describe("ZCodeMiniWindowView 组件渲染与回调（暗亮主题/窄宽/交互
     expect(onToggleVoice).toHaveBeenCalledOnce();
   });
 
-  it("对话区渲染用户气泡、Markdown 文本、单/多图内联与精简工具卡，窄宽样式带 min-w-0/min-w-80", () => {
+  it("对话区渲染用户气泡、Markdown 文本、单/多图内联与精简工具卡，窄宽样式带 min-w-0/min-h-60", () => {
     const html = renderToStaticMarkup(
       <ZCodeMiniWindowView
         locale="zh-CN"
@@ -232,7 +229,12 @@ describe("ZCodeMiniWindowView 组件渲染与回调（暗亮主题/窄宽/交互
               },
               {
                 type: "tool",
-                tool: { id: "t1", toolName: "CuaApps", status: "success", summary: "列出 4 个应用" },
+                tool: {
+                  id: "t1",
+                  toolName: "CuaApps",
+                  status: "success",
+                  summary: "列出 4 个应用",
+                },
               },
             ],
           },
@@ -245,8 +247,8 @@ describe("ZCodeMiniWindowView 组件渲染与回调（暗亮主题/窄宽/交互
     expect(html).toContain('data-image-count="2"');
     expect(html).toContain('data-testid="mini-window-tool-card"');
     expect(html).toContain("CuaApps");
-    // 最小宽度 320px 对应 Tailwind min-w-80（20rem = 320px）且文字区带 min-w-0
-    expect(html).toContain("min-w-80");
+    // 最小尺寸降至 240×240：根节点用 min-h-60 + min-w-0 避免 240px 窄窗水平溢出
+    expect(html).toContain("min-h-60");
     expect(html).toContain("min-w-0");
     expect(html).not.toContain("window.zcode");
   });
@@ -261,13 +263,13 @@ describe("MiniWindowMarkdown Streamdown 真实渲染（无 store 依赖）", () 
     mountedRoot = root;
     mountedContainer = container;
 
-    const { MiniWindowMarkdown } = await import(
-      "../../src/mini-window/MiniWindowMarkdown.js"
-    );
+    const { MiniWindowMarkdown } = await import("../../src/mini-window/MiniWindowMarkdown.js");
     await act(async () => {
       root.render(
         <MiniWindowMarkdown
-          text={"这是 **重点**，运行 `pnpm dev`。\n\n```ts\nconst a = 1;\n```\n\n[文档](https://example.com/docs)"}
+          text={
+            "这是 **重点**，运行 `pnpm dev`。\n\n```ts\nconst a = 1;\n```\n\n[文档](https://example.com/docs)"
+          }
           streaming={false}
           onOpenExternalUrl={onOpenExternalUrl}
         />,
@@ -295,7 +297,10 @@ describe("MiniWindowMarkdown Streamdown 真实渲染（无 store 依赖）", () 
 });
 
 describe("useMiniWindowVoiceInput 免登录门禁（local-sensevoice）", () => {
-  function VoiceAvailabilityProbe(props: { isLoggedIn: boolean; onValue: (available: boolean) => void }) {
+  function VoiceAvailabilityProbe(props: {
+    isLoggedIn: boolean;
+    onValue: (available: boolean) => void;
+  }) {
     const voice = useMiniWindowVoiceInput({
       sessionId: "s1",
       enabled: true,
@@ -332,7 +337,12 @@ describe("useMiniWindowVoiceInput 免登录门禁（local-sensevoice）", () => 
     await act(async () => {
       root.render(
         <ServiceProvider services={makeServices("official")}>
-          <VoiceAvailabilityProbe isLoggedIn={false} onValue={(v) => { latest = v; }} />
+          <VoiceAvailabilityProbe
+            isLoggedIn={false}
+            onValue={(v) => {
+              latest = v;
+            }}
+          />
         </ServiceProvider>,
       );
     });
@@ -345,7 +355,12 @@ describe("useMiniWindowVoiceInput 免登录门禁（local-sensevoice）", () => 
     await act(async () => {
       root.render(
         <ServiceProvider services={makeServices("local-sensevoice")}>
-          <VoiceAvailabilityProbe isLoggedIn={false} onValue={(v) => { latest = v; }} />
+          <VoiceAvailabilityProbe
+            isLoggedIn={false}
+            onValue={(v) => {
+              latest = v;
+            }}
+          />
         </ServiceProvider>,
       );
     });
@@ -395,9 +410,9 @@ describe("ZCodeMiniWindowView 项目显示与模型/思考强度触发器", () =
     expect(container.querySelector('[data-testid="mini-window-active-project"]')?.textContent).toBe(
       "Zeno",
     );
-    expect(container.querySelector('[data-testid="mini-window-model-trigger"]')?.textContent).toContain(
-      "GPT 6.2 Sol",
-    );
+    expect(
+      container.querySelector('[data-testid="mini-window-model-trigger"]')?.textContent,
+    ).toContain("GPT 6.2 Sol");
     expect(container.querySelector('[data-testid="mini-window-thought-badge"]')?.textContent).toBe(
       "高",
     );
@@ -531,9 +546,7 @@ describe("ZCodeMiniWindowView 工作态计时、artifact 图片、生图画廊�
     mountedContainer = container;
     await act(async () => {
       root.render(
-        <ServiceProvider
-          services={{ imageGenerationService: { readImage } } as never}
-        >
+        <ServiceProvider services={{ imageGenerationService: { readImage } } as never}>
           <ZCodeMiniWindowView
             locale="zh-CN"
             sessions={[{ id: "s1", title: "生图会话", workspacePath: "G:/zeno" }]}
@@ -614,7 +627,9 @@ describe("ZCodeMiniWindowView 工作态计时、artifact 图片、生图画廊�
       await Promise.resolve();
       await Promise.resolve();
     });
-    expect(container.querySelector('[data-testid="mini-window-generate-image-card"]')).not.toBeNull();
+    expect(
+      container.querySelector('[data-testid="mini-window-generate-image-card"]'),
+    ).not.toBeNull();
     expect(container.querySelector('[data-testid="mini-window-tool-card"]')).toBeNull();
     expect(readImage).toHaveBeenCalledWith({ imageId: "img-static", variant: "thumb" });
     expect(readImage).toHaveBeenCalledWith({ imageId: "img-gif", variant: "original" });

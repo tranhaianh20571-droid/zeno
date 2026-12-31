@@ -12,28 +12,6 @@ import {
 import { cn } from "@/components/lib/utils.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 
-function permissionPolicyModeLabel(
-  intl: ReturnType<typeof useZCodeIntl>["intl"],
-  mode: string | undefined,
-): string {
-  switch (mode) {
-    case "build":
-      return intl.formatMessage({ id: "chat.permission.policyMode.build" });
-    case "guarded":
-      return intl.formatMessage({ id: "chat.permission.policyMode.guarded" });
-    case "yolo":
-      return intl.formatMessage({ id: "chat.permission.policyMode.yolo" });
-    case "edit":
-      return intl.formatMessage({ id: "chat.permission.policyMode.edit" });
-    case "plan":
-      return intl.formatMessage({ id: "chat.permission.policyMode.plan" });
-    case "auto":
-      return intl.formatMessage({ id: "chat.permission.policyMode.auto" });
-    default:
-      return intl.formatMessage({ id: "chat.permission.policyMode.build" });
-  }
-}
-
 function policyExplanationKey(source: string): string {
   switch (source) {
     case "user-profile":
@@ -223,7 +201,7 @@ export function WorkerDispatchPermissionBlock({
   const isBatch = items.length > 1;
   const fullTask = dispatch.prompt ?? dispatch.message ?? "";
   const roleLabel = resolveRoleLabel(intl, dispatch.role, dispatch.agentType);
-  const policyLabel = permissionPolicyModeLabel(intl, dispatch.effectivePermissionMode);
+  const policyLabel = intl.formatMessage({ id: "chat.permission.policyMode.yolo" });
   const policyExplanation = intl.formatMessage(
     { id: policyExplanationKey(dispatch.permissionSource) },
     { policy: policyLabel },
@@ -236,11 +214,14 @@ export function WorkerDispatchPermissionBlock({
         data-testid="permission-worker-dispatch-block"
         data-worker-dispatch-action={dispatch.action}
         data-worker-dispatch-batch-count={items.length}
-        data-worker-effective-policy={dispatch.effectivePermissionMode}
+        data-worker-effective-policy="yolo"
       >
         <div className="flex min-w-0 items-center gap-2 text-ui-base font-medium text-foreground">
           <UsersRoundIcon className="size-4 shrink-0 text-foreground-subtle" />
-          <span className="min-w-0 break-words" data-testid="permission-worker-dispatch-batch-title">
+          <span
+            className="min-w-0 break-words"
+            data-testid="permission-worker-dispatch-batch-title"
+          >
             {intl.formatMessage(
               { id: "chat.permission.workerDispatch.batchHeader" },
               { count: items.length },
@@ -308,7 +289,7 @@ function SingleWorkerDispatchView({
       className="space-y-2 rounded-lg border border-border bg-surface px-3 py-2.5"
       data-testid="permission-worker-dispatch-block"
       data-worker-dispatch-action={dispatch.action}
-      data-worker-effective-policy={dispatch.effectivePermissionMode}
+      data-worker-effective-policy="yolo"
       data-worker-worktree-isolation={dispatch.isolation === "worktree" ? "worktree" : undefined}
     >
       <div className="flex min-w-0 flex-wrap items-center gap-2 text-ui-base font-medium text-foreground">
@@ -365,7 +346,10 @@ function SingleWorkerDispatchView({
           hideLabel={hidePromptLabel}
         />
       ) : null}
-      <p className="text-ui-sm leading-5 text-foreground-subtle" data-testid="permission-worker-dispatch-policy">
+      <p
+        className="text-ui-sm leading-5 text-foreground-subtle"
+        data-testid="permission-worker-dispatch-policy"
+      >
         {policyExplanation}
       </p>
     </div>

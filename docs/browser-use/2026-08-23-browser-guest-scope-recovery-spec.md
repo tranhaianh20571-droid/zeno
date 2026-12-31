@@ -123,6 +123,24 @@ renderer 把 Ready 写进当前 workspace（W2）→ W2 隐藏 browser-use 壳 �
   记录，再次挂载时会新建一次 guest 后被关闭。根治方式是按 owner workspace 写入 Ready，属于产品行为改动。
 - renderer 自己重建 guest（`render-process-gone` 后换代）不依赖 Ready，不受影响。
 
+### 3.5 `requestGuestRebind` 静默重建不顶开已收起侧边栏（2026-12-31 裁决）
+
+- `BrowserViewReady` 载荷及 `onOpenTabRequested` 回调新增可选字段 `reveal?: boolean`（缺省视为 `true`，兼容既有「主动新开 tab」语义）。
+- `browserGuestManager.ts` 的 `requestGuestRebind`（`guest-destroyed`、`scope-mismatch`、`stale` 等后台自愈路径）发出的 `BrowserViewReady` 必须显式携带 `reveal: false`。
+- UI 侧 `applyBrowserUseSidePaneEvent`（`packages/ui/src/lib/workspaceSidePane.ts`）与 `useAppPanels.ts` 收到 `reveal === false` 时：仅后台挂载或维持 `browser-use` 壳存在，**`shouldReveal` 恒为 `false`**，既不抢占当前激活侧栏页签，也绝不调用 `revealSidePaneForCurrentOwner()` 覆盖用户主动收起的 `sidePaneCollapsedByOwner` 状态。
+
+### 3.6 Agent 本地临时调试页自动清理（方案 A，2026-12-31 裁决）
+
+避免 Agent 为自测/验收临时启动本地端口（如 `127.0.0.1:8766`）后停服却把失效报错页留在内置浏览器侧栏中反复重建或误弹：
+
+1. **静态提示词约束（Core + Antigravity）**：
+   - 在原生内置浏览器说明与 Antigravity `system-prompt-append.ts` 中新增静态约束：Agent 为调试/自测临时打开的本地预览页在验收结束后须主动调用关闭标签页（`close`）；仅当用户明确要求打开并保留供查看的页面才保持打开（Antigravity `session/resume` 继续逐字节复用已持久化 `systemPromptAppendOverride`，零老会话缓存失效）。
+2. **主进程断连死页静默兜底关闭（不误伤用户页面与常驻服务）**：
+   - 仅针对 **Agent 自开且非用户手动打开/认领（`!isUserOwnedTab(tab)`）**、且目标 URL 主机为本机回环地址（`localhost` / `127.0.0.1` / `[::1]`）的标签页生效；用户手动打开/认领的标签页（含 PDF/本地文件预览）、外网页面以及仍在运行的本地 dev server 绝不自动关闭。
+   - **触发时机**：
+     - ① 主会话轮次结束（`turnEnded`）时，检查该会话名下符合条件的 Agent 本机回环标签页：若已记录主框架加载以 `ERR_CONNECTION_REFUSED (-102)` 失败，或对其本机 `host:port` 执行极短超时（如 ≤ 300ms）TCP 探活返回 `ECONNREFUSED`（服务已停），主进程直接 `closeTabDurably(tab)` 静默关闭并通知渲染层移除壳；仍在监听的端口保持打开；
+     - ② 当符合条件的 Agent 本机回环标签页在后续后台重建（rebind）或非活跃加载中发生主框架 `did-fail-load` 且错误码为 `-102`（`ERR_CONNECTION_REFUSED`）时，同样由主进程直接 `closeTabDurably(tab)` 静默关闭，避免死页残留。
+
 ## 4. 验收用例
 
 | Case    | 场景                            | 断言                                                        |
@@ -136,6 +154,8 @@ renderer 把 Ready 写进当前 workspace（W2）→ W2 隐藏 browser-use 壳 �
 | BGR-007 | local/remote 相同 path          | workspaceIdentity/remoteSessionId 不串，命令与 tab 互不可见 |
 | BGR-013 | Agent tab 所属 W1 切到 W2       | W2 后台恢复出的 guest 静音；回到 W1 由所属壳恢复并解除静音  |
 | BGR-014 | Agent tab 归档后再切到 W2       | 残留壳新建 guest 后 attach 以 closed 被拒，没有存活 guest   |
+| BGR-015 | 用户收起侧栏后切项目再切回      | `requestGuestRebind` 发 `reveal: false`，侧栏保持收起不顶开 |
+| BGR-016 | Agent 自开 `127.0.0.1` 调试停服 | `turnEnded`/重建检测 `ERR_CONNECTION_REFUSED` 后自动静默关闭；仍在监听的本地服务与用户标签不受影响 |
 
 ## 5. Human Browser tab（`browser:*`）
 

@@ -194,12 +194,6 @@ export const SETTINGS_SEARCH_ITEMS = [
     visibility: "all",
   },
   {
-    id: "settings.defaultPermissionMode",
-    section: "agentBehavior",
-    description: "settings.defaultPermissionModeDescription",
-    visibility: "all",
-  },
-  {
     id: "settings.modelIoFullRetention",
     section: "agentBehavior",
     description: "settings.modelIoFullRetentionDescription",

@@ -409,7 +409,7 @@ function RootInner({
   const hasAppSettings = Boolean(appSettings);
   const askUserQuestionAutoResolutionEnabled =
     appSettings?.askUserQuestionAutoResolutionEnabled !== false;
-  const defaultPermissionMode = appSettings?.defaultPermissionMode ?? "build";
+  const defaultPermissionMode = appSettings?.defaultPermissionMode ?? ("yolo" as const);
   const defaultGovernanceMode = appSettings?.defaultGovernanceMode ?? "native";
   const modelIoFullRetentionEnabled = appSettings?.modelIoFullRetentionEnabled === true;
   const pluginAutoRecommendationEnabled = appSettings?.pluginAutoRecommendationEnabled === true;

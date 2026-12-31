@@ -256,6 +256,7 @@ export class AgentRuntime {
   private readonly mcpPendingToolWaitExhausted = new Map<string, string>();
   private mcpToolsSignature?: string;
   private subagentPort?: SubagentPort;
+  readonly ownedSubagentRuntimes = new Map<AgentRuntime, string>();
   private readonly getAgentDefinitions: GetAgentDefinitions;
   private readonly prepareAgentDefinitions: ReturnType<
     typeof createTurnAgentDefinitions
@@ -773,6 +774,7 @@ export interface AgentRuntime {
    */
   isSessionPersisted(): boolean;
   getActiveForegroundExecutionId(): string | undefined;
+  isRuntimeCommandDrainActive?(): boolean;
   acquireForegroundPromotionLease(options: {
     leaseId: string;
     mode: ForegroundPromotionLeaseMode;
@@ -1011,6 +1013,11 @@ export interface AgentRuntime {
    * accepted 时仅在父会话内存尾注缓冲写 1 行事实，不唤醒父模型、不新开 turn。
    */
   steerWorker(input: SteerWorkerInput): Promise<SubagentSteerWorkerResult>;
+  switchSubagentModelConfig(input: {
+    childSessionId: string;
+    modelSelection: ModelSelection;
+    traceContext?: TraceContext;
+  }): Promise<boolean>;
   /**
    * 只读投影当前 runtime 登记表中属于本会话的运行中 local_agent Worker。
    * 确定性显式路由（selectedWorkerId / @mention → 运行中 Worker）共用此单一事实，不另建 Worker 列表缓存。

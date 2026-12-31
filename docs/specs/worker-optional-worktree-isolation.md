@@ -44,10 +44,11 @@
   - `isolation: "worktree"` **仅限 `Intent` 模式内置可写 `worker`**；`Native` 模式（继续使用桌面端手动任务级 Worktree）、自定义/插件 agent、只读子代理（如 `Explore` / `research`）以及只读 Worker（`read_only: true`，见 [intent-worker-separation-and-antigravity-orchestration.md §2.5](intent-worker-separation-and-antigravity-orchestration.md#25-可选只读-workerread_only2026-12-26)）均不支持也不创建 worktree，在确认前以清晰错误拒绝；`read_only: true` 与 `isolation: "worktree"` 同时传入在预检阶段返回 `invalid_request`；
   - **Native 模式 `Agent` schema 投影与防误导报错（2026-12-31 修复）**：此前 `buildAgentJsonSchemaForMode` 在 Native 模式下仍暴露单值枚举 `isolation: { enum: ["worktree"] }` 与 `read_only`，且其余字段描述仍带 `Worker` 字样，导致原生模型调用 `Explore` 时顺手填上 `isolation: "worktree"`，又被泛化报错反推去调 `subagent_type: "worker"` 触发连环失败。现约定：① Native 模式下从 `Agent`（及 `Task` 别名）投影出的 `inputSchema.properties` **直接移除 `isolation` 与 `read_only`**，并将 `description`/`role`/`role_prompt`/`acceptance_criteria`/`model`/`reasoning_effort` 的 Native 描述中性化为普通子代理口径（Intent 模式字段集、顺序与描述逐字节不变；双模式均经 `AGENT_CONTRACT_PROJECTION_CACHE` 静态缓存，同模式对象引用稳定、零 Prompt Cache 抖动且减少 Native 工具 token）；② `validateAgentWorkerOptions` 在 Native 模式收到 `isolation` / `read_only` 时明确提示「Native 模式不支持该参数，请省略该字段并用 `general-purpose` 或 `Explore` 重试」，在 Intent 模式对非 `worker`（如 `Explore`）误传 `isolation` 时明确提示「请去掉 `isolation` 重试」，不再把模型引向非法 `subagent_type`；
   - 存量续聊与处置兼容：在 `Intent` 模式下已派发的隔离 Worker，即便会话中途切回 `Native`，仍可通过 `SendMessage` 续接原 `agentId`（固定在原 worktree）并用 `WorkerWorktree` 完成 `diff` / `merge` / `discard`。
-- **双引擎静态提示词判断准则（原生 + Antigravity 同构，保护 Prompt Cache）**：
+- **双引擎静态提示词判断准则（原生 + Antigravity 同构，保护 Prompt Cache；2026-12-31 补强并发与脏基线指引）**：
   - 在原生 `Agent` 工具描述（Intent 契约投影）与 Antigravity `system-prompt-append` / `zcode_worker_dispatch` 工具描述中以静态文本明确「何时用 / 何时不用」决策准则，让模型能够自主做出稳定判断：
     - **默认省略（共享工作目录）**：单 Worker 常规改动，或并行多个可写 Worker 各自修改互不重叠的文件/模块；
-    - **主动传 `isolation: "worktree"`**：① 并行多个可写 Worker 可能修改重叠文件或公共类型/入口文件；② 多路任务需要各自独立运行构建/测试、避免互相污染工作区；③ 多方案对比或高风险改动，希望独立审 diff 并可随时干净 `discard` 单路；④ 用户明确要求使用 worktree 隔离；
+    - **主动传 `isolation: "worktree"`**：① **已有可写 Worker 正在共享工作区运行中、后续新到独立任务时**（不要干等前一个 Worker 完工，直接对新任务传 `isolation: "worktree"` 并行开工）；② 并行多个可写 Worker 可能修改重叠文件或公共类型/入口文件；③ 多路任务需要各自独立运行构建/测试、避免互相污染工作区；④ 多方案对比或高风险改动，希望独立审 diff 并可随时干净 `discard` 单路；⑤ 用户明确要求使用 worktree 隔离；
+    - **脏基线与热槽位透明说明**：静态提示与工具描述明确告知模型——即便主工作区存在未提交改动，也可直接传 `isolation: "worktree"`，Host 会自动携带脏基线（不动 `git stash` / 暂存区）、优先复用 Warm 槽位（保留 `node_modules`/`dist`），并在完工后支持免二次弹窗的 3-way 隔离合入；无需先等前序改动提交或合入再派发；
     - **绝不传**：只读任务（`Explore` / `research` / `read_only: true`）。
 - **Intent 派发确认卡透明可见**：
   - `PermissionWorkerDispatchContext` 与 `PermissionWorkerDispatchItem` additive 包含可选 `isolation?: "worktree"`，在确认卡上醒目标注哪些 Worker 将在独立 Worktree 中运行、哪些在共享目录运行；

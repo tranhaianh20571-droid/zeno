@@ -82,7 +82,7 @@ type ResizablePanelProps = PanelProps;
 /*  ResizableHandle                                                    */
 /* ------------------------------------------------------------------ */
 
-function ResizableHandle({ className, ...props }: SeparatorProps) {
+function ResizableHandle({ children, className, ...props }: SeparatorProps) {
   return (
     <Separator
       // react-resizable-panels 的 Separator 不会暴露 data-orientation，
@@ -114,6 +114,7 @@ function ResizableHandle({ className, ...props }: SeparatorProps) {
       )}
       {...props}
     >
+      {children}
       {/* <div
         className="z-10 flex items-center justify-center rounded-sm
           text-on-surface-muted/40

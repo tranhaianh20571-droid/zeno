@@ -3,7 +3,15 @@ import { toast } from "@/components/ui/toast.js";
 import { NewTabLauncher } from "@/new-tab-launcher/index.js";
 import type { CreateTaskRequest } from "@/app-shell/types.js";
 import { ServiceProvider, useComposerClientNamespace } from "@/hooks/useServices.js";
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type PointerEventHandler,
+  type RefObject,
+} from "react";
 import type { PanelImperativeHandle } from "react-resizable-panels";
 import type { IServiceAccessor } from "@zcode/services";
 import {
@@ -47,6 +55,7 @@ import { WhiteboardPane } from "@/WhiteboardPane.js";
 import { ModelTrajectoryPane } from "@/ModelTrajectoryPane.js";
 import { PluginStorePage } from "@/settings/PluginStorePage.js";
 import { DeveloperToolsPane } from "@/DeveloperToolsPane.js";
+import { PanelFullViewEnter } from "@/components/icons/windowIcons.js";
 import { cn } from "@/components/lib/utils.js";
 import { Button } from "@/components/ui/button.js";
 
@@ -372,6 +381,8 @@ export function AnimatedSidePanePanel({
   onBrowserUrlChange,
   onBrowserPageMetadataChange,
   onSelectGitSource,
+  frameElementRef,
+  onResizePointerDown,
   frameClassName = "rounded-xl border border-border",
   captionControlsStyle,
   showWindowControls,
@@ -384,6 +395,8 @@ export function AnimatedSidePanePanel({
   mobileStacked = false,
 }: {
   services: IServiceAccessor;
+  frameElementRef?: RefObject<HTMLDivElement | null>;
+  onResizePointerDown?: PointerEventHandler<HTMLDivElement>;
   frameClassName?: string;
   captionControlsStyle?: CSSProperties;
   showWindowControls?: boolean;
@@ -990,6 +1003,7 @@ export function AnimatedSidePanePanel({
   const panelContent = (
     <div
       aria-hidden={!isVisible}
+      ref={frameElementRef}
       data-workspace-side-frame={mobileOverlay ? undefined : "true"}
       className={cn(
         // 独立外框放在内容层：关闭仍保留 Browser Guest 和 tab 实例，不改变面板持久化边界。
@@ -1617,11 +1631,35 @@ export function AnimatedSidePanePanel({
       {isVisible && !fullView ? (
         <ResizableHandle
           data-workspace-side-pane-resize-handle="true"
+          onPointerDownCapture={onResizePointerDown}
           className={cn(
             WORKSPACE_VERTICAL_RESIZE_HANDLE_CLASS_NAME,
             mobileStacked && "max-md:hidden",
+            onResizePointerDown && "data-full-view-preview:z-40",
           )}
-        />
+        >
+          {onResizePointerDown ? (
+            <>
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-y-[var(--workspace-resize-handle-inset)] w-1 rounded-full bg-resize-handle opacity-[var(--side-pane-drag-progress,0)] transition-opacity duration-150 ease-out group-data-full-view-preview/handle:transition-none motion-reduce:transition-none"
+              />
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute top-1/2 left-full ml-3 grid w-max max-w-48 origin-left -translate-y-1/2 rounded-full border border-popover-border bg-popover px-3 py-1.5 text-ui-sm text-foreground shadow-md opacity-[var(--side-pane-drag-progress,0)] transition-[opacity,scale,background-color,border-color] duration-150 ease-out motion-safe:scale-[calc(0.96_+_0.04*var(--side-pane-drag-progress,0))] motion-reduce:transition-none group-data-[full-view-preview=armed]/handle:border-resize-handle group-data-[full-view-preview=armed]/handle:bg-accent"
+              >
+                <span className="col-start-1 row-start-1 flex items-center gap-1.5 transition-opacity duration-150 group-data-[full-view-preview=armed]/handle:opacity-0 motion-reduce:transition-none">
+                  <PanelFullViewEnter className="size-4 shrink-0" />
+                  {intl.formatMessage({ id: "sidePane.dragToFullView.keepDragging" })}
+                </span>
+                <span className="col-start-1 row-start-1 flex items-center gap-1.5 font-medium opacity-0 transition-opacity duration-150 group-data-[full-view-preview=armed]/handle:opacity-100 motion-reduce:transition-none">
+                  <PanelFullViewEnter className="size-4 shrink-0" />
+                  {intl.formatMessage({ id: "sidePane.dragToFullView.releaseToEnter" })}
+                </span>
+              </span>
+            </>
+          ) : null}
+        </ResizableHandle>
       ) : null}
       <ResizablePanel
         id="browser"

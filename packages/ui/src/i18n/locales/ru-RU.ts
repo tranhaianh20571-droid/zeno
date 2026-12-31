@@ -8,7 +8,8 @@ const ruRU: Record<string, string> = {
   "git.managedWorktree.manage.clearWarmSlots": "Очистить тёплые слоты",
   "git.managedWorktree.manage.confirm.workerActive":
     "Этот worktree принадлежит активному или ещё не влитому Worker. При удалении его невлитые изменения будут потеряны.",
-  "git.managedWorktree.manage.confirm.clearWarmTitle": "Очистить неактивные тёплые слоты ({count})?",
+  "git.managedWorktree.manage.confirm.clearWarmTitle":
+    "Очистить неактивные тёплые слоты ({count})?",
   "git.managedWorktree.manage.confirm.clearWarmDescription":
     "Будут удалены только незакреплённые неактивные тёплые слоты Worker (вместе с кэшированными зависимостями). Исходные репозитории и закреплённые или пользовательские worktree не затрагиваются.",
   "newTab.unavailable": "Недоступно в этой среде",
@@ -1815,6 +1816,8 @@ const ruRU: Record<string, string> = {
   "sidePane.expand": "Развернуть боковую панель",
   "sidePane.collapse": "Свернуть боковую панель",
   "sidePane.togglePanel": "Показать/скрыть панель",
+  "sidePane.dragToFullView.keepDragging": "Продолжайте тянуть влево для полного вида",
+  "sidePane.dragToFullView.releaseToEnter": "Отпустите, чтобы открыть полный вид",
   "sidePane.fullView.enter": "Полноэкранный вид",
   "sidePane.fullView.exit": "Выйти из полноэкранного вида",
   "sidePane.fullView.openAnswer": "Показать сообщения",
@@ -3568,7 +3571,8 @@ const ruRU: Record<string, string> = {
   "settings.shortcuts.cuaGroupTitle": "Глобальные сочетания и перо",
   "settings.shortcuts.scopeSystemGlobal": "Система",
   "settings.shortcuts.scopeInkCanvas": "В пере",
-  "settings.shortcuts.inkStageOrSend": "Одно нажатие добавляет в черновик. Два — отправляют и возвращают режим мыши.",
+  "settings.shortcuts.inkStageOrSend":
+    "Одно нажатие добавляет в черновик. Два — отправляют и возвращают режим мыши.",
   "settings.shortcuts.resetDefaultAria": "Сбросить сочетание по умолчанию для {command}",
   "settings.shortcuts.recording": "Нажмите новое сочетание…",
   "settings.shortcuts.recordingHint":
@@ -4442,6 +4446,15 @@ const ruRU: Record<string, string> = {
   "settings.modelProvider.antigravity.viewQuota": "Check quota",
   "settings.modelProvider.antigravity.hideQuota": "Hide quota",
   "settings.modelProvider.antigravity.refreshQuota": "Refresh quota",
+  "settings.modelProvider.antigravity.headerQuotaTitle": "Лимит Antigravity",
+  "settings.modelProvider.antigravity.headerQuota5h": "5 ч",
+  "settings.modelProvider.antigravity.headerQuota7d": "7 д",
+  "settings.modelProvider.antigravity.headerQuotaRefresh": "Обновить лимит",
+  "settings.modelProvider.antigravity.headerQuotaLoading": "Загрузка лимита…",
+  "settings.modelProvider.antigravity.headerQuotaError": "Не удалось загрузить лимит. Повторить",
+  "settings.modelProvider.antigravity.headerQuotaCheckedAt": "Обновлено: {time}",
+  "settings.modelProvider.antigravity.headerQuotaActiveAccount": "Активный аккаунт",
+  "settings.modelProvider.antigravity.headerQuotaNoData": "Нет данных о лимите",
   "settings.modelProvider.antigravity.signOut": "Sign out",
   "settings.modelProvider.antigravity.noModels":
     "No models discovered yet. Refresh models after signing in.",
@@ -5362,8 +5375,10 @@ const ruRU: Record<string, string> = {
   "settings.usage.peakHour": "Пиковый час",
   "settings.usage.peakHourTokens": "Токенов: {tokens}",
   "settings.usage.outputSpeedChart.title": "Динамика скорости вывода",
-  "settings.usage.outputSpeedChart.subtitle": "Взвешено по времени генерации без ожидания первого токена",
-  "settings.usage.outputSpeedChart.empty": "За этот период нет завершённых запросов с измеримой скоростью вывода.",
+  "settings.usage.outputSpeedChart.subtitle":
+    "Взвешено по времени генерации без ожидания первого токена",
+  "settings.usage.outputSpeedChart.empty":
+    "За этот период нет завершённых запросов с измеримой скоростью вывода.",
   "settings.usage.outputSpeedChart.tps": "{value} т/с",
   "settings.usage.outputSpeedChart.requests": "Запросы: {count}",
   "settings.usage.outputSpeedChart.tokens": "Выходные токены: {count}",
@@ -5386,7 +5401,7 @@ const ruRU: Record<string, string> = {
   "settings.usage.heatmap.range.daily": "По дням",
   "settings.usage.heatmap.range.weekly": "По неделям",
   "settings.usage.heatmap.range.cumulative": "Накопительно",
-  "settings.usage.dailyChartTitle": "График токенов по дням",
+  "settings.usage.dailyChartTitle": "Динамика использования токенов",
   "settings.usage.dailyChartDescription": "Динамика использования токенов по дням за {days} дн.",
   "settings.usage.dailyChart.peak": "Пиковый день",
   "settings.usage.dailyChart.max": "Макс.",
@@ -6513,6 +6528,8 @@ const ruRU: Record<string, string> = {
   "chat.contextUsage": "Использование контекста: {used} из {total}",
   "chat.subagentSidePane.running": "Выполняется",
   "chat.subagentSidePane.ended": "Завершён",
+  "chat.subagentSidePane.modelNextStep": "Модель изменена; применится на следующем шаге модели",
+  "chat.subagentSidePane.modelNextResume": "Модель изменена; применится при следующем продолжении",
   "chat.subagentSidePane.usageUnavailable": "Нет данных об использовании контекста.",
   "chat.contextUsage.modelDuration": "Время модели",
   "chat.contextUsage.toolDuration": "Время инструментов",
@@ -6627,7 +6644,8 @@ const ruRU: Record<string, string> = {
     "Остановка {tool} подтверждена, затем выполнено перенаправление",
   "chat.directWorkerSteer.toolFallback": "вызов инструмента",
   "chat.directWorkerSteer.staleGeneration": "Поколение изменилось; коррекция не доставлена",
-  "chat.directWorkerSteer.staleTask": "Задача CUA завершилась или изменилась; коррекция не доставлена",
+  "chat.directWorkerSteer.staleTask":
+    "Задача CUA завершилась или изменилась; коррекция не доставлена",
   "chat.directWorkerSteer.noReceiver": "Worker сейчас не принимает; коррекция не доставлена",
   "chat.directWorkerSteer.completed": "Worker уже завершён; коррекция не доставлена",
   "chat.directWorkerSteer.cancellationUnconfirmed": "Остановка (не подтверждена)",
@@ -9028,7 +9046,8 @@ const ruRU: Record<string, string> = {
   "chat.toolCall.cua.driverComputerDesktop": "Просмотр рабочего стола",
   "chat.toolCall.cua.driver.step.scrollUntil": "Прокручивать до совпадения",
   "chat.toolCall.cua.driver.scrollUntilFound": "Найдено «{query}» после {pages} стр.",
-  "chat.toolCall.cua.driver.scrollUntilEnd": "Достигнут конец после {pages} стр.; «{query}» не найдено",
+  "chat.toolCall.cua.driver.scrollUntilEnd":
+    "Достигнут конец после {pages} стр.; «{query}» не найдено",
   "chat.toolCall.cua.driver.scrollUntilMaxPages": "Лимит {pages} стр.; «{query}» не найдено",
   "chat.toolCall.cua.driver.scrollUntilError": "Поиск «{query}» прерван после {pages} стр.",
   "chat.toolCall.cua.checkPermissions": "Проверить разрешения рабочего стола",
@@ -9074,7 +9093,8 @@ const ruRU: Record<string, string> = {
     "При запуске первого сеанса Zeno проверит инструменты Computer Use именно для этого сеанса.",
   "settings.computerUse.title": "Computer Use",
   "settings.computerUse.toggleLabel": "Включить Computer Use",
-  "settings.computerUse.toggleDescription": "Главный переключатель Computer Use (cuaEnabled). Включает встроенный cua-driver и инструменты CUA.",
+  "settings.computerUse.toggleDescription":
+    "Главный переключатель Computer Use (cuaEnabled). Включает встроенный cua-driver и инструменты CUA.",
   "settings.computerUse.composerEntry.label": "Показывать кнопку Computer Use в поле ввода",
   "settings.computerUse.composerEntry.description": "Если выключено, кнопка в поле ввода скрыта.",
   "settings.computerUse.composerEntry.requiresEnabled":
@@ -9384,13 +9404,16 @@ const ruRU: Record<string, string> = {
   // claude-mem 项目记忆二级浏览、类型筛选与按项目清理（docs/specs/claude-mem-only-memory.md §2.11）
   "settings.memory.claudeMem.browser.projectEmpty": "Память проектов ещё не записана.",
   "settings.memory.claudeMem.browser.draftBadge": "Черновая сессия",
-  "settings.memory.claudeMem.browser.projectBreakdown": "Всего {total} · Наблюдения {observations} · Итоги {summaries} · Запросы {prompts}",
+  "settings.memory.claudeMem.browser.projectBreakdown":
+    "Всего {total} · Наблюдения {observations} · Итоги {summaries} · Запросы {prompts}",
   "settings.memory.claudeMem.browser.updatedAt": "Обновлено {time}",
   "settings.memory.claudeMem.browser.clearProject": "Очистить",
   "settings.memory.claudeMem.browser.clearingProject": "Очистка…",
   "settings.memory.claudeMem.browser.clearCurrentProject": "Очистить этот проект",
-  "settings.memory.claudeMem.browser.clearProjectConfirmTitle": "Очистить всю память проекта «{project}»?",
-  "settings.memory.claudeMem.browser.clearProjectConfirmDescription": "Будет удалена вся память этого проекта (наблюдения, итоги и запросы), а база данных сжата для освобождения места на диске. Это действие нельзя отменить.",
+  "settings.memory.claudeMem.browser.clearProjectConfirmTitle":
+    "Очистить всю память проекта «{project}»?",
+  "settings.memory.claudeMem.browser.clearProjectConfirmDescription":
+    "Будет удалена вся память этого проекта (наблюдения, итоги и запросы), а база данных сжата для освобождения места на диске. Это действие нельзя отменить.",
   "settings.memory.claudeMem.browser.clearProjectConfirmAction": "Очистить",
   "settings.memory.claudeMem.browser.globalSearchTitle": "Результаты поиска по всем проектам",
   "settings.memory.claudeMem.browser.typeFilter": "Тип",
@@ -9415,14 +9438,17 @@ const ruRU: Record<string, string> = {
   "settings.memory.claudeMem.recovery.checkConfig": "Проверить конфигурацию",
   "settings.memory.claudeMem.diagnostics.action": "Проверить",
   "settings.memory.claudeMem.diagnostics.running": "Проверка…",
-  "settings.memory.claudeMem.diagnostics.passedSummary": "Конвейер памяти работает исправно ({durationMs} мс)",
-  "settings.memory.claudeMem.diagnostics.failedSummary": "Обнаружено проблем: {count} ({durationMs} мс)",
+  "settings.memory.claudeMem.diagnostics.passedSummary":
+    "Конвейер памяти работает исправно ({durationMs} мс)",
+  "settings.memory.claudeMem.diagnostics.failedSummary":
+    "Обнаружено проблем: {count} ({durationMs} мс)",
   "settings.memory.claudeMem.diagnostics.close": "Закрыть диагностику",
   "settings.memory.claudeMem.diagnostics.check.config": "Переключатель и конфигурация",
   "settings.memory.claudeMem.diagnostics.check.worker": "Локальный сервис Worker",
   "settings.memory.claudeMem.diagnostics.check.storage_roundtrip": "Цикл запись / чтение / очистка",
   "settings.memory.claudeMem.diagnostics.check.observer_model": "Доступность модели суммаризации",
-  "settings.memory.claudeMem.diagnostics.check.semantic_index": "Состояние локального семантического индекса",
+  "settings.memory.claudeMem.diagnostics.check.semantic_index":
+    "Состояние локального семантического индекса",
   "settings.memory.claudeMem.remoteNotice":
     "Просмотр содержимого памяти доступен только в локальном настольном приложении. На этом устройстве доступен только главный переключатель.",
   "settings.memory.claudeMem.bunLeakWarning":
@@ -9493,108 +9519,71 @@ const ruRU: Record<string, string> = {
   "settings.genUiRetention.saveError": "Не удалось сохранить лимит. Попробуйте снова.",
   "genUi.drawing": "Рисуется интерактивное представление…",
   "genUi.drawing.complete": "Интерактивное представление",
-  "settings.computerUse.diagnostics.title":
-    "Диагностика драйвера",
+  "settings.computerUse.diagnostics.title": "Диагностика драйвера",
   "settings.computerUse.diagnostics.description":
     "Проверяет состояние, версию и возможности Windows (COM / UIA / WGC) встроенного MIT cua-driver. AGPL cua-perception никогда не загружается.",
-  "settings.computerUse.diagnostics.recheck":
-    "Проверить снова",
-  "settings.computerUse.diagnostics.available":
-    "Драйвер доступен",
-  "settings.computerUse.diagnostics.unavailable":
-    "Драйвер недоступен",
-  "settings.computerUse.diagnostics.version":
-    "Версия: {version}",
-  "settings.computerUse.diagnostics.reason":
-    "Причина: {reason}",
-  "settings.computerUse.diagnostics.installHint":
-    "Руководство по установке: {hint}",
+  "settings.computerUse.diagnostics.recheck": "Проверить снова",
+  "settings.computerUse.diagnostics.available": "Драйвер доступен",
+  "settings.computerUse.diagnostics.unavailable": "Драйвер недоступен",
+  "settings.computerUse.diagnostics.version": "Версия: {version}",
+  "settings.computerUse.diagnostics.reason": "Причина: {reason}",
+  "settings.computerUse.diagnostics.installHint": "Руководство по установке: {hint}",
   "settings.computerUse.diagnostics.notRegistered":
     "Диагностика доступна только в локальном настольном Host.",
-  "settings.computerUse.visualModel.label":
-    "Визуальная модель выполнения CUA",
+  "settings.computerUse.visualModel.label": "Визуальная модель выполнения CUA",
   "settings.computerUse.visualModel.description":
     "Модель для анализа снимков экрана CUA. По умолчанию следует модели текущей сессии (нужна поддержка изображений).",
   "settings.computerUse.visualModel.followSession":
     "Следовать модели текущей сессии (нужна поддержка изображений)",
-  "settings.computerUse.visualModel.noModels":
-    "Нет настроенных моделей с поддержкой изображений.",
-  "settings.computerUse.visualModel.loadFailed":
-    "Не удалось загрузить модели.",
-  "settings.computerUse.visualCursor.label":
-    "Показывать виртуальный курсор",
+  "settings.computerUse.visualModel.noModels": "Нет настроенных моделей с поддержкой изображений.",
+  "settings.computerUse.visualModel.loadFailed": "Не удалось загрузить модели.",
+  "settings.computerUse.visualCursor.label": "Показывать виртуальный курсор",
   "settings.computerUse.visualCursor.description":
     "Показывает наложенный виртуальный курсор во время действий CUA.",
-  "settings.computerUse.voiceEarlyAction.label":
-    "Раннее действие по потоковой речи",
+  "settings.computerUse.voiceEarlyAction.label": "Раннее действие по потоковой речи",
   "settings.computerUse.voiceEarlyAction.description":
     "Разрешает безопасное раннее действие, пока потоковая речь ещё распознаётся.",
-  "settings.computerUse.keepAlive.label":
-    "Тёплое хранение драйвера (минуты)",
+  "settings.computerUse.keepAlive.label": "Тёплое хранение драйвера (минуты)",
   "settings.computerUse.keepAlive.description":
     "Держит драйвер тёплым 0–10 минут после последней задачи; 0 — немедленное завершение.",
-  "settings.computerUse.ink.title":
-    "Настройки рисования",
-  "settings.computerUse.ink.brushColor":
-    "Цвет кисти по умолчанию",
-  "settings.computerUse.ink.brushWidth":
-    "Толщина кисти по умолчанию",
-  "settings.computerUse.ink.legend":
-    "Условные обозначения кисти",
+  "settings.computerUse.ink.title": "Настройки рисования",
+  "settings.computerUse.ink.brushColor": "Цвет кисти по умолчанию",
+  "settings.computerUse.ink.brushWidth": "Толщина кисти по умолчанию",
+  "settings.computerUse.ink.legend": "Условные обозначения кисти",
   "settings.computerUse.ink.legendPlaceholder":
     "Необязательно, напр. красный = ошибка, синий = изменение",
-  "settings.computerUse.ink.screenInkShortcut":
-    "Сочетание клавиш экранной кисти",
-  "settings.computerUse.ink.inkPaletteShortcut":
-    "Сочетание клавиш палитры",
-  "settings.computerUse.miniWindow.title":
-    "Мини-окно",
-  "settings.computerUse.miniWindow.enabled":
-    "Включить мини-окно",
+  "settings.computerUse.ink.screenInkShortcut": "Сочетание клавиш экранной кисти",
+  "settings.computerUse.ink.inkPaletteShortcut": "Сочетание клавиш палитры",
+  "settings.computerUse.miniWindow.title": "Мини-окно",
+  "settings.computerUse.miniWindow.enabled": "Включить мини-окно",
   "settings.computerUse.miniWindow.enabledDescription":
     "Показывает изменяемое по размеру фоновое мини-окно со статусом задач CUA и исправлениями.",
-  "settings.computerUse.miniWindow.shortcut":
-    "Сочетание клавиш мини-окна",
-  "settings.computerUse.voice.title":
-    "Сервис голосового ввода",
-  "settings.computerUse.voice.provider":
-    "Провайдер",
-  "settings.computerUse.voice.providerOfficial":
-    "Официальный (ZCode)",
-  "settings.computerUse.voice.providerOpenAICompatible":
-    "Совместимый с OpenAI",
-  "settings.computerUse.voice.baseUrl":
-    "Base URL",
-  "settings.computerUse.voice.baseUrlPlaceholder":
-    "https://api.example.com/v1",
-  "settings.computerUse.voice.apiKey":
-    "API Key",
-  "settings.computerUse.voice.apiKeyPlaceholder":
-    "Введите API Key",
-  "settings.computerUse.voice.apiKeySaved":
-    "Сохранён (скрыт). Оставьте пустым, чтобы сохранить.",
+  "settings.computerUse.miniWindow.shortcut": "Сочетание клавиш мини-окна",
+  "settings.computerUse.voice.title": "Сервис голосового ввода",
+  "settings.computerUse.voice.provider": "Провайдер",
+  "settings.computerUse.voice.providerOfficial": "Официальный (ZCode)",
+  "settings.computerUse.voice.providerOpenAICompatible": "Совместимый с OpenAI",
+  "settings.computerUse.voice.baseUrl": "Base URL",
+  "settings.computerUse.voice.baseUrlPlaceholder": "https://api.example.com/v1",
+  "settings.computerUse.voice.apiKey": "API Key",
+  "settings.computerUse.voice.apiKeyPlaceholder": "Введите API Key",
+  "settings.computerUse.voice.apiKeySaved": "Сохранён (скрыт). Оставьте пустым, чтобы сохранить.",
   "settings.computerUse.voice.apiKeyHint":
     "Хранится в скрытом виде и никогда не пишется в журналы.",
-  "settings.computerUse.voice.model":
-    "Модель",
-  "settings.computerUse.voice.modelPlaceholder":
-    "напр. whisper-1 или gpt-4o-transcribe",
-  "settings.computerUse.voice.language":
-    "Язык",
+  "settings.computerUse.voice.model": "Модель",
+  "settings.computerUse.voice.modelPlaceholder": "напр. whisper-1 или gpt-4o-transcribe",
+  "settings.computerUse.voice.language": "Язык",
   "settings.computerUse.voice.streamingOfficialHint":
     "Официальный голосовой ввод поддерживает потоковое распознавание.",
   "settings.computerUse.voice.streamingCompatibleHint":
     "OpenAI-совместимые точки проверяются на потоковую поддержку; без неё раннее действие голоса отключается автоматически.",
-  "settings.computerUse.advanced.title":
-    "Расширенные настройки CUA",
+  "settings.computerUse.advanced.title": "Расширенные настройки CUA",
   "settings.computerUse.advanced.invalidNumber":
     "Введите целые числа: хранение 0–10 минут, толщина 1–32.",
   "settings.computerUse.advanced.invalidShortcut":
     "Неверный формат. Глобальные сочетания: Ctrl/Alt/Shift + клавиша (или Space) или F1–F12; для палитры допускается одна буква. Esc — отмена.",
-  "settings.computerUse.advanced.invalidBaseUrl":
-    "Введите Base URL http(s).",
-  "settings.computerUse.advanced.saveFailed":
-    "Не удалось сохранить: {error}",
+  "settings.computerUse.advanced.invalidBaseUrl": "Введите Base URL http(s).",
+  "settings.computerUse.advanced.saveFailed": "Не удалось сохранить: {error}",
   "screenInk.toolbar.aria": "Панель экранного рисования",
   "screenInk.tool.pen": "Ручка",
   "screenInk.tool.label": "Метка",
@@ -9605,10 +9594,12 @@ const ruRU: Record<string, string> = {
   "screenInk.action.close": "Закрыть",
   "screenInk.action.send": "Отправить",
   "screenInk.action.correct": "Коррекция рисунком",
-  "screenInk.correction.hint": "Приостановить текущую задачу на рабочем столе и переключиться на выполнение на рабочем столе",
+  "screenInk.correction.hint":
+    "Приостановить текущую задачу на рабочем столе и переключиться на выполнение на рабочем столе",
   "screenInk.label.delete": "Удалить метку",
   "screenInk.label.inputPlaceholder": "Введите примечание…",
-  "screenInk.input.instructionPlaceholder": "Добавьте инструкцию (Enter — в черновик, два нажатия — отправить)…",
+  "screenInk.input.instructionPlaceholder":
+    "Добавьте инструкцию (Enter — в черновик, два нажатия — отправить)…",
   "screenInk.palette.aria": "Палитра кисти",
   "screenInk.palette.colors": "Цвета",
   "screenInk.palette.widths": "Толщина",
@@ -9621,7 +9612,8 @@ const ruRU: Record<string, string> = {
   "screenInk.capsule.toDesktop": "Переключиться на выполнение на рабочем столе",
   "screenInk.error.captureFailed": "Не удалось захватить экран: {error}",
   "screenInk.error.sendFailed": "Не удалось отправить: {error}",
-  "screenInk.error.staleTask": "Задача уже завершена или не выполняется. Переключитесь на «Текущий чат», чтобы отправить заново.",
+  "screenInk.error.staleTask":
+    "Задача уже завершена или не выполняется. Переключитесь на «Текущий чат», чтобы отправить заново.",
   "screenInk.status.sending": "Отправка аннотации…",
   "screenInk.status.staged": "Добавлено в черновик. Нажмите дважды, чтобы отправить.",
   "screenInk.status.sent": "Отправлено",
@@ -9639,22 +9631,28 @@ const ruRU: Record<string, string> = {
   "screenInk.bar.continuePlaceholder": "Введите уточнение, Enter — отправить",
   "screenInk.bar.startPlaceholder": "Введите команду для рабочего стола, Enter — отправить",
   "screenInk.bar.hint": "Введите текст или скажите, Enter — отправить",
-  "voiceInput.earlyAction.unavailableHint": "Раннее действие недоступно (выполняется после окончания речи)",
+  "voiceInput.earlyAction.unavailableHint":
+    "Раннее действие недоступно (выполняется после окончания речи)",
   "settings.computerUse.voice.transport": "Транспорт",
   "settings.computerUse.voice.transportHttp": "HTTP непотоковый (распознавание после речи)",
   "settings.computerUse.voice.transportSse": "Потоковый SSE (stream=true)",
   "settings.computerUse.voice.transportRealtimeWs": "OpenAI Realtime WebSocket",
   "settings.computerUse.voice.transportSensevoiceWs": "Локальный WebSocket SenseVoice",
-  "settings.computerUse.voice.nonStreamingDegradation": "Раннее действие недоступно (выполняется после окончания речи): непотоковый HTTP распознаёт речь только после её завершения. Для голосового раннего действия используйте SSE или WebSocket.",
-  "settings.computerUse.ink.canvasShortcutsHelp": "Горячие клавиши холста: Ctrl+Стрелки переключают Мышь/Перо/Подпись/Ластик; ПКМ по кнопке Пера открывает цвет и толщину (4 быстрых цвета); Одно нажатие Enter или кнопки «Отправить» добавляет в черновик, два — отправляют и возвращают режим мыши (автоочистка настраивается); C очищает; Ctrl+Z / Ctrl+Shift+Z отмена/повтор; Esc закрывает.",
-  "settings.computerUse.ink.legendExamples": "Пример легенды: «Красный круг = область изменения, синяя стрелка = куда нажать». Оставьте пустым, чтобы не добавлять строку легенды.",
+  "settings.computerUse.voice.nonStreamingDegradation":
+    "Раннее действие недоступно (выполняется после окончания речи): непотоковый HTTP распознаёт речь только после её завершения. Для голосового раннего действия используйте SSE или WebSocket.",
+  "settings.computerUse.ink.canvasShortcutsHelp":
+    "Горячие клавиши холста: Ctrl+Стрелки переключают Мышь/Перо/Подпись/Ластик; ПКМ по кнопке Пера открывает цвет и толщину (4 быстрых цвета); Одно нажатие Enter или кнопки «Отправить» добавляет в черновик, два — отправляют и возвращают режим мыши (автоочистка настраивается); C очищает; Ctrl+Z / Ctrl+Shift+Z отмена/повтор; Esc закрывает.",
+  "settings.computerUse.ink.legendExamples":
+    "Пример легенды: «Красный круг = область изменения, синяя стрелка = куда нажать». Оставьте пустым, чтобы не добавлять строку легенды.",
   "settings.computerUse.diagnostics.notInstalled": "Не установлен",
-  "settings.computerUse.diagnostics.notInstalledHint": "Локальный MIT-драйвер cua-driver ещё не установлен (AGPL cua-perception никогда не загружается). Нажмите «Установить в один клик» для автоматической загрузки, проверки SHA-256 и запуска.",
+  "settings.computerUse.diagnostics.notInstalledHint":
+    "Локальный MIT-драйвер cua-driver ещё не установлен (AGPL cua-perception никогда не загружается). Нажмите «Установить в один клик» для автоматической загрузки, проверки SHA-256 и запуска.",
   "settings.computerUse.diagnostics.install": "Установить в один клик",
   "settings.computerUse.diagnostics.reinstall": "Переустановить",
   "settings.computerUse.diagnostics.uninstall": "Удалить",
   "settings.computerUse.diagnostics.capabilities": "Возможности: {capabilities}",
-  "settings.computerUse.diagnostics.pipeErrorHint": "Не удалось подключиться к драйверу рабочего стола. Попробуйте повторить проверку или переустановить.",
+  "settings.computerUse.diagnostics.pipeErrorHint":
+    "Не удалось подключиться к драйверу рабочего стола. Попробуйте повторить проверку или переустановить.",
   "settings.computerUse.tool.phase.downloading": "Загрузка…",
   "settings.computerUse.tool.phase.verifying": "Проверка SHA-256…",
   "settings.computerUse.tool.phase.extracting": "Распаковка и установка…",
@@ -9663,32 +9661,45 @@ const ruRU: Record<string, string> = {
   "settings.computerUse.tool.progressIndeterminate": "Загружено {downloaded}",
   "settings.computerUse.tool.installFailed": "Ошибка установки: {error}",
   "settings.computerUse.tool.uninstallFailed": "Ошибка удаления: {error}",
-  "settings.computerUse.tool.remoteUnavailable": "Загрузка локальных инструментов недоступна в удалённой или нелокальной среде.",
+  "settings.computerUse.tool.remoteUnavailable":
+    "Загрузка локальных инструментов недоступна в удалённой или нелокальной среде.",
   "settings.computerUse.tool.installedSize": "Занято на диске: {size}",
   "settings.computerUse.tool.cancel": "Отмена",
   "settings.computerUse.tool.installed": "Установлено",
   "settings.computerUse.tool.notInstalled": "Не установлено",
-  "settings.computerUse.diagnostics.cuaDriverHint": "Используется trycua/cua-driver под лицензией MIT (AGPL cua-perception никогда не загружается). Ноль процессов при чате и кодинге; запуск по требованию и автоосвобождение памяти.",
-  "settings.computerUse.diagnostics.enableToCheckHint": "Драйвер установлен. Включите управление компьютером выше, чтобы запустить диагностику.",
-  "settings.computerUse.keepAlive.cuaDriverHint": "Останавливает процесс cua-driver после стольких минут простоя (0–10, по умолчанию 3); 0 завершает сразу.",
-  "settings.computerUse.links.screenInkHint": "Независимое экранное перо (Alt+D), отправляет пометки и снимки только в текущий чат.",
-  "settings.computerUse.links.miniSkydiveHint": "Необязательный отдельный компаньон зрения и голоса с собственной установкой и настройками.",
+  "settings.computerUse.diagnostics.cuaDriverHint":
+    "Используется trycua/cua-driver под лицензией MIT (AGPL cua-perception никогда не загружается). Ноль процессов при чате и кодинге; запуск по требованию и автоосвобождение памяти.",
+  "settings.computerUse.diagnostics.enableToCheckHint":
+    "Драйвер установлен. Включите управление компьютером выше, чтобы запустить диагностику.",
+  "settings.computerUse.keepAlive.cuaDriverHint":
+    "Останавливает процесс cua-driver после стольких минут простоя (0–10, по умолчанию 3); 0 завершает сразу.",
+  "settings.computerUse.links.screenInkHint":
+    "Независимое экранное перо (Alt+D), отправляет пометки и снимки только в текущий чат.",
+  "settings.computerUse.links.miniSkydiveHint":
+    "Необязательный отдельный компаньон зрения и голоса с собственной установкой и настройками.",
   "settings.computerUse.links.open": "Открыть",
   "settings.computerUse.voice.providerLocalSenseVoice": "Локальный офлайн (SenseVoice-Small)",
-  "settings.computerUse.voice.localSenseVoiceTitle": "Локальный офлайн-движок речи (SenseVoice-Small int8)",
-  "settings.computerUse.voice.localSenseVoiceSizeHint": "Включает нативную среду sherpa-onnx и квантованную модель SenseVoice-Small int8 (без Python, входа и API-ключа; завершается при простое). Точный размер показан при загрузке.",
+  "settings.computerUse.voice.localSenseVoiceTitle":
+    "Локальный офлайн-движок речи (SenseVoice-Small int8)",
+  "settings.computerUse.voice.localSenseVoiceSizeHint":
+    "Включает нативную среду sherpa-onnx и квантованную модель SenseVoice-Small int8 (без Python, входа и API-ключа; завершается при простое). Точный размер показан при загрузке.",
   "settings.computerUse.voice.localSenseVoiceDownload": "Скачать в один клик",
   "settings.computerUse.voice.localSenseVoiceUninstall": "Удалить и очистить",
   "settings.computerUse.voice.localSenseVoicePath": "Папка установки: {path}",
-  "settings.computerUse.voice.streamingLocalHint": "Локальный офлайн SenseVoice-Small обеспечивает потоковое распознавание с низкой задержкой без входа и API-ключа и автоматически освобождает память после простоя.",
+  "settings.computerUse.voice.streamingLocalHint":
+    "Локальный офлайн SenseVoice-Small обеспечивает потоковое распознавание с низкой задержкой без входа и API-ключа и автоматически освобождает память после простоя.",
   "settings.computerUse.voiceCommand.shortcut": "Голосовое управление рабочим столом",
-  "settings.computerUse.voiceCommand.shortcutDescription": "Глобальное сочетание (по умолчанию Alt+Shift+Space) для запуска голосового управления рабочим столом; работает с передачей кадров рисования в реальном времени.",
+  "settings.computerUse.voiceCommand.shortcutDescription":
+    "Глобальное сочетание (по умолчанию Alt+Shift+Space) для запуска голосового управления рабочим столом; работает с передачей кадров рисования в реальном времени.",
 
   "miniSkydive.title": "MiniSkydive",
-  "miniSkydive.authority.desktopLocalOnly": "MiniSkydive доступен только в локальном настольном приложении. Удалённые сессии и автономный Web не поддерживают установку и управление.",
+  "miniSkydive.authority.desktopLocalOnly":
+    "MiniSkydive доступен только в локальном настольном приложении. Удалённые сессии и автономный Web не поддерживают установку и управление.",
   "miniSkydive.runtime.title": "Среда выполнения MiniSkydive",
-  "miniSkydive.runtime.hint": "Основано на MiG-NJU/MiniSkydive (Apache-2.0) в изолированном Python venv, полностью отделено от управления компьютером (CUA). По умолчанию не установлено.",
-  "miniSkydive.runtime.pathHint": "Управляется в .zcode/tools/miniskydive/.venv внутри каталога данных приложения без изменения системного Python.",
+  "miniSkydive.runtime.hint":
+    "Основано на MiG-NJU/MiniSkydive (Apache-2.0) в изолированном Python venv, полностью отделено от управления компьютером (CUA). По умолчанию не установлено.",
+  "miniSkydive.runtime.pathHint":
+    "Управляется в .zcode/tools/miniskydive/.venv внутри каталога данных приложения без изменения системного Python.",
   "miniSkydive.status.installed": "Установлено (по требованию)",
   "miniSkydive.status.notInstalled": "Не установлено",
   "miniSkydive.status.running": "Работает (PID {pid})",
@@ -9697,9 +9708,11 @@ const ruRU: Record<string, string> = {
   "miniSkydive.uninstall": "Удалить",
   "miniSkydive.uninstalling": "Удаление…",
   "miniSkydive.uninstall.confirmTitle": "Удалить MiniSkydive?",
-  "miniSkydive.uninstall.confirmDescription": "Это остановит процесс, снимет глобальные горячие клавиши, отключит MiniSkydive и удалит каталог .zcode/tools/miniskydive.",
+  "miniSkydive.uninstall.confirmDescription":
+    "Это остановит процесс, снимет глобальные горячие клавиши, отключит MiniSkydive и удалит каталог .zcode/tools/miniskydive.",
   "miniSkydive.uninstalledToast": "MiniSkydive удалён",
-  "miniSkydive.notInstalledGuide": "MiniSkydive — отдельный компаньон рабочего стола для горячих клавиш и непрерывного голоса (плавающая панель, перебивание голосом, физический Esc, память между шагами).",
+  "miniSkydive.notInstalledGuide":
+    "MiniSkydive — отдельный компаньон рабочего стола для горячих клавиш и непрерывного голоса (плавающая панель, перебивание голосом, физический Esc, память между шагами).",
   "miniSkydive.phase.creating-venv": "Создание изолированной среды Python…",
   "miniSkydive.phase.installing-base": "Установка базовых зависимостей…",
   "miniSkydive.phase.installing-audio": "Установка нативных аудиокомпонентов…",
@@ -9707,74 +9720,97 @@ const ruRU: Record<string, string> = {
   "miniSkydive.phase.cancelled": "Установка отменена",
   "miniSkydive.phase.error": "Ошибка установки",
   "miniSkydive.audio.title": "Нативные аудиокомпоненты (необязательно)",
-  "miniSkydive.audio.hint": "Устанавливает onnxruntime, sherpa-onnx и sounddevice для SileroVAD, локального ASR и захвата микрофона через Python. EnergyVAD и общий SenseVoice работают и без них.",
+  "miniSkydive.audio.hint":
+    "Устанавливает onnxruntime, sherpa-onnx и sounddevice для SileroVAD, локального ASR и захвата микрофона через Python. EnergyVAD и общий SenseVoice работают и без них.",
   "miniSkydive.audio.install": "Установить аудио",
   "miniSkydive.enabled.label": "Включить MiniSkydive",
-  "miniSkydive.enabled.hint": "Независимо от управления компьютером. Отключение сразу снимает горячие клавиши, закрывает панель и останавливает процесс.",
-  "miniSkydive.enabled.description": "Регистрирует горячие клавиши вызова и панели; запускает среду по требованию.",
+  "miniSkydive.enabled.hint":
+    "Независимо от управления компьютером. Отключение сразу снимает горячие клавиши, закрывает панель и останавливает процесс.",
+  "miniSkydive.enabled.description":
+    "Регистрирует горячие клавиши вызова и панели; запускает среду по требованию.",
   "miniSkydive.enabledToast": "MiniSkydive включён",
   "miniSkydive.disabledToast": "MiniSkydive отключён",
   "miniSkydive.saveFailed": "Не удалось сохранить: {error}",
   "miniSkydive.keepAlive.label": "Время простоя до выгрузки (мин)",
-  "miniSkydive.keepAlive.hint": "Останавливает процесс Python и закрывает панель после стольких минут без голоса и задач (0–10, по умолчанию 3); 0 выгружает сразу.",
+  "miniSkydive.keepAlive.hint":
+    "Останавливает процесс Python и закрывает панель после стольких минут без голоса и задач (0–10, по умолчанию 3); 0 выгружает сразу.",
   "miniSkydive.proactiveWatch.label": "Проактивное наблюдение в простое",
-  "miniSkydive.proactiveWatch.hint": "Периодически отслеживает изменения экрана в простое и вызывает визуальную модель (тратит токены и CPU). В выключенном состоянии — ноль снимков.",
+  "miniSkydive.proactiveWatch.hint":
+    "Периодически отслеживает изменения экрана в простое и вызывает визуальную модель (тратит токены и CPU). В выключенном состоянии — ноль снимков.",
   "miniSkydive.visualModel.label": "Основная визуальная модель",
-  "miniSkydive.visualModel.hint": "Модель, которую MiniSkydive использует для анализа снимков экрана; по умолчанию следует модели сессии.",
+  "miniSkydive.visualModel.hint":
+    "Модель, которую MiniSkydive использует для анализа снимков экрана; по умолчанию следует модели сессии.",
   "miniSkydive.fallbackModel.label": "Резервная визуальная модель",
-  "miniSkydive.fallbackModel.hint": "Автоматически применяется при ответах 502/503/504 или сбое основной модели.",
+  "miniSkydive.fallbackModel.hint":
+    "Автоматически применяется при ответах 502/503/504 или сбое основной модели.",
   "miniSkydive.realtimeModel.label": "Модель голоса в реальном времени (необязательно)",
-  "miniSkydive.realtimeModel.hint": "Включает полнодуплексный мост голос + зрение; при отсутствии настройки нагрузка нулевая.",
+  "miniSkydive.realtimeModel.hint":
+    "Включает полнодуплексный мост голос + зрение; при отсутствии настройки нагрузка нулевая.",
   "miniSkydive.model.followSession": "Как в текущей сессии",
   "miniSkydive.model.disabled": "Отключено",
   "miniSkydive.earlyAction.label": "Ранние действия во время речи",
-  "miniSkydive.earlyAction.hint": "Готовит безопасные предварительные действия по промежуточной транскрипции для снижения задержки.",
+  "miniSkydive.earlyAction.hint":
+    "Готовит безопасные предварительные действия по промежуточной транскрипции для снижения задержки.",
   "miniSkydive.slowBash.label": "Инструмент Bash медленного мозга",
-  "miniSkydive.slowBash.hint": "Позволяет медленному мозгу MiniSkydive выполнять контролируемые команды при планировании и проверке.",
+  "miniSkydive.slowBash.hint":
+    "Позволяет медленному мозгу MiniSkydive выполнять контролируемые команды при планировании и проверке.",
   "miniSkydive.memory.label": "Память между ходами",
-  "miniSkydive.memory.hint": "Сохраняет многошаговую память и контекст в постоянных сессиях плавающей панели.",
+  "miniSkydive.memory.hint":
+    "Сохраняет многошаговую память и контекст в постоянных сессиях плавающей панели.",
   "miniSkydive.virtualCursor.label": "Виртуальный курсор ИИ",
-  "miniSkydive.virtualCursor.hint": "Отображает плавный виртуальный указатель ИИ во время действий.",
+  "miniSkydive.virtualCursor.hint":
+    "Отображает плавный виртуальный указатель ИИ во время действий.",
   "miniSkydive.displayTarget.label": "Целевой экран",
-  "miniSkydive.displayTarget.hint": "По умолчанию автоматически следует за курсором или активным окном; откройте меню для выбора монитора.",
+  "miniSkydive.displayTarget.hint":
+    "По умолчанию автоматически следует за курсором или активным окном; откройте меню для выбора монитора.",
   "miniSkydive.displayTarget.auto": "Автоматически",
   "miniSkydive.displayTarget.monitor": "Монитор",
   "miniSkydive.micSource.label": "Источник микрофона",
-  "miniSkydive.micSource.hint": "Захват рендерера использует эхоподавление Chromium; Python mic.py требует аудиокомпонентов.",
+  "miniSkydive.micSource.hint":
+    "Захват рендерера использует эхоподавление Chromium; Python mic.py требует аудиокомпонентов.",
   "miniSkydive.micSource.renderer": "Рендерер (эхоподавление)",
   "miniSkydive.micSource.python": "Python нативный mic.py",
   "miniSkydive.vad.label": "Определение конца речи (VAD)",
-  "miniSkydive.vad.hint": "EnergyVAD не требует ONNX; SileroVAD устойчивее к шуму, но нужны аудиокомпоненты.",
+  "miniSkydive.vad.hint":
+    "EnergyVAD не требует ONNX; SileroVAD устойчивее к шуму, но нужны аудиокомпоненты.",
   "miniSkydive.vad.hangoverLabel": "Пауза тишины (мс)",
   "miniSkydive.asr.label": "Распознавание речи (ASR)",
-  "miniSkydive.asr.hint": "WS использует общий SenseVoice; Local — модели sherpa-onnx; HTTP — OpenAI-совместимый эндпоинт.",
+  "miniSkydive.asr.hint":
+    "WS использует общий SenseVoice; Local — модели sherpa-onnx; HTTP — OpenAI-совместимый эндпоинт.",
   "miniSkydive.asr.ws": "WS (общий SenseVoice)",
   "miniSkydive.asr.local": "Local (локальная модель)",
   "miniSkydive.asr.http": "HTTP (OpenAI-совместимый)",
   "miniSkydive.asr.profileLabel": "Локальная модель ASR",
   "miniSkydive.tts.label": "Синтез речи (TTS)",
-  "miniSkydive.tts.hint": "Выключено по умолчанию; озвучивает ответы и поддерживает перебивание голосом.",
+  "miniSkydive.tts.hint":
+    "Выключено по умолчанию; озвучивает ответы и поддерживает перебивание голосом.",
   "miniSkydive.tts.modeLabel": "Режим TTS",
   "miniSkydive.tts.native": "Системный",
   "miniSkydive.tts.http": "HTTP-эндпоинт",
   "miniSkydive.shortcuts.summon": "Клавиша вызова",
-  "miniSkydive.shortcuts.summonHint": "Глобальное сочетание для вызова MiniSkydive в режим голосовых/текстовых команд.",
+  "miniSkydive.shortcuts.summonHint":
+    "Глобальное сочетание для вызова MiniSkydive в режим голосовых/текстовых команд.",
   "miniSkydive.shortcuts.toggleBar": "Клавиша панели",
-  "miniSkydive.shortcuts.toggleBarHint": "Быстро показывает или скрывает плавающую панель MiniSkydive.",
+  "miniSkydive.shortcuts.toggleBarHint":
+    "Быстро показывает или скрывает плавающую панель MiniSkydive.",
   "miniSkydive.shortcuts.defaultHint": "По умолчанию: {key}",
   "settings.screenInk.title": "Screen Ink",
   "settings.screenInk.appearanceTitle": "Ink Appearance",
   "settings.screenInk.helpLabel": "Screen Ink help",
-  "settings.screenInk.standaloneHint": "Standalone single-screen pen that sends annotations and a screenshot only to the current ZCode chat without starting desktop control.",
-  "settings.screenInk.legendHint": "Optional short legend (up to 500 chars) attached alongside ink annotations.",
+  "settings.screenInk.standaloneHint":
+    "Standalone single-screen pen that sends annotations and a screenshot only to the current ZCode chat without starting desktop control.",
+  "settings.screenInk.legendHint":
+    "Optional short legend (up to 500 chars) attached alongside ink annotations.",
   "settings.screenInk.legendPlaceholder": "e.g. Red box marks area to update",
   "settings.screenInk.shortcutsTitle": "Shortcuts (Pen / Palette)",
-  "settings.screenInk.autoClearAfterSend": "Auto-clear canvas after sending",
-  "settings.screenInk.autoClearAfterSendHint": "When enabled, strokes, labels, and instruction text are cleared automatically after a successful send when returning to mouse mode (still undoable with Ctrl+Z).",
+  "settings.screenInk.autoClearAfterSend": "Очищать холст после сохранения или отправки",
+  "settings.screenInk.autoClearAfterSendHint":
+    "После успешного сохранения или отправки рисунки, аннотации и текст инструкции сразу очищаются, затем включается сквозной режим мыши (доступен Ctrl+Z).",
   "settings.screenInk.saved": "Screen ink settings saved",
   "settings.imageGeneration.protocol.imagesApi": "Images API (/images/generations and /edits)",
   "settings.imageGeneration.protocol.chat": "Chat completions",
-  "chat.imageGeneration.attachedForEdit": "Image attached to the composer — type your edit and send",
+  "chat.imageGeneration.attachedForEdit":
+    "Image attached to the composer — type your edit and send",
   "chat.imageGeneration.copied": "Изображение скопировано",
   "chat.imageGeneration.copy": "Копировать изображение",
   "chat.imageGeneration.copyFailed": "Copy failed; try saving the image instead",
@@ -9791,7 +9827,8 @@ const ruRU: Record<string, string> = {
   "chat.imageGeneration.hidePrompt": "Hide prompt",
   "chat.imageGeneration.inspected": "Inspected {count} image(s)",
   "chat.imageGeneration.inspecting": "Inspecting images…",
-  "chat.imageGeneration.notConfigured": "Image generation is not enabled or configured yet. Configure Base URL, API Key and model in Settings.",
+  "chat.imageGeneration.notConfigured":
+    "Image generation is not enabled or configured yet. Configure Base URL, API Key and model in Settings.",
   "chat.imageGeneration.openSettings": "Open Settings → Image Generation",
   "chat.imageGeneration.playLargeGif": "Load & play GIF ({sizeMb} MB)",
   "chat.imageGeneration.regenerate": "Пересоздать",
@@ -9807,11 +9844,14 @@ const ruRU: Record<string, string> = {
   "settings.imageGeneration.allProjects": "All projects",
   "settings.imageGeneration.apiKey": "API Key",
   "settings.imageGeneration.apiKeyConfigured": "Key configured: {masked}. Leave blank to keep it.",
-  "settings.imageGeneration.apiKeyDescription": "Enter a new key to update it; leaving blank preserves the stored key.",
-  "settings.imageGeneration.availabilityDescription": "Run a free /models check first, then optionally probe a real static image or GIF.",
+  "settings.imageGeneration.apiKeyDescription":
+    "Enter a new key to update it; leaving blank preserves the stored key.",
+  "settings.imageGeneration.availabilityDescription":
+    "Run a free /models check first, then optionally probe a real static image or GIF.",
   "settings.imageGeneration.availabilityTitle": "Проверка доступности",
   "settings.imageGeneration.baseUrl": "Base URL",
-  "settings.imageGeneration.baseUrlDescription": "OpenAI-compatible API root, e.g. https://api.openai.com/v1.",
+  "settings.imageGeneration.baseUrlDescription":
+    "OpenAI-compatible API root, e.g. https://api.openai.com/v1.",
   "settings.imageGeneration.baseUrlInvalid": "Invalid Base URL. Use an http:// or https:// URL.",
   "settings.imageGeneration.batch": "Пакетное управление",
   "settings.imageGeneration.cancel": "Отмена",
@@ -9822,22 +9862,28 @@ const ruRU: Record<string, string> = {
   "settings.imageGeneration.connectionFailed": "Connection check failed",
   "settings.imageGeneration.connectionOk": "Connection OK",
   "settings.imageGeneration.delete": "Удалить",
-  "settings.imageGeneration.deleteConfirmDescription": "Будет навсегда удалено изображений: {count}, освобождено около {bytes} на диске.",
-  "settings.imageGeneration.deleteConfirmHistory": "Файлы будут безвозвратно удалены с диска, а в старых чатах на их месте появится плашка «удалено». Текст переписки останется без изменений.",
+  "settings.imageGeneration.deleteConfirmDescription":
+    "Будет навсегда удалено изображений: {count}, освобождено около {bytes} на диске.",
+  "settings.imageGeneration.deleteConfirmHistory":
+    "Файлы будут безвозвратно удалены с диска, а в старых чатах на их месте появится плашка «удалено». Текст переписки останется без изменений.",
   "settings.imageGeneration.deleteConfirmTitle": "Удалить сгенерированные изображения?",
   "settings.imageGeneration.deleteFailed": "Delete failed. Please try again.",
   "settings.imageGeneration.deleteSelected": "Удалить выбранные",
   "settings.imageGeneration.deleted": "Deleted {count} image(s), freed {bytes}.",
-  "settings.imageGeneration.description": "Configure native image generation with GPT-Image-2.6 GIF support, and manage the standalone image library.",
+  "settings.imageGeneration.description":
+    "Configure native image generation with GPT-Image-2.6 GIF support, and manage the standalone image library.",
   "settings.imageGeneration.empty": "No generated images yet.",
   "settings.imageGeneration.enabled": "Enable native image generation",
-  "settings.imageGeneration.enabledDescription": "Allow the agent to use GenerateImage and on-demand inspection tools.",
+  "settings.imageGeneration.enabledDescription":
+    "Allow the agent to use GenerateImage and on-demand inspection tools.",
   "settings.imageGeneration.exitBatch": "Exit batch mode",
   "settings.imageGeneration.format": "Format",
   "settings.imageGeneration.freeCheck": "Free GET /models request — no image charges",
-  "settings.imageGeneration.galleryDescription": "Generated images are stored in the Host-managed library, never polluting your workspace by default.",
+  "settings.imageGeneration.galleryDescription":
+    "Generated images are stored in the Host-managed library, never polluting your workspace by default.",
   "settings.imageGeneration.galleryTitle": "Галерея изображений",
-  "settings.imageGeneration.gifProbeOk": "Probe succeeded: real animated GIF returned (magic bytes verified)",
+  "settings.imageGeneration.gifProbeOk":
+    "Probe succeeded: real animated GIF returned (magic bytes verified)",
   "settings.imageGeneration.hideKey": "Hide API key",
   "settings.imageGeneration.imageDetails": "Image details",
   "settings.imageGeneration.images": "images",
@@ -9848,8 +9894,10 @@ const ruRU: Record<string, string> = {
   "settings.imageGeneration.modeStatic": "Тест статичного изображения",
   "settings.imageGeneration.model": "Default model",
   "settings.imageGeneration.modelFound": "Model found in upstream model list",
-  "settings.imageGeneration.modelNotFound": "Model not found in /models list; you can still try a real probe",
-  "settings.imageGeneration.modelsUnsupported": "This proxy does not support free /models checks. Use the real generation probe below.",
+  "settings.imageGeneration.modelNotFound":
+    "Model not found in /models list; you can still try a real probe",
+  "settings.imageGeneration.modelsUnsupported":
+    "This proxy does not support free /models checks. Use the real generation probe below.",
   "settings.imageGeneration.modelsUnsupportedTitle": "Proxy does not expose /models",
   "settings.imageGeneration.openSession": "Открыть исходную сессию",
   "settings.imageGeneration.outputFormat": "Default output format",
@@ -9860,7 +9908,8 @@ const ruRU: Record<string, string> = {
   "settings.imageGeneration.quality": "Default quality",
   "settings.imageGeneration.qualityAutoHint": "авто",
   "settings.imageGeneration.realProbe": "Реальный тест генерации",
-  "settings.imageGeneration.realProbeDescription": "Sends one minimal real generation request at a tiny API cost. The test image is only previewed here and never saved to the library.",
+  "settings.imageGeneration.realProbeDescription":
+    "Sends one minimal real generation request at a tiny API cost. The test image is only previewed here and never saved to the library.",
   "settings.imageGeneration.refresh": "Refresh",
   "settings.imageGeneration.runTestGif": "Run GIF probe",
   "settings.imageGeneration.runTestStatic": "Run static probe",
@@ -9868,11 +9917,13 @@ const ruRU: Record<string, string> = {
   "settings.imageGeneration.saved": "Все изменения сохранены",
   "settings.imageGeneration.savedToast": "Image generation settings saved",
   "settings.imageGeneration.search": "Search prompt or label",
-  "settings.imageGeneration.searchDescription": "Image generation, image models, GPT-Image-2.6, GIF animation, image library, cleanup generated images",
+  "settings.imageGeneration.searchDescription":
+    "Image generation, image models, GPT-Image-2.6, GIF animation, image library, cleanup generated images",
   "settings.imageGeneration.searchPlaceholder": "Filter by prompt / label…",
   "settings.imageGeneration.selectAll": "Select all in list",
   "settings.imageGeneration.selected": "{count} selected · frees {bytes}",
-  "settings.imageGeneration.serviceDescription": "Supports standard Images API and Chat Completions image output. API keys stay on the Host and are never returned in plaintext to the UI.",
+  "settings.imageGeneration.serviceDescription":
+    "Supports standard Images API and Chat Completions image output. API keys stay on the Host and are never returned in plaintext to the UI.",
   "settings.imageGeneration.serviceTitle": "Настройка сервиса",
   "settings.imageGeneration.showKey": "Show API key",
   "settings.imageGeneration.staticImages": "Static images",
@@ -9880,24 +9931,32 @@ const ruRU: Record<string, string> = {
   "settings.imageGeneration.tabService": "Сервис",
   "settings.imageGeneration.testConnection": "Проверить соединение (бесплатно)",
   "settings.imageGeneration.testPreview": "Probe preview image",
-  "settings.imageGeneration.modelDescription": "Введите ID моделей вручную (можно несколько). Первый — основной; только при ошибке «модель не найдена / нет доступного канала» автоматически пробуется следующий. Ошибки авторизации, лимитов, таймаута и модерации не переключают модель во избежание двойного списания.",
-  "settings.imageGeneration.modelInputPlaceholder": "Введите ID модели (можно несколько через пробел или запятую), Enter — добавить",
+  "settings.imageGeneration.modelDescription":
+    "Введите ID моделей вручную (можно несколько). Первый — основной; только при ошибке «модель не найдена / нет доступного канала» автоматически пробуется следующий. Ошибки авторизации, лимитов, таймаута и модерации не переключают модель во избежание двойного списания.",
+  "settings.imageGeneration.modelInputPlaceholder":
+    "Введите ID модели (можно несколько через пробел или запятую), Enter — добавить",
   "settings.imageGeneration.addModel": "Добавить модель",
   "settings.imageGeneration.modelPrimaryBadge": "Основной",
   "settings.imageGeneration.modelMoveUp": "Вверх",
   "settings.imageGeneration.modelMoveDown": "Вниз",
   "settings.imageGeneration.modelRequired": "Добавьте хотя бы один ID модели",
   "settings.imageGeneration.modelDuplicate": "Эта модель уже есть в списке",
-  "settings.imageGeneration.modelLimitReached": "Можно добавить не более {count} моделей по умолчанию",
-  "settings.imageGeneration.qualityHint": "Качество влияет на детализацию и вычисления, а не на размер в пикселях. Размер или соотношение сторон задавайте в конкретном запросе.",
+  "settings.imageGeneration.modelLimitReached":
+    "Можно добавить не более {count} моделей по умолчанию",
+  "settings.imageGeneration.qualityHint":
+    "Качество влияет на детализацию и вычисления, а не на размер в пикселях. Размер или соотношение сторон задавайте в конкретном запросе.",
   "settings.imageGeneration.qualityGeneralGroup": "Общие уровни",
   "settings.imageGeneration.qualityHighEndGroup": "Высокие уровни (только отдельные модели)",
-  "settings.imageGeneration.outputFormatGifHint": "GIF поддерживается только из текста (без референсов), по умолчанию 9 кадров по 200 мс. Не все модели или каналы поддерживают GIF.",
-  "settings.imageGeneration.fallbackNotice": "Запасная модель: {from} недоступна, использована {to}",
-  "chat.imageGeneration.modelFallbackNote": "Запасная модель: {from} недоступна, изображение создано моделью {to}",
+  "settings.imageGeneration.outputFormatGifHint":
+    "GIF поддерживается только из текста (без референсов), по умолчанию 9 кадров по 200 мс. Не все модели или каналы поддерживают GIF.",
+  "settings.imageGeneration.fallbackNotice":
+    "Запасная модель: {from} недоступна, использована {to}",
+  "chat.imageGeneration.modelFallbackNote":
+    "Запасная модель: {from} недоступна, изображение создано моделью {to}",
   "settings.imageGeneration.title": "Генерация изображений",
   "settings.webSearch.title": "Веб-поиск",
-  "settings.webSearch.searchDescription": "Настройка приоритета ключей, паузы и квот Tavily / AnySearch",
+  "settings.webSearch.searchDescription":
+    "Настройка приоритета ключей, паузы и квот Tavily / AnySearch",
   "settings.imageGeneration.unavailable": "Image generation service is unavailable on this Host.",
   "settings.imageGeneration.uncategorizedProject": "Uncategorized",
   "settings.imageGeneration.unsavedChanges": "Есть несохранённые изменения",

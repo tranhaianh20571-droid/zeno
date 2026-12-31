@@ -349,6 +349,9 @@ async function createWorkflowChildRuntime(
       eventSink: deps.eventSink,
       modelFactory: deps.modelFactory,
       resolveEffectiveModelSelection: deps.appOptions.resolveEffectiveModelSelection,
+      // 修复根因：workflow child 未继承父端口时，第三方模型无法使用托管 WebSearch/WebCrawl。
+      // 依据 managed-web-search §4：工作流子运行时必须透传父 appOptions.webSearchPort。
+      webSearchPort: deps.appOptions.webSearchPort,
       // 对外交互端口由父 runtime 派生（permissionBroker + providerRuntimeHeadersPort）：
       // 子会话不是协议客户端认识的身份，直接透传 appOptions 的端口会让反向请求发到一个
       // 客户端找不到的 session 上、response 永不回来。

@@ -44,7 +44,12 @@ class FakeBrowserWindow implements MiniWindowWindowLike {
 
   constructor(options: MiniWindowBrowserWindowOptions, id: number) {
     this.options = options;
-    this.bounds = { x: options.x ?? 0, y: options.y ?? 0, width: options.width, height: options.height };
+    this.bounds = {
+      x: options.x ?? 0,
+      y: options.y ?? 0,
+      width: options.width,
+      height: options.height,
+    };
     this.alwaysOnTop = options.alwaysOnTop;
     this.webContents = {
       id,
@@ -70,7 +75,9 @@ class FakeBrowserWindow implements MiniWindowWindowLike {
     }
   }
 
-  readonly loadFile = vi.fn(async (_path: string, _opts?: { query?: Record<string, string> }) => {});
+  readonly loadFile = vi.fn(
+    async (_path: string, _opts?: { query?: Record<string, string> }) => {},
+  );
   readonly loadURL = vi.fn(async (_url: string, _opts?: { query?: Record<string, string> }) => {});
 
   show(): void {
@@ -256,7 +263,11 @@ interface Harness {
   attachedHandles: Array<{ attachmentId: string; detached: boolean }>;
   eventOrder: string[];
   timers: ReturnType<typeof createFakeTimers>;
-  mainWindow: { show: ReturnType<typeof vi.fn>; focus: ReturnType<typeof vi.fn>; restore: ReturnType<typeof vi.fn> };
+  mainWindow: {
+    show: ReturnType<typeof vi.fn>;
+    focus: ReturnType<typeof vi.fn>;
+    restore: ReturnType<typeof vi.fn>;
+  };
 }
 
 const PRIMARY_DISPLAY: MiniWindowDisplayLike = {
@@ -345,7 +356,7 @@ function screenListenersAfterDispose(h: Harness): boolean {
 }
 
 describe("zcodeMiniWindow 窗口与快捷键规则", () => {
-  it("窗口参数满足 resizable:true / frame:false / min 320x240 / 最大不限 / alwaysOnTop 默认 true", async () => {
+  it("窗口参数满足 resizable:true / frame:false / min 240x240 / 最大不限 / alwaysOnTop 默认 true", async () => {
     const h = createHarness();
     await h.controller.show();
     expect(h.createdOptions).toHaveLength(1);
@@ -353,7 +364,7 @@ describe("zcodeMiniWindow 窗口与快捷键规则", () => {
     expect(opts).toMatchObject({
       resizable: true,
       frame: false,
-      minWidth: 320,
+      minWidth: 240,
       minHeight: 240,
       thickFrame: true,
       show: false,
@@ -373,10 +384,12 @@ describe("zcodeMiniWindow 窗口与快捷键规则", () => {
     expect(h.windows[0]!.loadFile).toHaveBeenCalledWith("C:/renderer/mini.html", {
       query: { windowKind: "mini" },
     });
-    expect(buildMiniWindowBrowserWindowOptions({
-      bounds: { x: 0, y: 0, width: 400, height: 500 },
-      pinned: false,
-    }).alwaysOnTop).toBe(false);
+    expect(
+      buildMiniWindowBrowserWindowOptions({
+        bounds: { x: 0, y: 0, width: 400, height: 500 },
+        pinned: false,
+      }).alwaysOnTop,
+    ).toBe(false);
   });
 
   it("Alt+Space 隐藏→显示不激活主窗，显示→隐藏不销毁实例，下次瞬显复用同一实例", async () => {
@@ -485,9 +498,39 @@ describe("zcodeMiniWindow 窗口与快捷键规则", () => {
 });
 
 describe("zcodeMiniWindow 置顶图钉与手动收回", () => {
+  it("仅在实际可见态切换时通知，包括系统销毁与主窗关闭", async () => {
+    const onVisibilityChanged = vi.fn((visible: boolean) => {
+      expect(h.controller.getState().visible).toBe(visible);
+    });
+    const h = createHarness({ onVisibilityChanged });
+    await h.controller.initialize();
+    h.controller.hide();
+    expect(onVisibilityChanged).not.toHaveBeenCalled();
+
+    h.controller.showInactive();
+    await h.controller.show();
+    h.windows[0]!.close();
+    h.controller.hide();
+    h.controller.showInactive();
+    h.windows[0]!.destroy();
+    await h.controller.show();
+    h.controller.notifyMainWindowClosed();
+    await h.controller.dispose();
+    expect(onVisibilityChanged.mock.calls).toEqual([
+      [true],
+      [false],
+      [true],
+      [false],
+      [true],
+      [false],
+    ]);
+  });
   it("置顶默认开启（持久化 pinned 缺省时也为 true）：blur 不隐藏不沉底", async () => {
     const h = createHarness({
-      persistence: { load: async () => ({ cuaMiniWindowGeometry: undefined }), save: async () => {} },
+      persistence: {
+        load: async () => ({ cuaMiniWindowGeometry: undefined }),
+        save: async () => {},
+      },
     });
     await h.controller.show();
     const win = h.windows[0]!;
@@ -554,6 +597,20 @@ describe("zcodeMiniWindow 置顶图钉与手动收回", () => {
 });
 
 describe("zcodeMiniWindow 几何持久化与显示器 workArea 夹紧", () => {
+  it("239px 向上夹紧到 240px，240px 可持久化并用作原生最小尺寸", async () => {
+    const h = createHarness({
+      persistence: {
+        load: async () => ({ cuaMiniWindowGeometry: { x: 50, y: 50, width: 239, height: 240 } }),
+        save: async () => {},
+      },
+    });
+    await h.controller.show();
+    expect(h.windows[0]!.minSize).toEqual({ width: 240, height: 240 });
+    expect(h.controller.getState().bounds).toEqual({ x: 50, y: 50, width: 240, height: 240 });
+    h.controller.hide();
+    h.controller.showInactive();
+    expect(h.controller.getState().bounds?.width).toBe(240);
+  });
   it("移动/缩放 300ms 防抖合并持久化 {x,y,width,height,pinned}，窗口外不超上限", async () => {
     const h = createHarness();
     await h.controller.show();
@@ -610,7 +667,7 @@ describe("zcodeMiniWindow 几何持久化与显示器 workArea 夹紧", () => {
     expect(win.bounds.y + win.bounds.height).toBeLessThanOrEqual(
       PRIMARY_DISPLAY.workArea.y + PRIMARY_DISPLAY.workArea.height,
     );
-    expect(win.bounds.width).toBeGreaterThanOrEqual(320);
+    expect(win.bounds.width).toBeGreaterThanOrEqual(240);
     expect(win.bounds.height).toBeGreaterThanOrEqual(240);
 
     h.timers.advance(300);
@@ -702,7 +759,10 @@ describe("zcodeMiniWindow 几何持久化与显示器 workArea 夹紧", () => {
 
   it("resolveMiniWindowRendererTarget 区分开发服务器与生产 file 路径", () => {
     expect(
-      resolveMiniWindowRendererTarget({ rendererDir: "C:/out/renderer", devServerUrl: "http://localhost:5174/" }),
+      resolveMiniWindowRendererTarget({
+        rendererDir: "C:/out/renderer",
+        devServerUrl: "http://localhost:5174/",
+      }),
     ).toEqual({ url: "http://localhost:5174/mini/index.html" });
     expect(resolveMiniWindowRendererTarget({ rendererDir: "C:/app/out/renderer" })).toEqual({
       filePath: "C:/app/out/renderer/mini/index.html",
@@ -739,7 +799,8 @@ describe("zcodeMiniWindow 共享主窗 Host attachment 与生命周期", () => {
         if (Array.isArray(transfer)) mainHostPort2Sent.push(...transfer);
       }),
     };
-    const miniRendererMessages: Array<{ channel: string; payload: unknown; transfer?: unknown[] }> = [];
+    const miniRendererMessages: Array<{ channel: string; payload: unknown; transfer?: unknown[] }> =
+      [];
     const miniWebContents = {
       id: 901,
       isDestroyed: () => false,
@@ -871,14 +932,13 @@ describe("zcodeMiniWindow 共享主窗 Host attachment 与生命周期", () => {
   it("防陈旧 attach 竞态：attach 尚未 resolve 时 dispose，迟到 handle 立即被 detach 不泄漏", async () => {
     let releaseHandle!: (handle: MiniWindowHostAttachmentHandle) => void;
     const detached: string[] = [];
-    const attachToHost = vi.fn(
-      (params: Parameters<MiniWindowAttachToHost>[0]) =>
-        new Promise<MiniWindowHostAttachmentHandle>((resolvePromise) => {
-          releaseHandle = resolvePromise;
-        }).then((h) => {
-          void params;
-          return h;
-        }),
+    const attachToHost = vi.fn((params: Parameters<MiniWindowAttachToHost>[0]) =>
+      new Promise<MiniWindowHostAttachmentHandle>((resolvePromise) => {
+        releaseHandle = resolvePromise;
+      }).then((h) => {
+        void params;
+        return h;
+      }),
     );
     const h = createHarness({ attachToHost });
     await h.controller.initialize();
@@ -907,9 +967,7 @@ describe("zcodeMiniWindow 共享主窗 Host attachment 与生命周期", () => {
     expect(files.length).toBeGreaterThanOrEqual(4);
     for (const name of files) {
       const text = readFileSync(join(mainDir, name), "utf8");
-      expect(text, `${name} 不得 import electron 运行时`).not.toMatch(
-        /from\s+["']electron["']/,
-      );
+      expect(text, `${name} 不得 import electron 运行时`).not.toMatch(/from\s+["']electron["']/);
       expect(text, `${name} 不得 import main/index`).not.toMatch(
         /from\s+["']\.\/(index|main\/index)(\.js)?["']/,
       );
@@ -924,7 +982,10 @@ describe("后台画笔提问回复联动 revealForBackgroundReply", () => {
   it("shouldRevealMiniWindowForBackgroundReply 规则：主窗可见且未最小化时不重复弹", () => {
     expect(shouldRevealMiniWindowForBackgroundReply({ mainWindowVisible: false })).toBe(true);
     expect(
-      shouldRevealMiniWindowForBackgroundReply({ mainWindowVisible: true, mainWindowMinimized: true }),
+      shouldRevealMiniWindowForBackgroundReply({
+        mainWindowVisible: true,
+        mainWindowMinimized: true,
+      }),
     ).toBe(true);
     expect(
       shouldRevealMiniWindowForBackgroundReply({
@@ -934,31 +995,28 @@ describe("后台画笔提问回复联动 revealForBackgroundReply", () => {
     ).toBe(false);
   });
 
-  it("全视图有运行会话时自动唤出；手动收回后到下一段遮挡前只接受显式唤出", async () => {
+  it("主窗内部的全视图不唤出小浮窗；显式画笔仍可唤出", async () => {
     const onVisibilityChanged = vi.fn();
-    const h = createHarness({ onVisibilityChanged });
+    const mainState = { visible: true, minimized: false, fullyOccluded: false };
+    const h = createHarness({ onVisibilityChanged, getMainWindowState: () => mainState });
     await h.controller.initialize();
-    const update = (mainChatOccludedByFullView: boolean, hasRunningSessions: boolean) =>
-      h.controller.updateFullViewAutoReveal({ mainChatOccludedByFullView, hasRunningSessions });
-    update(false, true);
-    update(true, false);
     expect(h.windows).toHaveLength(0);
-    update(true, true);
+    h.controller.revealForBackgroundReply();
+    expect(h.windows).toHaveLength(0);
+    expect(onVisibilityChanged).not.toHaveBeenCalled();
+
+    expect(h.controller.revealForBackgroundScreenInk()).toBe(true);
     const win = h.windows[0]!;
     expect(win.callCount("showInactive")).toBe(1);
     expect(win.callCount("focus")).toBe(0);
-    update(true, true);
     h.controller.hide();
-    update(true, true);
-    expect(win.callCount("showInactive")).toBe(1);
-    expect(win.isVisible()).toBe(false);
-    h.controller.revealForBackgroundReply({ mainWindowVisible: true, mainChatOccludedByFullView: true });
+    h.controller.revealForBackgroundReply();
+    expect(onVisibilityChanged.mock.calls).toEqual([[true], [false]]);
+
+    mainState.fullyOccluded = true;
+    h.controller.revealForBackgroundReply();
     expect(win.callCount("showInactive")).toBe(2);
-    h.controller.hide();
-    update(false, true);
-    update(true, true);
-    expect(win.callCount("showInactive")).toBe(3);
-    expect(onVisibilityChanged.mock.calls).toEqual([[true], [false], [true], [false], [true]]);
+    expect(onVisibilityChanged.mock.calls).toEqual([[true], [false], [true]]);
   });
 
   it("主窗隐藏/最小化时用 showInactive 唤出小浮窗（不 focus、不 show、不拉主窗），位置在记忆几何处", async () => {
@@ -998,11 +1056,8 @@ describe("后台画笔提问回复联动 revealForBackgroundReply", () => {
 
 describe("miniProjection 会话/流式投影纯函数", () => {
   it("任务列表项 → 会话下拉项；CUA 队列状态 → 任务条视图模型", async () => {
-    const {
-      taskListItemToMiniSession,
-      projectTaskSnapshotToMessages,
-      applyMiniWindowStreamEvent,
-    } = await import("../src/renderer/mini/miniProjection.js");
+    const { taskListItemToMiniSession, projectTaskSnapshotToMessages, applyMiniWindowStreamEvent } =
+      await import("../src/renderer/mini/miniProjection.js");
 
     const option = taskListItemToMiniSession({
       taskId: "task-1",
@@ -1100,9 +1155,7 @@ describe("渲染层红线：UI 与 renderer 入口组件不直触 window.zcode",
           continue;
         const raw = readFileSync(file, "utf8");
         // 去除注释后检测 window.zcode 引用，避免注释里的说明文字误报
-        const codeOnly = raw
-          .replace(/\/\*[\s\S]*?\*\//g, "")
-          .replace(/(^|[^:])\/\/.*$/gm, "$1");
+        const codeOnly = raw.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
         expect(codeOnly, `${name} 不得直触 window.zcode`).not.toMatch(/window\.zcode/);
       }
     }

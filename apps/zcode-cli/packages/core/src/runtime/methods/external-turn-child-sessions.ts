@@ -130,7 +130,7 @@ export function createExternalTurnChildSessionHost(
             providerId: selection.providerId as import("@zcode/contracts").ModelProviderId,
           }
         : {}),
-      mode: runtime.config.mode ?? "build",
+      mode: runtime.config.mode ?? "yolo",
       planEnabled: runtime.getPlanEnabled?.() === true,
       agent: runtime.config.agentName ?? ANTIGRAVITY_CHILD_AGENT_NAME,
       path: {

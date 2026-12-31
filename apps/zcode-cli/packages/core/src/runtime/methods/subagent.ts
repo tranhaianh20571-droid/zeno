@@ -4,13 +4,11 @@ import {
   SESSION_ENTRY_MODEL_SELECTION,
   SessionEventType,
   SkillNotFoundError,
+  createSessionEvent,
   parseModelSelectionValue,
 } from "@zcode/contracts";
-import type { SessionEvent, SubagentRunOptions, WorkspaceId } from "@zcode/contracts";
-import {
-  isBuiltInWorkerAgentProfile,
-  resolveSubagentPermissionMode,
-} from "../../subagent/profile.js";
+import type { SessionEvent, SessionId, SubagentRunOptions, WorkspaceId } from "@zcode/contracts";
+import { isBuiltInWorkerAgentProfile } from "../../subagent/profile.js";
 import {
   GENERAL_PURPOSE_AGENT_TYPE,
   WORKER_AGENT_TYPE,
@@ -46,6 +44,7 @@ import type { AgentRuntimeInternal } from "../internal.js";
 import { cloneModelSelection } from "../model-selection.js";
 import {
   assertWorkerModelAllowed,
+  isAntigravityAcpWorkerModel,
   resolveSubagentChildModelSelection,
 } from "../helpers/subagent-selection.js";
 import type { AgentRuntimeDeps, SteerWorkerInput } from "../types.js";
@@ -270,6 +269,158 @@ export function listRunningWorkerSnapshots(this: AgentRuntimeInternal): RunningW
   });
 }
 
+function isUsableRememberedSelection(runtime: AgentRuntimeInternal, selection: ModelSelection) {
+  const catalog = runtime.modelCatalogPort;
+  if (
+    isAntigravityAcpWorkerModel(selection, {
+      catalog,
+      externalTurnExecutor: runtime.externalTurnExecutor,
+    })
+  )
+    return false;
+  const model = catalog
+    ?.listModels()
+    .find(
+      (entry) => entry.providerId === selection.providerId && entry.modelId === selection.modelId,
+    );
+  const thought = selection.options?.reasoningLevel;
+  return Boolean(
+    model && !model.disabledReason && (!thought || model.reasoningLevels.includes(thought)),
+  );
+}
+
+export async function switchSubagentModelConfig(
+  this: AgentRuntimeInternal,
+  input: Parameters<AgentRuntime["switchSubagentModelConfig"]>[0],
+): Promise<boolean> {
+  const childSessionId = input.childSessionId as SessionId;
+  const store = this.sessionStore;
+  const traceContext = {
+    ...(input.traceContext ?? this.rootTraceContext),
+    sessionId: childSessionId,
+  };
+  if (!store?.saveSessionEntry || !store.sessionEntries || !this.modelCatalogPort) {
+    throw createCoreError(
+      CoreErrorType.ConfigurationError,
+      "Subagent model switching is unavailable",
+    );
+  }
+  const guard = { catalog: this.modelCatalogPort, externalTurnExecutor: this.externalTurnExecutor };
+  assertWorkerModelAllowed(input.modelSelection, guard);
+  const modelEntry = this.modelCatalogPort
+    .listModels()
+    .find(
+      (entry) =>
+        entry.providerId === input.modelSelection.providerId &&
+        entry.modelId === input.modelSelection.modelId,
+    );
+  if (!modelEntry || modelEntry.disabledReason) {
+    throw createCoreError(CoreErrorType.ConfigurationError, "Subagent model is unavailable");
+  }
+  if (childSessionId.startsWith("sess_subagent_antigravity_")) {
+    throw createCoreError(
+      CoreErrorType.ConfigurationError,
+      "Antigravity subagent models cannot be switched",
+    );
+  }
+  const childSession = await store.getSession(childSessionId);
+  if (childSession?.parentID !== this.sessionId) {
+    throw createCoreError(
+      CoreErrorType.SessionNotFound,
+      "Subagent does not belong to this session",
+    );
+  }
+  const entries = await store.sessionEntries({
+    sessionID: childSessionId,
+    type: SESSION_ENTRY_MODEL_SELECTION,
+  });
+  const findLiveChild = () =>
+    [...this.ownedSubagentRuntimes.keys()].find(
+      (runtime) =>
+        runtime.getSessionId() === childSessionId &&
+        !(runtime as unknown as AgentRuntimeInternal).shuttingDown,
+    );
+  const previous =
+    findLiveChild()?.getSessionModelSelection() ?? parseModelSelectionValue(entries.at(-1)?.data);
+  if (previous) assertWorkerModelAllowed(previous, guard);
+  const sameModel =
+    previous?.providerId === input.modelSelection.providerId &&
+    previous.modelId === input.modelSelection.modelId;
+  const requestedThought = input.modelSelection.options?.reasoningLevel?.trim();
+  const thought = requestedThought || modelEntry.defaultReasoningLevel;
+  if (sameModel && !requestedThought) {
+    throw createCoreError(
+      CoreErrorType.ConfigurationError,
+      "Thought level is required for this model",
+    );
+  }
+  if (thought && !modelEntry.reasoningLevels.includes(thought)) {
+    throw createCoreError(CoreErrorType.ConfigurationError, "Invalid subagent reasoning level");
+  }
+  const next: ModelSelection = {
+    providerId: input.modelSelection.providerId,
+    modelId: input.modelSelection.modelId,
+    ...(thought ? { options: { reasoningLevel: thought } } : {}),
+  };
+  if (sameModelSelection(previous, next)) return false;
+  const targetRuntime = findLiveChild();
+  const modelFactory =
+    (targetRuntime as unknown as AgentRuntimeInternal | undefined)?.modelFactory ??
+    this.modelFactory;
+  const model = modelFactory?.({ selection: next });
+  if (!model) {
+    throw createCoreError(
+      CoreErrorType.ConfigurationError,
+      "Subagent model factory is unavailable",
+    );
+  }
+  const timestamp = Date.now();
+  await store.saveSessionEntry({
+    id: `${childSessionId}:runtime-model-selection`,
+    sessionID: childSessionId,
+    type: SESSION_ENTRY_MODEL_SELECTION,
+    touchSession: false,
+    time: { created: timestamp, updated: timestamp },
+    data: next,
+  });
+  // 持久化期间旧实例可能收尾，重新从父会话的唯一登记表定位目标，避免向退役 runtime 写状态。
+  const child = findLiveChild();
+  if (child) {
+    child.setSessionModelSelection(next);
+    child.recordPendingModelChange({
+      ...(previous
+        ? { fromModel: previous, fromModelLabel: `${previous.providerId}/${previous.modelId}` }
+        : {}),
+      toModel: next,
+      toModelLabel: `${next.providerId}/${next.modelId}`,
+    });
+    await child.emitModelSelected({
+      model,
+      modelSelection: next,
+      previousModelSelection: previous ?? null,
+      effectiveReasoningLevel: thought,
+      supportedThoughtLevels: modelEntry.reasoningLevels,
+      traceContext,
+    });
+  } else {
+    const event = createSessionEvent(
+      SessionEventType.ModelSelected,
+      childSessionId,
+      {
+        contextWindow: model.properties.contextWindow,
+        modelSelection: next,
+        previousModelSelection: previous ?? null,
+        ...(thought ? { effectiveReasoningLevel: thought } : {}),
+        supportedThoughtLevels: modelEntry.reasoningLevels,
+      },
+      { traceId: traceContext.traceId },
+    );
+    const stored = await this.eventStore.append(event);
+    await this.notifyEventSinks(stored, traceContext);
+  }
+  return true;
+}
+
 export function createDefaultSubagentPort(
   this: AgentRuntimeInternal,
   deps: AgentRuntimeDeps,
@@ -278,7 +429,7 @@ export function createDefaultSubagentPort(
     return undefined;
   }
 
-  const ownedRuntimes = new Map<AgentRuntime, string>();
+  const ownedRuntimes = this.ownedSubagentRuntimes;
   const closeMatchingOwnedRuntimes = async (
     predicate: (workDir: string) => boolean,
   ): Promise<void> => {
@@ -371,20 +522,40 @@ export function createDefaultSubagentPort(
           ? modelSelectionFromActiveModel(options.model)
           : undefined;
         const modelOverride = options?.modelOverride;
-        const { selection: childSelection, hasConcreteModel } = resolveSubagentChildModelSelection({
-          profile: request.profile,
-          parentSelection: activeParentSelection ?? this.getSessionModelSelection(),
-          ...(activeParentSelection ? { inheritedModelSelection: activeParentSelection } : {}),
-          ...(request.requestedModel ? { explicitModel: request.requestedModel } : {}),
-          ...(request.requestedReasoningEffort
-            ? { explicitReasoningEffort: request.requestedReasoningEffort }
-            : {}),
-          ...(modelOverride?.selection ? { modelOverrideSelection: modelOverride.selection } : {}),
-          ...(this.modelCatalogPort ? { catalog: this.modelCatalogPort } : {}),
-          ...(deps.resolveEffectiveModelSelection
-            ? { resolveSelection: deps.resolveEffectiveModelSelection }
-            : {}),
-        });
+        const entries = request.resumeFromStore
+          ? await this.sessionStore?.sessionEntries?.({
+              sessionID: request.sessionId,
+              type: SESSION_ENTRY_MODEL_SELECTION,
+            })
+          : undefined;
+        const previousSelection = parseModelSelectionValue(entries?.at(-1)?.data);
+        // 冷续接曾无条件重算 profile，覆盖侧栏写入的选型；无显式覆盖时沿用仍可用的历史选型。
+        const remembered =
+          !request.requestedModel &&
+          !request.requestedReasoningEffort &&
+          !modelOverride &&
+          previousSelection &&
+          isUsableRememberedSelection(this, previousSelection)
+            ? previousSelection
+            : undefined;
+        const { selection: childSelection, hasConcreteModel } = remembered
+          ? { selection: remembered, hasConcreteModel: true }
+          : resolveSubagentChildModelSelection({
+              profile: request.profile,
+              parentSelection: activeParentSelection ?? this.getSessionModelSelection(),
+              ...(activeParentSelection ? { inheritedModelSelection: activeParentSelection } : {}),
+              ...(request.requestedModel ? { explicitModel: request.requestedModel } : {}),
+              ...(request.requestedReasoningEffort
+                ? { explicitReasoningEffort: request.requestedReasoningEffort }
+                : {}),
+              ...(modelOverride?.selection
+                ? { modelOverrideSelection: modelOverride.selection }
+                : {}),
+              ...(this.modelCatalogPort ? { catalog: this.modelCatalogPort } : {}),
+              ...(deps.resolveEffectiveModelSelection
+                ? { resolveSelection: deps.resolveEffectiveModelSelection }
+                : {}),
+            });
         // 内置 worker 严禁派发 Antigravity ACP 模型：子 runtime 没有 externalTurnExecutor，
         // 即便解析出来也会在模型调用时失败或错误拉起 agy.exe；统一给可恢复候选错误。
         if (builtInWorker || request.agentType === WORKER_AGENT_TYPE) {
@@ -453,31 +624,14 @@ export function createDefaultSubagentPort(
           childMcpAccess.snapshot?.tools.map((descriptor) => toMcpToolName(descriptor)) ?? [],
         );
         validateSubagentMcpRequirements(request, childToolAllowlist, childMcpAccess);
-        // Native / Intent 双模式子代理权限规则：
-        // - 子代理默认继承 Settings 执行权限策略（不受父 Intent 模式意图层只读压制；内置 Explore 除外）；
-        // - 用户在 Settings 或用户级 profile 亲手配置的 permissionMode 优先于全局策略（允许放宽或收紧）；
-        // - 外部插件 / 项目仓库 profile（permissionModeRestrictOnly）保持只进不退（restrictOnly 只紧不松）；
-        // - 子代理不再继承父会话的 Intent 治理模式（执行层 Worker 在自身权限策略下运行）。
-        const childMode = resolveSubagentPermissionMode(
-          this.config.mode,
-          request.permissionMode,
-          request.profile.permissionModeRestrictOnly === true,
-        );
-        // 旧 plan 枚举不包含基础权限；拆分后继承父会话的基础模式。新建与恢复子会话共用这一份状态。
-        // 执行层 Worker 不继承父会话 Intent 治理模式（按 Settings 执行策略独立工作）；
-        // 内置只读 Explore 除外：父会话在 Intent 下仍受意图层只读边界约束（越界 ask 而非 deny）。
-        const parentGovernance = this.getGovernanceMode();
-        // 旧 plan 枚举（用户级/插件 restrictOnly 声明）映射为 Intent 治理模式（只读压力），
-        // 执行策略仍取父会话执行模式；内置只读 Explore 在 Intent 父会话下同样受意图层只读边界约束。
-        const childGovernanceMode: "native" | "intent" =
-          childMode === "plan" ||
-          ((builtInExplore || readOnlyWorker) && parentGovernance === "intent")
-            ? "intent"
-            : "native";
+        // 执行层独立使用 YOLO；历史 plan 档只保留其只读隔离，不再作为执行策略传播。
+        const legacyReadOnlyProfile = request.permissionMode === "plan";
+        const readOnlySubagent = builtInExplore || readOnlyWorker || legacyReadOnlyProfile;
         const childExecutionState = resolveExecutionState({
-          mode: childMode === "plan" ? this.config.mode : childMode,
-          planEnabled: false,
-          governanceMode: childGovernanceMode,
+          governanceMode:
+            legacyReadOnlyProfile || (readOnlySubagent && this.getGovernanceMode() === "intent")
+              ? "intent"
+              : "native",
         });
         const childCuaPolicy = createOfficialCuaPolicy(
           officialCuaServerNames,
@@ -695,6 +849,9 @@ export function createDefaultSubagentPort(
               deps.subagentModelRequestAdmission?.(this.sessionId) ?? this.modelRequestAdmission,
             modelFactory: childModelFactory,
             resolveEffectiveModelSelection: deps.resolveEffectiveModelSelection,
+            // 修复根因：子 runtime 未继承父端口时，第三方模型无法暴露托管 WebSearch/WebCrawl。
+            // 依据 managed-web-search §4：子代理必须共享父 runtime 的 webSearchPort。
+            webSearchPort: this.webSearchPort,
             // 子 runtime 自己仍使用 request.sessionId 做事件持久化和 trace 归档；对外阻塞交互
             // （permission / AskUserQuestion / provider runtime headers）一律路由回父 session——
             // 桌面 UI 只认识父 task 的 sessionId。派生收敛在 deriveChildClientPorts 一处，
@@ -714,7 +871,7 @@ export function createDefaultSubagentPort(
             // 会话内授权都不生效。所有子会话（含 Explore）都继承父会话的权限服务；
             // 只读 Worker（read_only: true）在父服务外再套一层硬只读门：Bash 非只读命令直接 deny，
             // 不因父会话处于 YOLO/Intent 而放行或弹确认（票 06 只读 Worker 契约）。
-            permissionService: readOnlyWorker
+            permissionService: readOnlySubagent
               ? new ReadOnlySubagentPermissionService(this.permissionService)
               : this.permissionService,
             toolScheduler: deps.toolScheduler ?? defaultScheduler,
@@ -790,7 +947,6 @@ export function createDefaultSubagentPort(
               childRuntime as unknown as AgentRuntimeInternal,
               offPeak?.ordinarySelection,
             );
-          let previousSelection: ModelSelection | undefined;
           if (resumesExistingChild) {
             const persistedMessages = await this.sessionStore?.messages({
               sessionID: request.sessionId,
@@ -803,11 +959,6 @@ export function createDefaultSubagentPort(
                 { recoverable: true },
               );
             }
-            const entries = await this.sessionStore?.sessionEntries?.({
-              sessionID: request.sessionId,
-              type: SESSION_ENTRY_MODEL_SELECTION,
-            });
-            previousSelection = parseModelSelectionValue(entries?.at(-1)?.data);
             await childRuntime.resumeFromStore({
               // 修复原因：恢复曾沿用子会话落盘时的模式，父会话改模式或升级后（Explore 曾固定 yolo）
               // 恢复的子会话仍按旧模式运行；这里用本次按父会话当前状态算出的模式覆盖。
@@ -815,7 +966,7 @@ export function createDefaultSubagentPort(
               persistedMessages,
               traceContext: request.traceContext,
             });
-            // 恢复只导入历史；本轮 profile 选出的模型仍是执行权威，并更新冷恢复所用的选择记录。
+            // 恢复只导入历史；保存按本次显式覆盖、历史选型或 profile 解析出的选择。
             await persistRuntimeModelSelection(
               childRuntime as unknown as AgentRuntimeInternal,
               childSelection,

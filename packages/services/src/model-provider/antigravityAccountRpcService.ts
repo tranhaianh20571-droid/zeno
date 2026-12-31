@@ -177,7 +177,13 @@ export function createAntigravityAccountRpcService(
     },
     saveApiKeyAccount: (input) => service.saveApiKeyAccount(input),
     refreshModels: (profileId) => service.refreshModels(profileId),
-    readQuota: (profileId) => service.readQuota(profileId),
+    async readQuota(profileId, options) {
+      const { checkedAt, windows, groups, email, throttled } = await service.readQuota(
+        profileId,
+        options,
+      );
+      return { checkedAt, windows, groups, email, throttled };
+    },
     logoutAccount: (profileId) => service.logoutAccount(profileId),
     onRuntimeUpgradeProgress: upgradeProgressEmitter.event,
     getRuntimeStatus: (options) => service.getRuntimeStatus(options),

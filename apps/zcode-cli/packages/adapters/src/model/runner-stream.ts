@@ -158,8 +158,7 @@ export async function* runStreamText(input: {
     attempt += 1
   ) {
     const retryBudgetAttempt = attempt - Number(signatureRepairAttempted) - authRetry.extraAttempts;
-    const startedAt = Date.now();
-    const localAttemptStartedAt = performance.now();
+    const admitStartedAt = Date.now();
     // SSE idle timeout 后的重试如果仍固定首请求窗口，容易被同一段 provider 静默窗口反复打断；
     // core recovery 和 adapter 内部 retry 都统一按重试次数每次增加 30s。
     const streamIdleTimeoutMs = resolveModelStreamIdleTimeoutMs({
@@ -309,7 +308,7 @@ export async function* runStreamText(input: {
         {
           ...statusContext,
           attempt,
-          durationMs: Date.now() - startedAt,
+          durationMs: Date.now() - admitStartedAt,
           message: admitFailure.message,
           reason: admitFailure.reason,
           requestHeaderCount,
@@ -331,6 +330,9 @@ export async function* runStreamText(input: {
       });
     }
 
+    // 本地并发排队不属于模型请求；获得槽位后才开始算首字与请求耗时。
+    const startedAt = Date.now();
+    const localAttemptStartedAt = performance.now();
     try {
       resolved = await resolveModelForAttempt({
         attempt,

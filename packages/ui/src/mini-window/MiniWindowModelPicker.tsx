@@ -108,7 +108,7 @@ export function MiniWindowModelPicker({
           title={tooltip}
           disabled={modelSwitching}
           className={cn(
-            "flex h-7 max-w-44 min-w-0 items-center gap-1 rounded-lg px-2 text-ui-xs transition-colors",
+            "flex h-7 max-w-44 min-w-0 items-center gap-1 rounded-lg px-2 text-ui-xs transition-colors [@media(max-width:300px)]:flex-1 [@media(max-width:300px)]:px-1",
             "text-foreground-subtle hover:bg-hover hover:text-foreground",
             "focus-visible:ring-1 focus-visible:ring-ring/40 focus-visible:outline-none",
             "disabled:opacity-60",
@@ -118,11 +118,11 @@ export function MiniWindowModelPicker({
           {modelSwitching ? (
             <Loader2 className="size-3 shrink-0 animate-spin" aria-hidden="true" />
           ) : null}
-          <span className="min-w-0 truncate">{triggerText.modelLabel}</span>
+          <span className="min-w-0 flex-1 truncate text-left">{triggerText.modelLabel}</span>
           {triggerText.thoughtLabel ? (
             <span
               data-testid="mini-window-thought-badge"
-              className="shrink-0 rounded bg-surface px-1 py-px text-ui-xs text-foreground-subtlest"
+              className="max-w-20 shrink-0 truncate rounded-sm bg-surface px-1 py-px text-ui-xs text-foreground-subtlest [@media(max-width:270px)]:hidden"
             >
               {triggerText.thoughtLabel}
             </span>
@@ -136,7 +136,7 @@ export function MiniWindowModelPicker({
         side="top"
         sideOffset={6}
         data-testid="mini-window-model-menu"
-        className="w-64 max-w-(--radix-dropdown-menu-content-available-width) p-1 [app-region:no-drag]"
+        className="flex max-h-(--radix-dropdown-menu-content-available-height) w-64 max-w-(--radix-dropdown-menu-content-available-width) flex-col overflow-y-auto p-1 [app-region:no-drag]"
       >
         {selectedModel && activeReasoningLevels.length > 0 ? (
           <>
@@ -145,10 +145,7 @@ export function MiniWindowModelPicker({
                 <Brain className="size-3 shrink-0" aria-hidden="true" />
                 <span>{labels.thoughtLevelLabel}</span>
               </div>
-              <div
-                className="flex flex-wrap gap-1"
-                data-testid="mini-window-thought-options"
-              >
+              <div className="flex flex-wrap gap-1" data-testid="mini-window-thought-options">
                 {activeReasoningLevels.map((level) => {
                   const selected = activeReasoningLevel === level;
                   const label = formatThoughtLevel(level);
@@ -198,7 +195,7 @@ export function MiniWindowModelPicker({
         {modelError ? (
           <div
             role="alert"
-            className="px-2 py-1 text-ui-xs text-destructive"
+            className="px-2 py-1 text-ui-xs break-words text-destructive"
             data-testid="mini-window-model-error"
           >
             {modelError}
@@ -207,7 +204,7 @@ export function MiniWindowModelPicker({
 
         <DropdownMenuSeparator />
 
-        <div className="max-h-52 overflow-y-auto">
+        <div className="min-h-16 max-h-52 overflow-y-auto">
           {filteredGroups.length === 0 ? (
             <div className="px-2 py-3 text-center text-ui-caption text-foreground-subtle">
               {labels.noModels}
@@ -216,7 +213,7 @@ export function MiniWindowModelPicker({
             filteredGroups.map((group, groupIndex) => (
               <div key={group.providerId}>
                 {groupIndex > 0 ? <DropdownMenuSeparator /> : null}
-                <DropdownMenuLabel className="px-2 py-1 text-ui-xs text-foreground-subtle">
+                <DropdownMenuLabel className="truncate px-2 py-1 text-ui-xs text-foreground-subtle">
                   {group.providerName}
                 </DropdownMenuLabel>
                 {group.models.map((model) => {

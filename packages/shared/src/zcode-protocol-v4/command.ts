@@ -430,6 +430,15 @@ export const commandPayloadSchemas = {
     model: z.string(),
     thought: z.string(),
   }),
+  // 子代理切模经父会话路由；childSessionId 由父 runtime 校验归属。
+  switchSubagentModelConfig: z
+    .object({
+      childSessionId: z.string().trim().min(1),
+      provider: z.string().trim().min(1),
+      model: z.string().trim().min(1),
+      thought: z.string(),
+    })
+    .strict(),
   // additive（冻结面按黄金测试背书演进）：agent 协作模式切换。
   // 值域 = core CollaborationMode 的可切换子集（auto 非用户可切，不进 UI 命令面）。
   switchCollaborationMode: z.object({

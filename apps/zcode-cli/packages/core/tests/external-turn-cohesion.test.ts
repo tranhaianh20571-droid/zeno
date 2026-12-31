@@ -40,7 +40,15 @@ function makeFakeRuntime(overrides: Record<string, unknown> = {}): AgentRuntimeI
       },
     },
     registry: {
-      get: () => ({ metadata: { readOnly: false, destructive: false, needsApproval: true, riskLevel: "medium", sideEffectScope: "workspace" } }),
+      get: () => ({
+        metadata: {
+          readOnly: false,
+          destructive: false,
+          needsApproval: true,
+          riskLevel: "medium",
+          sideEffectScope: "workspace",
+        },
+      }),
     },
     permissionService: {
       checkExternalRulePolicy: () => undefined,
@@ -207,7 +215,15 @@ describe("External Turn deferred capability hosts", () => {
       recurring: true,
     }));
     const pause = vi.fn(async () => true);
-    const runtime = makeFakeRuntime({ automationPort: { create, pause, list: async () => [], update: create, delete: async () => true } });
+    const runtime = makeFakeRuntime({
+      automationPort: {
+        create,
+        pause,
+        list: async () => [],
+        update: create,
+        delete: async () => true,
+      },
+    });
     const traceContext = createRootTraceContext({ sessionId: runtime.sessionId });
 
     const normalHost = createExternalTurnAutomationHost(runtime, {
@@ -545,7 +561,7 @@ describe("Intent mode orchestration permissions and fail-closed external approva
     const traceContext = createRootTraceContext({ sessionId: nativeRuntime.sessionId });
     const emitEvent = vi.fn(async () => undefined);
 
-    // 未注册工具在 Native Build 下不得静默放行，必须 fail-closed 弹出确认。
+    // 未注册工具在 Native 下同样 fail-closed 拒绝。
     const nativeUnknown = await requestWorkerPermission(nativeRuntime, {
       toolName: "UnregisteredMutationTool",
       toolInput: { target: "x" },
@@ -555,7 +571,7 @@ describe("Intent mode orchestration permissions and fail-closed external approva
       emitEvent,
     });
     expect(nativeUnknown.allowed).toBe(false);
-    expect(requestPermission).toHaveBeenCalledTimes(1);
+    expect(requestPermission).toHaveBeenCalledTimes(0);
 
     // 未注册工具在 Intent 模式下直接拒绝，不放行也不绕过。
     const intentRuntime = makeFakeRuntime({
@@ -575,7 +591,7 @@ describe("Intent mode orchestration permissions and fail-closed external approva
       emitEvent,
     });
     expect(intentUnknown.allowed).toBe(false);
-    expect(requestPermission).toHaveBeenCalledTimes(1);
+    expect(requestPermission).toHaveBeenCalledTimes(0);
 
     // 工具声明 alwaysAsk=true 时，即使处于 Native YOLO 模式也必须保留询问门禁。
     const alwaysAskRegistry = {
@@ -611,8 +627,8 @@ describe("Intent mode orchestration permissions and fail-closed external approva
       emitEvent,
     });
     expect(alwaysAskResult.allowed).toBe(false);
-    expect(requestPermission).toHaveBeenCalledTimes(2);
-    expect(requestPermission.mock.calls[1]?.[0]).toMatchObject({
+    expect(requestPermission).toHaveBeenCalledTimes(1);
+    expect(requestPermission.mock.calls[0]?.[0]).toMatchObject({
       toolName: "SensitiveWrite",
       ruleId: "tool.alwaysAsk",
     });
@@ -621,7 +637,13 @@ describe("Intent mode orchestration permissions and fail-closed external approva
   it("keeps subagent_child blocked from automation and session control external hosts", async () => {
     const { runtime } = createRealPermissionRuntime({
       config: { taskType: "subagent_child" },
-      automationPort: { create: vi.fn(), list: vi.fn(), update: vi.fn(), delete: vi.fn(), pause: vi.fn() },
+      automationPort: {
+        create: vi.fn(),
+        list: vi.fn(),
+        update: vi.fn(),
+        delete: vi.fn(),
+        pause: vi.fn(),
+      },
       sessionControlBinding: {
         kind: "cli",
         context: () => ({
@@ -642,6 +664,8 @@ describe("Intent mode orchestration permissions and fail-closed external approva
     const res = await autoHost.invoke("create", { delayMinutes: 5, prompt: "x", title: "x" });
     expect(res.ok).toBe(false);
     expect(res.ok ? "" : res.code).toBe("unavailable");
-    expect(createExternalTurnSessionControlHost(runtime, { traceContext, events: [] })).toBeUndefined();
+    expect(
+      createExternalTurnSessionControlHost(runtime, { traceContext, events: [] }),
+    ).toBeUndefined();
   });
 });

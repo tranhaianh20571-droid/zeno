@@ -1,13 +1,10 @@
 /**
  * 8 方向缩放纯函数与 hit-zone 布局（配合 Main `resizable: true, frame: false` 的细边框缩放）。
  * - 对侧边缘固定（如向东缩放时左边缘不动）；
- * - 满足 minWidth(320) / minHeight(240)；
+ * - 满足 minWidth(240) / minHeight(240)；
  * - 若传入 boundsLimit（workArea），不得越出屏幕工作区。
  */
-import {
-  CUA_MINI_WINDOW_MIN_HEIGHT,
-  CUA_MINI_WINDOW_MIN_WIDTH,
-} from "@zcode/shared";
+import { CUA_MINI_WINDOW_MIN_HEIGHT, CUA_MINI_WINDOW_MIN_WIDTH } from "@zcode/shared";
 import type { MiniWindowResizeDirection } from "./types.js";
 
 export interface MiniWindowRect {

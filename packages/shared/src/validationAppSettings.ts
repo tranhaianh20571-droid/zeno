@@ -56,10 +56,7 @@ import {
   DEFAULT_IMAGE_GENERATION_SETTINGS,
   imageGenerationSettingsSchema,
 } from "./imageGeneration.js";
-import {
-  DEFAULT_WEB_SEARCH_SETTINGS,
-  webSearchSettingsSchema,
-} from "./webSearch.js";
+import { DEFAULT_WEB_SEARCH_SETTINGS, webSearchSettingsSchema } from "./webSearch.js";
 
 /** 引导职业枚举；单独导出供 onboarding 记录回填 settings 时做窄化校验。 */
 const appSettingsOccupationSchema = z.enum([
@@ -344,10 +341,14 @@ function migrateCuaEnabledFromLegacyPlugin(value: unknown): unknown {
   }
   // 兼容把旧插件开关随设置或 config 形状一起传入的升级场景：只认旧官方 computer-use 插件。
   const legacyPlugins =
-    raw.enabledPlugins && typeof raw.enabledPlugins === "object" && !Array.isArray(raw.enabledPlugins)
+    raw.enabledPlugins &&
+    typeof raw.enabledPlugins === "object" &&
+    !Array.isArray(raw.enabledPlugins)
       ? (raw.enabledPlugins as Record<string, unknown>)
       : raw.plugins && typeof raw.plugins === "object" && !Array.isArray(raw.plugins)
-        ? ((raw.plugins as Record<string, unknown>).enabledPlugins as Record<string, unknown> | undefined)
+        ? ((raw.plugins as Record<string, unknown>).enabledPlugins as
+            | Record<string, unknown>
+            | undefined)
         : undefined;
   if (!legacyPlugins || typeof legacyPlugins !== "object" || Array.isArray(legacyPlugins)) {
     return value;
@@ -659,7 +660,11 @@ function migrateMiniSkydiveSettings(value: unknown): unknown {
   if (raw.miniSkydiveSettingsMigrated === true) return value;
 
   const next: Record<string, unknown> = { ...raw, miniSkydiveSettingsMigrated: true };
-  const copyIfMissing = (targetKey: string, legacyValue: unknown, isValid: (v: unknown) => boolean) => {
+  const copyIfMissing = (
+    targetKey: string,
+    legacyValue: unknown,
+    isValid: (v: unknown) => boolean,
+  ) => {
     if (next[targetKey] !== undefined && next[targetKey] !== null && next[targetKey] !== "") return;
     if (legacyValue === undefined || legacyValue === null || legacyValue === "") return;
     if (isValid(legacyValue)) next[targetKey] = legacyValue;
@@ -667,9 +672,18 @@ function migrateMiniSkydiveSettings(value: unknown): unknown {
   const isBool = (v: unknown) => typeof v === "boolean";
   const isStr = (v: unknown) => typeof v === "string" && v.trim().length > 0;
   const isModel = (v: unknown) =>
-    Boolean(v && typeof v === "object" && isStr((v as Record<string, unknown>).providerId) && isStr((v as Record<string, unknown>).model));
+    Boolean(
+      v &&
+      typeof v === "object" &&
+      isStr((v as Record<string, unknown>).providerId) &&
+      isStr((v as Record<string, unknown>).model),
+    );
 
-  copyIfMissing("miniSkydiveKeepAliveMinutes", raw.cuaKeepAliveMinutes, (v) => typeof v === "number" && Number.isInteger(v) && v >= 0 && v <= 10);
+  copyIfMissing(
+    "miniSkydiveKeepAliveMinutes",
+    raw.cuaKeepAliveMinutes,
+    (v) => typeof v === "number" && Number.isInteger(v) && v >= 0 && v <= 10,
+  );
   copyIfMissing("miniSkydiveProactiveScreenWatch", raw.cuaProactiveScreenWatch, isBool);
   copyIfMissing("miniSkydiveEarlyActionOnPartial", raw.cuaEarlyActionOnPartial, isBool);
   copyIfMissing("miniSkydiveSlowBashEnabled", raw.cuaSlowBashEnabled, isBool);
@@ -679,24 +693,52 @@ function migrateMiniSkydiveSettings(value: unknown): unknown {
   copyIfMissing("miniSkydiveVisualModel", raw.cuaVisualModel, isModel);
   copyIfMissing("miniSkydiveFallbackVisualModel", raw.cuaFallbackVisualModel, isModel);
   copyIfMissing("miniSkydiveRealtimeModel", raw.cuaRealtimeModel, isModel);
-  copyIfMissing("miniSkydiveMicSource", raw.cuaMicSource, (v) => v === "renderer" || v === "python");
-  copyIfMissing("miniSkydiveVadBackend", raw.cuaVadBackend, (v) => v === "energy" || v === "silero");
-  copyIfMissing("miniSkydiveVadHangoverMs", raw.cuaVadHangoverMs, (v) => typeof v === "number" && v >= 150 && v <= 2500);
-  copyIfMissing("miniSkydiveAsrMode", raw.cuaAsrMode, (v) => v === "ws" || v === "local" || v === "http");
-  copyIfMissing("miniSkydiveAsrLocalProfile", raw.cuaAsrLocalProfile, (v) => v === "sensevoice-small" || v === "paraformer-zh" || v === "whisper-small");
+  copyIfMissing(
+    "miniSkydiveMicSource",
+    raw.cuaMicSource,
+    (v) => v === "renderer" || v === "python",
+  );
+  copyIfMissing(
+    "miniSkydiveVadBackend",
+    raw.cuaVadBackend,
+    (v) => v === "energy" || v === "silero",
+  );
+  copyIfMissing(
+    "miniSkydiveVadHangoverMs",
+    raw.cuaVadHangoverMs,
+    (v) => typeof v === "number" && v >= 150 && v <= 2500,
+  );
+  copyIfMissing(
+    "miniSkydiveAsrMode",
+    raw.cuaAsrMode,
+    (v) => v === "ws" || v === "local" || v === "http",
+  );
+  copyIfMissing(
+    "miniSkydiveAsrLocalProfile",
+    raw.cuaAsrLocalProfile,
+    (v) => v === "sensevoice-small" || v === "paraformer-zh" || v === "whisper-small",
+  );
   copyIfMissing("miniSkydiveTtsEnabled", raw.cuaTtsEnabled, isBool);
   copyIfMissing("miniSkydiveTtsMode", raw.cuaTtsMode, (v) => v === "native" || v === "http");
 
   // cuaShortcuts 在 schema 中带默认值；仅当用户显式提供过对应子键（或完整非默认结构）时才迁移快捷键，
   // 避免把未经用户修改的默认 cuaShortcuts 对象误判为显式自定义。
-  if (raw.cuaShortcuts && typeof raw.cuaShortcuts === "object" && !Array.isArray(raw.cuaShortcuts)) {
+  if (
+    raw.cuaShortcuts &&
+    typeof raw.cuaShortcuts === "object" &&
+    !Array.isArray(raw.cuaShortcuts)
+  ) {
     const cuaSc = raw.cuaShortcuts as Record<string, unknown>;
     const existingMs =
-      next.miniSkydiveShortcuts && typeof next.miniSkydiveShortcuts === "object" && !Array.isArray(next.miniSkydiveShortcuts)
+      next.miniSkydiveShortcuts &&
+      typeof next.miniSkydiveShortcuts === "object" &&
+      !Array.isArray(next.miniSkydiveShortcuts)
         ? { ...(next.miniSkydiveShortcuts as Record<string, unknown>) }
         : {};
-    if (existingMs.summon === undefined && isStr(cuaSc.voiceCommand)) existingMs.summon = cuaSc.voiceCommand;
-    if (existingMs.toggleBar === undefined && isStr(cuaSc.feedbackBar)) existingMs.toggleBar = cuaSc.feedbackBar;
+    if (existingMs.summon === undefined && isStr(cuaSc.voiceCommand))
+      existingMs.summon = cuaSc.voiceCommand;
+    if (existingMs.toggleBar === undefined && isStr(cuaSc.feedbackBar))
+      existingMs.toggleBar = cuaSc.feedbackBar;
     if (Object.keys(existingMs).length > 0) next.miniSkydiveShortcuts = existingMs;
   }
   return next;
@@ -750,7 +792,7 @@ const appSettingsObjectSchema = z.object({
   messageStreamShowTodos: z.boolean().default(false),
   zcodeInteractionBehavior: zcodeInteractionBehaviorSchema.default("queue"),
   askUserQuestionAutoResolutionEnabled: z.boolean().default(true),
-  // 执行权限策略（build / guarded / yolo）；Settings 统一管理并同步至活跃会话。
+  // 历史字段只读兼容，归一入口将旧值投影为 YOLO。
   defaultPermissionMode: defaultPermissionModeSchema.default(DEFAULT_NEW_SESSION_PERMISSION_MODE),
   // 新会话默认入口模式（native / intent）；只影响新会话草稿与新建会话，不改变既有会话。
   defaultGovernanceMode: defaultGovernanceModeSchema.default(DEFAULT_GOVERNANCE_MODE),
@@ -808,7 +850,12 @@ const appSettingsObjectSchema = z.object({
     .catch(CUA_INK_BRUSH_COLOR_DEFAULT)
     .default(CUA_INK_BRUSH_COLOR_DEFAULT),
   cuaInkQuickColors: z
-    .array(z.string().trim().regex(/^#[0-9a-fA-F]{6}$/))
+    .array(
+      z
+        .string()
+        .trim()
+        .regex(/^#[0-9a-fA-F]{6}$/),
+    )
     .length(4)
     .catch([...CUA_INK_QUICK_COLORS_DEFAULT])
     .default([...CUA_INK_QUICK_COLORS_DEFAULT]),
@@ -932,17 +979,18 @@ export const appSettingsSchema = z.preprocess(
   (value) =>
     migrateMiniSkydiveSettings(
       sanitizeEmbeddedBrowserViewportPreference(
-      sanitizeDesktopWallpaper(
-        sanitizeDesktopWindowSize(
-          migrateMessageStreamShowReasoningDefault(
-            migrateCloseToTrayOnWindowsDefault(
-              migrateLegacyLocalePreference(
-                applyPersistedUiLocaleFields(
-                  sanitizeZCodeEndpointOrigin(
-                    migrateLegacyWorkspaceSession(
-                      migrateLegacyBuiltinAgentCliProviders(
-                        migrateRemoteBoundaryIntroAcknowledgement(
-                          migrateTaskAutoArchiveReset(migrateCuaEnabledFromLegacyPlugin(value)),
+        sanitizeDesktopWallpaper(
+          sanitizeDesktopWindowSize(
+            migrateMessageStreamShowReasoningDefault(
+              migrateCloseToTrayOnWindowsDefault(
+                migrateLegacyLocalePreference(
+                  applyPersistedUiLocaleFields(
+                    sanitizeZCodeEndpointOrigin(
+                      migrateLegacyWorkspaceSession(
+                        migrateLegacyBuiltinAgentCliProviders(
+                          migrateRemoteBoundaryIntroAcknowledgement(
+                            migrateTaskAutoArchiveReset(migrateCuaEnabledFromLegacyPlugin(value)),
+                          ),
                         ),
                       ),
                     ),
@@ -950,7 +998,6 @@ export const appSettingsSchema = z.preprocess(
                 ),
               ),
             ),
-          ),
           ),
         ),
       ),
@@ -998,15 +1045,40 @@ export const appSettingsPatchSchema = z.object({
   cuaEnabled: z.boolean().optional(),
   // 一次性迁移标记：仅供首次升级迁移写入，UI 不暴露。
   cuaEnabledMigrationInitialized: z.boolean().optional(),
-  cuaKeepAliveMinutes: z.number().int().min(CUA_KEEP_ALIVE_MIN_MINUTES).max(CUA_KEEP_ALIVE_MAX_MINUTES).optional(),
+  cuaKeepAliveMinutes: z
+    .number()
+    .int()
+    .min(CUA_KEEP_ALIVE_MIN_MINUTES)
+    .max(CUA_KEEP_ALIVE_MAX_MINUTES)
+    .optional(),
   cuaShowVirtualCursor: z.boolean().optional(),
   cuaProactiveScreenWatch: z.boolean().optional(),
   cuaEarlyActionOnPartial: z.boolean().optional(),
   cuaSlowBashEnabled: z.boolean().optional(),
   cuaPersistentDesktopMemory: z.boolean().optional(),
   cuaDisplayTarget: z.string().trim().min(1).max(64).optional(),
-  cuaFallbackVisualModel: z.union([z.object({ providerId: z.string().trim().min(1).max(256), model: z.string().trim().min(1).max(256) }).strict(), z.literal("")]).nullish(),
-  cuaRealtimeModel: z.union([z.object({ providerId: z.string().trim().min(1).max(256), model: z.string().trim().min(1).max(256) }).strict(), z.literal("")]).nullish(),
+  cuaFallbackVisualModel: z
+    .union([
+      z
+        .object({
+          providerId: z.string().trim().min(1).max(256),
+          model: z.string().trim().min(1).max(256),
+        })
+        .strict(),
+      z.literal(""),
+    ])
+    .nullish(),
+  cuaRealtimeModel: z
+    .union([
+      z
+        .object({
+          providerId: z.string().trim().min(1).max(256),
+          model: z.string().trim().min(1).max(256),
+        })
+        .strict(),
+      z.literal(""),
+    ])
+    .nullish(),
   cuaMicSource: z.enum(["renderer", "python"]).optional(),
   cuaVadBackend: z.enum(["energy", "silero"]).optional(),
   cuaVadHangoverMs: z.number().int().min(150).max(2500).optional(),
@@ -1016,14 +1088,34 @@ export const appSettingsPatchSchema = z.object({
   cuaTtsMode: z.enum(["native", "http"]).optional(),
   cuaVoiceEarlyAction: z.boolean().optional(),
   // 空对象/null 表示「删除选择、回到跟随当前会话模型」；normalizeSettingsPatch 会归一成删除。
-  cuaVisualModel: z.union([z.object({ providerId: z.string().trim().min(1).max(256), model: z.string().trim().min(1).max(256) }).strict(), z.literal("")]).nullish(),
+  cuaVisualModel: z
+    .union([
+      z
+        .object({
+          providerId: z.string().trim().min(1).max(256),
+          model: z.string().trim().min(1).max(256),
+        })
+        .strict(),
+      z.literal(""),
+    ])
+    .nullish(),
   cuaInkLegend: z.string().max(CUA_INK_LEGEND_MAX_LENGTH).optional(),
   cuaInkBrushColor: z.string().trim().min(1).max(64).optional(),
   cuaInkQuickColors: z
-    .array(z.string().trim().regex(/^#[0-9a-fA-F]{6}$/))
+    .array(
+      z
+        .string()
+        .trim()
+        .regex(/^#[0-9a-fA-F]{6}$/),
+    )
     .length(4)
     .optional(),
-  cuaInkBrushWidth: z.number().int().min(CUA_INK_BRUSH_WIDTH_MIN).max(CUA_INK_BRUSH_WIDTH_MAX).optional(),
+  cuaInkBrushWidth: z
+    .number()
+    .int()
+    .min(CUA_INK_BRUSH_WIDTH_MIN)
+    .max(CUA_INK_BRUSH_WIDTH_MAX)
+    .optional(),
   cuaInkAutoClearAfterSend: z.boolean().optional(),
   cuaShortcuts: cuaShortcutsSettingsSchema.partial().optional(),
   cuaMiniWindowEnabled: z.boolean().optional(),
@@ -1039,14 +1131,46 @@ export const appSettingsPatchSchema = z.object({
   miniSkydivePersistentDesktopMemory: z.boolean().optional(),
   miniSkydiveShowVirtualCursor: z.boolean().optional(),
   miniSkydiveDisplayTarget: z.string().trim().min(1).max(64).optional(),
-  miniSkydiveVisualModel: z.union([z.object({ providerId: z.string().trim().min(1).max(256), model: z.string().trim().min(1).max(256) }).strict(), z.literal("")]).nullish(),
-  miniSkydiveFallbackVisualModel: z.union([z.object({ providerId: z.string().trim().min(1).max(256), model: z.string().trim().min(1).max(256) }).strict(), z.literal("")]).nullish(),
-  miniSkydiveRealtimeModel: z.union([z.object({ providerId: z.string().trim().min(1).max(256), model: z.string().trim().min(1).max(256) }).strict(), z.literal("")]).nullish(),
+  miniSkydiveVisualModel: z
+    .union([
+      z
+        .object({
+          providerId: z.string().trim().min(1).max(256),
+          model: z.string().trim().min(1).max(256),
+        })
+        .strict(),
+      z.literal(""),
+    ])
+    .nullish(),
+  miniSkydiveFallbackVisualModel: z
+    .union([
+      z
+        .object({
+          providerId: z.string().trim().min(1).max(256),
+          model: z.string().trim().min(1).max(256),
+        })
+        .strict(),
+      z.literal(""),
+    ])
+    .nullish(),
+  miniSkydiveRealtimeModel: z
+    .union([
+      z
+        .object({
+          providerId: z.string().trim().min(1).max(256),
+          model: z.string().trim().min(1).max(256),
+        })
+        .strict(),
+      z.literal(""),
+    ])
+    .nullish(),
   miniSkydiveMicSource: z.enum(["renderer", "python"]).optional(),
   miniSkydiveVadBackend: z.enum(["energy", "silero"]).optional(),
   miniSkydiveVadHangoverMs: z.number().int().min(150).max(2500).optional(),
   miniSkydiveAsrMode: z.enum(["ws", "local", "http"]).optional(),
-  miniSkydiveAsrLocalProfile: z.enum(["sensevoice-small", "paraformer-zh", "whisper-small"]).optional(),
+  miniSkydiveAsrLocalProfile: z
+    .enum(["sensevoice-small", "paraformer-zh", "whisper-small"])
+    .optional(),
   miniSkydiveTtsEnabled: z.boolean().optional(),
   miniSkydiveTtsMode: z.enum(["native", "http"]).optional(),
   miniSkydiveShortcuts: miniSkydiveShortcutsSettingsSchema.partial().optional(),

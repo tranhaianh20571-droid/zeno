@@ -161,3 +161,31 @@ slot 是面板 tab 栏下方的内容区。宿主通过 ResizeObserver 读取 sl
 全视图对话标签的长标题使用右侧 24px mask 淡出，不显示省略号；短标题完整显示，图标不参与遮罩，原生 title 保留完整名称。
 
 对话标签与普通面板标签统一使用 28px 高度、8px 连续圆角和 16px 主图标；标签内关闭按钮维持原尺寸。
+
+## 与后台小浮窗 / 单屏画笔的互斥隐藏（2026-12-31 裁决）
+
+桌面端处于全视图浮动输入形态（`mode === "floating"`）时，只要**后台小浮窗（`zcodeMiniWindow`）或单屏画笔（`screenInkOverlay`）任意一个处于可见状态**，即自动隐藏原版浮动输入窗口（含输入框抽屉、最小化圆形按钮与回答气泡），避免与底部画笔/小浮窗重叠遮挡内容；当两者均关闭/隐藏后自动平滑恢复显示。
+
+- **唯一状态所有者与平台边界**：可见性由 Desktop Main 的 `zcodeMiniWindowController`（`getState().visible`）与 `ScreenInkOverlayController`（活跃/可见状态）各自持有，由 Main 聚合为 `{ miniWindowVisible: boolean; screenInkVisible: boolean }`，通过 `IPlatformService` 的可选接口 `getDesktopFloatingOverlayVisibility?()`（初始拉取）与 `onDesktopFloatingOverlayVisibilityChanged?(listener)`（去重增量推送）向主窗 Renderer 提供（普通 Web 与手机远控缺省为 `false`）；UI 层不直接访问 `window.zcode`。
+- **单实例不变量不变**：`WorkspaceShellLayout` 计算 `suppressed = desktopOverlayVisibility.miniWindowVisible || desktopOverlayVisibility.screenInkVisible` 透传给 `SidePaneFullViewConversationHost`。`isFloating && suppressed` 时仅以视觉隐藏（平滑淡出 `opacity-0 invisible pointer-events-none`，尊重 `prefers-reduced-motion`）收起浮窗容器、最小化按钮与回答气泡，**绝不卸载或重新挂载 `SessionPane`**，保留草稿、滚动位置、附件与权限/问答状态。
+- **作用范围边界**：仅抑制 `mode === "floating"`（全视图 + 面板 tab）；切到全视图对话 tab（`mode === "conversation"`）或普通分屏视图（`mode === "normal"`）时不受影响，正常显示完整对话区。
+
+```text
+Main: zcodeMiniWindowController / ScreenInkOverlayController
+  └─ onVisibilityChanged ──► Main 去重聚合 { miniWindowVisible, screenInkVisible }
+       └─ IPC: DesktopFloatingOverlayVisibilityChanged / GetDesktopFloatingOverlayVisibility
+            └─ DesktopPlatform (IPlatformService)
+                 └─ WorkspaceShellLayout
+                      └─ SidePaneFullViewConversationHost(suppressed = mini || ink)
+                           ├─ mode === "floating" && suppressed ─► 视觉平滑隐藏（不卸载 SessionPane）
+                           └─ mode !== "floating" || !suppressed ─► 正常显示
+```
+
+## 窄分屏（240px）与左拖过冲平滑进入全视图（2026-12-31 裁决）
+
+- **对话列最小宽度放宽至 `240px`**：桌面端非远控普通视图下，`WorkspaceShellLayout` 中 `conversation-column` 的 `minSize` 从 `360px` 降至 `240px`，允许用户将右侧面板进一步左拉扩大；对话区输入框与工具栏在 `240px` 宽度下通过现有渐进折叠/换行保持无横向溢出。手机远控继续保持 `0px`。
+- **左拖过冲平滑进入全视图（桌面端非远控、当前未处全视图且存在 `fullViewController`）**：
+  - 用户按住右侧面板与对话列之间的分隔柄（`data-workspace-side-pane-resize-handle="true"`）持续向左拖动：抵达 `240px` 边界后继续左拉不松手，进入过冲预览阶段（`overshootPx = minLeftEdgeX - clientX > 0`，按阻尼进度 `progress ∈ [0, 1]` 映射，触发阈值 `64px`，滞回取消阈值 `48px`）。
+  - **过渡预览**：随 `progress` 线性平滑淡化并轻微左移左侧 `conversation-column`（例如 `opacity` `1 → 0.35`、`translateX` `0 → -8px`，绝不卸载/重挂 `SessionPane`），高亮分隔条，并在分隔条附近显示轻量胶囊提示：未达阈值显示本地化文案「继续左拉进入全视图」（`sidePane.dragToFullView.keepDragging`），越过阈值转为强调态显示「松手进入全视图」（`sidePane.dragToFullView.releaseToEnter`）与 `PanelFullViewEnter` 图标。
+  - **取消与触发**：松手前若向右拉回滞回阈值以内或取消拖拽，平滑复位预览态、不触发全视图；在达到触发阈值时松手，调用 `fullViewController.enter()` 进入全视图，并对本次**从普通分屏经左拖进入全视图**的瞬间附加柔和短过渡（约 `180ms ease-out`，自动尊重 `prefers-reduced-motion`；全视图内部在对话 tab 与面板 tab 之间切换仍严格遵守「直接到位、不跨屏收缩」的既有原则）。
+  - **国际化**：新增的 2 个文案键（`sidePane.dragToFullView.keepDragging`、`sidePane.dragToFullView.releaseToEnter`）同步补齐全部 10 套语言包。

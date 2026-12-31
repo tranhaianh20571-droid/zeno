@@ -33,6 +33,7 @@ import {
   type EffectiveProxyConfig,
   type RunAntigravitySystemCommand,
 } from "@zcode/provider-node";
+import type { AntigravityQuotaReadOptions } from "@zcode/shared";
 import type { ICredentialService } from "#src/credential/credential.js";
 import { createServiceLogger } from "#src/logger/serviceLogger.js";
 import {
@@ -43,6 +44,7 @@ import type {
   AntigravityLoginProgressEvent,
   AntigravityRuntimeUpgradeProgressEvent,
 } from "./antigravityAccount.js";
+import { AntigravityAccountQuota } from "./antigravityAccountQuota.js";
 import { AntigravityRuntimeManager } from "./antigravityRuntimeManager.js";
 
 const log = createServiceLogger("antigravity-account");
@@ -162,6 +164,7 @@ export class AntigravityAccountService {
   #executablePromise: Promise<string> | null = null;
   #executableFlight: AntigravityExecutableFlight | null = null;
   #quotaProbe: AntigravityQuotaProbe | null = null;
+  readonly #quota: AntigravityAccountQuota;
 
   constructor(options: AntigravityAccountServiceOptions) {
     this.#options = options;
@@ -201,6 +204,20 @@ export class AntigravityAccountService {
       },
       hasTrackedAuthProcesses: () => this.#auth.hasTrackedProcesses(),
       onBinaryReplaced: invalidateBinaryCaches,
+    });
+    this.#quota = new AntigravityAccountQuota({
+      auth: this.#auth,
+      getProbe: () => this.#getQuotaProbe(),
+      getBaseEnv: () => this.#childBaseEnv(),
+      run: async (operation) => {
+        this.#beginLocalRuntimeOperation();
+        try {
+          return await operation();
+        } finally {
+          this.#endLocalRuntimeOperation();
+        }
+      },
+      profileDir: (id) => resolveAntigravityProfileDir(options.zcodeHome, id),
     });
   }
 
@@ -774,36 +791,11 @@ export class AntigravityAccountService {
     return view;
   }
 
-  async readQuota(profileId: string): Promise<AntigravityQuotaResult> {
-    const id = profileId.trim();
-    const credential = await this.#auth.getCredential(id);
-    if (!credential) throw new Error(`Antigravity 账号尚未登录: ${id}`);
-    this.#beginLocalRuntimeOperation();
-    try {
-      const [probe, baseEnv] = await Promise.all([this.#getQuotaProbe(), this.#childBaseEnv()]);
-      const result = await probe.readQuota({
-        profileId: id,
-        profileDir: resolveAntigravityProfileDir(this.#options.zcodeHome, id),
-        authMethod: credential.authMethod,
-        baseEnv,
-        expectedEmail: credential.accountEmail ?? null,
-        expectedTokenSha256: credential.tokenSha256 ?? null,
-      });
-      // 老账号升级到稳定 refresh_token 指纹或发生同账号刷新后，顺手回写新指纹完成自愈。
-      if (result.tokenSha256 && result.tokenSha256 !== credential.tokenSha256) {
-        await this.#auth
-          .updateCredentialMetadata(id, { tokenSha256: result.tokenSha256 })
-          .catch((error: unknown) => {
-            log.warn(undefined, "Antigravity 稳定 token 指纹回写失败", {
-              profileId: id,
-              error: error instanceof Error ? error.message : String(error),
-            });
-          });
-      }
-      return result;
-    } finally {
-      this.#endLocalRuntimeOperation();
-    }
+  readQuota(
+    profileId: string,
+    options?: AntigravityQuotaReadOptions,
+  ): Promise<AntigravityQuotaResult> {
+    return this.#quota.readQuota(profileId, options);
   }
 
   getRuntimeStatus(
@@ -826,6 +818,8 @@ export class AntigravityAccountService {
     const id = profileId.trim();
     const providerId = resolveAntigravityProviderId(id);
     const result = await this.#auth.logoutAccount(id);
+    await this.#quota.drain(id);
+    this.#quotaProbe?.clearThrottle(id);
     await this.#options.personalProviderConfigRepository.update((current) => ({
       providers: current.providers.delete(providerId),
       models: current.models.deleteExactForProvider(providerId),

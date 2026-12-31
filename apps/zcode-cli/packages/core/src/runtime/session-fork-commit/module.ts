@@ -292,8 +292,6 @@ export function buildAtomicConversationForkBundle(
   if (
     options.sourceCommandId.startsWith("app-control-") &&
     (Object.keys(child.permission ?? {}).some((key) => key !== "mode") ||
-      (child.permission?.mode !== undefined && child.permission.mode !== "build") ||
-      executionState.mode !== "build" ||
       executionState.planEnabled)
   ) {
     throw Object.assign(stableForkError("guard.appControlForkPermissionUnsafe"), {

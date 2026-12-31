@@ -1604,9 +1604,7 @@ function ConversationComposerImpl({
       const snapshot = detail.event.snapshot;
       if (snapshot.entries.length === 0) return;
       const target =
-        detail.event.targetSession ??
-        snapshot.targetSession ??
-        getDisplayedMainScreenInkTarget();
+        detail.event.targetSession ?? snapshot.targetSession ?? getDisplayedMainScreenInkTarget();
       const matches = target
         ? matchesScreenInkTarget(target, {
             sessionId: sessionId ?? null,
@@ -1617,22 +1615,7 @@ function ConversationComposerImpl({
       if (!matches) return;
       detail.handled = true;
       pendingForcedStagedSnapshotRef.current = snapshot;
-      // 若 React state 尚未刷出最新暂存分段，同步合并到编辑器再触发当前显示窗格 submit。
-      const inputApi = inputApiRef.current;
-      if (inputApi) {
-        const currentText = inputApi.getMarkdown();
-        const nextText = mergeComposerTextWithScreenInkSegment({
-          currentText,
-          previousSegment: lastSyncedInkSegmentRef.current,
-          nextSegment: snapshot.formattedText,
-        });
-        lastSyncedInkSnapshotRef.current = snapshot;
-        lastSyncedInkSegmentRef.current = snapshot.formattedText;
-        if (nextText !== currentText) {
-          inputApi.setText(nextText);
-          updateText(nextText);
-        }
-      }
+      // 不在这里改 Lexical：晚到的 onChange 会被误判为发送期间的用户新输入。
       void latestSubmitRef.current?.();
     };
     window.addEventListener(SCREEN_INK_READ_COMPOSER_TEXT_EVENT, handleReadComposerText);
@@ -1646,7 +1629,6 @@ function ConversationComposerImpl({
     isStagedInkTargetForThisComposer,
     listenAddToChatEvents,
     sessionId,
-    updateText,
     workspaceIdentity,
     workspacePath,
   ]);
@@ -1816,7 +1798,20 @@ function ConversationComposerImpl({
       const submittedAt = performance.timeOrigin + performance.now();
       // IME 候选期间 textRef 尚未接收最终 onChange；提交必须与 claim/恢复共用 Lexical 快照。
       const submittedDraft = snapshotDraftOfEditor();
-      const trimmed = submittedDraft.text.trim();
+      const forcedInkSnapshot = pendingForcedStagedSnapshotRef.current;
+      pendingForcedStagedSnapshotRef.current = null;
+      const effectiveStagedSnapshot = forcedInkSnapshot ?? stagedInkSnapshot;
+      const submittedStagedEntries = effectiveStagedSnapshot.entries;
+      const submittedStageIds = submittedStagedEntries.map((entry) => entry.stageId);
+      const trimmed = (
+        forcedInkSnapshot
+          ? mergeComposerTextWithScreenInkSegment({
+              currentText: submittedDraft.text,
+              previousSegment: lastSyncedInkSegmentRef.current,
+              nextSegment: forcedInkSnapshot.formattedText,
+            })
+          : submittedDraft.text
+      ).trim();
       const submittedQueueItemIds =
         snapshotRef.current?.queue.items.map((item) => item.queueItemId) ?? [];
       const hasPendingAttachments = attachmentsApi.attachments.length > 0;
@@ -1997,6 +1992,29 @@ function ConversationComposerImpl({
         // 避免先到 accepted 在草稿隐藏或尚未回填时被误判丢弃。
         flushPendingDirectSteerSettlement();
       };
+      const settleSubmittedInk = async (stageIds: string[]) => {
+        if (stageIds.length === 0) return;
+        const next = await clearStagedInkDraft(stageIds);
+        if (!next || draftScopeRef.current !== submittedScopeId) return;
+        const previous = lastSyncedInkSnapshotRef.current;
+        // 广播可能先于清理回执；不能让旧回执覆盖发送期间新增的标注。
+        if (next.revision < previous.revision) return;
+        const inputApi = inputApiRef.current;
+        const previousSegment = lastSyncedInkSegmentRef.current;
+        lastSyncedInkSnapshotRef.current = next;
+        lastSyncedInkSegmentRef.current = next.formattedText;
+        if (!inputApi) return;
+        const currentText = inputApi.getMarkdown();
+        const nextText = mergeComposerTextWithScreenInkSegment({
+          currentText,
+          previousSegment,
+          nextSegment: next.formattedText,
+        });
+        if (nextText !== currentText) {
+          inputApi.setText(nextText);
+          updateText(nextText);
+        }
+      };
       const settleSubmittedContent = async () => {
         const result = submissionDraftTransaction.finalize();
         if (!result) return;
@@ -2014,6 +2032,7 @@ function ConversationComposerImpl({
         }
         // 正文先按事务结算；附件交接失败或发送 Promise 迟到异常，都不能复活已接纳的正文。
         // 按提交时的附件 scope 结算：等待期间 scope 可能已切走（composer 编辑态结束）。
+        await settleSubmittedInk(submittedStageIds);
         await attachmentsApi.adoptSentAttachments(
           submittedAttachmentIds,
           submittedAttachmentScopeKey,
@@ -2092,11 +2111,6 @@ function ConversationComposerImpl({
           sendAction.fail({ failureStage: "attachment_not_ready" });
           return;
         }
-        const effectiveStagedSnapshot =
-          pendingForcedStagedSnapshotRef.current ?? stagedInkSnapshot;
-        pendingForcedStagedSnapshotRef.current = null;
-        const submittedStagedEntries = effectiveStagedSnapshot.entries;
-        const submittedStageIds = submittedStagedEntries.map((entry) => entry.stageId);
         let stagedAttachmentRefs: AttachmentRef[] = [];
         if (submittedStagedEntries.length > 0) {
           const agent = services?.zcodeAgentService;
@@ -2141,12 +2155,14 @@ function ConversationComposerImpl({
             if (!stagedResult.ok) {
               throw new Error(stagedResult.error ?? "screen_ink_send_failed");
             }
-            if (stagedResult.sentStageIds && stagedResult.sentStageIds.length > 0) {
-              await clearStagedInkDraft(stagedResult.sentStageIds);
+            if (
+              draftScopeRef.current === submittedScopeId &&
+              contentRevisionRef.current === cleanupRevision
+            ) {
+              inputApiRef.current?.clear();
+              updateText("");
             }
-            lastSyncedInkSegmentRef.current = "";
-            inputApiRef.current?.clear();
-            updateText("");
+            await settleSubmittedInk(stagedResult.sentStageIds ?? []);
             sendAction.complete({ resultSource: "authority_ack", admissionResult: "accepted" });
             return;
           }
@@ -2302,10 +2318,6 @@ function ConversationComposerImpl({
         setHeldQueueConfirmation(null);
         // 发送成功或 ACK 丢失后由权威 projection 结算：清本次提交捕获的内容，
         // prompt history 已在真实发送前同步写盘，避免首发 promote 丢失或误清新 scope。
-        if (submittedStageIds.length > 0) {
-          await clearStagedInkDraft(submittedStageIds);
-          lastSyncedInkSegmentRef.current = "";
-        }
         await settleSubmittedContent();
         sendAction.complete({ resultSource: "authority_ack", admissionResult: "accepted" });
       } catch (error) {
@@ -2361,7 +2373,6 @@ function ConversationComposerImpl({
       sessionId,
       snapshotDraftOfEditor,
       updateText,
-      updateComposerContent,
       flushPendingDirectSteerSettlement,
       webElementContexts,
       pptxElementReferences,
@@ -2551,7 +2562,10 @@ function ConversationComposerImpl({
       : sessionId !== null && snapshot === null
         ? ""
         : workingDurationLabel
-          ? intl.formatMessage({ id: "chat.history.workingFor" }, { duration: workingDurationLabel })
+          ? intl.formatMessage(
+              { id: "chat.history.workingFor" },
+              { duration: workingDurationLabel },
+            )
           : intl.formatMessage({
               id: resolveChatPlaceholderKey({
                 hasHistoryMessages: (snapshot?.rows.totalCount ?? 0) > 0,
@@ -3110,15 +3124,15 @@ function ConversationComposerImpl({
         isZh={locale.toLowerCase().startsWith("zh")}
       />
     ) : null;
-  const topContentNode = !editPresentationReady
-    ? null
-    : editBar || stagedInkStripNode || attachmentsTopContentNode ? (
-      <div className="flex w-full max-w-full flex-col gap-2">
-        {editBar}
-        {stagedInkStripNode}
-        {attachmentsTopContentNode}
-      </div>
-    ) : null;
+  const topContentNode = !editPresentationReady ? null : editBar ||
+    stagedInkStripNode ||
+    attachmentsTopContentNode ? (
+    <div className="flex w-full max-w-full flex-col gap-2">
+      {editBar}
+      {stagedInkStripNode}
+      {attachmentsTopContentNode}
+    </div>
+  ) : null;
 
   // 发送/停止控制簇（对齐旧 ChatViewComposer.submitControlNode 结构：
   // 左侧 model/thought/usage 簇 + 右侧 stop 或 send）。

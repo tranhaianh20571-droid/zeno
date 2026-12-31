@@ -2096,6 +2096,8 @@ const zhCN: Record<string, string> = {
   "sidePane.expand": "展开侧边面板",
   "sidePane.collapse": "收起侧边面板",
   "sidePane.togglePanel": "切换面板",
+  "sidePane.dragToFullView.keepDragging": "继续左拉进入全视图",
+  "sidePane.dragToFullView.releaseToEnter": "松手进入全视图",
   "sidePane.fullView.enter": "全视图",
   "sidePane.fullView.exit": "退出全视图",
   "sidePane.fullView.openAnswer": "展开消息",
@@ -2964,7 +2966,7 @@ const zhCN: Record<string, string> = {
   "workspaceFileTree.dialog.newFolderTitle": "新建文件夹",
   "workspaceFileTree.dialog.renameTitle": "重命名",
   "workspaceFileTree.dialog.namePlaceholder": "请输入名称",
-  "workspaceFileTree.dialog.invalidName": "名称不能为空，且不能包含 / \\ < > : \" | ? * 等非法字符",
+  "workspaceFileTree.dialog.invalidName": '名称不能为空，且不能包含 / \\ < > : " | ? * 等非法字符',
   "workspaceFileTree.dialog.trashTitle": "移到回收站",
   "workspaceFileTree.dialog.trashDescription": "确定将“{name}”移到系统回收站吗？",
   "workspaceFileTree.toast.copiedFile": "已复制文件到剪贴板",
@@ -3926,10 +3928,12 @@ const zhCN: Record<string, string> = {
   "settings.memory.claudeMem.drawer.semanticInjectDescription":
     "开启后按当轮提问自动检索并注入相关历史记忆（默认关闭，会略增每轮上下文开销）。",
   "settings.memory.claudeMem.drawer.meaningSearch.ready": "语义索引已就绪（{indexed}/{total}）",
-  "settings.memory.claudeMem.drawer.meaningSearch.preparing": "正在准备语义模型（{indexed}/{total}）…",
+  "settings.memory.claudeMem.drawer.meaningSearch.preparing":
+    "正在准备语义模型（{indexed}/{total}）…",
   "settings.memory.claudeMem.drawer.meaningSearch.standby": "按需待补（{indexed}/{total}）",
   "settings.memory.claudeMem.drawer.meaningSearch.standbyReady": "按需就绪（{indexed}/{total}）",
-  "settings.memory.claudeMem.drawer.meaningSearch.unavailable": "语义模型暂不可用，当前回退关键词搜索",
+  "settings.memory.claudeMem.drawer.meaningSearch.unavailable":
+    "语义模型暂不可用，当前回退关键词搜索",
   "settings.memory.claudeMem.drawer.meaningSearch.unavailableWithReason":
     "已回退关键词搜索（{reason}）",
   "settings.memory.claudeMem.drawer.meaningSearch.prepareAction": "立即准备",
@@ -3994,13 +3998,15 @@ const zhCN: Record<string, string> = {
   // claude-mem 项目记忆二级浏览、类型筛选与按项目清理（docs/specs/claude-mem-only-memory.md §2.11）
   "settings.memory.claudeMem.browser.projectEmpty": "还没有记录任何项目记忆。",
   "settings.memory.claudeMem.browser.draftBadge": "草稿会话",
-  "settings.memory.claudeMem.browser.projectBreakdown": "共 {total} 条 · 观察 {observations} · 摘要 {summaries} · 提示词 {prompts}",
+  "settings.memory.claudeMem.browser.projectBreakdown":
+    "共 {total} 条 · 观察 {observations} · 摘要 {summaries} · 提示词 {prompts}",
   "settings.memory.claudeMem.browser.updatedAt": "更新于 {time}",
   "settings.memory.claudeMem.browser.clearProject": "清理",
   "settings.memory.claudeMem.browser.clearingProject": "清理中…",
   "settings.memory.claudeMem.browser.clearCurrentProject": "清理本项目",
   "settings.memory.claudeMem.browser.clearProjectConfirmTitle": "清空项目「{project}」的全部记忆？",
-  "settings.memory.claudeMem.browser.clearProjectConfirmDescription": "将删除该项目的全部记忆（观察、摘要与提示词），并对数据库执行压缩以释放磁盘空间，此操作不可撤销。",
+  "settings.memory.claudeMem.browser.clearProjectConfirmDescription":
+    "将删除该项目的全部记忆（观察、摘要与提示词），并对数据库执行压缩以释放磁盘空间，此操作不可撤销。",
   "settings.memory.claudeMem.browser.clearProjectConfirmAction": "确认清理",
   "settings.memory.claudeMem.browser.globalSearchTitle": "全部项目搜索结果",
   "settings.memory.claudeMem.browser.typeFilter": "类型",
@@ -4764,6 +4770,15 @@ const zhCN: Record<string, string> = {
   "settings.modelProvider.antigravity.viewQuota": "查看配额",
   "settings.modelProvider.antigravity.hideQuota": "收起配额",
   "settings.modelProvider.antigravity.refreshQuota": "刷新配额",
+  "settings.modelProvider.antigravity.headerQuotaTitle": "Antigravity 额度",
+  "settings.modelProvider.antigravity.headerQuota5h": "5h",
+  "settings.modelProvider.antigravity.headerQuota7d": "7d",
+  "settings.modelProvider.antigravity.headerQuotaRefresh": "刷新额度",
+  "settings.modelProvider.antigravity.headerQuotaLoading": "正在读取额度…",
+  "settings.modelProvider.antigravity.headerQuotaError": "额度读取失败，请重试",
+  "settings.modelProvider.antigravity.headerQuotaCheckedAt": "更新于 {time}",
+  "settings.modelProvider.antigravity.headerQuotaActiveAccount": "当前账号",
+  "settings.modelProvider.antigravity.headerQuotaNoData": "暂无额度数据",
   "settings.modelProvider.antigravity.signOut": "登出",
   "settings.modelProvider.antigravity.noModels": "尚未探测到模型，登录后可刷新模型。",
   "settings.modelProvider.antigravity.quotaCheckedAt": "检查时间 {time}",
@@ -5658,7 +5673,7 @@ const zhCN: Record<string, string> = {
   "settings.usage.heatmap.range.daily": "每日",
   "settings.usage.heatmap.range.weekly": "每周",
   "settings.usage.heatmap.range.cumulative": "累计",
-  "settings.usage.dailyChartTitle": "每日 Token 趋势图",
+  "settings.usage.dailyChartTitle": "Token 趋势图",
   "settings.usage.dailyCacheChartTitle": "缓存命中趋势图",
   "settings.usage.dailyCacheChartSubtitle": "按供应商与模型统计加权缓存命中率（无请求时段留空）",
   "settings.usage.dailyCacheChart.avg": "时段总命中",
@@ -6715,6 +6730,8 @@ const zhCN: Record<string, string> = {
   "chat.contextUsage": "上下文已用 {used} / 总量 {total}",
   "chat.subagentSidePane.running": "运行中",
   "chat.subagentSidePane.ended": "已结束",
+  "chat.subagentSidePane.modelNextStep": "模型已切换，将在下一模型步生效",
+  "chat.subagentSidePane.modelNextResume": "模型已切换，将在下次续接时生效",
   "chat.subagentSidePane.usageUnavailable": "未上报上下文用量。",
   "chat.contextUsage.modelDuration": "模型用时",
   "chat.contextUsage.toolDuration": "工具用时",
@@ -9227,7 +9244,8 @@ const zhCN: Record<string, string> = {
     "首个会话启动时，Zeno 会针对该会话精确验证电脑控制工具。",
   "settings.computerUse.title": "电脑控制",
   "settings.computerUse.toggleLabel": "启用电脑控制",
-  "settings.computerUse.toggleDescription": "电脑控制总开关（cuaEnabled）。开启后启用内嵌 cua-driver 与 CUA 工具。",
+  "settings.computerUse.toggleDescription":
+    "电脑控制总开关（cuaEnabled）。开启后启用内嵌 cua-driver 与 CUA 工具。",
   "settings.computerUse.composerEntry.label": "在输入框显示电脑操作按钮",
   "settings.computerUse.composerEntry.description": "关闭后输入框不再显示电脑操作按钮。",
   "settings.computerUse.composerEntry.requiresEnabled":
@@ -9484,108 +9502,63 @@ const zhCN: Record<string, string> = {
   "settings.genUiRetention.saveError": "保存交互视图常驻项目上限失败，请重试。",
   "genUi.drawing": "正在绘制交互视图…",
   "genUi.drawing.complete": "交互视图",
-  "settings.computerUse.diagnostics.title":
-    "驱动诊断",
+  "settings.computerUse.diagnostics.title": "驱动诊断",
   "settings.computerUse.diagnostics.description":
     "检查内嵌 MIT cua-driver 的可用状态、版本与 Windows 能力（COM / UIA / WGC）。绝不加载 AGPL cua-perception。",
-  "settings.computerUse.diagnostics.recheck":
-    "重新检测",
-  "settings.computerUse.diagnostics.available":
-    "驱动可用",
-  "settings.computerUse.diagnostics.unavailable":
-    "驱动不可用",
-  "settings.computerUse.diagnostics.version":
-    "版本：{version}",
-  "settings.computerUse.diagnostics.reason":
-    "原因：{reason}",
-  "settings.computerUse.diagnostics.installHint":
-    "安装指引：{hint}",
-  "settings.computerUse.diagnostics.notRegistered":
-    "驱动诊断仅在本地桌面 Host 中可用。",
-  "settings.computerUse.visualModel.label":
-    "CUA 视觉执行模型",
+  "settings.computerUse.diagnostics.recheck": "重新检测",
+  "settings.computerUse.diagnostics.available": "驱动可用",
+  "settings.computerUse.diagnostics.unavailable": "驱动不可用",
+  "settings.computerUse.diagnostics.version": "版本：{version}",
+  "settings.computerUse.diagnostics.reason": "原因：{reason}",
+  "settings.computerUse.diagnostics.installHint": "安装指引：{hint}",
+  "settings.computerUse.diagnostics.notRegistered": "驱动诊断仅在本地桌面 Host 中可用。",
+  "settings.computerUse.visualModel.label": "CUA 视觉执行模型",
   "settings.computerUse.visualModel.description":
     "CUA 大脑查看截图时使用的模型；默认跟随当前会话模型（需支持视觉）。",
-  "settings.computerUse.visualModel.followSession":
-    "跟随当前会话模型（需支持视觉）",
-  "settings.computerUse.visualModel.noModels":
-    "没有已配置的视觉模型。",
-  "settings.computerUse.visualModel.loadFailed":
-    "加载模型失败。",
-  "settings.computerUse.visualCursor.label":
-    "显示虚拟光标",
-  "settings.computerUse.visualCursor.description":
-    "CUA 在屏幕上操作时显示叠加层虚拟光标。",
-  "settings.computerUse.voiceEarlyAction.label":
-    "流式语音安全抢跑",
-  "settings.computerUse.voiceEarlyAction.description":
-    "在流式语音仍在转写时允许安全地提前行动。",
-  "settings.computerUse.keepAlive.label":
-    "驱动热保活（分钟）",
+  "settings.computerUse.visualModel.followSession": "跟随当前会话模型（需支持视觉）",
+  "settings.computerUse.visualModel.noModels": "没有已配置的视觉模型。",
+  "settings.computerUse.visualModel.loadFailed": "加载模型失败。",
+  "settings.computerUse.visualCursor.label": "显示虚拟光标",
+  "settings.computerUse.visualCursor.description": "CUA 在屏幕上操作时显示叠加层虚拟光标。",
+  "settings.computerUse.voiceEarlyAction.label": "流式语音安全抢跑",
+  "settings.computerUse.voiceEarlyAction.description": "在流式语音仍在转写时允许安全地提前行动。",
+  "settings.computerUse.keepAlive.label": "驱动热保活（分钟）",
   "settings.computerUse.keepAlive.description":
     "最后一个任务结束后保持驱动热态 0–10 分钟；0 表示立即终止。",
-  "settings.computerUse.ink.title":
-    "画笔默认值",
-  "settings.computerUse.ink.brushColor":
-    "画笔默认颜色",
-  "settings.computerUse.ink.brushWidth":
-    "画笔默认粗细",
-  "settings.computerUse.ink.legend":
-    "画笔图例约定",
-  "settings.computerUse.ink.legendPlaceholder":
-    "可选约定，例如：红色=错误，蓝色=修改",
-  "settings.computerUse.ink.screenInkShortcut":
-    "单屏画笔快捷键",
-  "settings.computerUse.ink.inkPaletteShortcut":
-    "调色小浮窗快捷键",
-  "settings.computerUse.miniWindow.title":
-    "小浮窗",
-  "settings.computerUse.miniWindow.enabled":
-    "启用小浮窗",
+  "settings.computerUse.ink.title": "画笔默认值",
+  "settings.computerUse.ink.brushColor": "画笔默认颜色",
+  "settings.computerUse.ink.brushWidth": "画笔默认粗细",
+  "settings.computerUse.ink.legend": "画笔图例约定",
+  "settings.computerUse.ink.legendPlaceholder": "可选约定，例如：红色=错误，蓝色=修改",
+  "settings.computerUse.ink.screenInkShortcut": "单屏画笔快捷键",
+  "settings.computerUse.ink.inkPaletteShortcut": "调色小浮窗快捷键",
+  "settings.computerUse.miniWindow.title": "小浮窗",
+  "settings.computerUse.miniWindow.enabled": "启用小浮窗",
   "settings.computerUse.miniWindow.enabledDescription":
     "在后台显示可调整大小的 Zeno 小浮窗，随时查看与继续对话（默认 Alt+Space）。",
-  "settings.computerUse.miniWindow.shortcut":
-    "小浮窗快捷键",
-  "settings.computerUse.voice.title":
-    "语音输入服务",
-  "settings.computerUse.voice.provider":
-    "服务类型",
-  "settings.computerUse.voice.providerOfficial":
-    "官方（ZCode）",
-  "settings.computerUse.voice.providerOpenAICompatible":
-    "OpenAI 兼容",
-  "settings.computerUse.voice.baseUrl":
-    "Base URL",
-  "settings.computerUse.voice.baseUrlPlaceholder":
-    "https://api.example.com/v1",
-  "settings.computerUse.voice.apiKey":
-    "API Key",
-  "settings.computerUse.voice.apiKeyPlaceholder":
-    "输入 API Key",
-  "settings.computerUse.voice.apiKeySaved":
-    "已保存（掩码显示），留空表示保持不变。",
-  "settings.computerUse.voice.apiKeyHint":
-    "掩码存盘，绝不写入日志。",
-  "settings.computerUse.voice.model":
-    "模型",
-  "settings.computerUse.voice.modelPlaceholder":
-    "例如 whisper-1 或 gpt-4o-transcribe",
-  "settings.computerUse.voice.language":
-    "语言",
-  "settings.computerUse.voice.streamingOfficialHint":
-    "官方语音输入支持流式识别。",
+  "settings.computerUse.miniWindow.shortcut": "小浮窗快捷键",
+  "settings.computerUse.voice.title": "语音输入服务",
+  "settings.computerUse.voice.provider": "服务类型",
+  "settings.computerUse.voice.providerOfficial": "官方（ZCode）",
+  "settings.computerUse.voice.providerOpenAICompatible": "OpenAI 兼容",
+  "settings.computerUse.voice.baseUrl": "Base URL",
+  "settings.computerUse.voice.baseUrlPlaceholder": "https://api.example.com/v1",
+  "settings.computerUse.voice.apiKey": "API Key",
+  "settings.computerUse.voice.apiKeyPlaceholder": "输入 API Key",
+  "settings.computerUse.voice.apiKeySaved": "已保存（掩码显示），留空表示保持不变。",
+  "settings.computerUse.voice.apiKeyHint": "掩码存盘，绝不写入日志。",
+  "settings.computerUse.voice.model": "模型",
+  "settings.computerUse.voice.modelPlaceholder": "例如 whisper-1 或 gpt-4o-transcribe",
+  "settings.computerUse.voice.language": "语言",
+  "settings.computerUse.voice.streamingOfficialHint": "官方语音输入支持流式识别。",
   "settings.computerUse.voice.streamingCompatibleHint":
     "OpenAI 兼容端点会探测流式支持；不支持流式时自动关闭语音抢跑。",
-  "settings.computerUse.advanced.title":
-    "CUA 高级设置",
-  "settings.computerUse.advanced.invalidNumber":
-    "请输入有效整数：保活分钟 0–10，画笔粗细 1–32。",
+  "settings.computerUse.advanced.title": "CUA 高级设置",
+  "settings.computerUse.advanced.invalidNumber": "请输入有效整数：保活分钟 0–10，画笔粗细 1–32。",
   "settings.computerUse.advanced.invalidShortcut":
     "格式无效。全局快捷键请按修饰键（Ctrl/Alt/Shift）+ 一个字母或空格，或直接按 F1–F12；调色快捷键可按单个字母。Esc 取消。",
-  "settings.computerUse.advanced.invalidBaseUrl":
-    "请输入 http(s) Base URL。",
-  "settings.computerUse.advanced.saveFailed":
-    "保存失败：{error}",
+  "settings.computerUse.advanced.invalidBaseUrl": "请输入 http(s) Base URL。",
+  "settings.computerUse.advanced.saveFailed": "保存失败：{error}",
   "screenInk.toolbar.aria": "屏幕画笔工具栏",
   "screenInk.tool.pen": "画笔",
   "screenInk.tool.label": "旁注标签",
@@ -9636,16 +9609,21 @@ const zhCN: Record<string, string> = {
   "settings.computerUse.voice.transportSse": "SSE 流式（stream=true）",
   "settings.computerUse.voice.transportRealtimeWs": "OpenAI Realtime WebSocket",
   "settings.computerUse.voice.transportSensevoiceWs": "SenseVoice 本地 WebSocket",
-  "settings.computerUse.voice.nonStreamingDegradation": "安全抢跑不可用（说完后执行）：当前 HTTP 非流式模式仅在说完后转写；如需语音抢跑请改用 SSE 或 WebSocket 流式传输。",
-  "settings.computerUse.ink.canvasShortcutsHelp": "画布快捷键：Ctrl+方向键循环切换鼠标/画笔/文字/橡皮；右键画笔按钮打开调色与粗细面板（工具栏常驻 4 个快捷色）；按一次 Enter 或单击发送暂存到输入框，连按或连点两次发送并切回鼠标态（自动清屏可在画笔设置页开关）；F7 一键清屏（可在「设置 → 快捷键」改绑）；Ctrl+Z / Ctrl+Shift+Z 撤销/重做；单击 Esc 收起调色面板，双击 Esc 退出画笔与小浮窗。完整列表见「设置 → 快捷键」。",
-  "settings.computerUse.ink.legendExamples": "图例约定示例：「红色圈 = 需要修改的区域，蓝色箭头 = 期望点击位置」。留空则不在载荷中附加图例行。",
+  "settings.computerUse.voice.nonStreamingDegradation":
+    "安全抢跑不可用（说完后执行）：当前 HTTP 非流式模式仅在说完后转写；如需语音抢跑请改用 SSE 或 WebSocket 流式传输。",
+  "settings.computerUse.ink.canvasShortcutsHelp":
+    "画布快捷键：Ctrl+方向键循环切换鼠标/画笔/文字/橡皮；右键画笔按钮打开调色与粗细面板（工具栏常驻 4 个快捷色）；按一次 Enter 或单击发送暂存到输入框，连按或连点两次发送并切回鼠标态（自动清屏可在画笔设置页开关）；F7 一键清屏（可在「设置 → 快捷键」改绑）；Ctrl+Z / Ctrl+Shift+Z 撤销/重做；单击 Esc 收起调色面板，双击 Esc 退出画笔与小浮窗。完整列表见「设置 → 快捷键」。",
+  "settings.computerUse.ink.legendExamples":
+    "图例约定示例：「红色圈 = 需要修改的区域，蓝色箭头 = 期望点击位置」。留空则不在载荷中附加图例行。",
   "settings.computerUse.diagnostics.notInstalled": "未安装",
-  "settings.computerUse.diagnostics.notInstalledHint": "尚未安装本地 MIT 版 cua-driver（不含 AGPL cua-perception）。点击「一键下载安装」即可自动下载、校验 SHA-256 并启动。",
+  "settings.computerUse.diagnostics.notInstalledHint":
+    "尚未安装本地 MIT 版 cua-driver（不含 AGPL cua-perception）。点击「一键下载安装」即可自动下载、校验 SHA-256 并启动。",
   "settings.computerUse.diagnostics.install": "一键下载安装",
   "settings.computerUse.diagnostics.reinstall": "重新安装",
   "settings.computerUse.diagnostics.uninstall": "卸载",
   "settings.computerUse.diagnostics.capabilities": "能力：{capabilities}",
-  "settings.computerUse.diagnostics.pipeErrorHint": "桌面驱动连接异常，请点击「重新检测」或「重新安装」。",
+  "settings.computerUse.diagnostics.pipeErrorHint":
+    "桌面驱动连接异常，请点击「重新检测」或「重新安装」。",
   "settings.computerUse.tool.phase.downloading": "正在下载…",
   "settings.computerUse.tool.phase.verifying": "正在校验 SHA-256…",
   "settings.computerUse.tool.phase.extracting": "正在解压安装…",
@@ -9654,32 +9632,44 @@ const zhCN: Record<string, string> = {
   "settings.computerUse.tool.progressIndeterminate": "已下载 {downloaded}",
   "settings.computerUse.tool.installFailed": "安装失败：{error}",
   "settings.computerUse.tool.uninstallFailed": "卸载失败：{error}",
-  "settings.computerUse.tool.remoteUnavailable": "当前为远端或非本地桌面环境，不支持下载安装本机工具。",
+  "settings.computerUse.tool.remoteUnavailable":
+    "当前为远端或非本地桌面环境，不支持下载安装本机工具。",
   "settings.computerUse.tool.installedSize": "占用空间：{size}",
   "settings.computerUse.tool.cancel": "取消",
   "settings.computerUse.tool.installed": "已安装",
   "settings.computerUse.tool.notInstalled": "未安装",
-  "settings.computerUse.diagnostics.cuaDriverHint": "使用纯 MIT 开源版 trycua/cua-driver（严禁加载 AGPL cua-perception）。聊天或写代码时零常驻进程，仅在真正操作桌面时按需启动，空闲超时后自动回收。",
-  "settings.computerUse.diagnostics.enableToCheckHint": "驱动已安装。开启上方「启用电脑控制」后即可运行实时诊断并允许会话按需调用。",
-  "settings.computerUse.keepAlive.cuaDriverHint": "最后一次桌面操作结束后等待此时长（0–10 分钟，默认 3 分钟）仍无新调用时，自动停止 cua-driver 进程并释放内存；设为 0 表示调用结束立即回收。",
-  "settings.computerUse.links.screenInkHint": "独立单屏画笔（Alt+D），将标注与截图发送给当前对话，不依赖电脑控制。",
-  "settings.computerUse.links.miniSkydiveHint": "独立可选桌面视觉与语音伴侣扩展，按需安装并单独管理启停与模型。",
+  "settings.computerUse.diagnostics.cuaDriverHint":
+    "使用纯 MIT 开源版 trycua/cua-driver（严禁加载 AGPL cua-perception）。聊天或写代码时零常驻进程，仅在真正操作桌面时按需启动，空闲超时后自动回收。",
+  "settings.computerUse.diagnostics.enableToCheckHint":
+    "驱动已安装。开启上方「启用电脑控制」后即可运行实时诊断并允许会话按需调用。",
+  "settings.computerUse.keepAlive.cuaDriverHint":
+    "最后一次桌面操作结束后等待此时长（0–10 分钟，默认 3 分钟）仍无新调用时，自动停止 cua-driver 进程并释放内存；设为 0 表示调用结束立即回收。",
+  "settings.computerUse.links.screenInkHint":
+    "独立单屏画笔（Alt+D），将标注与截图发送给当前对话，不依赖电脑控制。",
+  "settings.computerUse.links.miniSkydiveHint":
+    "独立可选桌面视觉与语音伴侣扩展，按需安装并单独管理启停与模型。",
   "settings.computerUse.links.open": "前往",
   "settings.computerUse.voice.providerLocalSenseVoice": "本地离线（SenseVoice-Small）",
   "settings.computerUse.voice.localSenseVoiceTitle": "本地离线语音引擎（SenseVoice-Small int8）",
-  "settings.computerUse.voice.localSenseVoiceSizeHint": "包含原生 sherpa-onnx 推理运行时与 SenseVoice-Small int8 量化模型（零 Python、免官方登录、免 API Key，空闲后自动退出释放内存）。具体安装包体积以下载进度为准。",
+  "settings.computerUse.voice.localSenseVoiceSizeHint":
+    "包含原生 sherpa-onnx 推理运行时与 SenseVoice-Small int8 量化模型（零 Python、免官方登录、免 API Key，空闲后自动退出释放内存）。具体安装包体积以下载进度为准。",
   "settings.computerUse.voice.localSenseVoiceDownload": "一键下载",
   "settings.computerUse.voice.localSenseVoiceUninstall": "卸载清理",
   "settings.computerUse.voice.localSenseVoicePath": "安装目录：{path}",
-  "settings.computerUse.voice.streamingLocalHint": "本地离线 SenseVoice-Small 支持极低延迟流式识别，免官方登录与 API Key，录音结束后按热保活时长自动退出释放内存。",
+  "settings.computerUse.voice.streamingLocalHint":
+    "本地离线 SenseVoice-Small 支持极低延迟流式识别，免官方登录与 API Key，录音结束后按热保活时长自动退出释放内存。",
   "settings.computerUse.voiceCommand.shortcut": "桌面语音指挥",
-  "settings.computerUse.voiceCommand.shortcutDescription": "全局快捷键（默认 Alt+Shift+Space），一键进入桌面语音指挥态；配合画笔落笔可边说边画实时喂帧。",
+  "settings.computerUse.voiceCommand.shortcutDescription":
+    "全局快捷键（默认 Alt+Shift+Space），一键进入桌面语音指挥态；配合画笔落笔可边说边画实时喂帧。",
 
   "miniSkydive.title": "MiniSkydive",
-  "miniSkydive.authority.desktopLocalOnly": "MiniSkydive 仅在本机桌面环境可用，远端会话或独立 Web 不支持安装与启停。",
+  "miniSkydive.authority.desktopLocalOnly":
+    "MiniSkydive 仅在本机桌面环境可用，远端会话或独立 Web 不支持安装与启停。",
   "miniSkydive.runtime.title": "MiniSkydive 运行环境",
-  "miniSkydive.runtime.hint": "基于开源 MiG-NJU/MiniSkydive（Apache-2.0），按需安装独立 Python 虚拟环境，与电脑控制（CUA）彻底解耦。默认不安装、零后台占用。",
-  "miniSkydive.runtime.pathHint": "托管于应用数据目录 .zcode/tools/miniskydive/.venv，不污染系统 Python。",
+  "miniSkydive.runtime.hint":
+    "基于开源 MiG-NJU/MiniSkydive（Apache-2.0），按需安装独立 Python 虚拟环境，与电脑控制（CUA）彻底解耦。默认不安装、零后台占用。",
+  "miniSkydive.runtime.pathHint":
+    "托管于应用数据目录 .zcode/tools/miniskydive/.venv，不污染系统 Python。",
   "miniSkydive.status.installed": "已安装（按需启动）",
   "miniSkydive.status.notInstalled": "未安装",
   "miniSkydive.status.running": "运行中（PID {pid}）",
@@ -9688,9 +9678,11 @@ const zhCN: Record<string, string> = {
   "miniSkydive.uninstall": "卸载",
   "miniSkydive.uninstalling": "卸载中…",
   "miniSkydive.uninstall.confirmTitle": "卸载 MiniSkydive？",
-  "miniSkydive.uninstall.confirmDescription": "将停止运行中的进程、注销全局快捷键、关闭总开关，并删除本地托管的 .zcode/tools/miniskydive 目录。",
+  "miniSkydive.uninstall.confirmDescription":
+    "将停止运行中的进程、注销全局快捷键、关闭总开关，并删除本地托管的 .zcode/tools/miniskydive 目录。",
   "miniSkydive.uninstalledToast": "MiniSkydive 已卸载",
-  "miniSkydive.notInstalledGuide": "MiniSkydive 是面向桌面快捷键与持续语音的独立伴侣扩展（悬浮横栏、开口打断、物理 Esc 急停、跨轮记忆）。按需安装后即可单独启用。",
+  "miniSkydive.notInstalledGuide":
+    "MiniSkydive 是面向桌面快捷键与持续语音的独立伴侣扩展（悬浮横栏、开口打断、物理 Esc 急停、跨轮记忆）。按需安装后即可单独启用。",
   "miniSkydive.phase.creating-venv": "正在创建独立 Python 环境…",
   "miniSkydive.phase.installing-base": "正在安装基础依赖…",
   "miniSkydive.phase.installing-audio": "正在安装原生音频组件…",
@@ -9706,10 +9698,12 @@ const zhCN: Record<string, string> = {
   "miniSkydive.audio.roleSilero": "抗噪断句模型",
   "miniSkydive.audio.roleSherpa": "本地 ASR 依赖",
   "miniSkydive.audio.roleSounddevice": "Python 麦采集",
-  "miniSkydive.audio.sileroModelMissingHint": "未检测到 silero_vad.onnx 模型文件，选择 SileroVAD 时将自动回退 EnergyVAD。",
+  "miniSkydive.audio.sileroModelMissingHint":
+    "未检测到 silero_vad.onnx 模型文件，选择 SileroVAD 时将自动回退 EnergyVAD。",
   "miniSkydive.audio.advancedTitle": "高级音频设置",
   "miniSkydive.audio.summaryRenderer": "前端采集",
-  "miniSkydive.audio.hint": "onnxruntime、sherpa-onnx 与 sounddevice 供 SileroVAD、本地 ASR 与 Python 直采麦克风使用；不装仍可用 EnergyVAD 与共享 SenseVoice。",
+  "miniSkydive.audio.hint":
+    "onnxruntime、sherpa-onnx 与 sounddevice 供 SileroVAD、本地 ASR 与 Python 直采麦克风使用；不装仍可用 EnergyVAD 与共享 SenseVoice。",
   "miniSkydive.audio.install": "安装音频组件",
   "miniSkydive.audio.uninstall": "卸载音频组件",
   "miniSkydive.audio.installItem": "安装",
@@ -9718,21 +9712,25 @@ const zhCN: Record<string, string> = {
   "miniSkydive.audio.sourceShared": "来自共享目录（不随此页卸载）",
   "miniSkydive.audio.sourceBundled": "运行时内置",
   "miniSkydive.enabled.label": "启用 MiniSkydive",
-  "miniSkydive.enabled.hint": "独立于「电脑控制」总开关。关闭后会立即注销全局快捷键、销毁浮条窗口并结束子进程。",
+  "miniSkydive.enabled.hint":
+    "独立于「电脑控制」总开关。关闭后会立即注销全局快捷键、销毁浮条窗口并结束子进程。",
   "miniSkydive.enabled.description": "开启后注册唤出与横栏快捷键，仅在调用或按键时按需拉起运行时。",
   "miniSkydive.enabledToast": "MiniSkydive 已启用",
   "miniSkydive.disabledToast": "MiniSkydive 已关闭",
   "miniSkydive.saveFailed": "保存失败：{error}",
   "miniSkydive.keepAlive.label": "空闲回收时间（分钟）",
-  "miniSkydive.keepAlive.hint": "无活跃语音、无任务且横栏隐藏达到此时长（0–10 分钟，默认 3）后，自动结束 Python 子进程并销毁浮条窗口；0 表示立即回收。",
+  "miniSkydive.keepAlive.hint":
+    "无活跃语音、无任务且横栏隐藏达到此时长（0–10 分钟，默认 3）后，自动结束 Python 子进程并销毁浮条窗口；0 表示立即回收。",
   "miniSkydive.proactiveWatch.label": "空闲主动盯屏",
-  "miniSkydive.proactiveWatch.hint": "仅在空闲期定时检测屏幕变化并调用视觉模型提醒（会消耗 token 与 CPU）；关闭后空闲期零截屏、零 token。",
+  "miniSkydive.proactiveWatch.hint":
+    "仅在空闲期定时检测屏幕变化并调用视觉模型提醒（会消耗 token 与 CPU）；关闭后空闲期零截屏、零 token。",
   "miniSkydive.visualModel.label": "主视觉模型",
   "miniSkydive.visualModel.hint": "MiniSkydive 观察屏幕截图使用的视觉模型；默认跟随当前会话模型。",
   "miniSkydive.fallbackModel.label": "备用视觉模型",
   "miniSkydive.fallbackModel.hint": "主视觉模型遇到 502/503/504 或请求失败时自动切换。",
   "miniSkydive.realtimeModel.label": "实时语音模型（可选）",
-  "miniSkydive.realtimeModel.hint": "配置支持全双工实时语音+视觉的模型后启用实时桥接；未配置时不启动、零额外开销。",
+  "miniSkydive.realtimeModel.hint":
+    "配置支持全双工实时语音+视觉的模型后启用实时桥接；未配置时不启动、零额外开销。",
   "miniSkydive.model.followSession": "跟随当前会话模型",
   "miniSkydive.model.disabled": "不启用",
   "miniSkydive.earlyAction.label": "边说边预执行",
@@ -9744,20 +9742,25 @@ const zhCN: Record<string, string> = {
   "miniSkydive.virtualCursor.label": "AI 虚拟光标",
   "miniSkydive.virtualCursor.hint": "控制是否显示平滑 AI 虚拟指针提示。",
   "miniSkydive.displayTarget.label": "目标显示器",
-  "miniSkydive.displayTarget.hint": "默认自动跟随鼠标或当前活动窗口所在屏幕；展开后可读取已连接显示器列表。",
+  "miniSkydive.displayTarget.hint":
+    "默认自动跟随鼠标或当前活动窗口所在屏幕；展开后可读取已连接显示器列表。",
   "miniSkydive.displayTarget.auto": "自动跟随",
   "miniSkydive.displayTarget.monitor": "显示器",
   "miniSkydive.micSource.label": "麦克风采集源",
-  "miniSkydive.micSource.hint": "前端采集使用 Chromium 回声消除/降噪；Python 原生直采需要安装可选音频组件。",
+  "miniSkydive.micSource.hint":
+    "前端采集使用 Chromium 回声消除/降噪；Python 原生直采需要安装可选音频组件。",
   "miniSkydive.micSource.renderer": "前端采集（带回声消除）",
   "miniSkydive.micSource.python": "Python 原生 mic.py",
-  "miniSkydive.micSource.missingSounddeviceHint": "未检测到 sounddevice，请先点击上方「安装音频组件」。",
+  "miniSkydive.micSource.missingSounddeviceHint":
+    "未检测到 sounddevice，请先点击上方「安装音频组件」。",
   "miniSkydive.vad.label": "VAD 自动断句",
   "miniSkydive.vad.hint": "EnergyVAD 零 ONNX 占用；SileroVAD 抗噪更强但需先安装原生音频组件。",
   "miniSkydive.vad.hangoverLabel": "静音断句时长（毫秒）",
-  "miniSkydive.vad.sileroFallbackHint": "缺少 onnxruntime 或 silero_vad.onnx，运行时将自动回退 EnergyVAD。",
+  "miniSkydive.vad.sileroFallbackHint":
+    "缺少 onnxruntime 或 silero_vad.onnx，运行时将自动回退 EnergyVAD。",
   "miniSkydive.asr.label": "语音识别（ASR）",
-  "miniSkydive.asr.hint": "WS 模式复用共享 SenseVoice；Local 使用本地 sherpa-onnx 模型；HTTP 走 OpenAI 兼容端点。",
+  "miniSkydive.asr.hint":
+    "WS 模式复用共享 SenseVoice；Local 使用本地 sherpa-onnx 模型；HTTP 走 OpenAI 兼容端点。",
   "miniSkydive.asr.ws": "WS（复用 SenseVoice）",
   "miniSkydive.asr.local": "Local（本地模型）",
   "miniSkydive.asr.http": "HTTP（OpenAI 兼容）",
@@ -9778,12 +9781,15 @@ const zhCN: Record<string, string> = {
   "settings.screenInk.title": "画笔",
   "settings.screenInk.appearanceTitle": "画笔外观",
   "settings.screenInk.helpLabel": "画笔说明",
-  "settings.screenInk.standaloneHint": "独立单屏画笔，仅将标注与截图发给当前 ZCode 对话，不会启动桌面控制。",
-  "settings.screenInk.legendHint": "可选的简短图例说明（≤500 字），会随画笔标注一并附加给对话模型。",
+  "settings.screenInk.standaloneHint":
+    "独立单屏画笔，仅将标注与截图发给当前 ZCode 对话，不会启动桌面控制。",
+  "settings.screenInk.legendHint":
+    "可选的简短图例说明（≤500 字），会随画笔标注一并附加给对话模型。",
   "settings.screenInk.legendPlaceholder": "例如：红框表示需要修改的区域",
   "settings.screenInk.shortcutsTitle": "画笔快捷键（完整列表见快捷键设置页）",
-  "settings.screenInk.autoClearAfterSend": "发送后自动清屏",
-  "settings.screenInk.autoClearAfterSendHint": "开启后，标注发送成功并切回鼠标态时自动清空当前画布墨迹、旁注与指令文本（仍可用 Ctrl+Z 撤回）。",
+  "settings.screenInk.autoClearAfterSend": "暂存或发送后自动清屏",
+  "settings.screenInk.autoClearAfterSendHint":
+    "开启后，暂存或发送成功后立即清空当前画布墨迹、旁注与指令文本，并切回鼠标穿透态（仍可用 Ctrl+Z 撤回）。",
   "settings.screenInk.saved": "画笔设置已保存",
   "settings.imageGeneration.protocol.imagesApi": "Images API (/images/generations and /edits)",
   "settings.imageGeneration.protocol.chat": "Chat completions",
@@ -9804,7 +9810,8 @@ const zhCN: Record<string, string> = {
   "chat.imageGeneration.hidePrompt": "收起提示词",
   "chat.imageGeneration.inspected": "已检视 {count} 张图片",
   "chat.imageGeneration.inspecting": "正在检视图片…",
-  "chat.imageGeneration.notConfigured": "尚未启用或配置图片生成服务，请前往设置页配置 Base URL、API Key 与模型。",
+  "chat.imageGeneration.notConfigured":
+    "尚未启用或配置图片生成服务，请前往设置页配置 Base URL、API Key 与模型。",
   "chat.imageGeneration.openSettings": "前往设置 → 图片生成",
   "chat.imageGeneration.playLargeGif": "点击加载并播放 GIF（{sizeMb} MB）",
   "chat.imageGeneration.regenerate": "重新生成",
@@ -9820,11 +9827,14 @@ const zhCN: Record<string, string> = {
   "settings.imageGeneration.allProjects": "全部项目",
   "settings.imageGeneration.apiKey": "API Key",
   "settings.imageGeneration.apiKeyConfigured": "已配置密钥：{masked}。留空则保留现有密钥。",
-  "settings.imageGeneration.apiKeyDescription": "输入新 Key 以更新；留空保存其他配置时不会清空已存 Key。",
-  "settings.imageGeneration.availabilityDescription": "先做免费 /models 连通检查，再按需实测静态图或 GIF 动图。",
+  "settings.imageGeneration.apiKeyDescription":
+    "输入新 Key 以更新；留空保存其他配置时不会清空已存 Key。",
+  "settings.imageGeneration.availabilityDescription":
+    "先做免费 /models 连通检查，再按需实测静态图或 GIF 动图。",
   "settings.imageGeneration.availabilityTitle": "检测是否可用",
   "settings.imageGeneration.baseUrl": "Base URL",
-  "settings.imageGeneration.baseUrlDescription": "OpenAI 兼容接口根地址，例如 https://api.openai.com/v1。",
+  "settings.imageGeneration.baseUrlDescription":
+    "OpenAI 兼容接口根地址，例如 https://api.openai.com/v1。",
   "settings.imageGeneration.baseUrlInvalid": "Base URL 格式不正确，请以 http:// 或 https:// 开头。",
   "settings.imageGeneration.batch": "批量管理",
   "settings.imageGeneration.cancel": "取消",
@@ -9835,20 +9845,24 @@ const zhCN: Record<string, string> = {
   "settings.imageGeneration.connectionFailed": "连接检测未通过",
   "settings.imageGeneration.connectionOk": "连接可用",
   "settings.imageGeneration.delete": "删除",
-  "settings.imageGeneration.deleteConfirmDescription": "即将永久删除 {count} 张图片，预计释放 {bytes} 磁盘空间。",
-  "settings.imageGeneration.deleteConfirmHistory": "图片文件将从本地磁盘永久删除；历史会话对应位置将显示为已删除占位，历史文字与上下文不受影响。",
+  "settings.imageGeneration.deleteConfirmDescription":
+    "即将永久删除 {count} 张图片，预计释放 {bytes} 磁盘空间。",
+  "settings.imageGeneration.deleteConfirmHistory":
+    "图片文件将从本地磁盘永久删除；历史会话对应位置将显示为已删除占位，历史文字与上下文不受影响。",
   "settings.imageGeneration.deleteConfirmTitle": "确认删除图片？",
   "settings.imageGeneration.deleteFailed": "删除失败，请重试。",
   "settings.imageGeneration.deleteSelected": "删除选中",
   "settings.imageGeneration.deleted": "已删除 {count} 张图片，释放 {bytes}。",
-  "settings.imageGeneration.description": "配置原生图片生成与 GPT-Image-2.6 GIF，管理独立的托管图片库。",
+  "settings.imageGeneration.description":
+    "配置原生图片生成与 GPT-Image-2.6 GIF，管理独立的托管图片库。",
   "settings.imageGeneration.empty": "还没有生成图片。",
   "settings.imageGeneration.enabled": "启用原生图片生成",
   "settings.imageGeneration.enabledDescription": "允许 Agent 使用 GenerateImage 与按需验图工具。",
   "settings.imageGeneration.exitBatch": "退出批量管理",
   "settings.imageGeneration.format": "格式筛选",
   "settings.imageGeneration.freeCheck": "免费请求 /models，不产生生图费用",
-  "settings.imageGeneration.galleryDescription": "生成图片默认保存在 Host 托管的图片库中，不污染项目工作区。",
+  "settings.imageGeneration.galleryDescription":
+    "生成图片默认保存在 Host 托管的图片库中，不污染项目工作区。",
   "settings.imageGeneration.galleryTitle": "图片库",
   "settings.imageGeneration.gifProbeOk": "实测成功：返回的是真实 GIF 动图（魔数已校验）",
   "settings.imageGeneration.hideKey": "隐藏 API Key",
@@ -9862,7 +9876,8 @@ const zhCN: Record<string, string> = {
   "settings.imageGeneration.model": "默认模型",
   "settings.imageGeneration.modelFound": "目标模型在上游模型列表中",
   "settings.imageGeneration.modelNotFound": "上游模型列表中未找到当前填写的模型，仍可尝试实测生图",
-  "settings.imageGeneration.modelsUnsupported": "该代理不支持免费 /models 检测，请使用下方「实测生图」验证。",
+  "settings.imageGeneration.modelsUnsupported":
+    "该代理不支持免费 /models 检测，请使用下方「实测生图」验证。",
   "settings.imageGeneration.modelsUnsupportedTitle": "代理不支持 /models 列表",
   "settings.imageGeneration.openSession": "跳转到原会话",
   "settings.imageGeneration.outputFormat": "默认输出格式",
@@ -9873,7 +9888,8 @@ const zhCN: Record<string, string> = {
   "settings.imageGeneration.quality": "默认画质",
   "settings.imageGeneration.qualityAutoHint": "智能默认",
   "settings.imageGeneration.realProbe": "实测生图",
-  "settings.imageGeneration.realProbeDescription": "将发起一次最小规格真实生图请求并产生极少量 API 费用；测试图仅在此预览，绝不写入图片库。",
+  "settings.imageGeneration.realProbeDescription":
+    "将发起一次最小规格真实生图请求并产生极少量 API 费用；测试图仅在此预览，绝不写入图片库。",
   "settings.imageGeneration.refresh": "刷新",
   "settings.imageGeneration.runTestGif": "开始测试 GIF 动图",
   "settings.imageGeneration.runTestStatic": "开始测试静态图",
@@ -9881,11 +9897,13 @@ const zhCN: Record<string, string> = {
   "settings.imageGeneration.saved": "所有更改已保存",
   "settings.imageGeneration.savedToast": "图片生成配置已保存",
   "settings.imageGeneration.search": "搜索提示词或标签",
-  "settings.imageGeneration.searchDescription": "图片生成、生图模型、GPT-Image-2.6、GIF 动图、图片库与清理生成图片设置",
+  "settings.imageGeneration.searchDescription":
+    "图片生成、生图模型、GPT-Image-2.6、GIF 动图、图片库与清理生成图片设置",
   "settings.imageGeneration.searchPlaceholder": "按 Prompt / 标签过滤…",
   "settings.imageGeneration.selectAll": "全选当前列表",
   "settings.imageGeneration.selected": "已选 {count} 张 · 预计释放 {bytes}",
-  "settings.imageGeneration.serviceDescription": "支持标准 Images API 与 Chat Completions 兼容出图。API Key 仅保存在 Host，明文绝不会回传前端。",
+  "settings.imageGeneration.serviceDescription":
+    "支持标准 Images API 与 Chat Completions 兼容出图。API Key 仅保存在 Host，明文绝不会回传前端。",
   "settings.imageGeneration.serviceTitle": "服务配置",
   "settings.imageGeneration.showKey": "显示 API Key",
   "settings.imageGeneration.staticImages": "静态图",
@@ -9893,8 +9911,10 @@ const zhCN: Record<string, string> = {
   "settings.imageGeneration.tabService": "服务配置",
   "settings.imageGeneration.testConnection": "检测连接（免费）",
   "settings.imageGeneration.testPreview": "实测返回预览图",
-  "settings.imageGeneration.modelDescription": "自行填写模型 ID，可添加多个。第一个为主用模型；遇到「模型不存在 / 无可用渠道」时自动依次尝试下一个，鉴权、限流、超时或内容审核等其他错误不会自动换模型重试，以免重复扣费。",
-  "settings.imageGeneration.modelInputPlaceholder": "输入模型 ID，可一次粘贴多个（空格或逗号分隔），回车添加",
+  "settings.imageGeneration.modelDescription":
+    "自行填写模型 ID，可添加多个。第一个为主用模型；遇到「模型不存在 / 无可用渠道」时自动依次尝试下一个，鉴权、限流、超时或内容审核等其他错误不会自动换模型重试，以免重复扣费。",
+  "settings.imageGeneration.modelInputPlaceholder":
+    "输入模型 ID，可一次粘贴多个（空格或逗号分隔），回车添加",
   "settings.imageGeneration.addModel": "添加模型",
   "settings.imageGeneration.modelPrimaryBadge": "主用",
   "settings.imageGeneration.modelMoveUp": "上移",
@@ -9902,15 +9922,18 @@ const zhCN: Record<string, string> = {
   "settings.imageGeneration.modelRequired": "请至少添加 1 个模型 ID",
   "settings.imageGeneration.modelDuplicate": "输入的模型已在列表中",
   "settings.imageGeneration.modelLimitReached": "最多添加 {count} 个默认模型",
-  "settings.imageGeneration.qualityHint": "质量档位控制细节与渲染计算量，与像素尺寸并非固定搭配；需要具体尺寸或宽高比时由模型按次传入。",
+  "settings.imageGeneration.qualityHint":
+    "质量档位控制细节与渲染计算量，与像素尺寸并非固定搭配；需要具体尺寸或宽高比时由模型按次传入。",
   "settings.imageGeneration.qualityGeneralGroup": "通用档位",
   "settings.imageGeneration.qualityHighEndGroup": "高阶档位（仅部分模型支持）",
-  "settings.imageGeneration.outputFormatGifHint": "GIF 仅支持文生（不支持带参考图改图），未指定帧参数时使用默认 9 帧、200ms；部分模型或渠道未开通 GIF 服务。",
+  "settings.imageGeneration.outputFormatGifHint":
+    "GIF 仅支持文生（不支持带参考图改图），未指定帧参数时使用默认 9 帧、200ms；部分模型或渠道未开通 GIF 服务。",
   "settings.imageGeneration.fallbackNotice": "模型回退：{from} 无可用渠道或不存在，已改用 {to}",
   "chat.imageGeneration.modelFallbackNote": "模型回退：{from} 不可用，实际由 {to} 生成",
   "settings.imageGeneration.title": "图片生成",
   "settings.webSearch.title": "联网搜索",
-  "settings.webSearch.searchDescription": "配置 Tavily / AnySearch 多密钥优先级、自动冷却熔断与剩余额度查看",
+  "settings.webSearch.searchDescription":
+    "配置 Tavily / AnySearch 多密钥优先级、自动冷却熔断与剩余额度查看",
   "settings.imageGeneration.unavailable": "当前 Host 未提供图片生成服务。",
   "settings.imageGeneration.uncategorizedProject": "未归类",
   "settings.imageGeneration.unsavedChanges": "有未保存的修改",

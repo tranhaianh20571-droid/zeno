@@ -46,6 +46,11 @@ describe("resolveBuiltInToolAllowlist", () => {
     ).toContain(RESPOND_TO_COORDINATOR_TOOL_NAME);
   });
 
+  it("includes WebCrawl in Explore but not the strict side-chat allowlist", () => {
+    expect(EXPLORE_AGENT_ALLOWED_TOOLS).toContain("WebCrawl");
+    expect(SELECTION_SIDE_CHAT_READ_ONLY_ALLOWED_TOOLS).not.toContain("WebCrawl");
+  });
+
   it("does not add RespondToCoordinator to a main Explore runtime", () => {
     expect(
       resolveBuiltInToolAllowlist(

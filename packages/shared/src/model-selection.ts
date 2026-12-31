@@ -45,6 +45,14 @@ export type EffectiveModelSelectionResolver = (
 
 export const ZCODE_MODEL_REASONING_SEPARATOR = "$";
 
+/** 仅显式手动刷新可绕过默认缓存，并仍受 Host 冷却保护。 */
+export interface AntigravityQuotaReadOptions {
+  readonly force?: boolean;
+}
+
+export const ANTIGRAVITY_QUOTA_DEFAULT_MIN_INTERVAL_MS = 5 * 60_000;
+export const ANTIGRAVITY_QUOTA_FORCE_MIN_INTERVAL_MS = 15_000;
+
 /** Antigravity 外部 ACP 引擎的 provider API 类型标识；不作为 Zeno 原生执行 Worker 或后台 observer 模型。 */
 const ANTIGRAVITY_ACP_PROVIDER_API_TYPE = "antigravity-acp";
 const ANTIGRAVITY_ACP_PROVIDER_ID_PREFIX = "antigravity-profile-";

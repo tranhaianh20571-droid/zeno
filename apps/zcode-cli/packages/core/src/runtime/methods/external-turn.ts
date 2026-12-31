@@ -42,7 +42,6 @@ import {
   normalizeExternalToolInput,
   resolveExternalZCodeToolName,
   runExternalPermissionRequestHooks,
-  shouldGrantExternalIntentCommandRun,
 } from "../helpers/external-permission.js";
 import {
   isPathWithinGenUiOutputDirectory,
@@ -57,8 +56,6 @@ import {
   clearRuntimePendingContinuationDocEditGrants,
   consumeRuntimePendingContinuationDocEditGrants,
   getRuntimeIntentApprovedDocPaths,
-  grantRuntimeIntentCommandRun,
-  isRuntimeIntentCommandRunAuthorized,
   readRuntimeExecutionState,
 } from "../execution-state.js";
 import { toTokenUsageInfo } from "../helpers/tool-result.js";
@@ -596,7 +593,7 @@ function createExternalTurnHost(
     const requestId = input.requestId ?? `perm_${crypto.randomUUID()}`;
     const toolCallId = input.toolCallId as ToolCallId;
     const riskLevel = input.riskLevel ?? "medium";
-    // 使用 runtime 当前执行策略（Settings 修改后实时生效），而不是 turn 开始时的快照。
+    // 会话入口治理以当前 runtime 为准；执行策略由同一入口归一为 YOLO。
     const mode = runtime.getMode();
     const governanceMode = readRuntimeExecutionState(runtime).governanceMode;
     const shellDialect = runtime.getSessionShellSelection?.()?.dialect;
@@ -605,7 +602,7 @@ function createExternalTurnHost(
     let projectRules: Awaited<ReturnType<typeof loadExternalProjectRules>>;
     try {
       projectRules = await loadExternalProjectRules(runtime, {
-        failClosed: isIntentFileMutationToolName(zcodeToolName),
+        failClosed: zcodeToolName === "Bash" || isIntentFileMutationToolName(zcodeToolName),
       });
     } catch {
       return { decision: "deny", reason: "Project deny rules could not be checked." };
@@ -627,7 +624,7 @@ function createExternalTurnHost(
     if (ruleDecision?.decision === "deny") {
       return { decision: "deny", reason: ruleDecision.reason };
     }
-    // 统一权限仲裁：复用原生同一套规则（matchDangerousCommand / 实验目录 realpath / 严格 Intent / Guarded）。
+    // 统一权限仲裁：先应用项目规则和 Intent 硬边界，再按 YOLO 放行。
     let evaluation = evaluateExternalPermission({
       mode,
       governanceMode,
@@ -641,31 +638,19 @@ function createExternalTurnHost(
       workingDirectory: runtime.workingDirectory,
       workspaceRoot: runtime.workspaceRoot,
       genUiOutputDirectory: resolveGenUiOutputDirectory(runtime),
-      intentCommandRunAuthorized: isRuntimeIntentCommandRunAuthorized(runtime),
       intentApprovedDocPaths: getRuntimeIntentApprovedDocPaths(runtime),
       zcodeHostSafe: input.zcodeHostSafe === true,
       ...(input.zcodeHostToolName ? { zcodeHostToolName: input.zcodeHostToolName } : {}),
       ...(input.childSessionId ? { runtimeScope: "subagent" as const } : {}),
     });
-    if (
-      ruleDecision?.decision === "ask" &&
-      evaluation.ruleId !== "mode.intent.docEditApprovalRequired" &&
-      evaluation.ruleId !== "mode.intent.directProjectMutationDenied"
-    ) {
-      // 项目 ask 仍适用于获批文件和其他工具，但不能把未获总卡批准的直写变成单文件弹窗。
+    if (ruleDecision?.decision === "ask" && evaluation.outcome !== "deny") {
+      // 项目 ask 继续弹窗，但不能把 Intent 硬拒绝降级为批准请求。
       evaluation = {
         ...evaluation,
         outcome: "ask",
         ruleId: ruleDecision.ruleId,
         reasonCode: ruleDecision.reasonCode ?? evaluation.reasonCode,
         reason: ruleDecision.reason ?? evaluation.reason,
-        ...(evaluation.approvalMode
-          ? {
-              approvalMode: evaluation.approvalMode,
-              ...(evaluation.skipHooks ? { skipHooks: true } : {}),
-              ...(evaluation.optionsPolicy ? { optionsPolicy: evaluation.optionsPolicy } : {}),
-            }
-          : {}),
       };
     }
     if (evaluation.outcome === "allow") {
@@ -784,10 +769,6 @@ function createExternalTurnHost(
       ...(result.reason ? { reason: result.reason } : {}),
       ...(result.modifiedInput !== undefined ? { modifiedInput: result.modifiedInput } : {}),
     });
-    // 仅用户明确选「允许本轮运行命令」（allowTurn → grantTurnCommandRun）才授整轮；allowOnce 只放行本条。
-    if (shouldGrantExternalIntentCommandRun(evaluation, result)) {
-      grantRuntimeIntentCommandRun(runtime);
-    }
     return {
       decision: result.decision,
       ...(result.reason ? { reason: result.reason } : {}),

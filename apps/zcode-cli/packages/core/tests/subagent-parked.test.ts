@@ -10,6 +10,7 @@ import {
   createSessionId,
   modelMessageContentToText,
   SessionEventType,
+  SESSION_ENTRY_MODEL_SELECTION,
   type BackgroundExecutionSnapshot,
   type ExecutionRequest,
   type TurnSteerRejectReason,
@@ -27,7 +28,10 @@ import type { BashBackgroundLifecycleExecutionPort } from "../src/tool/handlers/
 import { createTestAgentRuntime } from "./test-agent-runtime.js";
 import { createTestSessionEventStore } from "./test-event-store.js";
 import { createRecordingSubagentSessionStore } from "./subagent-test-store.js";
-import { createTestModelFactory } from "./test-runtime-model.js";
+import {
+  createTestModelFactory,
+  type TestModelExecutionObservation,
+} from "./test-runtime-model.js";
 
 const USAGE = { inputTokens: 1, outputTokens: 1, totalTokens: 2 };
 const DESCRIPTION = "Run a background command";
@@ -537,6 +541,80 @@ describe("subagent background work at the end of a run", () => {
 
 // 07-subagent.md「子代理自己的后台工作」：运行结束时端口开始关闭 child runtime，不等关闭完就返回，关闭记在
 // agentId 名下。这里卡住 child runtime 的 close()。
+describe("subagent model configuration", () => {
+  const selection = {
+    providerId: "test",
+    modelId: "switched",
+    options: { reasoningLevel: "high" },
+  };
+
+  it("changes the next model step, including the requested reasoning level", async () => {
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const harness = await createHarness({
+      background: false,
+      async child(call) {
+        if (call !== 2) return text("done with new model");
+        entered.resolve();
+        await release.promise;
+        return bashCall("call_after_switch");
+      },
+    });
+    const run = harness.runtime.executeTurn("run the child");
+    try {
+      await entered.promise;
+      const childSessionId = harness.agentTask()!.childSessionId!;
+      expect(
+        await harness.runtime.switchSubagentModelConfig({
+          childSessionId,
+          modelSelection: selection,
+        }),
+      ).toBe(true);
+      expect(harness.childSelections.at(-1)?.modelId).not.toBe(selection.modelId);
+    } finally {
+      release.resolve();
+    }
+    await run;
+    expect(harness.childSelections.at(-1)).toMatchObject(selection);
+  });
+
+  it("persists a finished child's selection and uses it on SendMessage resume", async () => {
+    const harness = await createHarness({ background: false, child: () => text("done") });
+    await harness.runtime.executeTurn("run the child");
+    await waitFor(() => harness.agentTask()?.status === "completed");
+    const childSessionId = harness.agentTask()!.childSessionId!;
+    const switchModel = (modelSelection: typeof selection) =>
+      harness.runtime.switchSubagentModelConfig({ childSessionId, modelSelection });
+    await expect(switchModel({ ...selection, providerId: "antigravity-acp" })).rejects.toThrow(
+      /antigravity/i,
+    );
+    await expect(switchModel({ ...selection, modelId: "missing" })).rejects.toThrow(/unavailable/i);
+    await expect(
+      switchModel({ ...selection, options: { reasoningLevel: "invalid" } }),
+    ).rejects.toThrow(/reasoning/i);
+    await expect(switchModel(selection)).resolves.toBe(true);
+    await expect(switchModel(selection)).resolves.toBe(false);
+    const entries = await harness.sessionStore.sessionEntries!({
+      sessionID: childSessionId,
+      type: SESSION_ENTRY_MODEL_SELECTION,
+    });
+    expect(entries.at(-1)?.data).toMatchObject(selection);
+    expect(
+      (await harness.runtime.getSessionEventStore().getEvents(childSessionId)).at(-1),
+    ).toMatchObject({
+      type: SessionEventType.ModelSelected,
+      payload: { modelSelection: selection },
+    });
+    await expect(
+      sendUntilAccepted(harness, "resume with persisted selection"),
+    ).resolves.toMatchObject({ status: "success" });
+    await waitFor(() =>
+      harness.childSelections.some((entry) => entry.modelId === selection.modelId),
+    );
+    expect(harness.childSelections.at(-1)).toMatchObject(selection);
+  });
+});
+
 describe("child runtime close at the end of a run", () => {
   it.each([
     {
@@ -941,6 +1019,8 @@ async function createHarness(scenario: Scenario) {
   const parentRequests: Request[] = [];
   const parentTexts: string[] = [];
   const childRequests: Request[] = [];
+  const childSelections: import("@zcode/contracts").ModelSelection[] = [];
+  const sessionStore = createRecordingSubagentSessionStore();
   const cancelled: string[] = [];
   const bashEnds = new Map<string, (snapshot: BackgroundExecutionSnapshot) => void>();
   const eventStore = createTestSessionEventStore();
@@ -1041,9 +1121,20 @@ async function createHarness(scenario: Scenario) {
           await scenario.childTurnEnded?.(childTurns);
         },
       } as never,
-      sessionStore: createRecordingSubagentSessionStore(),
+      sessionStore,
+      modelCatalogPort: {
+        listModels: () => [
+          {
+            providerId: "test",
+            modelId: "switched",
+            current: false,
+            reasoningLevels: ["low", "high"],
+            defaultReasoningLevel: "high",
+          },
+        ],
+      },
       modelFactory: createTestModelFactory({
-        async generateText(request: Request) {
+        async generateText(request: Request, observation: TestModelExecutionObservation) {
           const toolNames = (request.tools ?? []).map((tool) => tool.name);
           if (toolNames.includes("Agent")) {
             parentRequests.push(request);
@@ -1071,6 +1162,7 @@ async function createHarness(scenario: Scenario) {
             return scenario.parent?.(call, request) ?? text("parent noted");
           }
           childRequests.push(request);
+          childSelections.push(observation.factoryInput.selection);
           const call = childRequests.length;
           if (call === 1) return bashCall("call_child_bg");
           return scenario.child(call, request);
@@ -1095,6 +1187,8 @@ async function createHarness(scenario: Scenario) {
     parentRequests,
     parentTexts,
     childRequests,
+    childSelections,
+    sessionStore,
     cancelled,
     finishBash: (taskId: string) => bashEnds.get(taskId)?.(ended(taskId, "completed")),
     agentTask,

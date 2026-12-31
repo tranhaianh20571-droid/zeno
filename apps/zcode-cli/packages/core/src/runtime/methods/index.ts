@@ -74,6 +74,7 @@ import {
   enqueueRuntimeCommand,
   getActiveForegroundExecutionId,
   hasActiveOrQueuedTurnWork,
+  isRuntimeCommandDrainActive,
   releaseForegroundPromotionLease,
   stopActiveForegroundExecution,
 } from "./runtime-command-queue.js";
@@ -98,7 +99,12 @@ import {
   setQueueAutoDrain,
 } from "./steering.js";
 import { discardPersistedPendingSteerInputs } from "./steering.js";
-import { createDefaultSubagentPort, listRunningWorkerSnapshots, steerWorker } from "./subagent.js";
+import {
+  createDefaultSubagentPort,
+  listRunningWorkerSnapshots,
+  steerWorker,
+  switchSubagentModelConfig,
+} from "./subagent.js";
 import { ensureContextInitialized, getSkillCatalog } from "./context.js";
 import { createContextBuilderFromSnapshot } from "./context.js";
 import { injectPluginReferenceReminderFromTurn } from "./plugin-reference.js";
@@ -294,6 +300,7 @@ export function installAgentRuntimeMethods(ctor: AgentRuntimeConstructor): void 
   proto.trackResidencyBlockingWork = trackResidencyBlockingWork;
   proto.acquireForegroundPromotionLease = acquireForegroundPromotionLease;
   proto.getActiveForegroundExecutionId = getActiveForegroundExecutionId;
+  proto.isRuntimeCommandDrainActive = isRuntimeCommandDrainActive;
   proto.releaseForegroundPromotionLease = releaseForegroundPromotionLease;
   proto.stopActiveForegroundExecution = stopActiveForegroundExecution;
   proto.enqueueBackgroundTaskNotification = enqueueBackgroundTaskNotification;
@@ -320,6 +327,7 @@ export function installAgentRuntimeMethods(ctor: AgentRuntimeConstructor): void 
   proto.clearAllPendingInputs = clearAllPendingInputs;
   proto.createDefaultSubagentPort = createDefaultSubagentPort;
   proto.steerWorker = steerWorker;
+  proto.switchSubagentModelConfig = switchSubagentModelConfig;
   proto.listRunningWorkerSnapshots = listRunningWorkerSnapshots;
   proto.ensureContextInitialized = ensureContextInitialized;
   proto.getSkillCatalog = getSkillCatalog;

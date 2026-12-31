@@ -35,6 +35,7 @@ import { useTaskWorktreePlacement, useWorktreeSupport } from "@/managed-worktree
 import { useSelectionCommentSupport } from "@/selection-comment/index.js";
 import { useOptionalCodingPlanUpgradeDialog } from "@/settings/CodingPlanUpgradeDialogProvider.js";
 import { useZCodeStoreWithDefault } from "@/store/StoreProvider.js";
+import { antigravityQuotaSessionKey, useAntigravityQuotaStore } from "@/store/antigravityQuotaStore.js";
 import { useOptionalTabStore } from "@/store/TabStoreProvider.js";
 import { useZCodeSessionStore } from "@/store/zcodeSessionStore.js";
 import { AgentRuntimeExitBanner, useAgentRuntimeExitNotice } from "@/v4/AgentRuntimeExitBanner.js";
@@ -253,6 +254,41 @@ export function SessionPane(props: SessionPaneProps) {
   const [lease, setLease] = useSessionPaneLease(sessionId, layer);
   const state = useConversationProjection(lease);
   const snapshot = state.snapshot;
+  const quotaConfig = snapshot?.sessionId === sessionId ? snapshot?.config : undefined;
+  const quotaProviderId = quotaConfig?.provider;
+  const quotaModelId = quotaConfig?.model ?? "";
+  const quotaRunning = snapshot?.control.phase === "running";
+  useEffect(() => {
+    if (
+      !focused ||
+      selectionSideChat ||
+      subagentSidePane ||
+      !sessionId ||
+      quotaProviderId === undefined
+    )
+      return;
+    const key = antigravityQuotaSessionKey(
+      workspaceIdentity?.trim() || workspacePath,
+      sessionId,
+      remoteSessionId,
+    );
+    return useAntigravityQuotaStore.getState().setSession(key, {
+      providerId: quotaProviderId,
+      modelId: quotaModelId,
+      running: quotaRunning,
+    });
+  }, [
+    focused,
+    quotaModelId,
+    quotaProviderId,
+    quotaRunning,
+    remoteSessionId,
+    selectionSideChat,
+    sessionId,
+    subagentSidePane,
+    workspaceIdentity,
+    workspacePath,
+  ]);
   useSessionGitRefreshEffect({ lease, sessionId, readOnly, selectionSideChat, onRefreshGit, workspacePath });
   const rowsPartition = snapshot ? getConversationRowsPartition(snapshot.rows.window) : null;
   const latestFileChangesAssistantText = useMemo(() => {

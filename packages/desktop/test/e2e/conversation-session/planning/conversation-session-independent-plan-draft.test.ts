@@ -1,7 +1,6 @@
 import {
   TID_CHAT_MODE_SELECT_TRIGGER,
   TID_CHAT_MODE_SELECT_ITEM,
-  TID_V4_COMPOSER_EXECUTION_POLICY_HINT,
   testId,
 } from "@zcode/shared/test-ids";
 import { clearAppData } from "#e2e/helpers/desktop-app";
@@ -54,10 +53,7 @@ describe("Native/Intent 入口模式与执行权限策略独立", () => {
       },
       { timeout: 15000, timeoutMsg: "切换 Intent 没有保留 yolo 执行策略" },
     );
-    // 旁路轻提示当前执行策略（Policy: YOLO）。
-    expect(await $(`[data-testid="${TID_V4_COMPOSER_EXECUTION_POLICY_HINT}"]`).getText()).toMatch(
-      /YOLO/,
-    );
+    expect(await trigger.isExisting()).toBe(true);
 
     await trigger.click();
     const intentAgain = $(`[data-testid="${testId(TID_CHAT_MODE_SELECT_ITEM, "intent")}"]`);

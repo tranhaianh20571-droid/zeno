@@ -1,3 +1,4 @@
+import { mergeComposerTextWithScreenInkSegment } from "@zcode/shared";
 /**
  * 小浮窗 `zcode-artifact://` 附件分块读取适配器（无 React 依赖）。
  * 协议与 `packages/ui/src/v4/agentConversationTransport.ts` 的 `attachmentRead` 逐字对齐，
@@ -139,16 +140,19 @@ export async function createMiniWindowSession(input: {
   readonly preferredDraft?: MiniWindowDraftTarget;
 }): Promise<MiniWindowSessionOption | null> {
   const normalizedProjectId =
-    input.targetProjectId && input.targetProjectId !== "all" && input.targetProjectId !== "ungrouped"
+    input.targetProjectId &&
+    input.targetProjectId !== "all" &&
+    input.targetProjectId !== "ungrouped"
       ? input.targetProjectId
       : null;
-  const mode = input.governanceMode === "intent" ? "plan" : "build";
+  const mode = input.governanceMode === "intent" ? "plan" : "yolo";
   if (input.projectService && (normalizedProjectId || !input.preferredDraft)) {
     const directories = await input.projectService.prepareSession(
       normalizedProjectId ? { projectId: normalizedProjectId } : {},
     );
     const workspacePath = input.preferredDraft?.workspacePath ?? directories.workspacePath;
-    const workspaceIdentity = input.preferredDraft?.workspaceIdentity ?? directories.workspaceIdentity;
+    const workspaceIdentity =
+      input.preferredDraft?.workspaceIdentity ?? directories.workspaceIdentity;
     const created = await input.zcodeTaskService.createTask({
       mode,
       projectId: directories.projectId,
@@ -169,7 +173,8 @@ export async function createMiniWindowSession(input: {
   }
   // 同步来的草稿已由主窗选定 cwd；没有匹配项目时不能叫 prepareSession({}) 分配另一个目录。
   const workspacePath = input.preferredDraft?.workspacePath ?? input.fallbackWorkspacePath ?? "";
-  const workspaceIdentity = input.preferredDraft?.workspaceIdentity ?? input.fallbackWorkspaceIdentity;
+  const workspaceIdentity =
+    input.preferredDraft?.workspaceIdentity ?? input.fallbackWorkspaceIdentity;
   if (!workspacePath) return null;
   const created = await input.zcodeTaskService.createTask({
     mode,
@@ -212,6 +217,7 @@ export async function sendMiniWindowStagedScreenInk(input: {
   readonly agent: IZCodeAgentService;
   readonly snapshot: ScreenInkStagedDraftSnapshot;
   readonly rawText: string;
+  readonly previousSegment?: string;
   readonly entrySource: "alt-d" | "correction-bar";
   readonly target: MiniWindowSessionOption;
   readonly planEnabled?: boolean;
@@ -224,7 +230,11 @@ export async function sendMiniWindowStagedScreenInk(input: {
   const result = await deliverStagedScreenInkToCurrentChat(
     {
       snapshot: input.snapshot,
-      text: input.rawText.trim() ? input.rawText : input.snapshot.formattedText,
+      text: mergeComposerTextWithScreenInkSegment({
+        currentText: input.rawText,
+        previousSegment: input.previousSegment ?? "",
+        nextSegment: input.snapshot.formattedText,
+      }),
       entrySource: input.entrySource,
       ...(input.planEnabled !== undefined ? { planEnabled: input.planEnabled } : {}),
     },
@@ -240,6 +250,19 @@ export async function sendMiniWindowStagedScreenInk(input: {
     ...(result.sentStageIds ? { sentStageIds: result.sentStageIds } : {}),
     ...(result.error ? { error: result.error } : {}),
   };
+}
+
+export function settleMiniWindowInkDraft(
+  current: string,
+  submittedDraft: string,
+  previousSegment: string,
+  nextSegment: string,
+): string {
+  return mergeComposerTextWithScreenInkSegment({
+    currentText: current === submittedDraft ? "" : current,
+    previousSegment,
+    nextSegment,
+  });
 }
 
 /** 将小浮屏模型切换下发给 Host 并回读权威模型选择。 */
@@ -267,21 +290,33 @@ export async function applyMiniWindowGovernanceMode(input: {
 }): Promise<void> {
   await input.zcodeTaskService.setMode({
     taskId: input.taskId,
-    mode: input.mode === "intent" ? "plan" : "build",
+    mode: input.mode === "intent" ? "plan" : "yolo",
   });
 }
 
 export type MiniWindowDraftTarget = Omit<ScreenInkTargetSession, "sessionId"> & { kind: "draft" };
-export type MiniWindowTarget = MiniWindowDraftTarget | { kind: "session"; session: MiniWindowSessionOption };
+export type MiniWindowTarget =
+  | MiniWindowDraftTarget
+  | { kind: "session"; session: MiniWindowSessionOption };
 
-export function resolveMiniWindowTarget(target: ScreenInkTargetSession | null): MiniWindowTarget | null {
+export function resolveMiniWindowTarget(
+  target: ScreenInkTargetSession | null,
+): MiniWindowTarget | null {
   if (!target) return null;
   const { sessionId, workspacePath, workspaceIdentity, title, projectId } = target;
   const workspace = { workspacePath, ...(workspaceIdentity ? { workspaceIdentity } : {}) };
   // sessionId 为 null 是已经选定工作区的草稿，不等同于「没有同步目标」。
   return sessionId === null
-    ? { kind: "draft", ...workspace, ...(title?.trim() ? { title: title.trim() } : {}), ...(projectId ? { projectId } : {}) }
-    : { kind: "session", session: { id: sessionId, title: title?.trim() || sessionId, ...workspace } };
+    ? {
+        kind: "draft",
+        ...workspace,
+        ...(title?.trim() ? { title: title.trim() } : {}),
+        ...(projectId ? { projectId } : {}),
+      }
+    : {
+        kind: "session",
+        session: { id: sessionId, title: title?.trim() || sessionId, ...workspace },
+      };
 }
 
 /** 目标与设置并行启动；慢设置不能挡住首屏目标。 */
@@ -395,7 +430,9 @@ export function subscribeMiniWindowSession(input: {
 
   // 用既有 V4 投影处理 snapshot/delta 顺序；旧消息订阅继续仅负责浮窗消息，不从旧 DTO 重建用量。
   const layer = input.zcodeAgentService
-    ? new SessionDataLayer({ transport: createAgentConversationTransport(input.zcodeAgentService, input.taskRef) })
+    ? new SessionDataLayer({
+        transport: createAgentConversationTransport(input.zcodeAgentService, input.taskRef),
+      })
     : null;
   const lease = layer?.acquire(input.taskRef.taskId);
   let lastSnapshot: ConversationSnapshot | null = null;
@@ -525,9 +562,14 @@ export function subscribeMiniWindowSession(input: {
     })(onStreamEvent);
     unsubscribe = () => subscription.dispose();
   } catch (error) {
-    input.onWarn("[mini-window] onDynamicTaskEvent subscription failed, fallback to dynamic stream", error);
+    input.onWarn(
+      "[mini-window] onDynamicTaskEvent subscription failed, fallback to dynamic stream",
+      error,
+    );
     try {
-      const subscription = input.zcodeTaskService.onDynamicStreamEvent(input.taskRef.taskId)(onStreamEvent);
+      const subscription = input.zcodeTaskService.onDynamicStreamEvent(input.taskRef.taskId)(
+        onStreamEvent,
+      );
       unsubscribe = () => subscription.dispose();
     } catch (fallbackError) {
       input.onWarn("[mini-window] fallback stream subscription also failed", fallbackError);
@@ -539,9 +581,9 @@ export function subscribeMiniWindowSession(input: {
     dispose: () => {
       try {
         unsubscribeProjection?.();
-      lease?.release();
-      layer?.dispose();
-      unsubscribe?.();
+        lease?.release();
+        layer?.dispose();
+        unsubscribe?.();
       } catch (error) {
         input.onWarn("[mini-window] failed to dispose stream subscription", error);
       }

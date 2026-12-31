@@ -249,6 +249,10 @@ async function setupFixture(options: {
     ...process.env,
     HOME: home,
     USERPROFILE: home,
+    // 原生 Worker 的测试请求必须进入 fetch stub，而不是宿主网络代理。
+    ZCODE_HTTP_PROXY: undefined,
+    NO_PROXY: "native.invalid,localhost,127.0.0.1",
+    no_proxy: "native.invalid,localhost,127.0.0.1",
   };
   const pathKey = Object.keys(baseEnv).find((key) => key.toUpperCase() === "PATH") ?? "PATH";
   baseEnv[pathKey] = `${mock.binDir}${delimiter}${baseEnv[pathKey] ?? ""}`;
@@ -415,19 +419,6 @@ describe("Antigravity Intent worker dispatch via zcode-host (Ticket 02 integrati
       const first = await fixture.app.runtime.executeTurn("请派发一个 Worker 完成登录卡片改造");
       expect(first.response).toBe("已派发执行层 Worker，完成后自动唤醒。");
 
-      // 等事件驱动唤醒自动完成（测试侧只断言条件，不向模型做轮询）。
-      await waitFor(async () => {
-        const log = await fixture.mock.readLog();
-        return (
-          logEntries(log, "prompt").length >= 2 && logEntries(log, "prompt_response").length >= 2
-        );
-      }, "background worker completion wakes Antigravity");
-      // 等 Core 收口续轮持久化
-      await waitFor(async () => {
-        const messages = await fixture.store.messages({ sessionID: fixture.sessionId });
-        return JSON.stringify(messages).includes("已收到执行层报告并完成总结。");
-      }, "wake-up assistant message persisted");
-
       // 1) 整个流程 broker 只收到 1 次确认：Core 的 Intent Worker 派发确认卡。
       expect(fixture.brokerRequests).toHaveLength(1);
       const dispatchRequest = fixture.brokerRequests[0]!;
@@ -483,6 +474,19 @@ describe("Antigravity Intent worker dispatch via zcode-host (Ticket 02 integrati
 
       // 4) 原生 worker 真正在 native-a/claude-a 上启动执行，收到 role_prompt 与 acceptance_criteria。
       await waitFor(() => fixture.nativeRequests.length >= 1, "native worker model request");
+      // 等事件驱动唤醒自动完成（测试侧只断言条件，不向模型做轮询）。
+      await waitFor(async () => {
+        const log = await fixture.mock.readLog();
+        return (
+          logEntries(log, "prompt").length >= 2 && logEntries(log, "prompt_response").length >= 2
+        );
+      }, "background worker completion wakes Antigravity");
+      // 等 Core 收口续轮持久化
+      await waitFor(async () => {
+        const messages = await fixture.store.messages({ sessionID: fixture.sessionId });
+        return JSON.stringify(messages).includes("已收到执行层报告并完成总结。");
+      }, "wake-up assistant message persisted");
+
       const workerBody = fixture.nativeRequests[0]!;
       expect(workerBody.model).toBe(NATIVE_MODEL_A);
       const workerBodyJson = JSON.stringify(workerBody);
@@ -507,9 +511,10 @@ describe("Antigravity Intent worker dispatch via zcode-host (Ticket 02 integrati
 
       // 6) 唤醒轮发给 Antigravity 的 prompt 是 [Subagent hand-back] 框架（<=8KB），不含 <task-notification> 包装，
       //    且落库规范 <task-notification> 历史保持原文不变；没有并发 steer_prompt。
-      const prompts = logEntries(log, "prompt");
+      const settledLog = await fixture.mock.readLog();
+      const prompts = logEntries(settledLog, "prompt");
       expect(prompts).toHaveLength(2);
-      expect(logEntries(log, "steer_prompt")).toHaveLength(0);
+      expect(logEntries(settledLog, "steer_prompt")).toHaveLength(0);
       const wakePromptBlocks =
         (prompts[1]!.params as { prompt?: Array<{ text?: string }> }).prompt ?? [];
       const wakePromptText = wakePromptBlocks.map((b) => b.text ?? "").join("\n");

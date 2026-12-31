@@ -462,6 +462,7 @@ export function createSessionLifecycleMethods(
           ...(params.until !== undefined ? { until: params.until } : {}),
           ...(params.cacheBucketMs !== undefined ? { cacheBucketMs: params.cacheBucketMs } : {}),
           ...(params.speedBucketMs !== undefined ? { speedBucketMs: params.speedBucketMs } : {}),
+          ...(params.tokenBucketMs !== undefined ? { tokenBucketMs: params.tokenBucketMs } : {}),
         },
         v4UsageStatsResultSchema,
       );

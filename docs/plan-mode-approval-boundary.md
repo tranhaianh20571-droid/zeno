@@ -2,6 +2,23 @@
 
 > 本规格取代原 Plan Mode 单层收紧与固定 `Spec → Tickets` 审批闸门规格；保留文件原路径以维持仓库既有引用稳定。
 
+## 执行策略收口为单一 `YOLO`（2026-12-31 裁决，取代下文 `Build / Guarded / YOLO` 三档说明）
+
+全应用执行策略收口为单一 **`YOLO`**（仅保留输入框 **`Native` / `Intent`** 双入口模式切换）：
+
+- **UI 与设置层彻底精简**：
+  - 设置页移除 `Build` / `Guarded` 执行策略选择器（默认且恒定按 `YOLO` 运行；子代理独立配置页如无其它策略选择亦同步精简，不再暴露 `Build` / `Guarded` 切换）；
+  - 输入框底栏（`V4ComposerModeControls`）移除冗余的「`策略：YOLO`」占位提示，仅保留 `Native / Intent` 模式切换；
+  - 权限弹窗与 Worker 派发确认卡不再提供「切换到 Guarded」选项。
+- **持久化与协议向后兼容（零崩溃迁移）**：
+  - 共享协议与 `AppSettings`（`setting.json`）、历史会话冷恢复的 Zod 反序列化 schema 保留对旧枚举值（`"build"` / `"guarded"` / `"edit"` / `"plan"`）的只读解析兼容；但在配置归一化、默认值、会话物化与运行时执行策略解析入口统一收敛为 **`"yolo"`**（不再因旧配置含 `build` / `guarded` 报 `ZodError`）。
+- **两模式运行时裁决边界（与单一 `YOLO` 对齐）**：
+  - **`Native` 模式**：全程按 `YOLO` 运行（除显式 `alwaysAsk` 工具与项目显式 `deny`/`ask` 规则外全部免弹窗放行）。
+  - **`Intent` 模式**：全程按 `Intent + YOLO` 运行——
+    - **非只读命令（`Bash` / 外部 `run_command` 等）**：按纯粹 `YOLO` **直接免弹窗放行**（不再弹出「允许本轮运行命令」三选项确认卡，也不因 `matchDangerousCommand` 额外弹单次确认；仅保留项目显式 `deny`/`ask`、工具 `alwaysAsk` 及 `disallowedTools`）；
+    - **Intent 核心护栏丝毫不松**：① 禁止主 Agent 直接修改项目业务源码 / 独立 HTML / 工程配置（继续严格 `deny`，`mode.intent.directProjectMutationDenied`，引导派发执行层 Worker）；② 修改/删除工作区纯文档（或经统一文件授权卡申请修改的文件）继续强制走 `RequestDocEdit` / `zcode_request_doc_edit` 总卡（未批先写直接 `deny`）；③ 派发/恢复可写执行层 Worker 继续走本地化派发确认卡；④ 只读子代理（`Explore` / `read_only` Worker）继续严格只读隔离；⑤ 非只读 MCP 与直接 CUA 继续严格 `deny`。
+- **提示词与文档同步**：尾部 `Intent` 轮内提醒（`runtime-reminders.ts`）与 Antigravity 权限提示同步移除 `Build / Guarded` 及“每轮首次运行非只读命令须确认”的旧表述（仅保留 `Native` / `Intent` 双模式与单一 `YOLO` 策略，不改变 `tools/list` schema 与 Prompt Cache 稳定前缀结构）。
+
 ## 背景与目标
 
 为同时满足「直接高效执行」与「讨论想法、看代码、画示意图/原型、做小实验时不误改项目源码」两类真实场景，同时不以平台内置方法论限制用户自有工作流，ZCode 收口为两层解耦的治理与交互模型：
@@ -51,8 +68,8 @@
   - **本轮结束、用户中止或切换模式时立即收回**（仅指 `allowTurn` 授予的整轮授权），下一轮需重新确认。授权仅存于主会话运行时内存（`execution-state` 唯一所有者），不持久化、不跨轮、不传给子代理。
   - 风险说明：命令可读写的范围无法按所在目录限制，放行后本轮命令理论上也能改到项目文件，这次确认是唯一把关；需要修改项目时仍应派发执行层 Worker。
   - 非只读 MCP 与直接 CUA 仍直接 `deny`。
-- **执行层 = 派发出去的 Worker**：落地项目修改、针对项目的构建/测试或操控 CUA 一律经 `Agent` / `SendMessage` 派发或恢复可写执行层 Worker，由用户通过本地化的**执行层派发确认浮层**逐次放行。
-- **废除 4 类伪意图 `scope`（`source_files` / `experiment_exec` / `worker_dispatch` / `implementation`）与本 turn `IntentGrant` 租约表**：不靠事前猜测精确文件白名单卡脖子；Worker 获批启动后，按其生效的执行权限策略（Settings `Build` / `Guarded` / `YOLO`，用户自配子代理权限优先、外部插件 `restrictOnly`）自主处理任务及过程中顺带需要修改的类型、辅助文件、测试和检查命令；范围隔离与验收由 Ticket 06 独立 Worktree + 逐 Worker 验收合入/返工/丢弃兜底。
+- **执行层 = 派发出去的 Worker**：落地项目修改、针对项目的构建/测试或操控 CUA 一律经 `Agent` / `zcode_worker_dispatch` 派发可写执行层 Worker，首次派发由用户通过本地化的**执行层派发确认浮层**放行。**已派发 Worker 的无决策变更续跑免重复弹窗（2026-12-31 裁决）**：任务批准派发出去后，主代理通过 `SendMessage` / `zcode_worker_message` 向**本会话已登记的既有 Worker（`agentId`）**发送不涉及产品/方案/范围决策改变的续跑、返工或补测消息时，Intent 意图层直接放行（`ruleId: "mode.intent.workerResumeApproved"`），不再重复弹确认卡打扰用户；项目显式 `deny`/`ask` 规则仍优先拦截或询问；对未知/非本会话 `agentId` 不得走此免确认路径；凡涉及决策改变仍须先在对话中与用户对齐。
+- **废除 4 类伪意图 `scope`（`source_files` / `experiment_exec` / `worker_dispatch` / `implementation`）与本 turn `IntentGrant` 租约表**：不靠事前猜测精确文件白名单卡脖子；Worker 获批启动后，按其生效的执行权限策略（单一 `YOLO`）自主处理任务及过程中顺带需要修改的类型、辅助文件、测试和检查命令；范围隔离与验收由 Ticket 06 独立 Worktree + 逐 Worker 验收合入/返工/丢弃兜底。
 
 ```text
 Intent 模式主 Agent 工具判定顺序：
@@ -61,13 +78,14 @@ Intent 模式主 Agent 工具判定顺序：
   3. alwaysAsk 工具 / disallowedTools / 项目 deny / 项目 ask             → 维持既有优先顺序
   4. 意图层免审批范围：
      - 原会话回复（ReplyToChannel）                                       → 放行
-     - 只读子代理（内置 Explore 或严格内置只读白名单 profile）             → 放行
+     - 只读子代理（内置 Explore、只读 worker 或严格内置只读白名单 profile）→ 放行
+     - 已获批 Worker 续跑（`SendMessage` / `zcode_worker_message` 指向本会话已登记 `agentId`）→ 放行（`mode.intent.workerResumeApproved`，不重复弹卡；决策变更由静态协作规则约束先对齐用户）
      - 纯只读工具（Read / Glob / Grep / WebSearch / 只读 AST Bash / TodoWrite / Skill）→ 放行
      - 显式非破坏性 session 控制能力（allowedInPlanMode && session）      → 放行
-     - 目标路径全部落在会话 Gen UI 目录内、或全部命中本轮「文档修改总卡」已批准的精确文档路径（`intentApprovedDocPaths`，且仍须满足 `workspaceRoot` 内 `realpath` + `.md`/`.mdx`/`.txt`/`.mmd`/`.mermaid` 复核）的写/改文件操作 → 放行
-  5. 唯一跨层与文档闸门：
-     - 派发 / 恢复可写执行层 Worker（`Agent` / `SendMessage`）          → ask（user-once，支持单轮 `allowTurn`），弹出本地化执行层派发确认浮层
-     - 申请新建/修改/删除仓库纯文档（`RequestDocEdit` / `zcode_request_doc_edit`）→ 预检全通过后 ask（user-once，`optionsPolicy: doc-edit-batch`，无 `allowTurn`），弹本地化文档修改总卡（支持部分勾选；获批删除项由 Core 直接物理删除，写改项累加写入 `intentApprovedDocPaths`）
+     - 目标路径全部落在会话 Gen UI 目录内、或全部命中本轮「文件修改总卡」已批准的精确路径（`intentApprovedDocPaths`）的写/改文件操作 → 放行
+  5. 唯一跨层与文件闸门：
+     - 新建派发可写执行层 Worker（`Agent` / `zcode_worker_dispatch`）     → ask（user-once，支持单轮 `allowTurn`），弹出本地化执行层派发确认浮层
+     - 申请新建/修改/删除常规文件（`RequestDocEdit` / `zcode_request_doc_edit`）→ 预检全通过后 ask（user-once，`optionsPolicy: doc-edit-batch`，无 `allowTurn`），弹本地化文件修改总卡（支持部分勾选；获批删除项由 Core 直接物理删除，写改项累加写入 `intentApprovedDocPaths`）
   6. 只读网络读取（WebFetch）                                             → 走常规 WebFetch 预批 / 项目规则 / 单次询问（不涉及项目写改）
   7. 主 Agent 非只读 Bash                                                 → 纯文件操作且目标全部落在会话 Gen UI 目录内：放行（`mode.intent.genUiShellWrite`）；
                                                                             本轮未授权：ask（mode.intent.commandRun，optionsPolicy: command-run-turn-allow，无持久始终允许），弹本地化「允许本轮运行命令」浮层（三选项：只允许这一条 allowOnce / 允许本轮运行命令 allowTurn / 拒绝 deny）；
@@ -193,6 +211,12 @@ sequenceDiagram
     2. 复用既有 `applyHeldQueueDisposition` + `preemptActiveTurnAndWait`（`preserveQueueAutoDrainOnCancel: true`，前台以 input-preemption 原因停止，保留原队列授权并等待 runtime/bootstrap/Core turn 全部 idle；工具权限 `catch` 发 `PermissionResolved`、pluginInstall `finally` 发 `PluginInstallResolved`、turn 终态 `TurnComplete`/`TurnError` 经 `settlePermission` / `closeOpenToolRows` 同步收口真实投影）；
     3. idle 后兜底清理残余挂起项：调用 `V4InteractionRegistry.cancelPendingForSession`（以 `{ action: "cancel" }` 投递仍未注销的 broker deferred，含 `pluginInstall`，permission/userInput/plan 映射为 deny、pluginInstall 映射为不安装，绝不投递 allow；`fullAccessPending` 事务项不触碰）使迟到响应方收口注销；让出一个微任务让上述 cancel 应答优先走真实事件进入投影后，对快照中仍残留的非 `workspaceHookReview` 项调用 `host.dismissPendingInteractions`（绑定在 `v4-bridge.ts`），以 live-only（`sequenceNumber: 0`，不持久化、由 gateway 分配 transport 序号）合成 `PermissionResolved`（`decision: "deny"`）经 `v4Gateway.ingest` 走唯一权威归约 `ProductProjection.onPermissionResolved → settlePermission`（与 `interaction-broker` `ingestSynthetic` 同一模式；不受 `acceptsActiveModelEvent` 迟到闸丢弃影响），按 `toolCallId` 移除 permission/userInput/pluginInstall 挂起项、将残留 `pendingApproval` 行收口为 `cancelled` 并清除 `approvalInteractionId`，经 `applyEventInternal` 既有后处理自动重算 `availability`/`revision` 并由 gateway 既有 `scheduleFlush` 管线推送双端订阅（`workspaceHookReview` 永不移除）；
     4. 紧接 `startPromptTurn(..., { requireIdle: true })` 立即开启新 turn 处理新消息，不落入 `queue`。
+  - **前台晋升租约与排队后台通知并存边界（2026-12-31 修复 `no_active_turn` 误拒「发送失败」）**：
+    - 根因：挂起审批期间若有后台 Worker 完成通知（`task-notification` / `subagent-message` / `control-only-turn`）已排队进入 Core `runtimeCommandQueue`，`session-flow.ts` 持有 `foregroundPromotionLease`（`promotedInputId = envelope.commandId`）并取消旧轮与审批卡后，原 `admitPrompt` 的 `promotionLeaseOnly` 条件一刀切要求 `this.runtimeCommandQueue.hasPending() === false`，导致明明持有晋升租约的用户 `startNow` 消息被误判为 `busy` 并以 `Core prompt admission rejected: no_active_turn` 拒绝（UI 显示「发送失败」），而 7ms 后租约释放反把后台通知先跑起来。
+    - 修正契约：
+      1. `AgentRuntime.admitPrompt`（`core/src/runtime/methods/prompt-admission.ts`）：当 `options?.requireIdle === true` 且 `this.foregroundPromotionLease !== undefined`，且**本次调用即为该租约的 `promotedInputId` 持有者**（`options.inputId !== undefined && options.inputId === this.foregroundPromotionLease.promotedInputId`），且无活动 foreground execution / drain / activeTurn / reservation、并且 `runtimeCommandQueue` 中不存在其它未完成的前台 `prompt` / `target-continuation` / `target-continuation-loop` 命令（仅有 `task-notification` / `subagent-message` / `control-only-turn` 等延迟后台项）时，`promotionLeaseOnly` 判定为 `true` 放行入队；随后由 `runtime-command-queue.ts` 既有 `dequeueNextRunnableBatch` 按 `promotedInputId` 原子插队消费租约优先运行用户新消息，原队列中的后台通知保持不丢并在该新轮结束后自动排空；
+      2. `waitForSessionIdle`（`bootstrap/src/zcode-protocol-v4/commands/handlers/session-flow.ts`）：除等待 `activeAbortController`、`activeForegroundExecution` 与 `activeTurn` 释放外，同步等待 Core `runtimeCommandDrainActive` 收尾退出（可通过 `AgentRuntime.isRuntimeCommandDrainActive?.()` 只读查询），避免旧轮刚结束的微任务窗口误撞 `runtimeCommandDrainActive === true`；
+      3. 无租约或非租约持有者的 `requireIdle` 调用继续严格拒绝，不放宽并发隔离不变量。
   - **双端收敛**：`desktop-continuous` 订阅通过增量帧（`state.updated.pendingInteractions`）清除弹窗，手机 `web-remote-replayable` 订阅同样先收增量、断线重订阅时以同一权威 `publisher.getSnapshot()` 快照对齐；两端既有 `clearStaleCollapsedInteractions` effect 随 `pendingInteractions` 清空自动回收本地胶囊、收起标记与旧核对结论。仅有 `workspaceHookReview` 且 broker 无挂起 deferred 时不触发本抢占清理分支；无挂起交互的普通 `startNow` 行为保持原样。
 
 ## Intent 提醒中的 `Native` 模式命名与切换指引
@@ -227,4 +251,4 @@ Skill frontmatter 支持 `review_gate` 声明：
 8. **`Native` / `Intent` 模式名指引与防试探写**：`Intent` Full 与 Sparse 轮内 reminder 均明确输入框双模式为 `Native`（按 `Build` / `Guarded` / `YOLO` 执行策略直接运行）与 `Intent`；当用户希望主代理不派 Worker 直接改项目文件时引导切换到 `Native`，不出现「Build 模式」「执行模式」作为输入框模式的编造说法；Full 与 Sparse 均明确禁止先试探调 `Write`/`Edit`/`MultiEdit`/`ApplyPatch` 改项目文件碰壁，要求第一步直接 `Agent` 派 Worker；用户显式要求不派子代理直接改项目文件时，reminder 明确要求不试调 `Write`、直接说明 `Intent` 禁止直写并引导切 `Native`；`Native ↔ Intent` 切换不改 `system[0..2]` 与 `tools` 段字节。
 9. **命令用途、合并风险行、`?` 补充说明与默认换行**：模型给 Bash 传入中文对话的 `description` 与具体 `risk_note` 时，「允许本轮运行命令」浮层卡面只显示用途、单行风险/原因提示与一个默认换行（`wrapLongLines`）、保留 `max-h-40` 纵向滚动、右上角带悬浮复制按钮（无 `bash` 标签头）的命令代码块；`confirmReason` 非危险时按 `kind` 本地化以一行中性色原因显示（文案不暗示其余部分安全），`segment` 不单独占块；无 `description` 而有 `toolSummary` 时展示 `toolSummary` 并标明「模型说明」；无 `riskNote` 且非危险时风险条不占位（有 `confirmReason` 则显示原因行），`context.dangerous = true` 无 `riskNote` 时回退显示既有危险提示并与原因行互斥；普通 `Build`/`Guarded` Bash 弹窗传非空 `risk_note` 时显示该风险条，`Guarded` 危险命令硬提示兜底保留；完整 `context.cwd`、命中的 `segment` 详情与策略效果说明（`effect.*`，只描述「允许本轮运行命令」选项效果）统一收进标题右侧 `?` 图标浮层（悬停/聚焦/点击打开），不在卡面铺出。
 10. **Worker 派发内容语言与内置类型本地化**：中文对话派发 Worker 时工具描述/schema 引导 `role` 与 `description` 用中文；确认卡片中 `agentType = "general-purpose"` 显示「通用执行子代理」（`Explore` 显示本地化只读探索名称），自定义 `agentType` 原样展示，不再拼接英文 `general-purpose`。
-11. **挂起弹窗普通新消息抢占与只读旁路**：存在权限/问答阻塞浮层（展开或收起、`readOnlyVerifyEnabled` 开或关）时，在主输入框发送普通新消息：旧前台轮被终止、关联挂起交互与 broker deferred 被取消、双端权威 snapshot 与增量帧清空 `pendingInteractions`（本地胶囊与收起状态同步回收）、新消息立即以 `startNow` 进入主会话新 turn 而不进 `queue` 或 Worker；输入 `/side <问题>` 或 `/btw <问题>`（或自行打开侧边栏对话）则保留挂起项、不打断旧轮并打开 `readOnlyVerify: true` 只读辅助对话；仅存在 `workspaceHookReview` 时不触发抢占清理。
+11. **挂起弹窗普通新消息抢占与只读旁路**：存在权限/问答阻塞浮层（展开或收起、`readOnlyVerifyEnabled` 开或关）时，在主输入框发送普通新消息：旧前台轮被终止、关联挂起交互与 broker deferred 被取消、双端权威 snapshot 与增量帧清空 `pendingInteractions`（本地胶囊与收起状态同步回收）、新消息立即以 `startNow` 进入主会话新 turn 而不进 `queue` 或 Worker；**即使在挂起期间已有后台 Worker 完成通知（`task-notification`/`subagent-message`）排队进入 `runtimeCommandQueue`，该 `startNow` 抢占消息仍凭 `foregroundPromotionLease` 成功插队启动、绝不报 `no_active_turn` 发送失败，且后台通知在新轮结束后继续自动投递不丢失**；输入 `/side <问题>` 或 `/btw <问题>`（或自行打开侧边栏对话）则保留挂起项、不打断旧轮并打开 `readOnlyVerify: true` 只读辅助对话；仅存在 `workspaceHookReview` 时不触发抢占清理。

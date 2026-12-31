@@ -93,7 +93,6 @@ export interface AntigravityRuntimeUpgradeProgressView {
 }
 
 export interface AntigravityAccountsUiService {
-  listAccounts(): Promise<readonly AntigravityAccountSummaryView[]>;
   startPersonalLogin(
     profileId?: string,
     options?: { readonly displayName?: string; readonly requestId?: string },
@@ -120,7 +119,6 @@ export interface AntigravityAccountsUiService {
     readonly gcpLocation?: string | null;
   }): Promise<AntigravityAccountSummaryView>;
   refreshModels(profileId: string): Promise<AntigravityAccountSummaryView>;
-  readQuota(profileId: string): Promise<AntigravityQuotaView>;
   logoutAccount(profileId: string): Promise<unknown>;
   readonly onRuntimeUpgradeProgress?: (
     listener: (event: AntigravityRuntimeUpgradeProgressView) => void,

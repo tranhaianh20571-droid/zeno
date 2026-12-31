@@ -2,7 +2,12 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { OFFICIAL_CUA_PERMISSION_RULE_TOOL_NAME } from "@zcode/shared";
+import {
+  OFFICIAL_CUA_PERMISSION_RULE_TOOL_NAME,
+  defaultPermissionModeSchema,
+  executionStateSchema,
+  resolveExecutionState,
+} from "@zcode/shared";
 import {
   PermissionService,
   type PermissionConfig,
@@ -170,6 +175,19 @@ const fakeMcpNameCapability: PermissionToolCapability = {
 };
 
 describe("PermissionService mode policy", () => {
+  it.each(["build", "guarded", "edit", "plan", "yolo"] as const)(
+    "reads legacy %s without a Zod error and normalizes to YOLO",
+    (mode) => {
+      expect(defaultPermissionModeSchema.parse(mode)).toBe("yolo");
+      const saved = executionStateSchema.parse({ mode, planEnabled: mode === "plan" });
+      expect(resolveExecutionState(saved)).toEqual({
+        mode: "yolo",
+        planEnabled: mode === "plan",
+        governanceMode: mode === "plan" ? "intent" : "native",
+      });
+    },
+  );
+
   it("treats WebSearch as read-only when resolving fallback capability", () => {
     const service = new PermissionService();
 
@@ -184,7 +202,7 @@ describe("PermissionService mode policy", () => {
       allowed: true,
       decision: "allow",
       riskLevel: "low",
-      ruleId: "mode.build.readOnly",
+      ruleId: "mode.yolo",
       sideEffectScope: "none",
     });
   });
@@ -431,156 +449,60 @@ describe("PermissionService mode policy", () => {
     expect(decision.ruleId).not.toBe("tool.plan.enter");
   });
 
-  it("passes trimmed non-empty Bash description and risk_note into intentCommandRun context", () => {
+  it("applies project ask and deny before YOLO and never grants a non-read-only command to an Intent subagent", () => {
     const service = new PermissionService();
-    const context = service.checkPermission(
-      {
-        governanceMode: "intent",
-        input: {
-          command: "npm install zod",
-          description: "安装 zod 依赖到项目 node_modules",
-          risk_note: "会修改 package-lock.json 与 node_modules 依赖目录。",
-        },
-        mode: "build",
-        riskLevel: "medium",
-        toolName: "Bash",
-        workingDirectory: "/workspace",
-      },
-      bashCapability,
-    );
-    expect(context.intentCommandRun).toEqual({
-      command: "npm install zod",
-      cwd: "/workspace",
-      dangerous: false,
-      executionMode: "build",
-      description: "安装 zod 依赖到项目 node_modules",
-      riskNote: "会修改 package-lock.json 与 node_modules 依赖目录。",
-      confirmReason: { kind: "install", segment: "npm install" },
+    const context = {
+      governanceMode: "intent" as const,
+      input: { command: "pnpm typecheck" },
+      mode: "yolo" as const,
+      riskLevel: "high" as const,
+      toolName: "Bash",
+    };
+    const rules = { toolName: "Bash" };
+    expect(service.checkPermission(context, bashCapability)).toMatchObject({
+      decision: "allow",
+      ruleId: "mode.yolo",
     });
-
-    // 无真实风险命令只传空白/缺省 risk_note 时绝不带 riskNote 字段，description trim 后非空才透传。
-    const readOnlyStyle = service.checkPermission(
-      {
-        governanceMode: "intent",
-        input: {
-          command: "node -e 'console.log(1)'",
-          description: "  运行无副作用示例脚本  ",
-          risk_note: "   ",
-        },
-        mode: "yolo",
-        riskLevel: "medium",
-        toolName: "Bash",
-        workingDirectory: "/workspace",
-      },
-      bashCapability,
-    );
-    expect(readOnlyStyle.intentCommandRun).toEqual({
-      command: "node -e 'console.log(1)'",
-      cwd: "/workspace",
-      dangerous: false,
-      executionMode: "yolo",
-      description: "运行无副作用示例脚本",
-      confirmReason: expect.objectContaining({ kind: "script" }),
+    expect(
+      service.checkPermission(context, bashCapability, { version: 1, ask: [rules] }),
+    ).toMatchObject({
+      decision: "ask",
+      ruleId: "rule.project.ask",
     });
-    expect(readOnlyStyle.intentCommandRun).not.toHaveProperty("riskNote");
+    expect(
+      service.checkPermission(context, bashCapability, { version: 1, deny: [rules] }),
+    ).toMatchObject({
+      decision: "deny",
+      ruleId: "rule.project.deny",
+    });
+    expect(
+      service.checkPermission({ ...context, runtimeScope: "subagent" }, bashCapability, {
+        version: 1,
+        ask: [rules],
+      }),
+    ).toMatchObject({
+      decision: "deny",
+      ruleId: "mode.intent.directExecutionDenied",
+    });
   });
 
-  it("asks once for the first Intent command run and applies the execution policy after authorization", () => {
+  it("first and subsequent Intent commands use YOLO without a command confirmation card", () => {
     const service = new PermissionService();
-    const dangerousCapability = {
-      ...bashCapability,
-      userApprovalRule: "safety.bash.remove-critical-path",
-    };
-
-    // 未授权：本轮首次运行命令弹一次「允许本轮运行命令」，危险命令只带风险标记，不叠加第二次确认。
-    const first = service.checkPermission(
-      {
-        governanceMode: "intent",
-        input: { command: "rm -rf /tmp/x" },
-        mode: "guarded",
-        riskLevel: "high",
-        toolName: "Bash",
-        workingDirectory: "/workspace",
-      },
-      dangerousCapability,
-    );
-    expect(first).toMatchObject({
-      allowed: false,
-      approvalMode: "user-once",
-      decision: "ask",
-      optionsPolicy: "command-run-turn-allow",
-      ruleId: "mode.intent.commandRun",
-      reasonCode: "intentCommandRun",
-      intentCommandRun: {
-        command: "rm -rf /tmp/x",
-        cwd: "/workspace",
-        dangerous: true,
-        executionMode: "guarded",
-      },
-    });
-
-    // 批准后：Guarded 仅危险命令触发 user-once，普通命令直接放行。
-    const guardedDangerous = service.checkPermission(
-      {
-        governanceMode: "intent",
-        input: { command: "rm -rf /tmp/x" },
-        intentCommandRunAuthorized: true,
-        mode: "guarded",
-        riskLevel: "high",
-        toolName: "Bash",
-      },
-      dangerousCapability,
-    );
-    expect(guardedDangerous).toMatchObject({
-      allowed: false,
-      approvalMode: "user-once",
-      decision: "ask",
-      ruleId: "safety.bash.remove-critical-path",
-      reasonCode: "dangerousCommand",
-    });
-    expect(
-      service.checkPermission(
+    for (const authorized of [false, true]) {
+      const decision = service.checkPermission(
         {
           governanceMode: "intent",
-          input: { command: "node server.js" },
-          intentCommandRunAuthorized: true,
-          mode: "guarded",
-          riskLevel: "high",
-          toolName: "Bash",
-        },
-        bashCapability,
-      ),
-    ).toMatchObject({ allowed: true, decision: "allow" });
-
-    // YOLO 已授权：放行（含危险命令，不再强弹单次确认）。
-    expect(
-      service.checkPermission(
-        {
-          governanceMode: "intent",
-          input: { command: "rm -rf /tmp/x" },
-          intentCommandRunAuthorized: true,
           mode: "yolo",
+          input: { command: "pnpm test" },
           riskLevel: "high",
           toolName: "Bash",
-        },
-        dangerousCapability,
-      ),
-    ).toMatchObject({ allowed: true, decision: "allow" });
-
-    // Build 已授权：逐条常规询问。
-    expect(
-      service.checkPermission(
-        {
-          governanceMode: "intent",
-          input: { command: "node server.js" },
-          intentCommandRunAuthorized: true,
-          mode: "build",
-          riskLevel: "high",
-          toolName: "Bash",
+          intentCommandRunAuthorized: authorized,
         },
         bashCapability,
-      ),
-    ).toMatchObject({ allowed: false, decision: "ask", ruleId: "mode.build.highRisk" });
+      );
+      expect(decision).toMatchObject({ decision: "allow", ruleId: "mode.yolo" });
+      expect(decision.intentCommandRun).toBeUndefined();
+    }
   });
 
   it("allows Intent writes only inside the session Gen UI directory (removed experiments directory denied)", () => {
@@ -654,7 +576,7 @@ describe("PermissionService mode policy", () => {
     });
   });
 
-  it("asks for side-effecting tools in build mode", () => {
+  it("allows side-effecting tools with a legacy build value", () => {
     const service = new PermissionService();
 
     const decision = service.checkPermission(
@@ -668,10 +590,10 @@ describe("PermissionService mode policy", () => {
     );
 
     expect(decision).toMatchObject({
-      allowed: false,
-      decision: "ask",
-      escalated: true,
-      ruleId: "mode.build.sideEffect",
+      allowed: true,
+      decision: "allow",
+      escalated: false,
+      ruleId: "mode.yolo",
     });
   });
 
@@ -692,11 +614,11 @@ describe("PermissionService mode policy", () => {
       allowed: true,
       decision: "allow",
       escalated: false,
-      ruleId: "mode.edit.fileEdit",
+      ruleId: "mode.yolo",
     });
   });
 
-  it("keeps non-edit side effects on build-mode approval behavior in edit mode", () => {
+  it("normalizes legacy edit values to YOLO for other side effects", () => {
     const service = new PermissionService();
 
     const decision = service.checkPermission(
@@ -716,10 +638,10 @@ describe("PermissionService mode policy", () => {
     );
 
     expect(decision).toMatchObject({
-      allowed: false,
-      decision: "ask",
-      escalated: true,
-      ruleId: "mode.build.highRisk",
+      allowed: true,
+      decision: "allow",
+      escalated: false,
+      ruleId: "mode.yolo",
     });
   });
 
@@ -787,7 +709,7 @@ describe("PermissionService mode policy", () => {
     expect(decision).toMatchObject({
       allowed: true,
       decision: "allow",
-      ruleId: "mode.build.sessionState",
+      ruleId: "mode.yolo",
     });
   });
 
@@ -913,9 +835,9 @@ describe("PermissionService mode policy", () => {
       ruleId: "rule.project.allow",
     });
     expect(sameNameButUntrusted).toMatchObject({
-      allowed: false,
-      decision: "ask",
-      ruleId: "mode.build.sideEffect",
+      allowed: true,
+      decision: "allow",
+      ruleId: "mode.yolo",
     });
   });
 
@@ -1018,9 +940,9 @@ describe("PermissionService mode policy", () => {
     );
 
     expect(decision).toMatchObject({
-      allowed: false,
-      decision: "ask",
-      ruleId: "mode.build.sideEffect",
+      allowed: true,
+      decision: "allow",
+      ruleId: "mode.yolo",
     });
   });
 
@@ -1047,7 +969,7 @@ describe("PermissionService mode policy", () => {
     });
   });
 
-  it("does not auto-allow removed vendor WebFetch URLs", () => {
+  it("does not mark removed vendor WebFetch URLs as preapproved", () => {
     const service = new PermissionService();
 
     for (const url of [
@@ -1069,9 +991,9 @@ describe("PermissionService mode policy", () => {
       );
 
       expect(decision, url).toMatchObject({
-        allowed: false,
-        decision: "ask",
-        ruleId: "mode.build.sideEffect",
+        allowed: true,
+        decision: "allow",
+        ruleId: "mode.yolo",
       });
     }
   });
@@ -1125,7 +1047,7 @@ describe("PermissionService mode policy", () => {
     });
   });
 
-  it("lets yolo bypass disallowed tool rules", () => {
+  it("does not let YOLO bypass disallowed tool rules", () => {
     const service = new PermissionService({
       allowedTools: new Set(),
       autoApproveHighRisk: false,
@@ -1150,9 +1072,9 @@ describe("PermissionService mode policy", () => {
     );
 
     expect(decision).toMatchObject({
-      allowed: true,
-      decision: "allow",
-      ruleId: "mode.yolo",
+      allowed: false,
+      decision: "deny",
+      ruleId: "rule.disallowedTools",
     });
   });
 
@@ -1194,7 +1116,7 @@ describe("PermissionService mode policy", () => {
     });
   });
 
-  it("keeps auto mode reserved and non-executable", () => {
+  it("uses YOLO with a legacy auto value for ordinary tools", () => {
     const service = new PermissionService();
 
     const decision = service.checkPermission(
@@ -1208,9 +1130,9 @@ describe("PermissionService mode policy", () => {
     );
 
     expect(decision).toMatchObject({
-      allowed: false,
-      decision: "deny",
-      ruleId: "mode.auto.unimplemented",
+      allowed: true,
+      decision: "allow",
+      ruleId: "mode.yolo",
     });
   });
 });
@@ -1603,7 +1525,7 @@ describe("PermissionService readOnlyVerify 强制只读", () => {
         { input: { command: "ls -la" }, mode: "yolo", riskLevel: "high", toolName: "Bash" },
         readOnly,
       ),
-    ).toMatchObject({ allowed: true, decision: "allow", ruleId: "mode.yolo" });
+    ).toMatchObject({ allowed: true, decision: "allow", ruleId: "rule.allowedTools" });
 
     expect(
       resolveBashPermissionCapability({ command: "rm -rf /tmp/selection-side-chat" }),
@@ -1697,16 +1619,20 @@ describe("PermissionService readOnlyVerify 强制只读", () => {
           { input: {}, mode: "yolo", riskLevel: "medium", toolName: "Write" },
           writeCapability,
         ),
-      ).toMatchObject({ allowed: true, decision: "allow", ruleId: "mode.yolo" });
+      ).toMatchObject({
+        allowed: true,
+        decision: "allow",
+        ruleId: config === undefined ? "mode.yolo" : "rule.allowedTools",
+      });
       expect(
         service.checkPermission(
           { input: {}, mode: "build", riskLevel: "medium", toolName: "Write" },
           writeCapability,
         ),
       ).toMatchObject({
-        allowed: config === undefined ? false : true,
-        decision: config === undefined ? "ask" : "allow",
-        ...(config === undefined ? {} : { ruleId: "rule.allowedTools" }),
+        allowed: true,
+        decision: "allow",
+        ruleId: config === undefined ? "mode.yolo" : "rule.allowedTools",
       });
       expect(
         service.checkPermission(
@@ -1835,47 +1761,24 @@ describe("PermissionService dangerous-command policy", () => {
     userApprovalRule: "safety.bash.remove-critical-path",
   };
 
-  it("forces user-once only in Guarded and lets YOLO run dangerous commands without confirmation", () => {
+  it("危险命令标记不触发额外确认，旧策略也按 YOLO 裁决", () => {
     const service = new PermissionService();
-    expect(
-      service.checkPermission(
-        {
-          input: { command: "rm -rf build" },
-          mode: "guarded",
-          riskLevel: "high",
-          toolName: "Bash",
-        },
-        dangerousCapability,
-      ),
-    ).toMatchObject({
-      decision: "ask",
-      approvalMode: "user-once",
-      ruleId: "safety.bash.remove-critical-path",
-      reasonCode: "dangerousCommand",
-    });
-    expect(
-      service.checkPermission(
-        {
-          input: { command: "rm -rf build" },
-          mode: "yolo",
-          riskLevel: "high",
-          toolName: "Bash",
-        },
-        dangerousCapability,
-      ),
-    ).toMatchObject({ allowed: true, decision: "allow", ruleId: "mode.yolo" });
-    // Build 维持自身常规询问语义（不是 user-once）。
-    expect(
-      service.checkPermission(
-        {
-          input: { command: "rm -rf build" },
-          mode: "build",
-          riskLevel: "high",
-          toolName: "Bash",
-        },
-        dangerousCapability,
-      ),
-    ).toMatchObject({ decision: "ask", ruleId: "mode.build.highRisk" });
+    for (const mode of ["build", "guarded", "yolo"] as const) {
+      for (const governanceMode of ["native", "intent"] as const) {
+        expect(
+          service.checkPermission(
+            {
+              mode,
+              governanceMode,
+              input: { command: "rm -rf ./fixture" },
+              riskLevel: "high",
+              toolName: "Bash",
+            },
+            dangerousCapability,
+          ),
+        ).toMatchObject({ decision: "allow", ruleId: "mode.yolo" });
+      }
+    }
   });
 
   it("keeps project deny/ask rules effective in YOLO and preserves explicit alwaysAsk", () => {
@@ -1906,7 +1809,7 @@ describe("PermissionService dangerous-command policy", () => {
     ).toMatchObject({ decision: "deny", ruleId: "rule.project.deny" });
   });
 
-  it("preapproves Gen UI writes in Native + Build and pure sandbox file Bash commands in Intent while preserving project rules and fail-closed guards", () => {
+  it("keeps Gen UI writes and honors project rules while allowing only main-agent non-read-only commands in Intent", () => {
     const base = mkdtempSync(join(tmpdir(), "zcode-perm-genui-shell-"));
     const workspace = join(base, "ws");
     const experiments = join(base, "experiments");
@@ -1972,7 +1875,7 @@ describe("PermissionService dangerous-command policy", () => {
           },
           writeCapability,
         ),
-      ).toMatchObject({ decision: "ask", ruleId: "mode.build.sideEffect" });
+      ).toMatchObject({ decision: "allow", ruleId: "mode.yolo" });
 
       // 2) Intent 下纯文件操作 POSIX Bash 落在 gen-ui 内直接放行，不再弹窗。
       expect(
@@ -1992,7 +1895,7 @@ describe("PermissionService dangerous-command policy", () => {
           },
           bashNonReadOnly,
         ),
-      ).toMatchObject({ decision: "allow", ruleId: "mode.intent.genUiShellWrite" });
+      ).toMatchObject({ decision: "allow", ruleId: "mode.yolo" });
 
       expect(
         service.checkPermission(
@@ -2009,14 +1912,21 @@ describe("PermissionService dangerous-command policy", () => {
           },
           bashNonReadOnly,
         ),
-      ).toMatchObject({ decision: "allow", ruleId: "mode.intent.genUiShellWrite" });
+      ).toMatchObject({ decision: "allow", ruleId: "mode.yolo" });
 
-      // 3) node/python、cmd 方言、子代理、外部实验目录或越界路径仍弹三选项确认窗。
+      // 3) 主代理的非只读命令不弹默认确认，但子代理不继承此规则。
       for (const bad of [
         { command: `node -e "console.log(1)"`, bashDialect: "posix" as const },
         { command: `mkdir -p "${genUi}"`, bashDialect: "cmd" as const },
-        { command: `mkdir -p "${genUi}"`, bashDialect: "posix" as const, runtimeScope: "subagent" as const },
-        { command: `mkdir -p "${experiments}" && echo hi > "${join(experiments, "a.txt")}"`, bashDialect: "posix" as const },
+        {
+          command: `mkdir -p "${genUi}"`,
+          bashDialect: "posix" as const,
+          runtimeScope: "subagent" as const,
+        },
+        {
+          command: `mkdir -p "${experiments}" && echo hi > "${join(experiments, "a.txt")}"`,
+          bashDialect: "posix" as const,
+        },
         { command: `echo hi > "${join(workspace, "src.ts")}"`, bashDialect: "posix" as const },
       ]) {
         expect(
@@ -2036,7 +1946,11 @@ describe("PermissionService dangerous-command policy", () => {
             bashNonReadOnly,
           ),
           JSON.stringify(bad),
-        ).toMatchObject({ decision: "ask", ruleId: "mode.intent.commandRun" });
+        ).toMatchObject(
+          bad.runtimeScope === "subagent"
+            ? { decision: "deny" }
+            : { decision: "allow", ruleId: "mode.yolo" },
+        );
       }
     } finally {
       rmSync(base, { recursive: true, force: true });

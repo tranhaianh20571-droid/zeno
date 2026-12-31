@@ -12,7 +12,7 @@ import {
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
 } from "react";
-import { ArrowUp, AudioLines } from "lucide-react";
+import { ArrowUp, AudioLines, GripVertical } from "lucide-react";
 import { Button } from "../components/ui/button.js";
 import {
   CUA_SHORTCUT_DEFAULTS,
@@ -63,10 +63,7 @@ import {
   undoInk,
   updateLabelText,
 } from "./model.js";
-import {
-  type InkColorId,
-  type InkWidthId,
-} from "./palette.js";
+import { type InkColorId, type InkWidthId } from "./palette.js";
 import {
   closePalette,
   createScreenInkPaletteState,
@@ -137,16 +134,13 @@ export function resolveScreenInkCanvasLabels(
 ): ScreenInkCanvasLabels {
   return {
     ...resolveInkPaletteLabels(labels),
-    inputPlaceholder:
-      labels?.inputPlaceholder ?? DEFAULT_SCREEN_INK_CANVAS_LABELS.inputPlaceholder,
+    inputPlaceholder: labels?.inputPlaceholder ?? DEFAULT_SCREEN_INK_CANVAS_LABELS.inputPlaceholder,
     deleteLabel: labels?.deleteLabel ?? DEFAULT_SCREEN_INK_CANVAS_LABELS.deleteLabel,
     send: labels?.send ?? DEFAULT_SCREEN_INK_CANVAS_LABELS.send,
     close: labels?.close ?? DEFAULT_SCREEN_INK_CANVAS_LABELS.close,
     instructionPlaceholder:
-      labels?.instructionPlaceholder ??
-      DEFAULT_SCREEN_INK_CANVAS_LABELS.instructionPlaceholder,
-    toolbarAriaLabel:
-      labels?.toolbarAriaLabel ?? DEFAULT_SCREEN_INK_CANVAS_LABELS.toolbarAriaLabel,
+      labels?.instructionPlaceholder ?? DEFAULT_SCREEN_INK_CANVAS_LABELS.instructionPlaceholder,
+    toolbarAriaLabel: labels?.toolbarAriaLabel ?? DEFAULT_SCREEN_INK_CANVAS_LABELS.toolbarAriaLabel,
   };
 }
 
@@ -228,6 +222,8 @@ export interface ScreenInkCanvasProps {
   ) => boolean | Promise<boolean>;
   /** 连按两下 Enter 或点击发送按钮：触发发出共享暂存草稿中的全部条目。 */
   onRequestSendStaged?: () => boolean | Promise<boolean>;
+  /** 自动清屏成功后同步清理宿主维护的旁注字幕。 */
+  onAutoClear?: () => void;
   /**
    * 实时喂帧回调：仅在 correction-bar 或桌面语音指挥态下，pointerup / 旁注气泡确认后
    * 300ms 防抖触发轻量采样；普通 Alt+D 静态提问态 0 触发。
@@ -259,10 +255,27 @@ type Gesture =
       lastPoint: Point | null;
     }
   | { kind: "label-drag"; labelId: string; startDoc: InkDocument; offset: Point }
-  | { kind: "toolbar-drag"; startToolbar: Point; offset: Point }
-  | { kind: "instruction-drag"; startRect: InstructionRect; offset: Point }
-  | { kind: "instruction-resize"; corner: ResizeCorner; startRect: InstructionRect; startPoint: Point }
-  | { kind: "label-input-resize"; corner: ResizeCorner; startRect: InstructionRect; startPoint: Point; target: "pending" | "editing" }
+  | { kind: "toolbar-drag"; startToolbar: Point; offset: Point; restorePassThrough: boolean }
+  | {
+      kind: "instruction-drag";
+      startRect: InstructionRect;
+      offset: Point;
+      restorePassThrough: boolean;
+    }
+  | {
+      kind: "instruction-resize";
+      corner: ResizeCorner;
+      startRect: InstructionRect;
+      startPoint: Point;
+      restorePassThrough: boolean;
+    }
+  | {
+      kind: "label-input-resize";
+      corner: ResizeCorner;
+      startRect: InstructionRect;
+      startPoint: Point;
+      target: "pending" | "editing";
+    }
   | {
       kind: "label-resize";
       labelId: string;
@@ -358,10 +371,7 @@ function sampleSegment(from: Point, to: Point, stepPx: number): Point[] {
   return points;
 }
 
-function pointWithPressure(
-  point: Point,
-  event: ReactPointerEvent<HTMLDivElement>,
-): InkPoint {
+function pointWithPressure(point: Point, event: ReactPointerEvent<HTMLDivElement>): InkPoint {
   if (event.pointerType === "pen" && event.pressure > 0) {
     return { x: point.x, y: point.y, pressure: event.pressure };
   }
@@ -371,9 +381,7 @@ function pointWithPressure(
 function isEditableTarget(target: EventTarget | null): boolean {
   return (
     target instanceof HTMLElement &&
-    (target.tagName === "INPUT" ||
-      target.tagName === "TEXTAREA" ||
-      target.isContentEditable)
+    (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)
   );
 }
 
@@ -400,6 +408,7 @@ export function ScreenInkCanvas({
   onSend,
   onStage,
   onRequestSendStaged,
+  onAutoClear,
   onRequestLiveFrame: _onRequestLiveFrame,
   onClose,
   onDocumentChange,
@@ -471,6 +480,8 @@ export function ScreenInkCanvas({
   const lastMouseModeExitAtRef = useRef(0);
   const lastEnterAtRef = useRef(0);
   const delayedStageTimerRef = useRef<number | null>(null);
+  const stagePassThroughTimerRef = useRef<number | null>(null);
+  const stageTriggeredAtRef = useRef(0);
   const inFlightStageRef = useRef<Promise<boolean> | null>(null);
   const inFlightSendRef = useRef(false);
   const autoClearOnSendRef = useRef(autoClearOnSend);
@@ -488,6 +499,13 @@ export function ScreenInkCanvas({
     [platform],
   );
 
+  const clearStagePassThroughTimer = useCallback(() => {
+    if (stagePassThroughTimerRef.current !== null) {
+      window.clearTimeout(stagePassThroughTimerRef.current);
+      stagePassThroughTimerRef.current = null;
+    }
+  }, []);
+
   const wasMousePassThroughRef = useRef(false);
   useEffect(() => {
     if (wasMousePassThroughRef.current && !mousePassThrough) {
@@ -499,6 +517,7 @@ export function ScreenInkCanvas({
   // 鼠标穿透状态与 Main 同步：按 Esc（即使焦点在底下应用）或 Main 侧复位时，由 Main 主动推送回画笔窗口。
   const stepToolbarTool = useCallback(
     (direction: "prev" | "next") => {
+      clearStagePassThroughTimer();
       const current: InkToolbarTool = mousePassThroughRef.current
         ? "mouse"
         : paletteToolRef.current;
@@ -511,7 +530,7 @@ export function ScreenInkCanvas({
       paletteToolRef.current = next;
       setPalette((previous) => selectInkTool(previous, next));
     },
-    [setPassThrough],
+    [clearStagePassThroughTimer, setPassThrough],
   );
 
   // 每次打开（含 3 分钟空闲复用）按前后台判定重置默认工具：后台→鼠标穿透态，前台→画笔态。
@@ -526,6 +545,11 @@ export function ScreenInkCanvas({
       window.clearTimeout(delayedStageTimerRef.current);
       delayedStageTimerRef.current = null;
     }
+    if (stagePassThroughTimerRef.current !== null) {
+      window.clearTimeout(stagePassThroughTimerRef.current);
+      stagePassThroughTimerRef.current = null;
+    }
+    clearStagePassThroughTimer();
     if (initialMousePassThrough) {
       setPassThrough(true);
     } else {
@@ -533,7 +557,7 @@ export function ScreenInkCanvas({
       paletteToolRef.current = "pen";
       setPalette((previous) => selectInkTool(previous, "pen"));
     }
-  }, [initialMousePassThrough, openSequence, setPassThrough]);
+  }, [clearStagePassThroughTimer, initialMousePassThrough, openSequence, setPassThrough]);
 
   useEffect(() => {
     return () => {
@@ -541,18 +565,24 @@ export function ScreenInkCanvas({
         window.clearTimeout(delayedStageTimerRef.current);
         delayedStageTimerRef.current = null;
       }
+      if (stagePassThroughTimerRef.current !== null) {
+        window.clearTimeout(stagePassThroughTimerRef.current);
+        stagePassThroughTimerRef.current = null;
+      }
     };
   }, []);
 
   useEffect(() => {
     const bridge =
       typeof window !== "undefined"
-        ? (window as unknown as {
-            zcodeScreenInkOverlay?: {
-              onMouseModeChanged?: (cb: (p: { active: boolean }) => void) => () => void;
-              onStepTool?: (cb: (p: { direction: "prev" | "next" }) => void) => () => void;
-            };
-          }).zcodeScreenInkOverlay
+        ? (
+            window as unknown as {
+              zcodeScreenInkOverlay?: {
+                onMouseModeChanged?: (cb: (p: { active: boolean }) => void) => () => void;
+                onStepTool?: (cb: (p: { direction: "prev" | "next" }) => void) => () => void;
+              };
+            }
+          ).zcodeScreenInkOverlay
         : undefined;
     const unsubMouse = bridge?.onMouseModeChanged?.((payload) => {
       if (mousePassThroughRef.current !== payload.active) {
@@ -578,7 +608,9 @@ export function ScreenInkCanvas({
     if (!mousePassThrough || chromeHidden) return;
     const report = () => {
       const container = containerRef.current;
-      const els = container ? Array.from(container.querySelectorAll('[data-ink-chrome="true"]')) : [];
+      const els = container
+        ? Array.from(container.querySelectorAll('[data-ink-chrome="true"]'))
+        : [];
       const rects = els.map((el) => {
         const r = el.getBoundingClientRect();
         return { x: r.left, y: r.top, width: r.width, height: r.height };
@@ -595,7 +627,10 @@ export function ScreenInkCanvas({
   // 画布坐标始终按「窗口实际 CSS 像素尺寸」绘制，pointerToScreen 把 DOM clientX/Y 映射到该逻辑空间；
   // 若传入的 screen（主屏 DIP）与窗口视口不一致（如 per-host zoom 残留），也不会出现坐标错位。
   const viewportRef = useRef<Size>({ width: screen.width, height: screen.height });
-  const [viewportSize, setViewportSize] = useState<Size>({ width: screen.width, height: screen.height });
+  const [viewportSize, setViewportSize] = useState<Size>({
+    width: screen.width,
+    height: screen.height,
+  });
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
@@ -604,12 +639,13 @@ export function ScreenInkCanvas({
       const height = el.clientHeight || screen.height;
       if (width > 0 && height > 0) {
         viewportRef.current = { width, height };
-        setViewportSize((prev) => (prev.width === width && prev.height === height ? prev : { width, height }));
+        setViewportSize((prev) =>
+          prev.width === width && prev.height === height ? prev : { width, height },
+        );
       }
     };
     measure();
-    const observer =
-      typeof ResizeObserver !== "undefined" ? new ResizeObserver(measure) : null;
+    const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(measure) : null;
     observer?.observe(el);
     window.addEventListener("resize", measure);
     return () => {
@@ -645,16 +681,14 @@ export function ScreenInkCanvas({
     [doc.items],
   );
   const draftPath = useMemo(
-    () =>
-      draftStroke ? outlineToSvgPath(strokeOutlineForStroke(draftStroke)) : "",
+    () => (draftStroke ? outlineToSvgPath(strokeOutlineForStroke(draftStroke)) : ""),
     [draftStroke],
   );
   const editingLabel = useMemo(
     () =>
       editingLabelId
         ? (doc.items.find(
-            (item): item is InkLabel =>
-              item.kind === "label" && item.id === editingLabelId,
+            (item): item is InkLabel => item.kind === "label" && item.id === editingLabelId,
           ) ?? null)
         : null,
     [doc.items, editingLabelId],
@@ -699,6 +733,7 @@ export function ScreenInkCanvas({
   };
 
   const handlePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    clearStagePassThroughTimer();
     if (event.button !== 0) return;
     // Bug 根因：原判断只用 `target instanceof HTMLElement`，但工具栏按钮内的图标 <svg>/<path>
     // 属于 SVGElement，绕过该判断让画布抢走指针捕获并开始落笔/弹标签输入框，导致按钮收不到 click。
@@ -823,8 +858,14 @@ export function ScreenInkCanvas({
     }
     if (gesture.kind === "label-input-resize") {
       const cssPoint = toCssPoint(point);
-      const boxPos = toCssPoint(gesture.target === "pending" && pendingLabel ? pendingLabel : editingLabel ?? { x: 0, y: 0 });
-      const baseBox: InstructionRect = (gesture.target === "pending" ? pendingLabelRect : editingLabelRect) ?? {
+      const boxPos = toCssPoint(
+        gesture.target === "pending" && pendingLabel
+          ? pendingLabel
+          : (editingLabel ?? { x: 0, y: 0 }),
+      );
+      const baseBox: InstructionRect = (gesture.target === "pending"
+        ? pendingLabelRect
+        : editingLabelRect) ?? {
         x: boxPos.x,
         y: boxPos.y,
         width: 240,
@@ -892,10 +933,7 @@ export function ScreenInkCanvas({
     setDoc((previous) => moveLabelLive(previous, labelId, nextX, nextY, screen));
   };
 
-  const finishGesture = (
-    event: ReactPointerEvent<HTMLDivElement>,
-    cancelled: boolean,
-  ) => {
+  const finishGesture = (event: ReactPointerEvent<HTMLDivElement>, cancelled: boolean) => {
     const container = containerRef.current;
     try {
       if (container?.hasPointerCapture(event.pointerId)) {
@@ -907,6 +945,21 @@ export function ScreenInkCanvas({
     const gesture = gestureRef.current;
     gestureRef.current = null;
     if (!gesture) return;
+    if (
+      (gesture.kind === "toolbar-drag" ||
+        gesture.kind === "instruction-drag" ||
+        gesture.kind === "instruction-resize") &&
+      gesture.restorePassThrough
+    ) {
+      const rects = Array.from(container?.querySelectorAll('[data-ink-chrome="true"]') ?? []).map(
+        (el) => {
+          const rect = el.getBoundingClientRect();
+          return { x: rect.left, y: rect.top, width: rect.width, height: rect.height };
+        },
+      );
+      void platform?.setScreenInkMouseChromeRegions?.(rects)?.catch?.(() => undefined);
+      void platform?.setScreenInkMousePassThrough?.(true)?.catch?.(() => undefined);
+    }
     if (gesture.kind === "stroke") {
       const stroke = gesture.stroke;
       setDraftStroke(null);
@@ -945,7 +998,11 @@ export function ScreenInkCanvas({
       }
       return;
     }
-    if (gesture.kind === "instruction-drag" || gesture.kind === "instruction-resize" || gesture.kind === "label-input-resize") {
+    if (
+      gesture.kind === "instruction-drag" ||
+      gesture.kind === "instruction-resize" ||
+      gesture.kind === "label-input-resize"
+    ) {
       return;
     }
     if (gesture.kind !== "label-drag" && gesture.kind !== "label-resize") return;
@@ -961,10 +1018,7 @@ export function ScreenInkCanvas({
     setInkRevision((prev) => prev + 1);
   };
 
-  const handleLabelPointerDown = (
-    event: ReactPointerEvent<SVGGElement>,
-    label: InkLabel,
-  ) => {
+  const handleLabelPointerDown = (event: ReactPointerEvent<SVGGElement>, label: InkLabel) => {
     if (palette.tool === "eraser") return;
     event.stopPropagation();
     if (event.button !== 0) return;
@@ -982,20 +1036,20 @@ export function ScreenInkCanvas({
     };
   };
 
-  const handleToolbarDragPointerDown = (
-    event: ReactPointerEvent<HTMLElement>,
-  ) => {
+  const handleToolbarDragPointerDown = (event: ReactPointerEvent<HTMLElement>) => {
     if (event.button !== 0) return;
     event.stopPropagation();
-    if (mousePassThroughRef.current) setPassThrough(false);
-    const cssPoint = toCssPoint(
-      pointerToScreen(event, containerRef.current, screen),
-    );
+    const restorePassThrough = mousePassThroughRef.current;
+    if (restorePassThrough) {
+      void platform?.setScreenInkMousePassThrough?.(false)?.catch?.(() => undefined);
+    }
+    const cssPoint = toCssPoint(pointerToScreen(event, containerRef.current, screen));
     const startToolbar: Point = toolbarPosition ?? { x: 12, y: 12 };
     trySetPointerCapture(containerRef.current, event.pointerId);
     gestureRef.current = {
       kind: "toolbar-drag",
       startToolbar,
+      restorePassThrough,
       offset: {
         x: cssPoint.x - startToolbar.x,
         y: cssPoint.y - startToolbar.y,
@@ -1003,23 +1057,26 @@ export function ScreenInkCanvas({
     };
   };
 
-  const handleInstructionDragPointerDown = (
-    event: ReactPointerEvent<HTMLElement>,
-  ) => {
+  const handleInstructionDragPointerDown = (event: ReactPointerEvent<HTMLElement>) => {
     if (event.button !== 0) return;
     event.stopPropagation();
     const target = event.target as Element | null;
     if (target?.closest("input, button")) return;
-    const cssPoint = toCssPoint(
-      pointerToScreen(event, containerRef.current, screen),
-    );
+    const restorePassThrough = mousePassThroughRef.current;
+    if (restorePassThrough) {
+      void platform?.setScreenInkMousePassThrough?.(false)?.catch?.(() => undefined);
+    }
+    const cssPoint = toCssPoint(pointerToScreen(event, containerRef.current, screen));
     const containerRect = containerRef.current?.getBoundingClientRect();
     const barEl = (event.currentTarget as HTMLElement).closest(
       '[data-testid="screen-ink-instruction-bar"]',
     ) as HTMLElement | null;
     const barRect = barEl?.getBoundingClientRect();
     const base: InstructionRect = instructionRect ?? {
-      x: barRect && containerRect ? barRect.left - containerRect.left : (viewportSize.width - 520) / 2,
+      x:
+        barRect && containerRect
+          ? barRect.left - containerRect.left
+          : (viewportSize.width - 520) / 2,
       y: barRect && containerRect ? barRect.top - containerRect.top : viewportSize.height - 60,
       width: barRect?.width || Math.min(520, viewportSize.width - 24),
       height: barRect?.height || 48,
@@ -1028,6 +1085,7 @@ export function ScreenInkCanvas({
     gestureRef.current = {
       kind: "instruction-drag",
       startRect: base,
+      restorePassThrough,
       offset: { x: cssPoint.x - base.x, y: cssPoint.y - base.y },
     };
   };
@@ -1038,16 +1096,21 @@ export function ScreenInkCanvas({
   ) => {
     if (event.button !== 0) return;
     event.stopPropagation();
-    const cssPoint = toCssPoint(
-      pointerToScreen(event, containerRef.current, screen),
-    );
+    const restorePassThrough = mousePassThroughRef.current;
+    if (restorePassThrough) {
+      void platform?.setScreenInkMousePassThrough?.(false)?.catch?.(() => undefined);
+    }
+    const cssPoint = toCssPoint(pointerToScreen(event, containerRef.current, screen));
     const containerRect = containerRef.current?.getBoundingClientRect();
     const barEl = (event.currentTarget as HTMLElement).closest(
       '[data-testid="screen-ink-instruction-bar"]',
     ) as HTMLElement | null;
     const barRect = barEl?.getBoundingClientRect();
     const base: InstructionRect = instructionRect ?? {
-      x: barRect && containerRect ? barRect.left - containerRect.left : (viewportSize.width - 520) / 2,
+      x:
+        barRect && containerRect
+          ? barRect.left - containerRect.left
+          : (viewportSize.width - 520) / 2,
       y: barRect && containerRect ? barRect.top - containerRect.top : viewportSize.height - 60,
       width: barRect?.width || Math.min(520, viewportSize.width - 24),
       height: barRect?.height || 48,
@@ -1057,6 +1120,7 @@ export function ScreenInkCanvas({
       kind: "instruction-resize",
       corner,
       startRect: base,
+      restorePassThrough,
       startPoint: cssPoint,
     };
   };
@@ -1068,9 +1132,7 @@ export function ScreenInkCanvas({
   ) => {
     event.stopPropagation();
     if (event.button !== 0) return;
-    const cssPoint = toCssPoint(
-      pointerToScreen(event, containerRef.current, screen),
-    );
+    const cssPoint = toCssPoint(pointerToScreen(event, containerRef.current, screen));
     const start: InstructionRect = (target === "pending" ? pendingLabelRect : editingLabelRect) ?? {
       x: cssPoint.x - 10,
       y: cssPoint.y - 10,
@@ -1105,18 +1167,17 @@ export function ScreenInkCanvas({
       kind: "label-resize",
       labelId: label.id,
       startDoc: doc,
-      startTextWidth: label.maxTextWidth ?? layout.lines.reduce(
-        (max, line) => Math.max(max, estimateTextWidth(line, layout.fontSize)),
-        MIN_LABEL_MAX_TEXT_WIDTH,
-      ),
+      startTextWidth:
+        label.maxTextWidth ??
+        layout.lines.reduce(
+          (max, line) => Math.max(max, estimateTextWidth(line, layout.fontSize)),
+          MIN_LABEL_MAX_TEXT_WIDTH,
+        ),
       startPoint: point,
     };
   };
 
-  const handleLabelDoubleClick = (
-    event: ReactMouseEvent<SVGGElement>,
-    label: InkLabel,
-  ) => {
+  const handleLabelDoubleClick = (event: ReactMouseEvent<SVGGElement>, label: InkLabel) => {
     if (palette.tool === "eraser") return;
     event.stopPropagation();
     gestureRef.current = null;
@@ -1135,6 +1196,7 @@ export function ScreenInkCanvas({
   };
 
   const dismissAndClose = useCallback(() => {
+    clearStagePassThroughTimer();
     gestureRef.current = null;
     setDraftStroke(null);
     pendingSettledRef.current = true;
@@ -1147,7 +1209,7 @@ export function ScreenInkCanvas({
     setDoc(createInkDocument());
     setInkRevision(0);
     onClose?.();
-  }, [onClose]);
+  }, [clearStagePassThroughTimer, onClose]);
 
   const buildCurrentSendPayload = useCallback((): {
     payload: ScreenInkSendPayload;
@@ -1190,9 +1252,7 @@ export function ScreenInkCanvas({
     }
     const target: ScreenInkSendTarget = "current-chat";
     const normalizedLegend =
-      legend && legend.trim()
-        ? legend.trim().slice(0, SCREEN_INK_LEGEND_MAX_LENGTH)
-        : null;
+      legend && legend.trim() ? legend.trim().slice(0, SCREEN_INK_LEGEND_MAX_LENGTH) : null;
     const currentInstruction = instructionRef.current;
     const annotationBlock = buildScreenAnnotationBlock({
       screen,
@@ -1221,6 +1281,14 @@ export function ScreenInkCanvas({
   }, [editingLabelId, editingText, legend, palette.color, pendingLabel, screen]);
 
   const applyPostSendTransition = useCallback(() => {
+    if (delayedStageTimerRef.current !== null) {
+      window.clearTimeout(delayedStageTimerRef.current);
+      delayedStageTimerRef.current = null;
+    }
+    if (stagePassThroughTimerRef.current !== null) {
+      window.clearTimeout(stagePassThroughTimerRef.current);
+      stagePassThroughTimerRef.current = null;
+    }
     gestureRef.current = null;
     setDraftStroke(null);
     pendingSettledRef.current = true;
@@ -1238,12 +1306,13 @@ export function ScreenInkCanvas({
       instructionRef.current = "";
       setInkRevision(0);
       inkRevisionRef.current = 0;
+      onAutoClear?.();
     }
     if (typeof document !== "undefined" && isEditableTarget(document.activeElement)) {
       (document.activeElement as HTMLElement).blur();
     }
     setPassThrough(true);
-  }, [setPassThrough]);
+  }, [onAutoClear, setPassThrough]);
 
   const handleSend = useCallback(() => {
     if (!onSend || inFlightSendRef.current) return;
@@ -1276,7 +1345,39 @@ export function ScreenInkCanvas({
       .then((ok) => {
         if (ok) {
           hasStagedAnyRef.current = true;
-          lastStagedSignatureRef.current = signature;
+          pendingSettledRef.current = true;
+          editingSettledRef.current = true;
+          setPendingLabel(null);
+          setEditingLabelId(null);
+          setEditingText("");
+          setSelectedLabelId(null);
+          setPalette((previous) => closePalette(previous));
+          if (autoClearOnSendRef.current) {
+            setDoc((previous) => clearInk(previous));
+            setInstruction("");
+            instructionRef.current = "";
+            setInkRevision(0);
+            inkRevisionRef.current = 0;
+            onAutoClear?.();
+          }
+          if (!inFlightSendRef.current) {
+            if (stagePassThroughTimerRef.current !== null) {
+              window.clearTimeout(stagePassThroughTimerRef.current);
+            }
+            const elapsed = Date.now() - stageTriggeredAtRef.current;
+            stagePassThroughTimerRef.current = window.setTimeout(
+              () => {
+                stagePassThroughTimerRef.current = null;
+                if (typeof document !== "undefined" && isEditableTarget(document.activeElement)) {
+                  (document.activeElement as HTMLElement).blur();
+                }
+                setSelectedLabelId(null);
+                setPalette((previous) => closePalette(previous));
+                setPassThrough(true);
+              },
+              Math.max(0, SCREEN_INK_DOUBLE_ENTER_MS - elapsed),
+            );
+          }
         }
         return ok;
       })
@@ -1288,7 +1389,7 @@ export function ScreenInkCanvas({
       });
     inFlightStageRef.current = task;
     return task;
-  }, [buildCurrentSendPayload, onStage]);
+  }, [buildCurrentSendPayload, onAutoClear, onStage, setPassThrough]);
 
   const handleEnterPress = useCallback(() => {
     if (!onStage) {
@@ -1305,6 +1406,10 @@ export function ScreenInkCanvas({
         // 此前未改画笔仅想双击发送已有暂存项：取消重复暂存，直接发送。
         window.clearTimeout(delayedStageTimerRef.current);
         delayedStageTimerRef.current = null;
+      }
+      if (stagePassThroughTimerRef.current !== null) {
+        window.clearTimeout(stagePassThroughTimerRef.current);
+        stagePassThroughTimerRef.current = null;
       }
       if (!onRequestSendStaged) return;
       const pending = inFlightStageRef.current;
@@ -1325,6 +1430,7 @@ export function ScreenInkCanvas({
       return;
     }
     lastEnterAtRef.current = now;
+    stageTriggeredAtRef.current = now;
     const currentSignature = `${inkRevisionRef.current}|${instructionRef.current.trim()}`;
     if (hasStagedAnyRef.current && lastStagedSignatureRef.current === currentSignature) {
       // 4. 不清空：内容未变时短暂等待 400ms，区分“双击发送已有暂存”与“换了底图再次暂存”。
@@ -1458,10 +1564,7 @@ export function ScreenInkCanvas({
     <div
       ref={containerRef}
       data-testid={testId ?? "screen-ink-canvas"}
-      className={cn(
-        "relative h-full w-full touch-none overflow-hidden select-none",
-        className,
-      )}
+      className={cn("relative h-full w-full touch-none overflow-hidden select-none", className)}
       style={{ cursor }}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
@@ -1499,9 +1602,7 @@ export function ScreenInkCanvas({
           placeholder={labels.inputPlaceholder}
           testId="screen-ink-label-input"
           onChange={(value) =>
-            setPendingLabel((previous) =>
-              previous ? { ...previous, text: value } : previous,
-            )
+            setPendingLabel((previous) => (previous ? { ...previous, text: value } : previous))
           }
           onCommit={commitPendingLabel}
           onCancel={cancelPendingLabel}
@@ -1538,6 +1639,7 @@ export function ScreenInkCanvas({
             canRedo={doc.future.length > 0}
             canClear={doc.items.length > 0}
             onSelectTool={(tool) => {
+              clearStagePassThroughTimer();
               if (mousePassThroughRef.current) setPassThrough(false);
               setPalette((previous) => selectInkTool(previous, tool));
             }}
@@ -1563,15 +1665,20 @@ export function ScreenInkCanvas({
             activeColorIndex={palette.activeSlotIndex}
             activeColorHex={palette.activeColorHex}
             onSelectQuickColor={(slotIndex) => {
+              clearStagePassThroughTimer();
               if (mousePassThroughRef.current) setPassThrough(false);
               setPalette((previous) => selectQuickColorSlot(previous, slotIndex));
             }}
             onPenContextMenu={(anchorRect) => {
+              clearStagePassThroughTimer();
               if (mousePassThroughRef.current) setPassThrough(false);
               const containerRect = containerRef.current?.getBoundingClientRect();
               const left = containerRect ? anchorRect.left - containerRect.left : anchorRect.left;
-              const top = (containerRect ? anchorRect.bottom - containerRect.top : anchorRect.bottom) + 8;
-              setPalette((previous) => togglePaletteAt(previous, { x: left, y: top }, viewportRef.current));
+              const top =
+                (containerRect ? anchorRect.bottom - containerRect.top : anchorRect.bottom) + 8;
+              setPalette((previous) =>
+                togglePaletteAt(previous, { x: left, y: top }, viewportRef.current),
+              );
             }}
           />
 
@@ -1586,6 +1693,7 @@ export function ScreenInkCanvas({
               });
             }}
             onSelectQuickColor={(slotIndex) => {
+              clearStagePassThroughTimer();
               if (mousePassThroughRef.current) setPassThrough(false);
               setPalette((previous) => selectQuickColorSlot(previous, slotIndex));
             }}
@@ -1619,7 +1727,11 @@ export function ScreenInkCanvas({
                     width: instructionRect.width,
                     height: instructionRect.height,
                   }
-                : { left: "50%", transform: "translateX(-50%)", width: "min(640px, calc(100% - 24px))" }
+                : {
+                    left: "50%",
+                    transform: "translateX(-50%)",
+                    width: "min(640px, calc(100% - 24px))",
+                  }
             }
           >
             {caption && caption.trim() ? (
@@ -1646,8 +1758,10 @@ export function ScreenInkCanvas({
               <span
                 data-testid="screen-ink-instruction-drag"
                 aria-hidden="true"
-                className="inline-flex h-8 w-2 shrink-0 cursor-grab items-center justify-center active:cursor-grabbing"
-              />
+                className="inline-flex h-8 w-6 shrink-0 cursor-grab items-center justify-center text-foreground-subtle active:cursor-grabbing"
+              >
+                <GripVertical className="size-4" aria-hidden="true" />
+              </span>
               {footerLeading}
               <input
                 type="text"
@@ -1659,8 +1773,15 @@ export function ScreenInkCanvas({
                 onChange={(event) => setInstruction(event.target.value)}
                 onKeyDown={(event) => {
                   event.stopPropagation();
-                  if (event.key === "Enter" && !event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey) {
-                    if (event.nativeEvent.isComposing || event.keyCode === 229 || event.repeat) return;
+                  if (
+                    event.key === "Enter" &&
+                    !event.shiftKey &&
+                    !event.ctrlKey &&
+                    !event.altKey &&
+                    !event.metaKey
+                  ) {
+                    if (event.nativeEvent.isComposing || event.keyCode === 229 || event.repeat)
+                      return;
                     event.preventDefault();
                     handleEnterPress();
                     return;
@@ -1685,17 +1806,19 @@ export function ScreenInkCanvas({
               >
                 <ArrowUp className="size-4" aria-hidden="true" />
               </Button>
-              {(
-                [
-                  { corner: "nw" as const, cls: "-left-2 -top-2 cursor-nwse-resize" },
-                  { corner: "ne" as const, cls: "-right-2 -top-2 cursor-nesw-resize" },
-                  { corner: "sw" as const, cls: "-bottom-2 -left-2 cursor-nesw-resize" },
-                  { corner: "se" as const, cls: "-bottom-2 -right-2 cursor-nwse-resize" },
-                ]
-              ).map((item) => (
+              {[
+                { corner: "nw" as const, cls: "-left-2 -top-2 cursor-nwse-resize" },
+                { corner: "ne" as const, cls: "-right-2 -top-2 cursor-nesw-resize" },
+                { corner: "sw" as const, cls: "-bottom-2 -left-2 cursor-nesw-resize" },
+                { corner: "se" as const, cls: "-bottom-2 -right-2 cursor-nwse-resize" },
+              ].map((item) => (
                 <span
                   key={item.corner}
-                  data-testid={item.corner === "se" ? "screen-ink-instruction-resize" : `screen-ink-instruction-resize-${item.corner}`}
+                  data-testid={
+                    item.corner === "se"
+                      ? "screen-ink-instruction-resize"
+                      : `screen-ink-instruction-resize-${item.corner}`
+                  }
                   aria-hidden="true"
                   className={`absolute z-10 size-4 touch-none bg-transparent ${item.cls}`}
                   onPointerDown={(event) => handleInstructionResizePointerDown(item.corner, event)}

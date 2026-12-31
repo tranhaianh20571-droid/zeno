@@ -2,13 +2,17 @@
  * 主窗与小浮屏共用的画笔暂存草稿订阅 hook 与缩略图条组件。
  * 唯一真相源位于 Desktop Main 的 `screenInkOverlayController` 暂存缓冲；本组件只做订阅与指令转发。
  */
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { X } from "lucide-react";
 import {
   formatScreenInkAnnotationSection,
   type ScreenInkStagedDraftSnapshot,
   type ScreenInkTargetSession,
 } from "@zcode/shared";
+import {
+  ImagePreviewDialog,
+  type ImagePreviewDialogItem,
+} from "../components/ai-elements/image-preview-dialog.js";
 import { useOptionalPlatform } from "../hooks/usePlatform.js";
 
 /** 主窗当前所见即所得的画笔默认目标会话（含辅助会话，严格独立于小浮屏）。 */
@@ -123,7 +127,8 @@ export function useScreenInkStagedDraft() {
   const clearAll = useCallback(
     async (stageIds?: string[]) => {
       const next = await platform?.clearScreenInkStagedDraft?.(stageIds);
-      if (next) setSnapshot(next);
+      if (next) setSnapshot((current) => (next.revision >= current.revision ? next : current));
+      return next;
     },
     [platform],
   );
@@ -138,9 +143,28 @@ export function ScreenInkStagedDraftStrip(props: {
   readonly isZh?: boolean;
 }) {
   const { snapshot, onRemove, onClear } = props;
+  const [previewIndex, setPreviewIndex] = useState<number | null>(null);
   const isZh =
     props.isZh ??
     (typeof navigator !== "undefined" ? navigator.language.toLowerCase().startsWith("zh") : true);
+  const previewItems = useMemo<ImagePreviewDialogItem[]>(
+    () =>
+      snapshot.entries.map((entry) => ({
+        src: `data:${entry.composite.mime};base64,${entry.composite.dataBase64}`,
+        alt: isZh ? `截图标注 #${entry.index}` : `Annotation #${entry.index}`,
+        filename: `screen-annotation-${entry.index}.${entry.composite.mime.split("/")[1] ?? "png"}`,
+        mediaType: entry.composite.mime,
+      })),
+    [isZh, snapshot.entries],
+  );
+  useEffect(() => {
+    if (
+      previewIndex !== null &&
+      (snapshot.entries.length === 0 || previewIndex >= snapshot.entries.length)
+    ) {
+      setPreviewIndex(null);
+    }
+  }, [previewIndex, snapshot.entries.length]);
   if (snapshot.entries.length === 0) return null;
 
   return (
@@ -148,28 +172,41 @@ export function ScreenInkStagedDraftStrip(props: {
       data-testid="screen-ink-staged-strip"
       className="flex w-full max-w-full flex-wrap items-center gap-2"
     >
-      {snapshot.entries.map((entry) => (
+      {snapshot.entries.map((entry, idx) => (
         <div
           key={entry.stageId}
           data-testid={`screen-ink-staged-item-${entry.index}`}
           className="group relative size-12 shrink-0 overflow-hidden rounded-lg border border-border bg-surface"
-          title={entry.instruction || (isZh ? `截图标注 #${entry.index}` : `Annotation #${entry.index}`)}
+          title={
+            entry.instruction || (isZh ? `截图标注 #${entry.index}` : `Annotation #${entry.index}`)
+          }
         >
-          <img
-            src={`data:${entry.composite.mime};base64,${entry.composite.dataBase64}`}
-            alt={isZh ? `截图标注 #${entry.index}` : `Annotation #${entry.index}`}
-            className="h-full w-full object-cover"
-          />
+          <button
+            type="button"
+            aria-label={
+              isZh ? `预览截图标注 #${entry.index}` : `Preview annotation #${entry.index}`
+            }
+            data-testid={`screen-ink-staged-preview-${entry.index}`}
+            onClick={() => setPreviewIndex(idx)}
+            className="h-full w-full cursor-zoom-in focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
+          >
+            <img
+              src={`data:${entry.composite.mime};base64,${entry.composite.dataBase64}`}
+              alt={isZh ? `截图标注 #${entry.index}` : `Annotation #${entry.index}`}
+              className="h-full w-full object-cover"
+            />
+          </button>
           <span className="pointer-events-none absolute bottom-0.5 left-0.5 rounded-sm bg-popover/90 px-1 text-ui-xs font-medium text-popover-foreground tabular-nums">
             #{entry.index}
           </span>
           <button
             type="button"
-            aria-label={
-              isZh ? `移除截图标注 #${entry.index}` : `Remove annotation #${entry.index}`
-            }
+            aria-label={isZh ? `移除截图标注 #${entry.index}` : `Remove annotation #${entry.index}`}
             data-testid={`screen-ink-staged-remove-${entry.index}`}
-            onClick={() => void onRemove(entry.stageId)}
+            onClick={(event) => {
+              event.stopPropagation();
+              void onRemove(entry.stageId);
+            }}
             className="absolute top-0.5 right-0.5 inline-flex size-4 cursor-pointer items-center justify-center rounded-sm bg-popover/90 text-popover-foreground hover:bg-hover"
           >
             <X className="size-3" aria-hidden="true" />
@@ -186,6 +223,16 @@ export function ScreenInkStagedDraftStrip(props: {
           {isZh ? "清空" : "Clear"}
         </button>
       ) : null}
+      <ImagePreviewDialog
+        dialogTestId="screen-ink-staged-preview-dialog"
+        imageTestId="screen-ink-staged-preview-image"
+        initialIndex={previewIndex ?? 0}
+        items={previewItems}
+        open={previewIndex !== null}
+        onOpenChange={(open) => {
+          if (!open) setPreviewIndex(null);
+        }}
+      />
     </div>
   );
 }

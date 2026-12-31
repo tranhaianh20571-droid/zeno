@@ -53,8 +53,11 @@ Status: in-progress
 - 结果结构同时保存 `previewUrl`（临时预览图，如 DeepSeek 约 7 天过期链）与 `imageUrl`（原图 URL）及 `sourceUrl`（来源页）、`title`、`description`、`width`、`height`。
 - UI 渲染使用 `referrerPolicy="no-referrer"`、`loading="lazy"`、`decoding="async"`，加载顺序 `previewUrl` → `imageUrl` → 标题与源站链接兜底卡，不展示碎图图标。
 
-## 4. 预算、记忆与提示词兼容
+## 4. 预算、记忆、子智能体继承与提示词兼容
 - `WebSearch` 输出预算：`maxInlineBytes = 24_000`、`maxModelBytes / maxOutputBytes = 32_000`、单条摘要默认 `1,200` 字符（设置页可选 `600 / 1200 / 2400`）、默认条数 `8`（`1–10`）、默认 `search_depth: "basic"`（`advanced` 跳过 AnySearch 并开启 Tavily/DeepSeek/Firecrawl 深度正文）；`include_raw_content` 保持 `false`（整页正文交由 `WebFetch` / `WebCrawl` 落盘）。
+- **子智能体与工作流子运行时继承 `webSearchPort`（2026-12-31 裁决）**：
+  - 核心子代理派生入口（`apps/zcode-cli/packages/core/src/runtime/methods/subagent.ts`，覆盖 `worker`、只读 `worker`、`general-purpose`、`Explore` 与自定义 profile）以及两处工作流子运行时入口（`apps/zcode-cli/packages/bootstrap/src/app/script-workflow-child-runtime.ts`、`workflow-facade.ts`）**必须统一透传父运行时的 `webSearchPort`**。
+  - 透传后，所有子智能体在第三方/中转模型下均可见并可执行 `WebSearch`（文本 + 搜图），`WebCrawl` 不再因缺少端口报错，`WebFetch` 同步获得云端反爬兜底与专用摘要模型能力，且统一共享主进程冷却熔断与密钥池状态。
 - `CLAUDE_MEM_MEMORY_PROMPT`（原生 ZCode 与 Antigravity 共用）保持逐字节静态，同时兼容仅启动时间线注入与 `semanticInjectEnabled` 每轮 `<system-reminder>` 注入；不随开关切换文本，保住 Prompt Cache。
 - 工具描述与 `system-prompt-append.ts` 保持静态短句风格（不拼入 Key / 优先级 / 冷却状态）。
 
@@ -64,3 +67,4 @@ Status: in-progress
 3. Tavily 实测通过 `/usage`、带图 `/search`（`include_images` + `include_usage`）、`/extract`、`/map`。
 4. DeepSeek 缺失时图搜图返回结构化 `vision_then_text_search` 指引；存在时走精确 `image_to_image` + `region`。
 5. `web-search-state.json` 不包含任何明文 API Key。
+6. `worker`、`worker (read_only)`、`general-purpose`、`Explore` 及工作流子运行时均收到父运行时的 `webSearchPort`，在非原生搜索模型下可正常暴露并调用托管 `WebSearch` / `WebCrawl` / `WebFetch` 云端兜底。

@@ -30,7 +30,9 @@ export const MINI_WINDOW_DEFAULT_HEIGHT = 560;
 export const MINI_WINDOW_DEFAULT_INSET_PX = 24;
 export const MINI_WINDOW_GEOMETRY_DEBOUNCE_MS = 300;
 
-export function isUsableWorkArea(rect: MiniWindowRectangle | undefined | null): rect is MiniWindowRectangle {
+export function isUsableWorkArea(
+  rect: MiniWindowRectangle | undefined | null,
+): rect is MiniWindowRectangle {
   return (
     rect != null &&
     Number.isFinite(rect.x) &&
@@ -82,10 +84,7 @@ export function clampMiniWindowBounds(
         x: workArea && Number.isFinite(workArea.x) ? workArea.x : 0,
         y: workArea && Number.isFinite(workArea.y) ? workArea.y : 0,
         width: Math.max(workArea && Number.isFinite(workArea.width) ? workArea.width : 1280, 640),
-        height: Math.max(
-          workArea && Number.isFinite(workArea.height) ? workArea.height : 720,
-          480,
-        ),
+        height: Math.max(workArea && Number.isFinite(workArea.height) ? workArea.height : 720, 480),
       };
   const width = clampNumber(
     Math.round(Number.isFinite(bounds.width) ? bounds.width : MINI_WINDOW_DEFAULT_WIDTH),
@@ -191,7 +190,12 @@ export function resolveInitialMiniWindowBounds(
 export function shouldRevealMiniWindowForBackgroundReply(input: {
   mainWindowVisible: boolean;
   mainWindowMinimized?: boolean;
-  mainChatOccludedByFullView?: boolean;
+  mainWindowFullyOccluded?: boolean;
 }): boolean {
-  return !input.mainWindowVisible || input.mainWindowMinimized === true || input.mainChatOccludedByFullView === true;
+  // 内容面板覆盖聊天不代表主窗口在后台；只响应真实窗口遮挡。
+  return (
+    !input.mainWindowVisible ||
+    input.mainWindowMinimized === true ||
+    input.mainWindowFullyOccluded === true
+  );
 }

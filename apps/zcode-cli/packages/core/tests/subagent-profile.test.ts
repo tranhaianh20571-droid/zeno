@@ -8,6 +8,12 @@ import {
   parseAgentProfileFromMarkdown,
 } from "../src/subagent/profile.js";
 
+describe("built-in Explore profile", () => {
+  it("includes WebCrawl in its read-only tool list", () => {
+    expect(createBuiltInExploreAgentProfile().tools).toContain("WebCrawl");
+  });
+});
+
 describe("subagent profile Markdown parser", () => {
   it.each(['{"providerId":"wrong","modelId":"wrong"}', "null", '{"modelId":"broken"}'])(
     "中间字段不参与正式 Markdown 读取：%s",
@@ -400,7 +406,7 @@ Review carefully.`,
     });
 
     expect(prompt).toContain("Explore");
-    expect(prompt).toContain("Tools: Read, Bash, WebFetch, WebSearch, TodoWrite");
+    expect(prompt).toContain("Tools: Read, Bash, WebFetch, WebSearch, WebCrawl, TodoWrite");
     expect(prompt).not.toContain("Glob");
     expect(prompt).not.toContain("Grep");
   });

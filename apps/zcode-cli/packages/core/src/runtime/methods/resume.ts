@@ -226,30 +226,10 @@ export async function resumeFromStore(
   const restoredGovernance = restoredExecution;
   const resolvedMode = options?.modeOverride ?? restoredMode ?? session.permission?.mode;
   if (resolvedMode !== undefined) {
-    // cold resume 会先把 checkpoint/rewind 等局部事件恢复到新的内存 eventStore。
-    // 这些事件不携带 mode，若仅按“存在任意事件”reduce，会用默认 build 覆盖 headless yolo。
-    // 只有权威 mode 事件能恢复历史值；本次 invocation 的显式/default mode 仍保持最高优先级。
-    // 历史落盘 mode === "plan" 会话恢复自动映射为 governanceMode = "intent" + mode = prePlanMode ?? defaultPermissionMode。
-    const savedGovernance =
+    const governanceMode =
       restoredGovernance?.governanceMode ??
-      (restoredGovernance?.planEnabled ? "intent" : undefined);
-    const historyIntent =
-      resolvedMode === "plan" || restoredMode === "plan" || savedGovernance === "intent";
-    Object.assign(
-      this.config,
-      resolveExecutionState({
-        ...(resolvedMode === "plan" ? {} : { mode: resolvedMode }),
-        ...(historyIntent ? { governanceMode: "intent" as const } : {}),
-        ...(resolvedMode === "plan"
-          ? {
-              mode:
-                session.permission?.mode && session.permission.mode !== "plan"
-                  ? session.permission.mode
-                  : "build",
-            }
-          : {}),
-      }),
-    );
+      (restoredGovernance?.planEnabled || restoredMode === "plan" ? "intent" : undefined);
+    Object.assign(this.config, resolveExecutionState({ mode: resolvedMode, governanceMode }));
   }
   // 会话自己的新记录优先于项目偏好；旧记录仅兼容读取，不批量回填。
   const executionEntries = await this.sessionStore.sessionEntries?.({
@@ -259,21 +239,18 @@ export async function resumeFromStore(
   const savedExecution = executionStateSchema.safeParse(executionEntries?.at(-1)?.data);
   if (savedExecution.success && options?.modeOverride === undefined) {
     // 历史 mode="plan" 落盘的执行状态同样映射为 Intent；planEnabled 作为派生兼容镜像。
-    const savedGovernance =
-      savedExecution.data.governanceMode ??
-      (savedExecution.data.planEnabled ? ("intent" as const) : ("native" as const));
+    const { mode, governanceMode, planEnabled } = savedExecution.data;
     Object.assign(
       this.config,
       resolveExecutionState({
-        mode:
-          (savedExecution.data.mode as string) === "plan" ? undefined : savedExecution.data.mode,
-        governanceMode: savedGovernance,
+        mode,
+        governanceMode: governanceMode ?? (planEnabled || mode === "plan" ? "intent" : "native"),
       }),
     );
   }
-  // 修复原因：子会话恢复曾沿用落盘的执行状态，父会话从 yolo 改为 build 后，恢复的子会话仍免审批执行命令；
-  // 调用方给出的完整执行状态最后生效，覆盖上面的历史 mode 与落盘状态。
-  if (options?.executionStateOverride) Object.assign(this.config, options.executionStateOverride);
+  // 子会话的入口模式覆盖历史值，但旧执行策略仍只在同一边界归一。
+  if (options?.executionStateOverride)
+    Object.assign(this.config, resolveExecutionState(options.executionStateOverride));
   // onDemand 会话的工具面随记录恢复（launch.md「On demand: activation」）：entry 在场，或历史里
   // 有过 `/workflow` / 十个工具的调用。要在首轮之前完成，所以放在 resume 里而不是等下一次 turn。
   await restoreDynamicWorkflowActivationOnResume.call(this, messages);

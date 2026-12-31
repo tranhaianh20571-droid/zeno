@@ -3,7 +3,9 @@ import {
   appendRuntimeContextAnnouncements,
   appendRuntimeSkillsAnnouncement,
   persistAnnouncements,
+  rebuildContextPrefix,
 } from "./context-refresh.js";
+import { createTurnModel, sameModelSelection } from "./turn-model.js";
 import { getTurnTools } from "./turn-tool-visibility.js";
 import { refreshOffPeakTurnAfterTakeover } from "../off-peak/turn.js";
 import { appendRuntimeAgentListing } from "../helpers/agent-listing.js";
@@ -67,10 +69,24 @@ import { formatBackgroundWorkerProgressTail } from "../../subagent/background-st
 export async function runRegularTurnLoop(
   this: AgentRuntimeInternal,
   state: RegularTurnLoopState,
+  admittedSelection = this.getSessionModelSelection(),
 ): Promise<void> {
+  let childSelection = admittedSelection;
   while (true) {
     throwIfTurnAborted(state.turnAbortSignal);
     refreshOffPeakTurnAfterTakeover(this, state);
+    if (this.config.taskType === "subagent_child" && !state.modelSelectionScope) {
+      const next = this.getSessionModelSelection();
+      if (next && !sameModelSelection(childSelection, next)) {
+        // 活动请求持有旧模型；只在两次完整请求之间应用选型，避免中断流或丢弃工具结果。
+        state.model = createTurnModel(this, { selection: next });
+        state.turnRequestState.entries = rebuildContextPrefix(this, {
+          model: state.model,
+          turnRequestEntries: state.turnRequestState.entries,
+        });
+        childSelection = next;
+      }
+    }
     const outputTokenRecoveryActive = state.turnRequestState.outputTokenContinuationCount > 0;
     // guide 只允许由完整 tool result batch 设置这个一次性诊断；普通 queue 不在
     // model roundtrip 起点消费，避免把未来 turn 错并入当前 product turn。

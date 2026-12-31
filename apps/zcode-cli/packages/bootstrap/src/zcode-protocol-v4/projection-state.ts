@@ -54,16 +54,14 @@ export function createInitialConversationSnapshot(
     availability: computeAvailability(draftContext),
     inputRouting: computeInputRouting(draftContext, "queue"),
     meta: { title: "", titleSource: "default" },
-    // mode 初值 = core 默认协作模式（session-mode-port getMode 的 "build" 回落）。
-    // SessionCreated 事件虽带 mode，但 draft 语义要求无可见 delta（不 bump revision）；
-    // 持久化偏好非 build 时以首条 SessionModeChanged 为准（TODO：draft 期免 revision 种子通道）。
+    // 会话投影在首个事件前与运行时采用同一执行策略。
     config: {
       provider: "",
       model: "",
       thought: "",
       thoughtLevels: [],
       followupMode: "queue",
-      mode: "build",
+      mode: "yolo",
     },
     modelTransition: null,
     usage: {
@@ -163,6 +161,7 @@ export function computeAvailability(
         : ALLOWED,
     compact,
     switchModelConfig: ALLOWED,
+    switchSubagentModelConfig: ALLOWED,
     setFollowupMode: ALLOWED,
     queueEdit: ALLOWED,
     sendQueuedNow: compacting

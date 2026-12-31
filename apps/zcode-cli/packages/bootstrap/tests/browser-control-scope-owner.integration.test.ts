@@ -2,8 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("electron", () => ({ webContents: { getAllWebContents: () => [] } }));
 import { BrowserGuestManager } from "../../../../../packages/desktop/src/main/browserView/browserGuestManager.js";
 
-function setup() {
-  const manager = new BrowserGuestManager();
+function setup(onOpen?: ConstructorParameters<typeof BrowserGuestManager>[3]) {
+  const manager = new BrowserGuestManager(undefined, undefined, undefined, onOpen);
   const backend = manager.getBackendIdentity(1);
   const context = {
     requestId: "r",
@@ -21,6 +21,95 @@ function setup() {
 }
 
 describe("Main browser scope owner", () => {
+  it("guest rebind emits a background BrowserViewReady without activating the pane", async () => {
+    const { applyBrowserUseSidePaneEvent } =
+      await import("../../../../../packages/ui/src/lib/workspaceSidePane.js");
+    const onOpen = vi.fn();
+    const s = setup(onOpen);
+    try {
+      const internals = s.manager as any;
+      const tab = internals.createTab(s.context, "rebind-tab");
+      expect(internals.requestGuestRebind(tab, "guest-destroyed")).toBe(true);
+      expect(onOpen).toHaveBeenCalledWith("rebind-tab", s.context, { reveal: false });
+      const [tabId, owner, options] = onOpen.mock.calls[0]!;
+      const result = applyBrowserUseSidePaneEvent(
+        null,
+        { ...owner, tabId, ...options },
+        {
+          workspaceKey: s.context.workspaceKey,
+          ownerTaskId: s.context.sessionId,
+        },
+      );
+      expect(result.shouldReveal).toBe(false);
+      expect(result.state.activeTabId).toBe("");
+      expect(result.state.tabs).toHaveLength(1);
+    } finally {
+      s.manager.disposeAll();
+    }
+  });
+
+  it("turnEnded closes only Agent-owned loopback tabs with refused ports", async () => {
+    const s = setup();
+    try {
+      await s.exec("openScope");
+      const internals = s.manager as any;
+      const dead = internals.createTab(s.context, "dead");
+      const live = internals.createTab(s.context, "live");
+      const user = internals.createTab(s.context, "user");
+      dead.cachedUrl = "http://127.0.0.1:4100";
+      user.cachedUrl = dead.cachedUrl;
+      user.userOwner = { ...user.owner };
+      live.cachedUrl = "http://127.0.0.1:4101";
+      const probe = vi
+        .spyOn(internals, "isLoopbackPortRefused")
+        .mockImplementation(async (url) => (url as URL).port === "4100");
+      const close = vi.spyOn(internals, "closeTabDurably");
+      await s.exec("turnEnded");
+      expect(probe).toHaveBeenCalledTimes(2);
+      await vi.waitFor(() => expect(close).toHaveBeenCalledExactlyOnceWith(dead));
+    } finally {
+      s.manager.disposeAll();
+    }
+  });
+
+  it.each(["idle", "rebind", "active", "user"])(
+    "handles loopback -102 only for eligible tabs: %s",
+    async (scenario) => {
+      const s = setup();
+      try {
+        const internals = s.manager as any;
+        const tab = internals.createTab(s.context, "debug-tab");
+        tab.active = scenario !== "idle";
+        tab.rebindRequested = scenario === "rebind";
+        if (scenario === "user") tab.userOwner = { ...tab.owner };
+        if (scenario === "active") {
+          internals.runningRequests.set("navigation", {
+            tabId: tab.tabId,
+            dispatched: true,
+            controller: new AbortController(),
+            context: s.context,
+          });
+        }
+        const close = vi.spyOn(internals, "closeTabDurably");
+        const listeners = new Map<string, (...args: unknown[]) => void>();
+        internals.setupLoopbackFailureTracking(tab, {
+          on: (name: string, cb: (...args: unknown[]) => void) => listeners.set(name, cb),
+          removeListener: (name: string) => listeners.delete(name),
+        });
+        listeners.get("did-fail-load")!(
+          null,
+          -102,
+          "ERR_CONNECTION_REFUSED",
+          "http://127.0.0.1:4100",
+          true,
+        );
+        expect(close).toHaveBeenCalledTimes(scenario === "idle" || scenario === "rebind" ? 1 : 0);
+      } finally {
+        s.manager.disposeAll();
+      }
+    },
+  );
+
   it("资源身份按窗口稳定，Host 重建无需更换", () => {
     const s = setup();
     expect(s.manager.getBackendIdentity(1)).toEqual(s.manager.getBackendIdentity(1));

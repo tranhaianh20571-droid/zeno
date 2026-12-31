@@ -1,8 +1,12 @@
 import { ArrowUpIcon, SquareIcon } from "lucide-react";
 import { memo, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import type { ModelSelection } from "@zcode/shared";
 import type { ModelSelectionView } from "@zcode/services";
 import { isAntigravityAcpProvider } from "@zcode/shared/model-selection";
 import type { ConversationSnapshot, RunningSubagentSummary } from "@zcode/shared/zcode-protocol-v4";
+import { MiniWindowModelPicker } from "@/mini-window/MiniWindowModelPicker.js";
+import { buildMiniWindowModelGroups } from "@/mini-window/modelHelpers.js";
+import { resolveMiniWindowLabels } from "@/mini-window/labels.js";
 import { ChatContextUsage } from "@/chat-input-toolbar/contextUsage.js";
 import { useSessionOutputSpeed } from "@/chat-input-toolbar/sessionOutputSpeed.js";
 import { cn } from "@/components/lib/utils.js";
@@ -377,7 +381,7 @@ export const SubagentSidePaneFooter = memo(function SubagentSidePaneFooter({
   modelSelectionDisplayView,
 }: SubagentSidePaneFooterProps) {
   const { intl, locale } = useZCodeIntl();
-  const { layer } = useV4Conversation();
+  const { layer, sendCommand } = useV4Conversation();
   const { lease, observation } = useParentWorker(layer, rootSessionId, childSessionId);
   const { running, ended, live, pendingInteraction, readOnly } = observation;
   const recentAssistant = snapshot?.rows.window?.findLast((row) => row.kind === "assistantText");
@@ -396,6 +400,82 @@ export const SubagentSidePaneFooter = memo(function SubagentSidePaneFooter({
   const modelLabel = model
     ? formatProviderModelLabel(config?.provider, provider?.providerName ?? undefined, model)
     : intl.formatMessage({ id: "settings.usage.unknownModel" });
+  const [modelSwitching, setModelSwitching] = useState(false);
+  const modelSwitchInFlight = useRef(false);
+  const [modelSwitchError, setModelSwitchError] = useState(false);
+  const [modelSwitchResult, setModelSwitchResult] = useState<"nextStep" | "nextResume" | null>(
+    null,
+  );
+  const modelGroups = useMemo(
+    () =>
+      buildMiniWindowModelGroups(
+        (modelSelectionDisplayView?.providers ?? [])
+          .filter(
+            (item) =>
+              item.config.visibility !== "hidden" &&
+              !isAntigravityAcpProvider(item.providerId, item.config.api?.type),
+          )
+          .map((item) => ({
+            ...item,
+            models: item.models.filter((model) => model.config.enabled),
+          })),
+      ),
+    [modelSelectionDisplayView],
+  );
+  const selectedModel =
+    model && config?.provider
+      ? {
+          providerId: config.provider,
+          modelId: model,
+          ...(config.thought ? { options: { reasoningLevel: config.thought } } : {}),
+        }
+      : undefined;
+  const pickerLabels = useMemo(() => resolveMiniWindowLabels(locale), [locale]);
+  const canSwitchModel =
+    controlsAvailable &&
+    !external &&
+    Boolean(rootSessionId) &&
+    (status === "running" || status === "ended");
+  const switchModel = async (selection: ModelSelection) => {
+    if (modelSwitchInFlight.current || !canSwitchModel || !rootSessionId || !lease) return;
+    if (
+      selectedModel?.providerId === selection.providerId &&
+      selectedModel.modelId === selection.modelId &&
+      selectedModel.options?.reasoningLevel === selection.options?.reasoningLevel
+    )
+      return;
+    const current = readWorker(lease, childSessionId);
+    if (!current.live || current.readOnly || (!current.running && !current.ended)) return;
+    modelSwitchInFlight.current = true;
+    setModelSwitching(true);
+    setModelSwitchError(false);
+    setModelSwitchResult(null);
+    try {
+      const envelope = createCommandEnvelope({
+        type: "switchSubagentModelConfig",
+        sessionId: rootSessionId,
+        payload: {
+          childSessionId,
+          provider: selection.providerId,
+          model: selection.modelId,
+          thought: selection.options?.reasoningLevel ?? "",
+        },
+      });
+      const ack = await sendCommand(envelope);
+      if (ack.status === "noop") return;
+      if (ack.status !== "accepted" && ack.status !== "duplicate") {
+        throw new Error(ack.reasonCode ?? ack.status);
+      }
+      setModelSwitchResult(ended ? "nextResume" : "nextStep");
+    } catch (error) {
+      logger.warn("[subagent-side-pane] 子会话模型切换失败", { childSessionId, error });
+      setModelSwitchError(true);
+      setModelSwitchResult(null);
+    } finally {
+      modelSwitchInFlight.current = false;
+      setModelSwitching(false);
+    }
+  };
   const speed = useSessionOutputSpeed(snapshot);
   const taskUsage = useMemo(
     () => ({
@@ -440,6 +520,16 @@ export const SubagentSidePaneFooter = memo(function SubagentSidePaneFooter({
           canStop={live && controlsAvailable}
         />
       ) : null}
+      {modelSwitchResult ? (
+        <div role="status" className="text-ui-xs text-foreground-subtle">
+          {intl.formatMessage({
+            id:
+              modelSwitchResult === "nextStep"
+                ? "chat.subagentSidePane.modelNextStep"
+                : "chat.subagentSidePane.modelNextResume",
+          })}
+        </div>
+      ) : null}
       <div className="flex min-w-0 items-center gap-2">
         <span
           className={cn(
@@ -458,12 +548,25 @@ export const SubagentSidePaneFooter = memo(function SubagentSidePaneFooter({
                   : "git.readonly",
           })}
         </span>
-        <span
-          title={modelLabel}
-          className="min-w-0 flex-1 truncate font-mono text-ui-sm text-foreground-subtle"
-        >
-          {modelLabel}
-        </span>
+        {canSwitchModel && modelGroups.length > 0 ? (
+          <div className="min-w-0 flex-1">
+            <MiniWindowModelPicker
+              modelGroups={modelGroups}
+              selectedModel={selectedModel}
+              modelSwitching={modelSwitching}
+              modelError={modelSwitchError ? pickerLabels.modelSwitchFailedLabel : null}
+              labels={pickerLabels}
+              onSelectModel={switchModel}
+            />
+          </div>
+        ) : (
+          <span
+            title={modelLabel}
+            className="min-w-0 flex-1 truncate font-mono text-ui-sm text-foreground-subtle"
+          >
+            {modelLabel}
+          </span>
+        )}
         <ChatContextUsage taskUsage={taskUsage} showUnavailableUsage intl={intl} locale={locale} />
       </div>
     </div>

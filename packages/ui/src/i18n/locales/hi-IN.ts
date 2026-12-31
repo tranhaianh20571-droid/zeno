@@ -2183,6 +2183,8 @@ const hiIN: Record<string, string> = {
   "sidePane.expand": "साइड पैनल फैलाएँ",
   "sidePane.collapse": "साइड पैनल समेटें",
   "sidePane.togglePanel": "पैनल दिखाएँ या छिपाएँ",
+  "sidePane.dragToFullView.keepDragging": "पूर्ण दृश्य के लिए बाईं ओर खींचते रहें",
+  "sidePane.dragToFullView.releaseToEnter": "पूर्ण दृश्य में जाने के लिए छोड़ें",
   "sidePane.fullView.enter": "फ़ुल व्यू खोलें",
   "sidePane.fullView.exit": "फ़ुल व्यू से बाहर निकलें",
   "sidePane.fullView.openAnswer": "संदेश दिखाएँ",
@@ -3886,7 +3888,8 @@ const hiIN: Record<string, string> = {
   "settings.shortcuts.cuaGroupTitle": "ग्लोबल और स्क्रीन पेन शॉर्टकट",
   "settings.shortcuts.scopeSystemGlobal": "सिस्टम",
   "settings.shortcuts.scopeInkCanvas": "पेन में",
-  "settings.shortcuts.inkStageOrSend": "एक बार दबाकर ड्राफ़्ट में रखें। भेजने और माउस मोड में लौटने के लिए दो बार दबाएँ।",
+  "settings.shortcuts.inkStageOrSend":
+    "एक बार दबाकर ड्राफ़्ट में रखें। भेजने और माउस मोड में लौटने के लिए दो बार दबाएँ।",
   "settings.shortcuts.resetDefaultAria": "{command} के लिए डिफ़ॉल्ट शॉर्टकट रीसेट करें",
   "settings.shortcuts.recording": "नया कुंजी संयोजन दबाएँ…",
   "settings.shortcuts.recordingHint":
@@ -4721,6 +4724,15 @@ const hiIN: Record<string, string> = {
   "settings.modelProvider.antigravity.viewQuota": "Check quota",
   "settings.modelProvider.antigravity.hideQuota": "Hide quota",
   "settings.modelProvider.antigravity.refreshQuota": "Refresh quota",
+  "settings.modelProvider.antigravity.headerQuotaTitle": "Antigravity कोटा",
+  "settings.modelProvider.antigravity.headerQuota5h": "5 घंटे",
+  "settings.modelProvider.antigravity.headerQuota7d": "7 दिन",
+  "settings.modelProvider.antigravity.headerQuotaRefresh": "कोटा रीफ़्रेश करें",
+  "settings.modelProvider.antigravity.headerQuotaLoading": "कोटा लोड हो रहा है…",
+  "settings.modelProvider.antigravity.headerQuotaError": "कोटा उपलब्ध नहीं। फिर से प्रयास करें",
+  "settings.modelProvider.antigravity.headerQuotaCheckedAt": "अपडेट {time}",
+  "settings.modelProvider.antigravity.headerQuotaActiveAccount": "सक्रिय खाता",
+  "settings.modelProvider.antigravity.headerQuotaNoData": "कोटा डेटा उपलब्ध नहीं",
   "settings.modelProvider.antigravity.signOut": "Sign out",
   "settings.modelProvider.antigravity.noModels":
     "No models discovered yet. Refresh models after signing in.",
@@ -5622,7 +5634,8 @@ const hiIN: Record<string, string> = {
   "settings.usage.peakHourTokens": "{tokens} टोकन",
   "settings.usage.outputSpeedChart.title": "आउटपुट गति का रुझान",
   "settings.usage.outputSpeedChart.subtitle": "पहले टोकन की प्रतीक्षा हटाकर, जनरेशन समय के अनुसार भारित",
-  "settings.usage.outputSpeedChart.empty": "इस अवधि में मापने योग्य आउटपुट गति वाला कोई पूरा अनुरोध नहीं है।",
+  "settings.usage.outputSpeedChart.empty":
+    "इस अवधि में मापने योग्य आउटपुट गति वाला कोई पूरा अनुरोध नहीं है।",
   "settings.usage.outputSpeedChart.tps": "{value} t/s",
   "settings.usage.outputSpeedChart.requests": "{count} अनुरोध",
   "settings.usage.outputSpeedChart.tokens": "{count} आउटपुट टोकन",
@@ -5644,7 +5657,7 @@ const hiIN: Record<string, string> = {
   "settings.usage.heatmap.range.daily": "दैनिक",
   "settings.usage.heatmap.range.weekly": "साप्ताहिक",
   "settings.usage.heatmap.range.cumulative": "कुल मिलाकर",
-  "settings.usage.dailyChartTitle": "दैनिक टोकन उपयोग के रुझान का चार्ट",
+  "settings.usage.dailyChartTitle": "टोकन उपयोग का रुझान",
   "settings.usage.dailyChartDescription": "{days} दिनों में रोज़ाना टोकन उपयोग का रुझान।",
   "settings.usage.dailyChart.peak": "सर्वाधिक उपयोग वाला दिन",
   "settings.usage.dailyChart.max": "अधिकतम",
@@ -6758,6 +6771,8 @@ const hiIN: Record<string, string> = {
   "chat.contextUsage": "कॉन्टेक्स्ट उपयोग: {total} में से {used}",
   "chat.subagentSidePane.running": "चल रहा है",
   "chat.subagentSidePane.ended": "समाप्त",
+  "chat.subagentSidePane.modelNextStep": "मॉडल बदल गया; अगले मॉडल चरण से लागू होगा",
+  "chat.subagentSidePane.modelNextResume": "मॉडल बदल गया; अगली बार जारी करने पर लागू होगा",
   "chat.subagentSidePane.usageUnavailable": "कॉन्टेक्स्ट उपयोग की जानकारी उपलब्ध नहीं है।",
   "chat.contextUsage.modelDuration": "मॉडल का समय",
   "chat.contextUsage.toolDuration": "टूल का समय",
@@ -6952,7 +6967,8 @@ const hiIN: Record<string, string> = {
   "chat.mode.executionPolicyManagedInSettings":
     "निष्पादन नीति (Build / Guarded / YOLO) सेटिंग्स में प्रबंधित होती है",
   "chat.mode.executionPolicyHint": "नीति: {policy}",
-  "chat.mode.intent.description": "केवल-पढ़ने की खोज करें और सत्र Gen UI निर्देशिका में प्रोटोटाइप बनाएँ; प्रोजेक्ट बदलने से पहले पुष्टि करें।",
+  "chat.mode.intent.description":
+    "केवल-पढ़ने की खोज करें और सत्र Gen UI निर्देशिका में प्रोटोटाइप बनाएँ; प्रोजेक्ट बदलने से पहले पुष्टि करें।",
   "chat.mode.native.description": "निष्पादन नीति के अनुसार सीधे चलाएँ।",
   "chat.mode.intent": "Intent",
   "chat.mode.native": "Native",
@@ -8274,7 +8290,8 @@ const hiIN: Record<string, string> = {
   "mode.description.glm.default": "पुष्टि के लिए डिफ़ॉल्ट सेटिंग्स इस्तेमाल करें।",
   "mode.description.glm.build": "फ़ाइल बदलाव और दुष्प्रभावों से पहले पूछें।",
   "mode.description.glm.edit": "फ़ाइलें अपने आप संपादित करें।",
-  "mode.description.glm.plan": "केवल-पढ़ने की खोज और सत्र Gen UI निर्देशिका में प्रोटोटाइप; प्रोजेक्ट बदलने से पहले पुष्टि करें।",
+  "mode.description.glm.plan":
+    "केवल-पढ़ने की खोज और सत्र Gen UI निर्देशिका में प्रोटोटाइप; प्रोजेक्ट बदलने से पहले पुष्टि करें।",
   "mode.description.glm.yolo": "सामान्य संकेतों के बिना चलाएँ।",
   "todo.panel.title": "टू-डू",
   "todo.panel.currentTask": "मौजूदा टास्क",
@@ -9148,10 +9165,10 @@ const hiIN: Record<string, string> = {
   "chat.toolCall.cua.driverAppsSetFrame": "विंडो का आकार बदलें {app}",
   "chat.toolCall.cua.driverComputerDesktop": "डेस्कटॉप स्क्रीन देखें",
   "chat.toolCall.cua.driver.step.scrollUntil": "मिलने तक स्क्रॉल करें",
-  "chat.toolCall.cua.driver.scrollUntilFound": "{pages} पृष्ठों के बाद \"{query}\" मिला",
-  "chat.toolCall.cua.driver.scrollUntilEnd": "{pages} पृष्ठों के बाद अंत; \"{query}\" नहीं मिला",
-  "chat.toolCall.cua.driver.scrollUntilMaxPages": "{pages} पृष्ठ की सीमा; \"{query}\" नहीं मिला",
-  "chat.toolCall.cua.driver.scrollUntilError": "{pages} पृष्ठों के बाद \"{query}\" खोज बाधित",
+  "chat.toolCall.cua.driver.scrollUntilFound": '{pages} पृष्ठों के बाद "{query}" मिला',
+  "chat.toolCall.cua.driver.scrollUntilEnd": '{pages} पृष्ठों के बाद अंत; "{query}" नहीं मिला',
+  "chat.toolCall.cua.driver.scrollUntilMaxPages": '{pages} पृष्ठ की सीमा; "{query}" नहीं मिला',
+  "chat.toolCall.cua.driver.scrollUntilError": '{pages} पृष्ठों के बाद "{query}" खोज बाधित',
   "chat.toolCall.cua.checkPermissions": "डेस्कटॉप अनुमतियाँ जांचें",
   "chat.toolCall.cua.bringToFront": "विंडो सामने लाएँ",
   "cuaPermission.modal.unavailable":
@@ -9463,12 +9480,10 @@ const hiIN: Record<string, string> = {
   "settings.memory.claudeMem.drawer.semanticInject": "प्रति-टर्न सिमैंटिक ऑटो-रिकॉल",
   "settings.memory.claudeMem.drawer.semanticInjectDescription":
     "प्रत्येक संदेश पर प्रासंगिक पुरानी यादें स्वतः खोजकर जोड़ें (डिफ़ॉल्ट रूप से बंद; प्रति-टर्न संदर्भ थोड़ा बढ़ता है)।",
-  "settings.memory.claudeMem.drawer.meaningSearch.ready":
-    "सिमैंटिक इंडेक्स तैयार ({indexed}/{total})",
+  "settings.memory.claudeMem.drawer.meaningSearch.ready": "सिमैंटिक इंडेक्स तैयार ({indexed}/{total})",
   "settings.memory.claudeMem.drawer.meaningSearch.preparing":
     "सिमैंटिक मॉडल तैयार हो रहा है ({indexed}/{total})…",
-  "settings.memory.claudeMem.drawer.meaningSearch.standby":
-    "सिमैंटिक इंडेक्स लंबित ({indexed}/{total})",
+  "settings.memory.claudeMem.drawer.meaningSearch.standby": "सिमैंटिक इंडेक्स लंबित ({indexed}/{total})",
   "settings.memory.claudeMem.drawer.meaningSearch.unavailable":
     "सिमैंटिक मॉडल अनुपलब्ध; कीवर्ड खोज का उपयोग हो रहा है",
   "settings.memory.claudeMem.drawer.meaningSearch.unavailableWithReason":
@@ -9498,7 +9513,7 @@ const hiIN: Record<string, string> = {
   "settings.memory.claudeMem.storage.prunedToast":
     "{observations} मेमोरी और {toolUses} टूल लॉग हटाए गए ({before} → {after})।",
   "settings.memory.claudeMem.storage.clearedProjectToast":
-    "\"{project}\" की {count} मेमोरी साफ़ और {reclaimed} खाली किया गया ({before} → {after})।",
+    '"{project}" की {count} मेमोरी साफ़ और {reclaimed} खाली किया गया ({before} → {after})।',
   "settings.memory.claudeMem.drawer.versionLabel": "claude-mem संस्करण: {version}",
   "settings.memory.claudeMem.drawer.versionUnknown": "अज्ञात",
   "settings.memory.claudeMem.drawer.checkUpdate": "अपडेट जांचें",
@@ -9535,13 +9550,15 @@ const hiIN: Record<string, string> = {
   // claude-mem 项目记忆二级浏览、类型筛选与按项目清理（docs/specs/claude-mem-only-memory.md §2.11）
   "settings.memory.claudeMem.browser.projectEmpty": "अभी तक कोई प्रोजेक्ट मेमोरी रिकॉर्ड नहीं हुई है।",
   "settings.memory.claudeMem.browser.draftBadge": "ड्राफ़्ट सत्र",
-  "settings.memory.claudeMem.browser.projectBreakdown": "कुल {total} · अवलोकन {observations} · सारांश {summaries} · प्रॉम्प्ट {prompts}",
+  "settings.memory.claudeMem.browser.projectBreakdown":
+    "कुल {total} · अवलोकन {observations} · सारांश {summaries} · प्रॉम्प्ट {prompts}",
   "settings.memory.claudeMem.browser.updatedAt": "{time} पर अपडेट",
   "settings.memory.claudeMem.browser.clearProject": "साफ़ करें",
   "settings.memory.claudeMem.browser.clearingProject": "साफ़ हो रहा है…",
   "settings.memory.claudeMem.browser.clearCurrentProject": "इस प्रोजेक्ट को साफ़ करें",
-  "settings.memory.claudeMem.browser.clearProjectConfirmTitle": "\"{project}\" की सभी मेमोरी साफ़ करें?",
-  "settings.memory.claudeMem.browser.clearProjectConfirmDescription": "इससे इस प्रोजेक्ट की सभी मेमोरी (अवलोकन, सारांश और प्रॉम्प्ट) हट जाएँगी और डिस्क स्थान खाली करने के लिए डेटाबेस कॉम्पैक्ट होगा। इसे वापस नहीं किया जा सकता।",
+  "settings.memory.claudeMem.browser.clearProjectConfirmTitle": '"{project}" की सभी मेमोरी साफ़ करें?',
+  "settings.memory.claudeMem.browser.clearProjectConfirmDescription":
+    "इससे इस प्रोजेक्ट की सभी मेमोरी (अवलोकन, सारांश और प्रॉम्प्ट) हट जाएँगी और डिस्क स्थान खाली करने के लिए डेटाबेस कॉम्पैक्ट होगा। इसे वापस नहीं किया जा सकता।",
   "settings.memory.claudeMem.browser.clearProjectConfirmAction": "साफ़ करें",
   "settings.memory.claudeMem.browser.globalSearchTitle": "सभी प्रोजेक्ट खोज परिणाम",
   "settings.memory.claudeMem.browser.typeFilter": "प्रकार",
@@ -9642,108 +9659,67 @@ const hiIN: Record<string, string> = {
   "settings.genUiRetention.saveError": "सीमा सहेजी नहीं जा सकी। फिर कोशिश करें।",
   "genUi.drawing": "इंटरैक्टिव व्यू बनाया जा रहा है…",
   "genUi.drawing.complete": "इंटरैक्टिव व्यू",
-  "settings.computerUse.diagnostics.title":
-    "ड्राइवर निदान",
+  "settings.computerUse.diagnostics.title": "ड्राइवर निदान",
   "settings.computerUse.diagnostics.description":
     "एम्बेडेड MIT cua-driver की स्थिति, संस्करण और Windows क्षमताएँ (COM / UIA / WGC) जाँचता है। AGPL cua-perception कभी लोड नहीं होता।",
-  "settings.computerUse.diagnostics.recheck":
-    "फिर से जाँचें",
-  "settings.computerUse.diagnostics.available":
-    "ड्राइवर उपलब्ध",
-  "settings.computerUse.diagnostics.unavailable":
-    "ड्राइवर अनुपलब्ध",
-  "settings.computerUse.diagnostics.version":
-    "संस्करण: {version}",
-  "settings.computerUse.diagnostics.reason":
-    "कारण: {reason}",
-  "settings.computerUse.diagnostics.installHint":
-    "इंस्टॉल मार्गदर्शन: {hint}",
+  "settings.computerUse.diagnostics.recheck": "फिर से जाँचें",
+  "settings.computerUse.diagnostics.available": "ड्राइवर उपलब्ध",
+  "settings.computerUse.diagnostics.unavailable": "ड्राइवर अनुपलब्ध",
+  "settings.computerUse.diagnostics.version": "संस्करण: {version}",
+  "settings.computerUse.diagnostics.reason": "कारण: {reason}",
+  "settings.computerUse.diagnostics.installHint": "इंस्टॉल मार्गदर्शन: {hint}",
   "settings.computerUse.diagnostics.notRegistered":
     "ड्राइवर निदान केवल स्थानीय डेस्कटॉप Host में उपलब्ध है।",
-  "settings.computerUse.visualModel.label":
-    "CUA विज़ुअल निष्पादन मॉडल",
+  "settings.computerUse.visualModel.label": "CUA विज़ुअल निष्पादन मॉडल",
   "settings.computerUse.visualModel.description":
     "CUA ब्रेन स्क्रीनशॉट देखने के लिए इसका उपयोग करता है। डिफ़ॉल्ट वर्तमान सत्र मॉडल का अनुसरण करता है (विज़न आवश्यक)।",
-  "settings.computerUse.visualModel.followSession":
-    "वर्तमान सत्र मॉडल का अनुसरण करें (विज़न आवश्यक)",
-  "settings.computerUse.visualModel.noModels":
-    "कोई कॉन्फ़िगर विज़न मॉडल नहीं है।",
-  "settings.computerUse.visualModel.loadFailed":
-    "मॉडल लोड नहीं हो सके।",
-  "settings.computerUse.visualCursor.label":
-    "वर्चुअल कर्सर दिखाएँ",
+  "settings.computerUse.visualModel.followSession": "वर्तमान सत्र मॉडल का अनुसरण करें (विज़न आवश्यक)",
+  "settings.computerUse.visualModel.noModels": "कोई कॉन्फ़िगर विज़न मॉडल नहीं है।",
+  "settings.computerUse.visualModel.loadFailed": "मॉडल लोड नहीं हो सके।",
+  "settings.computerUse.visualCursor.label": "वर्चुअल कर्सर दिखाएँ",
   "settings.computerUse.visualCursor.description":
     "CUA स्क्रीन पर कार्रवाई करते समय ओवरले वर्चुअल कर्सर दिखाता है।",
-  "settings.computerUse.voiceEarlyAction.label":
-    "स्ट्रीमिंग वॉइस प्रारंभिक कार्रवाई",
+  "settings.computerUse.voiceEarlyAction.label": "स्ट्रीमिंग वॉइस प्रारंभिक कार्रवाई",
   "settings.computerUse.voiceEarlyAction.description":
     "स्ट्रीमिंग वॉइस अभी ट्रांसक्राइब हो रही हो तब सुरक्षित प्रारंभिक कार्रवाई की अनुमति देता है।",
-  "settings.computerUse.keepAlive.label":
-    "ड्राइवर वार्म रखें (मिनट)",
+  "settings.computerUse.keepAlive.label": "ड्राइवर वार्म रखें (मिनट)",
   "settings.computerUse.keepAlive.description":
     "अंतिम कार्य के बाद ड्राइवर को 0–10 मिनट गर्म रखता है; 0 तुरंत समाप्त करता है।",
-  "settings.computerUse.ink.title":
-    "इंक डिफ़ॉल्ट",
-  "settings.computerUse.ink.brushColor":
-    "डिफ़ॉल्ट ब्रश रंग",
-  "settings.computerUse.ink.brushWidth":
-    "डिफ़ॉल्ट ब्रश चौड़ाई",
-  "settings.computerUse.ink.legend":
-    "ब्रश लेजेंड परंपरा",
-  "settings.computerUse.ink.legendPlaceholder":
-    "वैकल्पिक परंपरा, जैसे लाल = त्रुटि, नीला = बदलाव",
-  "settings.computerUse.ink.screenInkShortcut":
-    "स्क्रीन इंक शॉर्टकट",
-  "settings.computerUse.ink.inkPaletteShortcut":
-    "इंक पैलेट शॉर्टकट",
-  "settings.computerUse.miniWindow.title":
-    "मिनी विंडो",
-  "settings.computerUse.miniWindow.enabled":
-    "मिनी विंडो सक्षम करें",
+  "settings.computerUse.ink.title": "इंक डिफ़ॉल्ट",
+  "settings.computerUse.ink.brushColor": "डिफ़ॉल्ट ब्रश रंग",
+  "settings.computerUse.ink.brushWidth": "डिफ़ॉल्ट ब्रश चौड़ाई",
+  "settings.computerUse.ink.legend": "ब्रश लेजेंड परंपरा",
+  "settings.computerUse.ink.legendPlaceholder": "वैकल्पिक परंपरा, जैसे लाल = त्रुटि, नीला = बदलाव",
+  "settings.computerUse.ink.screenInkShortcut": "स्क्रीन इंक शॉर्टकट",
+  "settings.computerUse.ink.inkPaletteShortcut": "इंक पैलेट शॉर्टकट",
+  "settings.computerUse.miniWindow.title": "मिनी विंडो",
+  "settings.computerUse.miniWindow.enabled": "मिनी विंडो सक्षम करें",
   "settings.computerUse.miniWindow.enabledDescription":
     "CUA कार्य स्थिति और सुधार के लिए पृष्ठभूमि में आकार बदलने योग्य मिनी विंडो दिखाता है।",
-  "settings.computerUse.miniWindow.shortcut":
-    "मिनी विंडो शॉर्टकट",
-  "settings.computerUse.voice.title":
-    "वॉइस इनपुट सेवा",
-  "settings.computerUse.voice.provider":
-    "प्रदाता",
-  "settings.computerUse.voice.providerOfficial":
-    "आधिकारिक (ZCode)",
-  "settings.computerUse.voice.providerOpenAICompatible":
-    "OpenAI संगत",
-  "settings.computerUse.voice.baseUrl":
-    "Base URL",
-  "settings.computerUse.voice.baseUrlPlaceholder":
-    "https://api.example.com/v1",
-  "settings.computerUse.voice.apiKey":
-    "API Key",
-  "settings.computerUse.voice.apiKeyPlaceholder":
-    "API Key दर्ज करें",
-  "settings.computerUse.voice.apiKeySaved":
-    "सहेजा गया (मास्क्ड)। बनाए रखने के लिए खाली छोड़ें।",
-  "settings.computerUse.voice.apiKeyHint":
-    "मास्क करके संग्रहीत, कभी लॉग में नहीं लिखा जाता।",
-  "settings.computerUse.voice.model":
-    "मॉडल",
-  "settings.computerUse.voice.modelPlaceholder":
-    "जैसे whisper-1 या gpt-4o-transcribe",
-  "settings.computerUse.voice.language":
-    "भाषा",
+  "settings.computerUse.miniWindow.shortcut": "मिनी विंडो शॉर्टकट",
+  "settings.computerUse.voice.title": "वॉइस इनपुट सेवा",
+  "settings.computerUse.voice.provider": "प्रदाता",
+  "settings.computerUse.voice.providerOfficial": "आधिकारिक (ZCode)",
+  "settings.computerUse.voice.providerOpenAICompatible": "OpenAI संगत",
+  "settings.computerUse.voice.baseUrl": "Base URL",
+  "settings.computerUse.voice.baseUrlPlaceholder": "https://api.example.com/v1",
+  "settings.computerUse.voice.apiKey": "API Key",
+  "settings.computerUse.voice.apiKeyPlaceholder": "API Key दर्ज करें",
+  "settings.computerUse.voice.apiKeySaved": "सहेजा गया (मास्क्ड)। बनाए रखने के लिए खाली छोड़ें।",
+  "settings.computerUse.voice.apiKeyHint": "मास्क करके संग्रहीत, कभी लॉग में नहीं लिखा जाता।",
+  "settings.computerUse.voice.model": "मॉडल",
+  "settings.computerUse.voice.modelPlaceholder": "जैसे whisper-1 या gpt-4o-transcribe",
+  "settings.computerUse.voice.language": "भाषा",
   "settings.computerUse.voice.streamingOfficialHint":
     "आधिकारिक वॉइस इनपुट स्ट्रीमिंग पहचान समर्थित करता है।",
   "settings.computerUse.voice.streamingCompatibleHint":
     "OpenAI संगत एंडपॉइंट स्ट्रीमिंग समर्थन के लिए जाँचे जाते हैं; बिना स्ट्रीमिंग वॉइस प्रारंभिक कार्रवाई स्वतः बंद होती है।",
-  "settings.computerUse.advanced.title":
-    "CUA उन्नत सेटिंग्स",
-  "settings.computerUse.advanced.invalidNumber":
-    "वैध पूर्णांक दर्ज करें: वार्म 0–10 मिनट, ब्रश चौड़ाई 1–32।",
+  "settings.computerUse.advanced.title": "CUA उन्नत सेटिंग्स",
+  "settings.computerUse.advanced.invalidNumber": "वैध पूर्णांक दर्ज करें: वार्म 0–10 मिनट, ब्रश चौड़ाई 1–32।",
   "settings.computerUse.advanced.invalidShortcut":
     "अमान्य प्रारूप। वैश्विक शॉर्टकट के लिए Ctrl/Alt/Shift + कुंजी (या Space) या F1–F12 चाहिए; पैलेट के लिए एक अक्षर भी चलेगा। रद्द करने हेतु Esc दबाएँ।",
-  "settings.computerUse.advanced.invalidBaseUrl":
-    "http(s) Base URL दर्ज करें।",
-  "settings.computerUse.advanced.saveFailed":
-    "सहेजा नहीं जा सका: {error}",
+  "settings.computerUse.advanced.invalidBaseUrl": "http(s) Base URL दर्ज करें।",
+  "settings.computerUse.advanced.saveFailed": "सहेजा नहीं जा सका: {error}",
   "screenInk.toolbar.aria": "स्क्रीन इंक टूलबार",
   "screenInk.tool.pen": "पेन",
   "screenInk.tool.label": "लेबल",
@@ -9770,7 +9746,8 @@ const hiIN: Record<string, string> = {
   "screenInk.capsule.toDesktop": "डेस्कटॉप निष्पादन पर स्विच करें",
   "screenInk.error.captureFailed": "स्क्रीन कैप्चर विफल: {error}",
   "screenInk.error.sendFailed": "भेजना विफल: {error}",
-  "screenInk.error.staleTask": "कार्य समाप्त हो चुका है या अब चल नहीं रहा। पुनः भेजने के लिए \"वर्तमान बातचीत\" चुनें।",
+  "screenInk.error.staleTask":
+    'कार्य समाप्त हो चुका है या अब चल नहीं रहा। पुनः भेजने के लिए "वर्तमान बातचीत" चुनें।',
   "screenInk.status.sending": "टिप्पणी भेजी जा रही है…",
   "screenInk.status.staged": "ड्राफ़्ट में जोड़ दिया गया। भेजने के लिए दो बार दबाएँ।",
   "screenInk.status.sent": "भेज दिया गया",
@@ -9794,16 +9771,21 @@ const hiIN: Record<string, string> = {
   "settings.computerUse.voice.transportSse": "SSE स्ट्रीमिंग (stream=true)",
   "settings.computerUse.voice.transportRealtimeWs": "OpenAI Realtime WebSocket",
   "settings.computerUse.voice.transportSensevoiceWs": "SenseVoice स्थानीय WebSocket",
-  "settings.computerUse.voice.nonStreamingDegradation": "शुरुआती क्रिया उपलब्ध नहीं (बोलना समाप्त करने पर चलेगा): HTTP गैर-स्ट्रीमिंग केवल बोलना समाप्त होने पर प्रतिलेखन करता है। वॉइस शुरुआती क्रिया के लिए SSE या WebSocket चुनें।",
-  "settings.computerUse.ink.canvasShortcutsHelp": "कैनवास शॉर्टकट: Ctrl+तीर माउस/पेन/लेबल/इरेज़र बदलता है; पेन बटन पर राइट-क्लिक से रंग व मोटाई (4 त्वरित रंग); Enter या भेजें एक बार दबाकर ड्राफ़्ट में रखें, दो बार दबाकर भेजें और माउस मोड में लौटें (अपने आप साफ़ करने का विकल्प सेटिंग में है); C साफ़ करता है; Ctrl+Z / Ctrl+Shift+Z पूर्ववत/पुनः; Esc बंद करता है।",
-  "settings.computerUse.ink.legendExamples": "किंवदंती उदाहरण: «लाल घेरा = बदलने योग्य क्षेत्र, नीला तीर = कहाँ क्लिक करना है»। पंक्ति न जोड़ने के लिए खाली छोड़ें।",
+  "settings.computerUse.voice.nonStreamingDegradation":
+    "शुरुआती क्रिया उपलब्ध नहीं (बोलना समाप्त करने पर चलेगा): HTTP गैर-स्ट्रीमिंग केवल बोलना समाप्त होने पर प्रतिलेखन करता है। वॉइस शुरुआती क्रिया के लिए SSE या WebSocket चुनें।",
+  "settings.computerUse.ink.canvasShortcutsHelp":
+    "कैनवास शॉर्टकट: Ctrl+तीर माउस/पेन/लेबल/इरेज़र बदलता है; पेन बटन पर राइट-क्लिक से रंग व मोटाई (4 त्वरित रंग); Enter या भेजें एक बार दबाकर ड्राफ़्ट में रखें, दो बार दबाकर भेजें और माउस मोड में लौटें (अपने आप साफ़ करने का विकल्प सेटिंग में है); C साफ़ करता है; Ctrl+Z / Ctrl+Shift+Z पूर्ववत/पुनः; Esc बंद करता है।",
+  "settings.computerUse.ink.legendExamples":
+    "किंवदंती उदाहरण: «लाल घेरा = बदलने योग्य क्षेत्र, नीला तीर = कहाँ क्लिक करना है»। पंक्ति न जोड़ने के लिए खाली छोड़ें।",
   "settings.computerUse.diagnostics.notInstalled": "इंस्टॉल नहीं है",
-  "settings.computerUse.diagnostics.notInstalledHint": "स्थानीय MIT cua-driver अभी इंस्टॉल नहीं है (AGPL cua-perception कभी लोड नहीं होता)। डाउनलोड, SHA-256 सत्यापन और शुरू करने के लिए एक-क्लिक इंस्टॉल पर क्लिक करें।",
+  "settings.computerUse.diagnostics.notInstalledHint":
+    "स्थानीय MIT cua-driver अभी इंस्टॉल नहीं है (AGPL cua-perception कभी लोड नहीं होता)। डाउनलोड, SHA-256 सत्यापन और शुरू करने के लिए एक-क्लिक इंस्टॉल पर क्लिक करें।",
   "settings.computerUse.diagnostics.install": "एक-क्लिक इंस्टॉल",
   "settings.computerUse.diagnostics.reinstall": "पुनः इंस्टॉल करें",
   "settings.computerUse.diagnostics.uninstall": "अनइंस्टॉल करें",
   "settings.computerUse.diagnostics.capabilities": "क्षमताएँ: {capabilities}",
-  "settings.computerUse.diagnostics.pipeErrorHint": "डेस्कटॉप ड्राइवर से कनेक्ट नहीं हो सका। पुनः जाँचें या पुनः इंस्टॉल करें।",
+  "settings.computerUse.diagnostics.pipeErrorHint":
+    "डेस्कटॉप ड्राइवर से कनेक्ट नहीं हो सका। पुनः जाँचें या पुनः इंस्टॉल करें।",
   "settings.computerUse.tool.phase.downloading": "डाउनलोड हो रहा है…",
   "settings.computerUse.tool.phase.verifying": "SHA-256 सत्यापित हो रहा है…",
   "settings.computerUse.tool.phase.extracting": "निकालकर इंस्टॉल किया जा रहा है…",
@@ -9812,32 +9794,45 @@ const hiIN: Record<string, string> = {
   "settings.computerUse.tool.progressIndeterminate": "{downloaded} डाउनलोड हुआ",
   "settings.computerUse.tool.installFailed": "इंस्टॉल विफल: {error}",
   "settings.computerUse.tool.uninstallFailed": "अनइंस्टॉल विफल: {error}",
-  "settings.computerUse.tool.remoteUnavailable": "रिमोट या गैर-डेस्कटॉप वातावरण में स्थानीय टूल डाउनलोड करना उपलब्ध नहीं है।",
+  "settings.computerUse.tool.remoteUnavailable":
+    "रिमोट या गैर-डेस्कटॉप वातावरण में स्थानीय टूल डाउनलोड करना उपलब्ध नहीं है।",
   "settings.computerUse.tool.installedSize": "डिस्क उपयोग: {size}",
   "settings.computerUse.tool.cancel": "रद्द करें",
   "settings.computerUse.tool.installed": "इंस्टॉल है",
   "settings.computerUse.tool.notInstalled": "इंस्टॉल नहीं है",
-  "settings.computerUse.diagnostics.cuaDriverHint": "शुद्ध MIT trycua/cua-driver का उपयोग करता है (AGPL cua-perception कभी लोड नहीं होता)। चैट या कोडिंग के दौरान शून्य प्रक्रियाएं; मांग पर शुरू होता है और निष्क्रिय रहने पर मेमोरी मुक्त करता है।",
-  "settings.computerUse.diagnostics.enableToCheckHint": "ड्राइवर इंस्टॉल है। लाइव डायग्नोस्टिक्स चलाने के लिए ऊपर «कंप्यूटर उपयोग सक्षम करें» चालू करें।",
-  "settings.computerUse.keepAlive.cuaDriverHint": "इतने निष्क्रिय मिनटों (0–10, डिफ़ॉल्ट 3) के बाद cua-driver प्रक्रिया को बंद करता है; 0 तुरंत बंद करता है।",
-  "settings.computerUse.links.screenInkHint": "स्वतंत्र सिंगल-स्क्रीन पेन (Alt+D) जो एनोटेशन और स्क्रीनशॉट केवल वर्तमान चैट को भेजता है।",
-  "settings.computerUse.links.miniSkydiveHint": "स्वतंत्र इंस्टॉल और सेटिंग्स वाला वैकल्पिक डेस्कटॉप विज़न और वॉइस साथी एक्सटेंशन।",
+  "settings.computerUse.diagnostics.cuaDriverHint":
+    "शुद्ध MIT trycua/cua-driver का उपयोग करता है (AGPL cua-perception कभी लोड नहीं होता)। चैट या कोडिंग के दौरान शून्य प्रक्रियाएं; मांग पर शुरू होता है और निष्क्रिय रहने पर मेमोरी मुक्त करता है।",
+  "settings.computerUse.diagnostics.enableToCheckHint":
+    "ड्राइवर इंस्टॉल है। लाइव डायग्नोस्टिक्स चलाने के लिए ऊपर «कंप्यूटर उपयोग सक्षम करें» चालू करें।",
+  "settings.computerUse.keepAlive.cuaDriverHint":
+    "इतने निष्क्रिय मिनटों (0–10, डिफ़ॉल्ट 3) के बाद cua-driver प्रक्रिया को बंद करता है; 0 तुरंत बंद करता है।",
+  "settings.computerUse.links.screenInkHint":
+    "स्वतंत्र सिंगल-स्क्रीन पेन (Alt+D) जो एनोटेशन और स्क्रीनशॉट केवल वर्तमान चैट को भेजता है।",
+  "settings.computerUse.links.miniSkydiveHint":
+    "स्वतंत्र इंस्टॉल और सेटिंग्स वाला वैकल्पिक डेस्कटॉप विज़न और वॉइस साथी एक्सटेंशन।",
   "settings.computerUse.links.open": "खोलें",
   "settings.computerUse.voice.providerLocalSenseVoice": "स्थानीय ऑफ़लाइन (SenseVoice-Small)",
-  "settings.computerUse.voice.localSenseVoiceTitle": "स्थानीय ऑफ़लाइन वॉइस इंजन (SenseVoice-Small int8)",
-  "settings.computerUse.voice.localSenseVoiceSizeHint": "इसमें नेटिव sherpa-onnx रनटाइम और SenseVoice-Small int8 मॉडल शामिल हैं (बिना Python, बिना साइन-इन, बिना API कुंजी; निष्क्रिय होने पर स्वतः बंद)। सटीक आकार डाउनलोड के दौरान दिखता है।",
+  "settings.computerUse.voice.localSenseVoiceTitle":
+    "स्थानीय ऑफ़लाइन वॉइस इंजन (SenseVoice-Small int8)",
+  "settings.computerUse.voice.localSenseVoiceSizeHint":
+    "इसमें नेटिव sherpa-onnx रनटाइम और SenseVoice-Small int8 मॉडल शामिल हैं (बिना Python, बिना साइन-इन, बिना API कुंजी; निष्क्रिय होने पर स्वतः बंद)। सटीक आकार डाउनलोड के दौरान दिखता है।",
   "settings.computerUse.voice.localSenseVoiceDownload": "एक-क्लिक डाउनलोड",
   "settings.computerUse.voice.localSenseVoiceUninstall": "अनइंस्टॉल और साफ़ करें",
   "settings.computerUse.voice.localSenseVoicePath": "इंस्टॉल फ़ोल्डर: {path}",
-  "settings.computerUse.voice.streamingLocalHint": "स्थानीय ऑफ़लाइन SenseVoice-Small बिना साइन-इन या API कुंजी के कम विलंबता वाली स्ट्रीमिंग पहचान प्रदान करता है और निष्क्रिय रहने पर मेमोरी मुक्त करता है।",
+  "settings.computerUse.voice.streamingLocalHint":
+    "स्थानीय ऑफ़लाइन SenseVoice-Small बिना साइन-इन या API कुंजी के कम विलंबता वाली स्ट्रीमिंग पहचान प्रदान करता है और निष्क्रिय रहने पर मेमोरी मुक्त करता है।",
   "settings.computerUse.voiceCommand.shortcut": "डेस्कटॉप वॉइस कमांड",
-  "settings.computerUse.voiceCommand.shortcutDescription": "डेस्कटॉप वॉइस कमांड मोड शुरू करने के लिए ग्लोबल शॉर्टकट (डिफ़ॉल्ट Alt+Shift+Space); ड्राइंग के दौरान लाइव इंक फ़्रेमिंग के साथ काम करता है।",
+  "settings.computerUse.voiceCommand.shortcutDescription":
+    "डेस्कटॉप वॉइस कमांड मोड शुरू करने के लिए ग्लोबल शॉर्टकट (डिफ़ॉल्ट Alt+Shift+Space); ड्राइंग के दौरान लाइव इंक फ़्रेमिंग के साथ काम करता है।",
 
   "miniSkydive.title": "MiniSkydive",
-  "miniSkydive.authority.desktopLocalOnly": "MiniSkydive केवल स्थानीय डेस्कटॉप वातावरण में उपलब्ध है। रिमोट सत्र या स्वतंत्र Web में इसे इंस्टॉल या नियंत्रित नहीं किया जा सकता।",
+  "miniSkydive.authority.desktopLocalOnly":
+    "MiniSkydive केवल स्थानीय डेस्कटॉप वातावरण में उपलब्ध है। रिमोट सत्र या स्वतंत्र Web में इसे इंस्टॉल या नियंत्रित नहीं किया जा सकता।",
   "miniSkydive.runtime.title": "MiniSkydive रनटाइम",
-  "miniSkydive.runtime.hint": "ओपन-सोर्स MiG-NJU/MiniSkydive (Apache-2.0) पर आधारित, अलग Python venv में और Computer Use (CUA) से पूर्णतः पृथक। डिफ़ॉल्ट रूप से अनइंस्टॉल और शून्य बैकग्राउंड उपयोग।",
-  "miniSkydive.runtime.pathHint": "ऐप डेटा निर्देशिका में .zcode/tools/miniskydive/.venv में प्रबंधित; सिस्टम Python को प्रभावित नहीं करता।",
+  "miniSkydive.runtime.hint":
+    "ओपन-सोर्स MiG-NJU/MiniSkydive (Apache-2.0) पर आधारित, अलग Python venv में और Computer Use (CUA) से पूर्णतः पृथक। डिफ़ॉल्ट रूप से अनइंस्टॉल और शून्य बैकग्राउंड उपयोग।",
+  "miniSkydive.runtime.pathHint":
+    "ऐप डेटा निर्देशिका में .zcode/tools/miniskydive/.venv में प्रबंधित; सिस्टम Python को प्रभावित नहीं करता।",
   "miniSkydive.status.installed": "इंस्टॉल (मांग पर)",
   "miniSkydive.status.notInstalled": "इंस्टॉल नहीं है",
   "miniSkydive.status.running": "चल रहा है (PID {pid})",
@@ -9846,9 +9841,11 @@ const hiIN: Record<string, string> = {
   "miniSkydive.uninstall": "अनइंस्टॉल करें",
   "miniSkydive.uninstalling": "अनइंस्टॉल हो रहा है…",
   "miniSkydive.uninstall.confirmTitle": "MiniSkydive अनइंस्टॉल करें?",
-  "miniSkydive.uninstall.confirmDescription": "यह चल रही प्रक्रिया रोक देगा, ग्लोबल शॉर्टकट हटा देगा, MiniSkydive बंद करेगा और .zcode/tools/miniskydive निर्देशिका हटा देगा।",
+  "miniSkydive.uninstall.confirmDescription":
+    "यह चल रही प्रक्रिया रोक देगा, ग्लोबल शॉर्टकट हटा देगा, MiniSkydive बंद करेगा और .zcode/tools/miniskydive निर्देशिका हटा देगा।",
   "miniSkydive.uninstalledToast": "MiniSkydive अनइंस्टॉल हो गया",
-  "miniSkydive.notInstalledGuide": "MiniSkydive हॉटकी और निरंतर वॉइस नियंत्रण (फ़्लोटिंग बार, बार्ज-इन, भौतिक Esc रोक, मल्टी-टर्न मेमोरी) के लिए स्वतंत्र डेस्कटॉप साथी है। मांग पर इंस्टॉल करें।",
+  "miniSkydive.notInstalledGuide":
+    "MiniSkydive हॉटकी और निरंतर वॉइस नियंत्रण (फ़्लोटिंग बार, बार्ज-इन, भौतिक Esc रोक, मल्टी-टर्न मेमोरी) के लिए स्वतंत्र डेस्कटॉप साथी है। मांग पर इंस्टॉल करें।",
   "miniSkydive.phase.creating-venv": "अलग Python वातावरण बनाया जा रहा है…",
   "miniSkydive.phase.installing-base": "मूल निर्भरताएं इंस्टॉल हो रही हैं…",
   "miniSkydive.phase.installing-audio": "नेटिव ऑडियो घटक इंस्टॉल हो रहे हैं…",
@@ -9856,28 +9853,35 @@ const hiIN: Record<string, string> = {
   "miniSkydive.phase.cancelled": "इंस्टॉलेशन रद्द",
   "miniSkydive.phase.error": "इंस्टॉलेशन विफल",
   "miniSkydive.audio.title": "नेटिव ऑडियो घटक (वैकल्पिक)",
-  "miniSkydive.audio.hint": "SileroVAD, लोकल ASR और Python माइक कैप्चर के लिए onnxruntime, sherpa-onnx और sounddevice इंस्टॉल करता है। EnergyVAD और साझा SenseVoice इसके बिना भी चलते हैं।",
+  "miniSkydive.audio.hint":
+    "SileroVAD, लोकल ASR और Python माइक कैप्चर के लिए onnxruntime, sherpa-onnx और sounddevice इंस्टॉल करता है। EnergyVAD और साझा SenseVoice इसके बिना भी चलते हैं।",
   "miniSkydive.audio.install": "ऑडियो घटक इंस्टॉल करें",
   "miniSkydive.enabled.label": "MiniSkydive सक्षम करें",
-  "miniSkydive.enabled.hint": "Computer Use से स्वतंत्र। बंद करने पर ग्लोबल शॉर्टकट तुरंत हट जाते हैं, बार विंडो नष्ट हो जाती है और प्रक्रिया रुक जाती है।",
+  "miniSkydive.enabled.hint":
+    "Computer Use से स्वतंत्र। बंद करने पर ग्लोबल शॉर्टकट तुरंत हट जाते हैं, बार विंडो नष्ट हो जाती है और प्रक्रिया रुक जाती है।",
   "miniSkydive.enabled.description": "समन और बार शॉर्टकट पंजीकृत करता है; बुलाने पर रनटाइम शुरू करता है।",
   "miniSkydive.enabledToast": "MiniSkydive सक्षम",
   "miniSkydive.disabledToast": "MiniSkydive अक्षम",
   "miniSkydive.saveFailed": "सहेजने में विफल: {error}",
   "miniSkydive.keepAlive.label": "निष्क्रिय रिक्लेम समय (मिनट)",
-  "miniSkydive.keepAlive.hint": "सक्रिय वॉइस या कार्य के बिना इतने मिनटों (0–10, डिफ़ॉल्ट 3) के बाद Python प्रक्रिया व बार विंडो बंद करता है; 0 तुरंत बंद करता है।",
+  "miniSkydive.keepAlive.hint":
+    "सक्रिय वॉइस या कार्य के बिना इतने मिनटों (0–10, डिफ़ॉल्ट 3) के बाद Python प्रक्रिया व बार विंडो बंद करता है; 0 तुरंत बंद करता है।",
   "miniSkydive.proactiveWatch.label": "निष्क्रिय सक्रिय स्क्रीन वॉच",
-  "miniSkydive.proactiveWatch.hint": "निष्क्रिय समय में स्क्रीन परिवर्तन जांचकर विज़न मॉडल कॉल करता है (टोकन और CPU उपयोग करता है)। बंद होने पर शून्य कैप्चर।",
+  "miniSkydive.proactiveWatch.hint":
+    "निष्क्रिय समय में स्क्रीन परिवर्तन जांचकर विज़न मॉडल कॉल करता है (टोकन और CPU उपयोग करता है)। बंद होने पर शून्य कैप्चर।",
   "miniSkydive.visualModel.label": "प्राथमिक विज़न मॉडल",
-  "miniSkydive.visualModel.hint": "स्क्रीनशॉट जांचने के लिए MiniSkydive द्वारा प्रयुक्त मॉडल; डिफ़ॉल्ट वर्तमान सत्र मॉडल।",
+  "miniSkydive.visualModel.hint":
+    "स्क्रीनशॉट जांचने के लिए MiniSkydive द्वारा प्रयुक्त मॉडल; डिफ़ॉल्ट वर्तमान सत्र मॉडल।",
   "miniSkydive.fallbackModel.label": "फ़ॉलबैक विज़न मॉडल",
   "miniSkydive.fallbackModel.hint": "मुख्य मॉडल के 502/503/504 या विफल होने पर स्वतः उपयोग किया जाता है।",
   "miniSkydive.realtimeModel.label": "रीयलटाइम वॉइस मॉडल (वैकल्पिक)",
-  "miniSkydive.realtimeModel.hint": "कॉन्फ़िगर करने पर फुल-डुप्लेक्स रीयलटाइम वॉइस + विज़न ब्रिज सक्रिय करता है; अन्यथा शून्य ओवरहेड।",
+  "miniSkydive.realtimeModel.hint":
+    "कॉन्फ़िगर करने पर फुल-डुप्लेक्स रीयलटाइम वॉइस + विज़न ब्रिज सक्रिय करता है; अन्यथा शून्य ओवरहेड।",
   "miniSkydive.model.followSession": "वर्तमान सत्र मॉडल का अनुसरण करें",
   "miniSkydive.model.disabled": "अक्षम",
   "miniSkydive.earlyAction.label": "आंशिक भाषण पर प्रारंभिक क्रिया",
-  "miniSkydive.earlyAction.hint": "लेटेन्सी घटाने के लिए आंशिक ट्रांसक्रिप्ट से सुरक्षित प्रारंभिक क्रियाएं तैयार करता है।",
+  "miniSkydive.earlyAction.hint":
+    "लेटेन्सी घटाने के लिए आंशिक ट्रांसक्रिप्ट से सुरक्षित प्रारंभिक क्रियाएं तैयार करता है।",
   "miniSkydive.slowBash.label": "स्लो-ब्रेन Bash टूल",
   "miniSkydive.slowBash.hint": "योजना या सत्यापन के दौरान नियंत्रित शेल कमांड कॉल करने की अनुमति देता है।",
   "miniSkydive.memory.label": "क्रॉस-टर्न डेस्कटॉप मेमोरी",
@@ -9885,24 +9889,29 @@ const hiIN: Record<string, string> = {
   "miniSkydive.virtualCursor.label": "AI वर्चुअल कर्सर",
   "miniSkydive.virtualCursor.hint": "कार्य के दौरान स्मूथ AI वर्चुअल पॉइंटर संकेतक दिखाता है।",
   "miniSkydive.displayTarget.label": "लक्ष्य डिस्प्ले",
-  "miniSkydive.displayTarget.hint": "कर्सर या सक्रिय विंडो स्क्रीन का स्वतः अनुसरण करता है; कनेक्टेड मॉनिटर चुनने के लिए मेनू खोलें।",
+  "miniSkydive.displayTarget.hint":
+    "कर्सर या सक्रिय विंडो स्क्रीन का स्वतः अनुसरण करता है; कनेक्टेड मॉनिटर चुनने के लिए मेनू खोलें।",
   "miniSkydive.displayTarget.auto": "स्वतः अनुसरण",
   "miniSkydive.displayTarget.monitor": "डिस्प्ले",
   "miniSkydive.micSource.label": "माइक्रोफ़ोन स्रोत",
-  "miniSkydive.micSource.hint": "रेंडरर कैप्चर Chromium इको कैंसिलेशन का उपयोग करता है; Python mic.py के लिए वैकल्पिक ऑडियो घटक आवश्यक हैं।",
+  "miniSkydive.micSource.hint":
+    "रेंडरर कैप्चर Chromium इको कैंसिलेशन का उपयोग करता है; Python mic.py के लिए वैकल्पिक ऑडियो घटक आवश्यक हैं।",
   "miniSkydive.micSource.renderer": "रेंडरर कैप्चर (इको कैंसिलेशन)",
   "miniSkydive.micSource.python": "Python नेटिव mic.py",
   "miniSkydive.vad.label": "VAD ऑटो-विराम",
-  "miniSkydive.vad.hint": "EnergyVAD शून्य ONNX ओवरहेड वाला है; SileroVAD शोर में बेहतर है पर ऑडियो घटक मांगता है।",
+  "miniSkydive.vad.hint":
+    "EnergyVAD शून्य ONNX ओवरहेड वाला है; SileroVAD शोर में बेहतर है पर ऑडियो घटक मांगता है।",
   "miniSkydive.vad.hangoverLabel": "मौन हैंगओवर (ms)",
   "miniSkydive.asr.label": "स्पीच रिकग्निशन (ASR)",
-  "miniSkydive.asr.hint": "WS साझा SenseVoice का उपयोग करता है; Local sherpa-onnx मॉडल; HTTP OpenAI-संगत एंडपॉइंट।",
+  "miniSkydive.asr.hint":
+    "WS साझा SenseVoice का उपयोग करता है; Local sherpa-onnx मॉडल; HTTP OpenAI-संगत एंडपॉइंट।",
   "miniSkydive.asr.ws": "WS (SenseVoice पुनः उपयोग)",
   "miniSkydive.asr.local": "Local (लोकल मॉडल)",
   "miniSkydive.asr.http": "HTTP (OpenAI-संगत)",
   "miniSkydive.asr.profileLabel": "लोकल ASR मॉडल",
   "miniSkydive.tts.label": "वॉइस आउटपुट (TTS)",
-  "miniSkydive.tts.hint": "डिफ़ॉल्ट रूप से बंद; सक्षम करने पर उत्तर बोलकर सुनाता है और बीच में बोलकर रोकने का समर्थन करता है।",
+  "miniSkydive.tts.hint":
+    "डिफ़ॉल्ट रूप से बंद; सक्षम करने पर उत्तर बोलकर सुनाता है और बीच में बोलकर रोकने का समर्थन करता है।",
   "miniSkydive.tts.modeLabel": "TTS मोड",
   "miniSkydive.tts.native": "सिस्टम नेटिव",
   "miniSkydive.tts.http": "HTTP एंडपॉइंट",
@@ -9914,16 +9923,20 @@ const hiIN: Record<string, string> = {
   "settings.screenInk.title": "Screen Ink",
   "settings.screenInk.appearanceTitle": "Ink Appearance",
   "settings.screenInk.helpLabel": "Screen Ink help",
-  "settings.screenInk.standaloneHint": "Standalone single-screen pen that sends annotations and a screenshot only to the current ZCode chat without starting desktop control.",
-  "settings.screenInk.legendHint": "Optional short legend (up to 500 chars) attached alongside ink annotations.",
+  "settings.screenInk.standaloneHint":
+    "Standalone single-screen pen that sends annotations and a screenshot only to the current ZCode chat without starting desktop control.",
+  "settings.screenInk.legendHint":
+    "Optional short legend (up to 500 chars) attached alongside ink annotations.",
   "settings.screenInk.legendPlaceholder": "e.g. Red box marks area to update",
   "settings.screenInk.shortcutsTitle": "Shortcuts (Pen / Palette)",
-  "settings.screenInk.autoClearAfterSend": "Auto-clear canvas after sending",
-  "settings.screenInk.autoClearAfterSendHint": "When enabled, strokes, labels, and instruction text are cleared automatically after a successful send when returning to mouse mode (still undoable with Ctrl+Z).",
+  "settings.screenInk.autoClearAfterSend": "स्टेज या भेजने के बाद कैनवास अपने आप साफ़ करें",
+  "settings.screenInk.autoClearAfterSendHint":
+    "चालू होने पर, सफलतापूर्वक स्टेज या भेजने के तुरंत बाद स्याही, टिप्पणियाँ और निर्देश-पाठ साफ़ हो जाते हैं और माउस पास-थ्रू मोड लौट आता है (Ctrl+Z से वापस किया जा सकता है)।",
   "settings.screenInk.saved": "Screen ink settings saved",
   "settings.imageGeneration.protocol.imagesApi": "Images API (/images/generations and /edits)",
   "settings.imageGeneration.protocol.chat": "Chat completions",
-  "chat.imageGeneration.attachedForEdit": "Image attached to the composer — type your edit and send",
+  "chat.imageGeneration.attachedForEdit":
+    "Image attached to the composer — type your edit and send",
   "chat.imageGeneration.copied": "छवि कॉपी हुई",
   "chat.imageGeneration.copy": "छवि कॉपी करें",
   "chat.imageGeneration.copyFailed": "Copy failed; try saving the image instead",
@@ -9940,7 +9953,8 @@ const hiIN: Record<string, string> = {
   "chat.imageGeneration.hidePrompt": "Hide prompt",
   "chat.imageGeneration.inspected": "Inspected {count} image(s)",
   "chat.imageGeneration.inspecting": "Inspecting images…",
-  "chat.imageGeneration.notConfigured": "Image generation is not enabled or configured yet. Configure Base URL, API Key and model in Settings.",
+  "chat.imageGeneration.notConfigured":
+    "Image generation is not enabled or configured yet. Configure Base URL, API Key and model in Settings.",
   "chat.imageGeneration.openSettings": "Open Settings → Image Generation",
   "chat.imageGeneration.playLargeGif": "Load & play GIF ({sizeMb} MB)",
   "chat.imageGeneration.regenerate": "फिर से बनाएँ",
@@ -9956,11 +9970,14 @@ const hiIN: Record<string, string> = {
   "settings.imageGeneration.allProjects": "All projects",
   "settings.imageGeneration.apiKey": "API Key",
   "settings.imageGeneration.apiKeyConfigured": "Key configured: {masked}. Leave blank to keep it.",
-  "settings.imageGeneration.apiKeyDescription": "Enter a new key to update it; leaving blank preserves the stored key.",
-  "settings.imageGeneration.availabilityDescription": "Run a free /models check first, then optionally probe a real static image or GIF.",
+  "settings.imageGeneration.apiKeyDescription":
+    "Enter a new key to update it; leaving blank preserves the stored key.",
+  "settings.imageGeneration.availabilityDescription":
+    "Run a free /models check first, then optionally probe a real static image or GIF.",
   "settings.imageGeneration.availabilityTitle": "उपलब्धता जाँच",
   "settings.imageGeneration.baseUrl": "Base URL",
-  "settings.imageGeneration.baseUrlDescription": "OpenAI-compatible API root, e.g. https://api.openai.com/v1.",
+  "settings.imageGeneration.baseUrlDescription":
+    "OpenAI-compatible API root, e.g. https://api.openai.com/v1.",
   "settings.imageGeneration.baseUrlInvalid": "Invalid Base URL. Use an http:// or https:// URL.",
   "settings.imageGeneration.batch": "बैच प्रबंधन",
   "settings.imageGeneration.cancel": "रद्द करें",
@@ -9971,22 +9988,28 @@ const hiIN: Record<string, string> = {
   "settings.imageGeneration.connectionFailed": "Connection check failed",
   "settings.imageGeneration.connectionOk": "Connection OK",
   "settings.imageGeneration.delete": "हटाएँ",
-  "settings.imageGeneration.deleteConfirmDescription": "{count} छवियाँ स्थायी रूप से हटेंगी और लगभग {bytes} डिस्क स्थान खाली होगा।",
-  "settings.imageGeneration.deleteConfirmHistory": "फ़ाइलें डिस्क से स्थायी रूप से हट जाएँगी और पुरानी बातचीत में उनकी जगह हटाई गई स्थानधारक दिखाई देगा। बातचीत का टेक्स्ट अपरिवर्तित रहेगा।",
+  "settings.imageGeneration.deleteConfirmDescription":
+    "{count} छवियाँ स्थायी रूप से हटेंगी और लगभग {bytes} डिस्क स्थान खाली होगा।",
+  "settings.imageGeneration.deleteConfirmHistory":
+    "फ़ाइलें डिस्क से स्थायी रूप से हट जाएँगी और पुरानी बातचीत में उनकी जगह हटाई गई स्थानधारक दिखाई देगा। बातचीत का टेक्स्ट अपरिवर्तित रहेगा।",
   "settings.imageGeneration.deleteConfirmTitle": "बनाई गई छवियाँ हटाएँ?",
   "settings.imageGeneration.deleteFailed": "Delete failed. Please try again.",
   "settings.imageGeneration.deleteSelected": "चयनित हटाएँ",
   "settings.imageGeneration.deleted": "Deleted {count} image(s), freed {bytes}.",
-  "settings.imageGeneration.description": "Configure native image generation with GPT-Image-2.6 GIF support, and manage the standalone image library.",
+  "settings.imageGeneration.description":
+    "Configure native image generation with GPT-Image-2.6 GIF support, and manage the standalone image library.",
   "settings.imageGeneration.empty": "No generated images yet.",
   "settings.imageGeneration.enabled": "Enable native image generation",
-  "settings.imageGeneration.enabledDescription": "Allow the agent to use GenerateImage and on-demand inspection tools.",
+  "settings.imageGeneration.enabledDescription":
+    "Allow the agent to use GenerateImage and on-demand inspection tools.",
   "settings.imageGeneration.exitBatch": "Exit batch mode",
   "settings.imageGeneration.format": "Format",
   "settings.imageGeneration.freeCheck": "Free GET /models request — no image charges",
-  "settings.imageGeneration.galleryDescription": "Generated images are stored in the Host-managed library, never polluting your workspace by default.",
+  "settings.imageGeneration.galleryDescription":
+    "Generated images are stored in the Host-managed library, never polluting your workspace by default.",
   "settings.imageGeneration.galleryTitle": "छवि लाइब्रेरी",
-  "settings.imageGeneration.gifProbeOk": "Probe succeeded: real animated GIF returned (magic bytes verified)",
+  "settings.imageGeneration.gifProbeOk":
+    "Probe succeeded: real animated GIF returned (magic bytes verified)",
   "settings.imageGeneration.hideKey": "Hide API key",
   "settings.imageGeneration.imageDetails": "Image details",
   "settings.imageGeneration.images": "images",
@@ -9997,8 +10020,10 @@ const hiIN: Record<string, string> = {
   "settings.imageGeneration.modeStatic": "स्थिर छवि परीक्षण",
   "settings.imageGeneration.model": "Default model",
   "settings.imageGeneration.modelFound": "Model found in upstream model list",
-  "settings.imageGeneration.modelNotFound": "Model not found in /models list; you can still try a real probe",
-  "settings.imageGeneration.modelsUnsupported": "This proxy does not support free /models checks. Use the real generation probe below.",
+  "settings.imageGeneration.modelNotFound":
+    "Model not found in /models list; you can still try a real probe",
+  "settings.imageGeneration.modelsUnsupported":
+    "This proxy does not support free /models checks. Use the real generation probe below.",
   "settings.imageGeneration.modelsUnsupportedTitle": "Proxy does not expose /models",
   "settings.imageGeneration.openSession": "मूल सत्र खोलें",
   "settings.imageGeneration.outputFormat": "Default output format",
@@ -10009,7 +10034,8 @@ const hiIN: Record<string, string> = {
   "settings.imageGeneration.quality": "Default quality",
   "settings.imageGeneration.qualityAutoHint": "स्वचालित",
   "settings.imageGeneration.realProbe": "वास्तविक निर्माण परीक्षण",
-  "settings.imageGeneration.realProbeDescription": "Sends one minimal real generation request at a tiny API cost. The test image is only previewed here and never saved to the library.",
+  "settings.imageGeneration.realProbeDescription":
+    "Sends one minimal real generation request at a tiny API cost. The test image is only previewed here and never saved to the library.",
   "settings.imageGeneration.refresh": "Refresh",
   "settings.imageGeneration.runTestGif": "Run GIF probe",
   "settings.imageGeneration.runTestStatic": "Run static probe",
@@ -10017,11 +10043,13 @@ const hiIN: Record<string, string> = {
   "settings.imageGeneration.saved": "सभी परिवर्तन सहेजे गए",
   "settings.imageGeneration.savedToast": "Image generation settings saved",
   "settings.imageGeneration.search": "Search prompt or label",
-  "settings.imageGeneration.searchDescription": "Image generation, image models, GPT-Image-2.6, GIF animation, image library, cleanup generated images",
+  "settings.imageGeneration.searchDescription":
+    "Image generation, image models, GPT-Image-2.6, GIF animation, image library, cleanup generated images",
   "settings.imageGeneration.searchPlaceholder": "Filter by prompt / label…",
   "settings.imageGeneration.selectAll": "Select all in list",
   "settings.imageGeneration.selected": "{count} selected · frees {bytes}",
-  "settings.imageGeneration.serviceDescription": "Supports standard Images API and Chat Completions image output. API keys stay on the Host and are never returned in plaintext to the UI.",
+  "settings.imageGeneration.serviceDescription":
+    "Supports standard Images API and Chat Completions image output. API keys stay on the Host and are never returned in plaintext to the UI.",
   "settings.imageGeneration.serviceTitle": "सेवा कॉन्फ़िगरेशन",
   "settings.imageGeneration.showKey": "Show API key",
   "settings.imageGeneration.staticImages": "Static images",
@@ -10029,8 +10057,10 @@ const hiIN: Record<string, string> = {
   "settings.imageGeneration.tabService": "सेवा",
   "settings.imageGeneration.testConnection": "कनेक्शन जाँचें (निःशुल्क)",
   "settings.imageGeneration.testPreview": "Probe preview image",
-  "settings.imageGeneration.modelDescription": "मॉडल ID स्वयं दर्ज करें (कई मॉडल जोड़े जा सकते हैं)। पहला मुख्य मॉडल है; केवल मॉडल न मिलने या उपलब्ध चैनल न होने पर अगला मॉडल स्वतः आज़माया जाता है। प्रमाणीकरण, रेट-लिमिट, समय समाप्ति या सामग्री नीति की त्रुटि पर दोबारा शुल्क से बचने के लिए मॉडल नहीं बदला जाता।",
-  "settings.imageGeneration.modelInputPlaceholder": "मॉडल ID दर्ज करें (स्पेस या कॉमा से अलग), Enter दबाकर जोड़ें",
+  "settings.imageGeneration.modelDescription":
+    "मॉडल ID स्वयं दर्ज करें (कई मॉडल जोड़े जा सकते हैं)। पहला मुख्य मॉडल है; केवल मॉडल न मिलने या उपलब्ध चैनल न होने पर अगला मॉडल स्वतः आज़माया जाता है। प्रमाणीकरण, रेट-लिमिट, समय समाप्ति या सामग्री नीति की त्रुटि पर दोबारा शुल्क से बचने के लिए मॉडल नहीं बदला जाता।",
+  "settings.imageGeneration.modelInputPlaceholder":
+    "मॉडल ID दर्ज करें (स्पेस या कॉमा से अलग), Enter दबाकर जोड़ें",
   "settings.imageGeneration.addModel": "मॉडल जोड़ें",
   "settings.imageGeneration.modelPrimaryBadge": "मुख्य",
   "settings.imageGeneration.modelMoveUp": "ऊपर",
@@ -10038,10 +10068,12 @@ const hiIN: Record<string, string> = {
   "settings.imageGeneration.modelRequired": "कम से कम एक मॉडल ID जोड़ें",
   "settings.imageGeneration.modelDuplicate": "दर्ज किया गया मॉडल पहले से सूची में है",
   "settings.imageGeneration.modelLimitReached": "आप अधिकतम {count} डिफ़ॉल्ट मॉडल जोड़ सकते हैं",
-  "settings.imageGeneration.qualityHint": "गुणवत्ता विवरण और कम्प्यूट नियंत्रित करती है, पिक्सेल आकार नहीं। आवश्यकता होने पर प्रति अनुरोध आकार या अनुपात दें।",
+  "settings.imageGeneration.qualityHint":
+    "गुणवत्ता विवरण और कम्प्यूट नियंत्रित करती है, पिक्सेल आकार नहीं। आवश्यकता होने पर प्रति अनुरोध आकार या अनुपात दें।",
   "settings.imageGeneration.qualityGeneralGroup": "सामान्य स्तर",
   "settings.imageGeneration.qualityHighEndGroup": "उच्च स्तर (केवल चुनिंदा मॉडल)",
-  "settings.imageGeneration.outputFormatGifHint": "GIF केवल टेक्स्ट से बनता है (संदर्भ छवि संपादन नहीं) और डिफ़ॉल्ट रूप से 9 फ़्रेम, 200ms लेता है। कुछ मॉडल या चैनल GIF उपलब्ध नहीं कराते।",
+  "settings.imageGeneration.outputFormatGifHint":
+    "GIF केवल टेक्स्ट से बनता है (संदर्भ छवि संपादन नहीं) और डिफ़ॉल्ट रूप से 9 फ़्रेम, 200ms लेता है। कुछ मॉडल या चैनल GIF उपलब्ध नहीं कराते।",
   "settings.imageGeneration.fallbackNotice": "मॉडल बदलाव: {from} अनुपलब्ध, {to} का उपयोग किया गया",
   "chat.imageGeneration.modelFallbackNote": "मॉडल बदलाव: {from} अनुपलब्ध; {to} से बनाया गया",
   "settings.imageGeneration.title": "छवि निर्माण",

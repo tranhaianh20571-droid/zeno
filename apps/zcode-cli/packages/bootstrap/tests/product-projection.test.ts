@@ -298,6 +298,44 @@ describe("ProductProjection 黄金测试（L1）", () => {
     });
   });
 
+  it("filters each decode sample before summing timing across a turn", () => {
+    const log = new EventLog();
+    const turnId = "turn-decode-samples";
+    log.push(SessionEventType.TurnStarted, { turnNumber: 1, input: "measure" }, { turnId });
+    const samples = [
+      ...[42, 69, 87, 98].map((ms) => ({ duration: 100 + ms, ttft: [100], output: 500 })),
+      { duration: 400, ttft: [100], output: 500 },
+      { duration: 1500, ttft: [], output: 100 },
+      { duration: 1100, ttft: [100], output: 72 },
+      { duration: 1200, ttft: [200], output: 88 },
+    ];
+    for (const { duration, ttft, output } of samples) {
+      log.push(
+        SessionEventType.ModelComplete,
+        {
+          content: "",
+          querySource: "main_turn",
+          stopReason: "end_turn",
+          usage: { outputTokens: output },
+          modelTiming: { modelDurationMs: duration, modelStepCount: 1, ttftSamplesMs: ttft },
+        },
+        { turnId },
+      );
+    }
+    log.push(SessionEventType.TurnComplete, { resultType: "success", duration: 6000 }, { turnId });
+    expect(
+      runAll(log.events)
+        .projection.getSnapshot()
+        .rows.window.find((row) => row.kind === "turnHeader"),
+    ).toMatchObject({
+      modelStepCount: 8,
+      modelDurationMs: 4896,
+      ttftSamplesMs: [100, 100, 100, 100, 100, 100, 200],
+      decodeOutputTokens: 160,
+      decodeDurationMs: 2000,
+    });
+  });
+
   it("Highspeed 卡失效降级后只记录 fallback 时间，不改变分享资格", () => {
     const log = new EventLog();
     log.push(SessionEventType.SessionCreated, { mode: "default", contextWindow: 200_000 });
@@ -7510,7 +7548,11 @@ describe("fork / modelChange marker", () => {
     });
     const { projection } = runAll(log.events);
     const snapshot = projection.getSnapshot();
-    expect(snapshot.config.mode).toBe("plan");
+    expect(snapshot.config).toMatchObject({
+      mode: "yolo",
+      governanceMode: "intent",
+      planEnabled: true,
+    });
     const revisionAfterSwitch = snapshot.revision;
 
     // 同值再切：无 delta，revision 不前进。
@@ -7520,15 +7562,18 @@ describe("fork / modelChange marker", () => {
       source: "command",
     });
     const { projection: projection2 } = runAll(log.events);
-    expect(projection2.getSnapshot().config.mode).toBe("plan");
+    expect(projection2.getSnapshot().config).toMatchObject({
+      mode: "yolo",
+      governanceMode: "intent",
+    });
     expect(projection2.getSnapshot().revision).toBe(revisionAfterSwitch);
   });
 
-  it("A/B：config.mode 初值 = build（draft 期无 SessionModeChanged 时的回落）", () => {
+  it("A/B：config.mode 初值 = YOLO（draft 期无 SessionModeChanged 时的回落）", () => {
     const log = new EventLog();
     log.push(SessionEventType.SessionCreated, { mode: "build", contextWindow: 200_000 });
     const { projection } = runAll(log.events);
-    expect(projection.getSnapshot().config.mode).toBe("build");
+    expect(projection.getSnapshot().config.mode).toBe("yolo");
   });
 
   // ── M4：renameSession / 自动标题（SessionTitleUpdated → meta.title）──
@@ -8570,7 +8615,8 @@ describe("config 种子（R-19）", () => {
       model: "model-2",
       thought: "low",
       thoughtLevels: ["low", "high"],
-      mode: "plan",
+      mode: "yolo",
+      governanceMode: "intent",
     });
     projection.seedConfig({ ...SEED, thoughtLevels: ["disabled"] });
     expect(projection.getSnapshot().config.thoughtLevels).toEqual(["low", "high"]);
@@ -8593,7 +8639,8 @@ describe("config 种子（R-19）", () => {
       provider: "prov-b",
       model: "model-2",
       thoughtLevels: ["high", "max", "nothink"],
-      mode: "plan",
+      mode: "yolo",
+      governanceMode: "intent",
     });
   });
 
@@ -8609,7 +8656,7 @@ describe("config 种子（R-19）", () => {
     projection.seedConfig(SEED);
     const config = projection.getSnapshot().config;
     // mode 由日志裁决，模型区来自种子（历史会话恢复：resume 已把上次选型写回 runtime）。
-    expect(config.mode).toBe("plan");
+    expect(config).toMatchObject({ mode: "yolo", governanceMode: "intent" });
     expect(config).toMatchObject({
       provider: "prov-a",
       model: "model-1",

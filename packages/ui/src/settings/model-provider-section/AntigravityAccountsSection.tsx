@@ -1,29 +1,25 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  Check,
-  ChevronDown,
-  ChevronUp,
-  Copy,
-  ExternalLink,
-  LoaderCircle,
-} from "lucide-react";
+import { Check, ChevronDown, ChevronUp, Copy, ExternalLink, LoaderCircle } from "lucide-react";
 import type { IPlatformService } from "@zcode/shared";
 import { Button } from "@/components/ui/button.js";
 import { Input } from "@/components/ui/input.js";
 import { useOptionalPlatform } from "@/hooks/usePlatform.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { logger } from "@/logger.js";
+import { useServices } from "@/hooks/useServices.js";
+import {
+  supportsAntigravityQuota,
+  useAntigravityQuotaStore,
+} from "@/store/antigravityQuotaStore.js";
 import { AntigravityAccountCard } from "./AntigravityAccountCard.js";
 import { AntigravityLoginProgressCard } from "./AntigravityLoginProgressCard.js";
 import { AntigravityRuntimeVersionBar } from "./AntigravityRuntimeVersionBar.js";
 import { useAntigravityRuntimeUpgrade } from "./useAntigravityRuntimeUpgrade.js";
 import type {
   AntigravityAccountAuthMethod,
-  AntigravityAccountSummaryView,
   AntigravityAccountsUiService,
   AntigravityLoginProgressView,
   AntigravityLoginPromptView,
-  AntigravityQuotaView,
 } from "./antigravityAccountsUiTypes.js";
 
 export type {
@@ -57,8 +53,9 @@ function isAbortLikeError(error: unknown): boolean {
 }
 
 function createLoginRequestId(): string {
-  return globalThis.crypto?.randomUUID?.() ??
-    `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  return (
+    globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`
+  );
 }
 
 const AUTH_METHOD_LABEL_IDS: Record<AntigravityAccountAuthMethod, string> = {
@@ -104,7 +101,11 @@ export function AntigravityAccountsSection({
   const { intl } = useZCodeIntl();
   const optionalPlatform = useOptionalPlatform();
   const platform = platformOverride ?? optionalPlatform;
-  const [accounts, setAccounts] = useState<readonly AntigravityAccountSummaryView[]>([]);
+  const { antigravityAccountService: quotaService } = useServices();
+  const quotaHost = useAntigravityQuotaStore(
+    (state) => quotaService && state.hosts.get(quotaService),
+  );
+  const accounts = quotaHost?.accounts ?? [];
   const [loading, setLoading] = useState(true);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -120,10 +121,6 @@ export function AntigravityAccountsSection({
   const [loginResponse, setLoginResponse] = useState("");
   const [copiedAuthUrl, setCopiedAuthUrl] = useState(false);
   const [showManualUrlFallback, setShowManualUrlFallback] = useState(false);
-  const [quotaByProfile, setQuotaByProfile] = useState<
-    Readonly<Record<string, AntigravityQuotaView | { readonly error: string }>>
-  >({});
-  const [nowMs, setNowMs] = useState(() => Date.now());
   const copyFeedbackTimerRef = useRef<ReturnType<typeof globalThis.setTimeout> | null>(null);
   const preparationAttemptRef = useRef<AntigravityPreparationAttempt | null>(null);
   const serviceRef = useRef(service);
@@ -188,25 +185,18 @@ export function AntigravityAccountsSection({
 
   const reloadAccounts = useCallback(async () => {
     try {
-      const next = await service.listAccounts();
-      setAccounts(next);
+      if (quotaService) await useAntigravityQuotaStore.getState().listAccounts(quotaService);
     } catch (reloadError) {
       logger.error("[AntigravityAccountsSection] 加载 Antigravity 账号失败", reloadError);
       setError(reloadError instanceof Error ? reloadError.message : String(reloadError));
     } finally {
       setLoading(false);
     }
-  }, [service]);
+  }, [quotaService]);
 
   useEffect(() => {
     void reloadAccounts();
   }, [reloadAccounts]);
-
-  // 配额相对倒计时每 30s 轻量刷新一次本地展示时间基准（不触发任何后端配额查询，不碰 5 分钟节流）。
-  useEffect(() => {
-    const timer = globalThis.setInterval(() => setNowMs(Date.now()), 30_000);
-    return () => globalThis.clearInterval(timer);
-  }, []);
 
   // 企业 SSO 回调是自动回环完成，发起后立即后台监听，不需要用户多点一次「完成登录」。
   useEffect(() => {
@@ -249,7 +239,11 @@ export function AntigravityAccountsSection({
       preparationAttemptRef.current = attempt;
       setBusyKey(method);
       // 同步进入 preparing 视图：不等首个后端进度事件，点击后立即显示阶段文案和「取消」。
-      setPendingLogin({ requestId: attempt.requestId, authMethod: method, phase: "resolving_runtime" });
+      setPendingLogin({
+        requestId: attempt.requestId,
+        authMethod: method,
+        phase: "resolving_runtime",
+      });
       try {
         const startOptions = {
           displayName: displayName.trim() || undefined,
@@ -425,26 +419,14 @@ export function AntigravityAccountsSection({
   );
 
   const loadQuota = useCallback(
-    async (targetProfileId: string) => {
-      setBusyKey(targetProfileId);
-      setError(null);
-      try {
-        const quota = await service.readQuota(targetProfileId);
-        setNowMs(Date.now());
-        setQuotaByProfile((current) => ({ ...current, [targetProfileId]: quota }));
-      } catch (quotaError) {
-        logger.error("[AntigravityAccountsSection] 查询 Antigravity 配额失败", quotaError);
-        setQuotaByProfile((current) => ({
-          ...current,
-          [targetProfileId]: {
-            error: quotaError instanceof Error ? quotaError.message : String(quotaError),
-          },
-        }));
-      } finally {
-        setBusyKey(null);
+    (profileId: string, force?: boolean) => {
+      if (quotaService) {
+        void useAntigravityQuotaStore
+          .getState()
+          .readQuota(quotaService, profileId, force ? { force: true } : undefined);
       }
     },
-    [service],
+    [quotaService],
   );
 
   const signOut = useCallback(
@@ -453,11 +435,6 @@ export function AntigravityAccountsSection({
       setError(null);
       try {
         await service.logoutAccount(targetProfileId);
-        setQuotaByProfile((current) => {
-          const next = { ...current };
-          delete next[targetProfileId];
-          return next;
-        });
         await reloadAccounts();
         logger.info("[AntigravityAccountsSection] 已登出 Antigravity 账号", {
           profileId: targetProfileId,
@@ -700,11 +677,7 @@ export function AntigravityAccountsSection({
                   id: "settings.modelProvider.antigravity.pasteCodeOrUrl",
                 })}
               />
-              <Button
-                type="submit"
-                size="lg"
-                disabled={busyKey !== null || !loginResponse.trim()}
-              >
+              <Button type="submit" size="lg" disabled={busyKey !== null || !loginResponse.trim()}>
                 {busyKey === loginPrompt.profileId ? (
                   <LoaderCircle className="size-3.5 animate-spin" />
                 ) : null}
@@ -736,18 +709,31 @@ export function AntigravityAccountsSection({
             {intl.formatMessage({ id: "settings.modelProvider.antigravity.empty" })}
           </div>
         ) : (
-          accounts.map((account) => (
-            <AntigravityAccountCard
-              key={account.profileId}
-              account={account}
-              quota={quotaByProfile[account.profileId]}
-              busy={busyKey !== null}
-              nowMs={nowMs}
-              onRefreshModels={(profileId) => void refreshModels(profileId)}
-              onLoadQuota={(profileId) => void loadQuota(profileId)}
-              onSignOut={(profileId) => void signOut(profileId)}
-            />
-          ))
+          accounts.map((account) => {
+            const entry = quotaHost?.quota.get(account.profileId);
+            return (
+              <AntigravityAccountCard
+                key={account.profileId}
+                account={account}
+                quota={
+                  entry?.error && !entry.inFlight
+                    ? {
+                        error: intl.formatMessage({
+                          id: "settings.modelProvider.antigravity.headerQuotaError",
+                        }),
+                      }
+                    : entry?.quota
+                }
+                quotaSupported={supportsAntigravityQuota(account)}
+                busy={busyKey !== null}
+                quotaBusy={Boolean(entry?.inFlight)}
+                nowMs={Date.now()}
+                onRefreshModels={(profileId) => void refreshModels(profileId)}
+                onLoadQuota={loadQuota}
+                onSignOut={(profileId) => void signOut(profileId)}
+              />
+            );
+          })
         )}
       </div>
     </section>

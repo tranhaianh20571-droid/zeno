@@ -57,11 +57,7 @@ import type {
   OpenCuaPermissionOnboardingOptions,
   PrepareCuaHelperPermissionDragResult,
 } from "./cuaAccessibilitySettings.js";
-import type {
-  CuaToolId,
-  CuaToolInstallProgress,
-  CuaToolInstallStatus,
-} from "./cuaDriver.js";
+import type { CuaToolId, CuaToolInstallProgress, CuaToolInstallStatus } from "./cuaDriver.js";
 import type { BrowserViewportSize } from "./browser-use/command-metadata.js";
 import type { BrowserUseExtensionBrowser } from "./browser-use/backend.js";
 import type {
@@ -169,13 +165,17 @@ export const BROWSER_LOCAL_PREVIEW_SCHEME = "zcode-html";
 /** Electron IPC 只保留异常消息，Chromium 的正常导航中止可能只剩 (-3) loading。 */
 export function isAbortedNavigationError(error: unknown): boolean {
   if (error && typeof error === "object") {
-    if (("errno" in error && error.errno === -3) || ("code" in error && error.code === "ERR_ABORTED")) {
+    if (
+      ("errno" in error && error.errno === -3) ||
+      ("code" in error && error.code === "ERR_ABORTED")
+    ) {
       return true;
     }
   }
-  const message = error && typeof error === "object" && "message" in error
-    ? String(error.message)
-    : String(error);
+  const message =
+    error && typeof error === "object" && "message" in error
+      ? String(error.message)
+      : String(error);
   return message.includes("ERR_ABORTED") || /\(-3\)\s+loading\b/.test(message);
 }
 
@@ -526,6 +526,11 @@ export interface WindowScreenshotResult {
 // ============================================================================
 
 export type ScreenInkEntrySourceKind = "correction-bar" | "alt-d";
+
+export interface DesktopFloatingOverlayVisibility {
+  miniWindowVisible: boolean;
+  screenInkVisible: boolean;
+}
 
 export interface OpenScreenInkOverlayOptions {
   /** 入口来源：浮条/小浮窗「纠偏」进入默认纠偏目标并软暂停；Alt+D 默认当前对话 */
@@ -1605,6 +1610,7 @@ export interface IPlatformService {
       tabId: string;
       browserId: string;
       browserGeneration: number;
+      reveal?: boolean;
     }) => void,
   ): () => void;
 
@@ -1826,6 +1832,13 @@ export interface IPlatformService {
   /** 设置文件由桌面菜单命令更新后的通知，renderer 用于刷新 settings snapshot。 */
   onSettingsChanged?(callback: () => void): () => void;
 
+  /** 从桌面 Main 读取小浮窗与画笔的实际可见性。Desktop only。 */
+  getDesktopFloatingOverlayVisibility?(): Promise<DesktopFloatingOverlayVisibility>;
+  /** 订阅桌面悬浮层可见性变化。Desktop only。 */
+  onDesktopFloatingOverlayVisibilityChanged?(
+    listener: (visibility: DesktopFloatingOverlayVisibility) => void,
+  ): () => void;
+
   /**
    * 呼出单主屏画笔（工单 04）：默认 Alt+D 入口；浮条/小浮窗「纠偏」传 source: "correction-bar"。
    * Desktop only；Web / 手机远控不实现。
@@ -1839,7 +1852,9 @@ export interface IPlatformService {
    */
   setScreenInkMousePassThrough?(ignore: boolean): Promise<void>;
   /** 上报画笔 UI 热区矩形（屏幕 DIP 坐标），供 Main 在鼠标穿透态轮询光标命中并临时恢复鼠标事件 */
-  setScreenInkMouseChromeRegions?(rects: Array<{ x: number; y: number; width: number; height: number }>): Promise<void>;
+  setScreenInkMouseChromeRegions?(
+    rects: Array<{ x: number; y: number; width: number; height: number }>,
+  ): Promise<void>;
   /** 画笔结果/关闭回传事件（主窗口用它投递到当前活跃会话并联动后台回复）。Desktop only。 */
   onScreenInkResult?(handler: (result: ScreenInkOverlayEvent) => void): () => void;
   /** 获取共享画笔暂存草稿快照（主窗与小浮屏共用）。Desktop only。 */
@@ -1853,9 +1868,7 @@ export interface IPlatformService {
     handler: (snapshot: ScreenInkStagedDraftSnapshot) => void,
   ): () => void;
   /** 订阅 Main 发出的「立即发送全部暂存项」指令（小浮屏可见时只发给小浮屏，否则主窗）。Desktop only。 */
-  onScreenInkSendStagedDraft?(
-    handler: (event: ScreenInkSendStagedDraftEvent) => void,
-  ): () => void;
+  onScreenInkSendStagedDraft?(handler: (event: ScreenInkSendStagedDraftEvent) => void): () => void;
   /** 上报主窗或小浮屏当前显示的会话目标（双端独立追踪，含辅助会话与全视图非会话遮挡态）。Desktop only。 */
   reportDisplayedSession?(input: {
     surface: "main" | "mini";

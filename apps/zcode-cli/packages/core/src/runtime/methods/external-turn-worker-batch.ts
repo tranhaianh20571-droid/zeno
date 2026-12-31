@@ -1,3 +1,4 @@
+import { agentToolEntry } from "../../tool/handlers/agent.js";
 // 多 Worker 批量派发（zcode_worker_dispatch workers: [...]）Core 实现：
 // 弹卡前全量预检 → 单张合并确认卡（workerDispatch.items）→ Promise.allSettled 真正并行启动。
 // 规则与生命周期见 docs/specs/intent-worker-separation-and-antigravity-orchestration.md §2.3.3。
@@ -344,6 +345,7 @@ export function createExternalWorkerBatchDispatch(
       // 权限弹卡用独立 toolCallId；每个实际启动的 Worker 另有自己的 parentToolCallId（见 launchOne）。
       const approval = await requestWorkerPermission(runtime, {
         toolName: AGENT_TOOL_NAME,
+        fallbackEntry: agentToolEntry,
         toolInput: {
           subagent_type: WORKER_TYPE,
           description: `Batch dispatch ${writable.length} workers`,

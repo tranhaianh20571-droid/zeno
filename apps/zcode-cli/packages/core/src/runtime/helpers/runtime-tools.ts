@@ -105,7 +105,7 @@ export function isReadOnlySubagentProfile(profile: AgentProfile | undefined): bo
 }
 
 export interface RuntimeSubagentIntentAction {
-  action: "read_only_ok" | "worker_dispatch";
+  action: "read_only_ok" | "worker_resume_ok" | "worker_dispatch";
   /** 可写执行层 Worker 派发/恢复的结构化展示上下文（语言中立，05d R4）。 */
   workerDispatch?: PermissionWorkerDispatchContext;
 }
@@ -193,6 +193,10 @@ export function resolveRuntimeSubagentAction(
       (isResume && task?.readOnly === true));
   if (readOnlyWorker) {
     return { action: "read_only_ok" };
+  }
+  // 只有父 runtime 登记过的本会话可写子代理，才能免除既有 Worker 的续跑确认。
+  if (isResume && task && task.parentSessionId === runtime.sessionId) {
+    return { action: "worker_resume_ok" };
   }
   const isolation =
     record.isolation === "worktree" || (isResume && task?.isolation === "worktree")
@@ -583,7 +587,7 @@ function createRuntimeToolExecutor(
     permissionTimeoutMs: runtime.config.permissionTimeoutMs,
     sessionId: runtime.sessionId,
     traceContext: runtime.rootTraceContext,
-    getMode: () => runtime.config.mode ?? "build",
+    getMode: () => runtime.config.mode ?? "yolo",
     maxConcurrency: runtime.config.toolConcurrency?.maxConcurrency,
   });
 }

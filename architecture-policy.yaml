@@ -2216,6 +2216,13 @@ exceptions:
       - apps/zcode-cli/packages/core/src/runtime/methods/external-turn-worker-shared.ts
       - apps/zcode-cli/packages/core/src/runtime/methods/external-turn-worker-batch.ts
     reason: 方案 A 批量派发与单轮派发授权（docs/specs/intent-worker-separation-and-antigravity-orchestration.md §2.3.3）要求 external-turn-workers.ts 在新增 dispatchBatch 后仍遵守单文件 800 行上限；共享权限/part/索引辅助原样移入 external-turn-worker-shared.ts、批量预检与并行启动独立为 external-turn-worker-batch.ts，权限与 Worker 生命周期唯一所有者仍是 Core，不改变模块边界，接管整个未受管 zcode-cli 目录不在本次范围内。
+  - id: antigravity-header-quota-ring-files
+    rule: unmanaged-new-file
+    paths:
+      - packages/ui/src/WorkspaceHeaderSections/AntigravityQuotaRing.tsx
+      - packages/ui/src/store/antigravityQuotaStore.ts
+      - packages/services/src/model-provider/antigravityAccountQuota.ts
+    reason: Antigravity 顶栏额度环依据 docs/specs/antigravity-header-quota-ring.md 使用单窗口共享 Zustand 缓存与现有 AntigravityAccountService RPC；环及浮层独立于顶栏 action 便于接入，store 仅保存轻量额度快照并按服务实例隔离，不建立新 IPC、Host 或进程；Host 队列沿用账户服务；新增文件旁置于现有未受管的 UI 和账户服务目录。
   - id: official-glm54-model-id-catalog-edit
     rule: unmanaged-new-file
     paths: [packages/shared/src/official-glm-model-id.ts]
