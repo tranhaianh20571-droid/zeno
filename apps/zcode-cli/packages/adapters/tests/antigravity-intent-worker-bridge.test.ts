@@ -588,7 +588,12 @@ describe("Intent system-prompt-append and builtin guardrail hook", () => {
       governanceMode: "intent",
     });
     expect(intentAppend).toContain("Do not modify project files directly");
-    expect(intentAppend).toContain("zcode_worker_dispatch");
+    expect(intentAppend).toContain(
+      "When calling `invoke_subagent`, `define_subagent`, or `zcode_worker_dispatch`",
+    );
+    expect(intentAppend).toContain(
+      "write its final report and command toolSummary in that same language",
+    );
     expect(intentAppend).toContain("zcode_list_worker_models");
     expect(intentAppend).toContain("research");
     expect(intentAppend.toLowerCase()).not.toContain("gemini-3-pro");
@@ -599,6 +604,10 @@ describe("Intent system-prompt-append and builtin guardrail hook", () => {
       governanceMode: "native",
     });
     expect(nativeAppend).not.toContain("zcode_worker_dispatch");
+    expect(nativeAppend).toContain("When calling `invoke_subagent` or `define_subagent`");
+    expect(nativeAppend).toContain(
+      "write its final report and command toolSummary in that same language",
+    );
 
     // 持久化 append 通过 session/resume systemPromptAppendOverride 复用时逐字节相等，不重复拼接 host 段。
     const metaNew = buildAntigravitySessionMeta(

@@ -388,8 +388,14 @@ async function readInstructionFile(
  */
 const ANTIGRAVITY_TOOL_SUMMARY_LANGUAGE_RULE =
   "- When calling run_command, always set toolSummary in the user's conversation language. This overrides the built-in schema's 2–5-word English examples. Write one clear, complete sentence for an approver who has not seen the conversation: explain the command's purpose, what it targets, and whether it modifies any files. Judge that language only from the user's own messages, ignoring system reminders, command text, and tool outputs.";
-const ANTIGRAVITY_DELEGATION_LANGUAGE_RULE =
-  "- When calling `invoke_subagent`, `define_subagent`, or `zcode_worker_dispatch`, write the Role, task title/summary, and Prompt in the language of the user's own messages. Explicitly instruct the delegate in the Prompt to write its final report and command toolSummary in that same language.";
+function renderDelegationLanguageRule(governanceMode: "native" | "intent"): string {
+  // Native 不可派发 Intent Worker，语言规则只列出当前模式可调用的工具。
+  const tools =
+    governanceMode === "intent"
+      ? "`invoke_subagent`, `define_subagent`, or `zcode_worker_dispatch`"
+      : "`invoke_subagent` or `define_subagent`";
+  return `- When calling ${tools}, write the Role, task title/summary, and Prompt in the language of the user's own messages. Explicitly instruct the delegate in the Prompt to write its final report and command toolSummary in that same language.`;
+}
 
 /**
  * 移植自 upstream zai-org/ZCode 的核心收敛规则与反长链静默工具约束（纯静态常量，保护 Prompt Cache）。
@@ -430,7 +436,7 @@ function renderPermissionRules(
       "- Dispatched workers run in the background and automatically send you a bounded completion report; continue other work or reply briefly, and never poll zcode_worker_status in a loop.",
       "- Accepting Worker output: writable Workers run routine typecheck/lint/targeted tests themselves and report real commands and results. Review their diffs with read-only tools (read_file, read-only git diff/status, or zcode_worker_worktree action='diff'), dispatch a read_only Worker for independent cross-model review when needed, send rework via zcode_worker_message when below bar, or merge when it meets the bar. Re-run full verification yourself through the one-time command confirmation card only when needed.",
       ANTIGRAVITY_TOOL_SUMMARY_LANGUAGE_RULE,
-      ANTIGRAVITY_DELEGATION_LANGUAGE_RULE,
+      renderDelegationLanguageRule(governanceMode),
       "- The first non-read-only command in a turn (when not already authorized for this turn) asks for permission with three choices: allow only that one command, allow commands for the rest of this turn, or deny. Use it only for necessary one-off diagnostics, checks, or acceptance reruns after Workers merge — never to modify project files. Only when the user allows commands for this turn do remaining commands in that turn follow the execution policy (Build asks per command, Guarded confirms only dangerous commands once, YOLO runs directly). Turn-scoped authorization ends with the turn or on abort and is not passed to subagents.",
       "- Dangerous commands require a single confirmation only under the Guarded execution policy; YOLO does not force confirmation.",
       "",
@@ -450,7 +456,7 @@ function renderPermissionRules(
     policyLine,
     "- For Q&A and diagnosis requests, answer directly as soon as the root cause is backed by evidence instead of continuing to scan the repository. For edit requests, batch target file reads, then apply merged edits and run targeted checks rather than looping on read-only exploration.",
     ANTIGRAVITY_TOOL_SUMMARY_LANGUAGE_RULE,
-    ANTIGRAVITY_DELEGATION_LANGUAGE_RULE,
+    renderDelegationLanguageRule(governanceMode),
     "",
     ...ANTIGRAVITY_CONVERGENCE_AND_BATCHING_RULES,
   ];
