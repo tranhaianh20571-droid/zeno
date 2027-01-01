@@ -1121,7 +1121,7 @@ export const CUA_INK_BRUSH_WIDTH_DEFAULT = 4;
 export const CUA_INK_BRUSH_WIDTH_MIN = 1;
 export const CUA_INK_BRUSH_WIDTH_MAX = 32;
 
-/** 全局快捷键默认值：小浮窗 Alt+Space、单屏画笔 Alt+X、调色小浮窗 B、清空画布 F7、唤出桌面控制 Alt+Shift+Space。 */
+/** 统一悬浮画笔与对话条快捷键默认值：唤出/展开悬浮对话 Alt+Space、静默定格并显隐悬浮画笔 Alt+X、精细调色面板 B、清空画布 F7、桌面语音指挥 Alt+Shift+Space。 */
 export const CUA_SHORTCUT_DEFAULTS = {
   miniWindow: "Alt+Space",
   screenInk: "Alt+X",
@@ -1130,11 +1130,14 @@ export const CUA_SHORTCUT_DEFAULTS = {
   voiceCommand: "Alt+Shift+Space",
   feedbackBar: "Alt+Shift+H",
 } as const;
-/** 双击 Esc 退出画笔与小浮窗的时间窗口（ms）。 */
+/** 双击 Esc 隐藏悬浮画笔与对话条的时间窗口（ms）。 */
 export const SCREEN_INK_DOUBLE_ESC_MS = 450;
 export type CuaShortcuts = {
+  /** 唤出 / 展开统一悬浮对话条（历史字段名沿用 miniWindow 保持设置兼容）。 */
   miniWindow: string;
+  /** 静默定格并显隐悬浮画笔。 */
   screenInk: string;
+  /** 画笔内精细调色面板开关。 */
   inkPalette: string;
   /** 画布内清空全部笔迹的快捷键（默认 F7，支持键盘捕获改绑）。 */
   inkClear?: string;
@@ -1298,7 +1301,7 @@ export function isValidCuaGlobalShortcut(raw: string | null | undefined): boolea
 }
 
 /**
- * 调色小浮窗快捷键规范化：允许裸单字母（如 B/V）或带修饰键组合（如 Ctrl+Shift+B / CmdOrCtrl+P）；
+ * 精细调色面板快捷键规范化：允许裸单字母（如 B/V）或带修饰键组合（如 Ctrl+Shift+B / CmdOrCtrl+P）；
  * 非法值（如历史遗留的 "ctrl z x"）一律回退默认 "B"，保证画布内快捷键始终可用。
  */
 export function resolveCuaPaletteShortcut(raw: string | null | undefined): string {
@@ -1464,8 +1467,9 @@ export const CUA_EMBEDDED_MCP_TOOL_NAMES: readonly string[] = [
 // ============================================================================
 
 export interface ScreenInkStagedTextEntry {
+  readonly kind?: "annotation" | "text";
   readonly index: number;
-  readonly annotationBlock: string;
+  readonly annotationBlock?: string;
   readonly instruction: string;
 }
 
@@ -1477,19 +1481,47 @@ export function quoteScreenInkInstruction(text: string): string {
 export function formatScreenInkAnnotationSection(entry: ScreenInkStagedTextEntry): string {
   return [
     `--- 截图标注 #${entry.index} ---`,
-    entry.annotationBlock,
+    entry.annotationBlock ?? "",
     `用户指令（打字或语音转写）：${quoteScreenInkInstruction(entry.instruction)}`,
   ].join("\n");
 }
 
+/**
+ * 拼接暂存草稿文本：图片数量与 `#1..#N` 编号只统计带图标注条目；
+ * 纯文字条目只以简洁 `---` 隔断直接附原文，不套 `[Image: ...]` 或 `<screen_annotation>`。
+ */
 export function buildStagedScreenInkText(entries: readonly ScreenInkStagedTextEntry[]): string {
   if (entries.length === 0) return "";
-  const count = entries.length;
-  const header =
-    count === 1
-      ? "[Image: 1 张全屏合成标注图（按顺序对应下方截图标注 #1）]"
-      : `[Image: ${count} 张全屏合成标注图（按顺序对应下方截图标注 #1–#${count}）]`;
-  return [header, ...entries.map((entry) => formatScreenInkAnnotationSection(entry))].join("\n\n");
+  const annotationCount = entries.filter((entry) => entry.kind !== "text").length;
+  const blocks: Array<{ text: string; textEntry: boolean }> = [];
+  if (annotationCount > 0) {
+    const header =
+      annotationCount === 1
+        ? "[Image: 1 张全屏合成标注图（按顺序对应下方截图标注 #1）]"
+        : `[Image: ${annotationCount} 张全屏合成标注图（按顺序对应下方截图标注 #1–#${annotationCount}）]`;
+    blocks.push({ text: header, textEntry: false });
+  }
+  let annotationIndex = 0;
+  for (const entry of entries) {
+    if (entry.kind === "text") {
+      const raw = (entry.instruction ?? "").trim();
+      if (raw) blocks.push({ text: raw, textEntry: true });
+      continue;
+    }
+    annotationIndex += 1;
+    blocks.push({
+      text: formatScreenInkAnnotationSection({ ...entry, index: annotationIndex }),
+      textEntry: false,
+    });
+  }
+  if (blocks.length === 0) return "";
+  let result = blocks[0]!.text;
+  for (let index = 1; index < blocks.length; index += 1) {
+    const block = blocks[index]!;
+    const separator = block.textEntry ? "\n\n---\n\n" : "\n\n";
+    result += separator + block.text;
+  }
+  return result;
 }
 
 function collapseRemovedScreenInkSegment(text: string): string {

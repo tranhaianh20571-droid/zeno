@@ -11,12 +11,6 @@ import {
   type ExternalTurnHost,
   type ExternalTurnBindingInvalidationOptions,
   type ExternalTurnSteerResult,
-  type ExternalTurnAutomationHost,
-  type ExternalTurnDocEditHost,
-  type ExternalTurnPluginDiscoveryHost,
-  type ExternalTurnSessionControlHost,
-  type ExternalTurnTopicResourceHost,
-  type ExternalTurnWorkerHost,
   type ModelSelection,
   type ModelUsage,
   type SessionId,
@@ -31,7 +25,6 @@ import {
   applyAntigravityTurnMemoryToPrompt,
   completeAntigravityClaudeMemTurn,
   createAntigravityToolCaptureCollector,
-  resolveAntigravityClaudeMemTurnContext,
 } from "./antigravity-claude-mem.js";
 import { resolveAntigravityProvider } from "./antigravity-provider-selection.js";
 import {
@@ -54,11 +47,13 @@ import { AntigravityProfileHooksComposer } from "./profile-hooks-composer.js";
 import { syncClaudeMemIntegrationIfConfigured } from "./claude-mem-sync.js";
 import { prepareAntigravityProfileEnvironment } from "./profile-isolation.js";
 import { ensureAntigravityProfileSettings } from "./profile-settings.js";
-import type { AntigravityAcpMcpServer } from "./plain-mcp-sync.js";
 import type { AntigravityUiPluginMcpProxy } from "./ui-plugin-mcp-proxy.js";
 import { AntigravityZcodeSyncBridge } from "./zcode-sync-bridge.js";
-import { ensureAntigravityZcodeHostServer } from "./acp-turn-executor-zcode-host.js";
-import type { ZcodeHostMcpServerHandle } from "./zcode-host-mcp-server.js";
+import {
+  ensureAntigravityTurnHost,
+  hostSessionEntryStorage,
+  type AntigravityZcodeHostState,
+} from "./acp-turn-executor-zcode-host.js";
 import {
   AntigravitySessionBindingsStore,
   type AntigravitySessionEntryStorage,
@@ -93,7 +88,6 @@ import {
   createAntigravityUiPluginProxyRuntime,
   dispatchAntigravityUiPluginPanelEvent,
   ensureAntigravityAcpSession,
-  hostSessionEntryStorage,
   mergeAntigravityPromptUsage,
   nodeLogWarn,
   persistAntigravityHandoffIndex,
@@ -106,6 +100,7 @@ import {
   type AntigravityHostCapabilitiesSnapshot,
   type AntigravityProviderLike,
   type AntigravityProviderRegistrySource,
+  type AntigravitySessionEnsureState,
   type AntigravityUiPluginProxyRuntime,
 } from "./acp-turn-executor-helpers.js";
 
@@ -158,46 +153,27 @@ interface ActiveTurnTranslator {
   mode: CollaborationMode;
 }
 
-interface AntigravitySessionState {
+interface AntigravitySessionState extends AntigravitySessionEnsureState, AntigravityZcodeHostState {
   profileId: string;
   profileDir: string;
   manager?: AntigravityAcpProcessManager;
   processStartedAtMs?: number;
-  acpSessionId?: string;
-  /** 该 ZCode 会话是否有任一回合通过统一记忆门控（关闭时决定是否发送 session-end）。 */
+  /** 该 ZCode 会话是否有任一普通轮通过统一记忆门控（关闭时决定是否发送 session-end）。 */
   claudeMemGated?: boolean;
-  configOptions: unknown[];
-  lastModelId?: string;
-  lastReasoningLevel?: string;
   activeTurn?: ActiveTurnTranslator;
-  activeHost?: ExternalTurnHost;
-  /** 跨 turn 保留最近一轮注入的 Core Worker 桥接宿主，供空闲回收 pinned 判定与 zcode-host 工具调用。 */
-  workerHost?: ExternalTurnWorkerHost;
-  docEditHost?: ExternalTurnDocEditHost;
-  pluginDiscoveryHost?: ExternalTurnPluginDiscoveryHost;
-  automationHost?: ExternalTurnAutomationHost;
-  sessionControlHost?: ExternalTurnSessionControlHost;
-  topicResourceHost?: ExternalTurnTopicResourceHost;
-  governanceMode?: "native" | "intent";
   /** ACP 会话级增量公告基线（保护 Prompt Cache：仅在值变化时向 prompt 尾追加 reminder）。 */
   announcementsInitialized?: boolean;
   lastAnnouncedGovernanceMode?: "native" | "intent";
   lastAnnouncedExecutionMode?: string;
   lastAnnouncedReplyLanguage?: string | null;
   lastAnnouncedOutputStyleKey?: string | null;
-  /** 工单 02：Core 传入的 Host CUA 门面与原生子代理归因。 */
-  cuaHost?: import("@zcode/contracts").CuaHost;
-  cuaOrigin?: { childSessionId?: string; subagentRole?: string };
   /** 在途的权限确认 / 问答交互数量（> 0 视为 pinned）。 */
   pendingInteractionCount: number;
   panelEventQueue?: Promise<void>;
   idleTimer?: ReturnType<typeof setTimeout>;
   lastUsedAt: number;
   syncBridge?: AntigravityZcodeSyncBridge;
-  syncedMcpServers?: readonly AntigravityAcpMcpServer[];
   mcpSignature?: string;
-  zcodeHost?: ZcodeHostMcpServerHandle;
-  zcodeHostStartPromise?: Promise<ZcodeHostMcpServerHandle>;
 }
 
 export class AntigravityAcpTurnExecutor implements ExternalTurnExecutorPort {
@@ -273,19 +249,13 @@ export class AntigravityAcpTurnExecutor implements ExternalTurnExecutorPort {
       state.idleTimer = undefined;
     }
     state.lastUsedAt = this.#processPool.now();
-    const requestGovernanceMode: "native" | "intent" =
-      request.governanceMode ??
-      (request.planEnabled || request.mode === "plan" ? "intent" : "native");
     const requestExecutionMode = request.mode === "plan" ? "build" : request.mode;
-    state.governanceMode = requestGovernanceMode;
     state.docEditHost = request.host.docEdit;
     state.pluginDiscoveryHost = request.host.pluginDiscovery;
     state.automationHost = request.host.automation;
     state.sessionControlHost = request.host.sessionControl;
     state.topicResourceHost = request.host.topicResource;
     state.cuaHost = request.host.cua ?? this.options.getCuaHost?.();
-    const claudeMem = await resolveAntigravityClaudeMemTurnContext(this.#claudeMem, request);
-    if (claudeMem) state.claudeMemGated = true;
     const reusedLiveProcess = state.manager?.alive === true;
     const manager = await this.#ensureProcess(state, request, resolved.authMethod);
     if (!reusedLiveProcess || state.processStartedAtMs === undefined) {
@@ -295,29 +265,13 @@ export class AntigravityAcpTurnExecutor implements ExternalTurnExecutorPort {
       await this.#syncSessionResources(state, request, true);
     }
     const initialize = await manager.initialize();
-    const sessionEntryStorage = this.#entryStorage(request);
-    await ensureAntigravityZcodeHostServer({
-      options: this.options,
-      sessionId: String(request.sessionId),
+    const { claudeMem, governanceMode: requestGovernanceMode } = await ensureAntigravityTurnHost(
+      this.options,
       state,
-      governanceMode: requestGovernanceMode,
-      getGovernanceMode: () => state.governanceMode ?? requestGovernanceMode,
-      getWorkerHost: () => (state.activeHost ? state.workerHost : undefined),
-      getDocEditHost: () => state.docEditHost,
-      getPluginDiscoveryHost: () => state.pluginDiscoveryHost,
-      getAutomationHost: () => state.automationHost,
-      getSessionControlHost: () => state.sessionControlHost,
-      getTopicResourceHost: () => state.topicResourceHost,
-      readImageAttachment: async (ref) => {
-        const host = state.activeHost;
-        const image = await host?.readImageAttachment?.(ref);
-        return host === state.activeHost ? image : undefined;
-      },
-      getCuaHost: () => state.cuaHost ?? this.options.getCuaHost?.(),
-      getCuaOrigin: () => state.cuaOrigin ?? this.options.getCuaOrigin?.(),
-      ...(sessionEntryStorage ? { sessionEntryStorage } : {}),
-      ...(claudeMem ? { claudeMem } : {}),
-    });
+      request,
+      this.#claudeMem,
+    );
+    if (claudeMem) state.claudeMemGated = true;
     const bindings = this.#bindingStore(request.sessionId, request.host);
     const existingBinding = await bindings.get(request.sessionId, resolved.profileId);
     const canonicalBefore = (await request.host.readCanonicalMessages?.()) ?? [];
@@ -444,7 +398,8 @@ export class AntigravityAcpTurnExecutor implements ExternalTurnExecutorPort {
       // MCP 交接不是空白回复；不因模型在等待用户时无正文而触发续写重试。
       const markPending = async <T extends { status: string }>(output: Promise<T>): Promise<T> => {
         const result = await output;
-        if (result.status === "awaiting_user_approval") translator.markInteractionOutput();
+        if (result.status === "awaiting_user_approval" || result.status === "launching")
+          translator.markInteractionOutput();
         return result;
       };
       state.workerHost = {
@@ -824,7 +779,7 @@ export class AntigravityAcpTurnExecutor implements ExternalTurnExecutorPort {
   }
 
   /**
-   * Antigravity 原生 `/compact`：复用既有 ACP 会话绑定（不作废绑定、不注入 Handoff），
+   * Antigravity 原生 `/compact`：仅复用或恢复目标账号已有的 ACP 会话，不注入 Handoff，
    * 直接向 `agy.exe` 发送 `/compact` 并回传压缩后的真实上下文占用与用量。
    */
   async compactSession(request: ExternalTurnCompactRequest): Promise<ExternalTurnCompactResult> {
@@ -832,7 +787,13 @@ export class AntigravityAcpTurnExecutor implements ExternalTurnExecutorPort {
     const bindings = this.#bindingStore(request.sessionId);
     const existingBinding = await bindings.get(request.sessionId, resolved.profileId);
     const existingState = this.#sessions.get(String(request.sessionId));
-    if (!existingBinding?.acpSessionId && !existingState?.acpSessionId) {
+    const hasResumableBinding = Boolean(existingBinding?.acpSessionId && !existingBinding.broken);
+    const hasLiveSession =
+      existingState?.profileId === resolved.profileId &&
+      existingState.manager?.alive === true &&
+      Boolean(existingState.acpSessionId);
+    // 先按目标账号判定，否则 #sessionStateFor 会拆掉另一账号还可复用的进程和宿主工具。
+    if (!hasResumableBinding && !hasLiveSession) {
       return { compacted: false, reason: "nothing_to_compact" };
     }
     const state = this.#sessionStateFor(request.sessionId, resolved.profileId, resolved.profileDir);
@@ -863,50 +824,69 @@ export class AntigravityAcpTurnExecutor implements ExternalTurnExecutorPort {
       mode: request.mode,
       ...(request.planEnabled !== undefined ? { planEnabled: request.planEnabled } : {}),
       ...(request.governanceMode ? { governanceMode: request.governanceMode } : {}),
+      taskType: request.taskType,
+      memoryPromptMode: request.memoryPromptMode,
       abortSignal: request.abortSignal,
       host: fakeHost,
     };
     const manager = await this.#ensureProcess(state, dummyTurnRequest, resolved.authMethod);
-    const initialize = await manager.initialize();
-    const sessionOutcome = await ensureAntigravityAcpSession({
-      canonicalBefore: [],
-      existingBinding,
-      initialize,
-      manager,
-      options: this.options,
-      request: dummyTurnRequest,
-      resolved,
-      state,
-    });
-    const acpSessionId = sessionOutcome.acpSessionId;
-    await applyAntigravityConfigOptions(manager, state, acpSessionId, request.selection);
-
-    let contextWindowSize: number | undefined;
-    let contextUsed: number | undefined;
-    let usage: import("@zcode/contracts").ModelUsage | undefined;
-    manager.setHandlersForTurn({
-      onNotification: (method, params) => {
-        state.lastUsedAt = this.#processPool.now();
-        if (method !== "session/update") return;
-        const update = asRecord(asRecord(params)?.update);
-        if (!update) return;
-        const kind =
-          typeof update.sessionUpdate === "string"
-            ? update.sessionUpdate
-            : typeof update.kind === "string"
-              ? update.kind
-              : undefined;
-        if (kind !== "usage_update") return;
-        const parsed = parseUsageUpdate(update);
-        if (parsed.usage) usage = parsed.usage;
-        if (parsed.contextWindowSize !== undefined) contextWindowSize = parsed.contextWindowSize;
-        if (parsed.contextUsed !== undefined) contextUsed = parsed.contextUsed;
-      },
-      onServerRequest: async () => {
-        throw new Error("Antigravity compact does not support interactive server requests.");
-      },
-    });
     try {
+      const initialize = await manager.initialize();
+      const { claudeMem } = await ensureAntigravityTurnHost(
+        this.options,
+        state,
+        dummyTurnRequest,
+        this.#claudeMem,
+      );
+      const sessionOutcome = await ensureAntigravityAcpSession({
+        allowCreate: false,
+        canonicalBefore: [],
+        existingBinding,
+        initialize,
+        manager,
+        options: this.options,
+        request: dummyTurnRequest,
+        resolved,
+        state,
+        ...(claudeMem ? { claudeMem } : {}),
+      });
+      if (!sessionOutcome) {
+        if (hasResumableBinding) {
+          // 仅作废恢复失败的目标账号绑定，让下一轮跳过重复 resume 并从规范历史完整重建。
+          await bindings.invalidate(request.sessionId, "compact_resume_failed", {
+            profileId: resolved.profileId,
+          });
+        }
+        return { compacted: false, reason: "nothing_to_compact" };
+      }
+      const acpSessionId = sessionOutcome.acpSessionId;
+      await applyAntigravityConfigOptions(manager, state, acpSessionId, request.selection);
+
+      let contextWindowSize: number | undefined;
+      let contextUsed: number | undefined;
+      let usage: import("@zcode/contracts").ModelUsage | undefined;
+      manager.setHandlersForTurn({
+        onNotification: (method, params) => {
+          state.lastUsedAt = this.#processPool.now();
+          if (method !== "session/update") return;
+          const update = asRecord(asRecord(params)?.update);
+          if (!update) return;
+          const kind =
+            typeof update.sessionUpdate === "string"
+              ? update.sessionUpdate
+              : typeof update.kind === "string"
+                ? update.kind
+                : undefined;
+          if (kind !== "usage_update") return;
+          const parsed = parseUsageUpdate(update);
+          if (parsed.usage) usage = parsed.usage;
+          if (parsed.contextWindowSize !== undefined) contextWindowSize = parsed.contextWindowSize;
+          if (parsed.contextUsed !== undefined) contextUsed = parsed.contextUsed;
+        },
+        onServerRequest: async () => {
+          throw new Error("Antigravity compact does not support interactive server requests.");
+        },
+      });
       const compactPromptText = request.customInstructions?.trim()
         ? `/compact ${request.customInstructions.trim()}`
         : "/compact";
@@ -1122,7 +1102,7 @@ export class AntigravityAcpTurnExecutor implements ExternalTurnExecutorPort {
       return this.#sharedStore;
     }
     const key = String(sessionId);
-    const hostStorage = host ? hostSessionEntryStorage(host) : undefined;
+    const hostStorage = hostSessionEntryStorage(host);
     const existing = this.#sessionStores.get(key);
     if (existing && (!hostStorage || existing.hasStorage)) return existing;
     const store = new AntigravitySessionBindingsStore(hostStorage);
@@ -1240,6 +1220,7 @@ export class AntigravityAcpTurnExecutor implements ExternalTurnExecutorPort {
       invalidateSessionOnMcpChange
     ) {
       state.acpSessionId = undefined;
+      state.acpSessionZcodeHost = undefined;
       state.configOptions = [];
       state.lastModelId = undefined;
       state.lastReasoningLevel = undefined;
@@ -1255,6 +1236,7 @@ export class AntigravityAcpTurnExecutor implements ExternalTurnExecutorPort {
   #discardSessionProcess(state: AntigravitySessionState): void {
     state.manager = undefined;
     state.acpSessionId = undefined;
+    state.acpSessionZcodeHost = undefined;
     state.configOptions = [];
     state.lastModelId = undefined;
     state.lastReasoningLevel = undefined;

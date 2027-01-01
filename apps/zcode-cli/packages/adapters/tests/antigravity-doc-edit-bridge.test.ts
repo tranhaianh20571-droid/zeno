@@ -170,6 +170,32 @@ describe("zcode-host static doc-edit bridge (zcode_request_doc_edit)", () => {
     expect(Buffer.byteLength(result.bodyText, "utf8")).toBeLessThanOrEqual(8192);
   });
 
+  it("returns the Core continuation approval and all upsert paths unchanged", async () => {
+    const output = {
+      status: "approved" as const,
+      message:
+        "Automatically approved regular workspace upserts for the already approved Intent task.",
+      approvedUpsertPaths: ["docs/a.md", "src/b.ts"],
+      deletedPaths: [],
+      rejectedPaths: [],
+    };
+    const tools = buildZcodeHostDocEditTools({
+      getDocEditHost: () => ({ requestDocEdit: async () => output }),
+    } as ZcodeHostRuntimeContext);
+    expect(
+      (
+        await tools[0]!.execute({
+          reason: "Finish the approved task",
+          files: output.approvedUpsertPaths.map((path) => ({
+            path,
+            operation: "upsert",
+            summary: "Edit",
+          })),
+        })
+      ).payload,
+    ).toEqual(output);
+  });
+
   it("passes the HTTP disconnect signal to the Core doc-edit host", async () => {
     const started = Promise.withResolvers<AbortSignal | undefined>();
     const disconnected = Promise.withResolvers<void>();
@@ -366,6 +392,15 @@ describe("Intent system-prompt-append documents the batch approval card", () => 
       governanceMode: "intent",
     });
     expect(intentAppend).toContain(ZCODE_REQUEST_DOC_EDIT_TOOL);
+    expect(intentAppend).toMatch(
+      /unchanged task context, plan, and scope[^\n]*workspace upserts[^\n]*automatically approved/,
+    );
+    expect(intentAppend).toMatch(
+      /Deletes, outside-workspace paths, symbolic links, and security configuration[^\n]*still require a card/,
+    );
+    expect(intentAppend).toContain(
+      "Align with the user first if the task context, plan, or scope changes.",
+    );
     expect(intentAppend).toContain("Never probe-fail writes");
     expect(intentAppend).toContain("ExitPlanMode is not available");
     expect(intentAppend).toContain("Accepting Worker output");

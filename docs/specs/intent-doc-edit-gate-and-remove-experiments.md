@@ -100,6 +100,29 @@ Status: ready-for-agent
 - **清零与隔离生命周期**：
   - `intentApprovedDocPaths` **仅存主 runtime 内存，绝不落盘、绝不传给子代理**；
   - 清零时机与 `clearRuntimeIntentCommandRun` / `clearRuntimeIntentWorkerDispatch` 100% 同步：本轮结束（`finally`）、用户中止、异常退出、Native ↔ Intent 切换（`applyRuntimeExecutionState` / `updateConfig`）立即清空，下一轮修改同一文件需重新报总卡确认。
+- **已批准任务期后续常规文件修改免重弹（选项 A，2027-01-01 新增）**：
+  - **痛点**：同一 Intent 会话内，用户已批准进入执行（批过一次文件修改总卡或可写 Worker 派发）后，后续不改变任务背景/方案/范围的小型收尾修改（例如合入 Worker 后补修 1 行编译错误、同步更新工单索引 `Status: done`）仍每次弹出阻塞总卡，频繁打断用户。
+  - **唯一状态所有者**：CLI Core `execution-state.ts` 持有纯内存会话态布尔 `intentTaskDocEditContinuationAuthorized`（与 `branchGeneration` 绑定，**绝不落盘、绝不传给子代理**）。
+  - **自动开启条件**：同一 Intent 会话中，用户批准任一次 `RequestDocEdit` / `zcode_request_doc_edit` 总卡（含勾选部分批准且至少选中 1 项），**或**批准任一次可写执行 Worker 派发（原生 `Agent` 或 Antigravity `zcode_worker_dispatch` 单条/批量，含延迟批准回调）时，自动置为 `true`。
+  - **免重弹生效判定（全部满足才自动放行）**：
+    1. `intentTaskDocEditContinuationAuthorized === true` 且处于 Intent 模式、非子代理；
+    2. 全量预检通过且双路径项目 `deny` 规则全部通过（项目 `deny` 永远硬拒）；
+    3. 本次申报的全部条目均为工作区内非高危常规 `upsert`：
+       - **不含任何 `operation === "delete"`**（删除文件永远弹总卡）；
+       - **全部 `!item.outsideWorkspace`**（工作区外文件永远弹总卡）；
+       - **全部 `!item.isSymbolicLink`**（符号链接及穿透联接点永远弹总卡）；
+       - **全部 `!item.isSecurityConfig`**（`.zcode/`、`.claude/`、`.git/`、`.mcp.json` 等安全/权限/Hook 配置永远弹总卡）。
+    - 满足全部条件时，Core **不弹出审批卡**，直接将本次全部项的 `realPathKey` 累加写入本轮 `intentApprovedDocPaths` 并返回 `status: "approved"`（附带明确标记如 `autoApproved: true` 与说明），主 Agent 随即执行 `Write` / `Edit`，过程与改动文件仍在对话流中完整透明可见。
+  - **自动收回条件（立即清零并恢复首次弹总卡）**：
+    1. 模式切换（`Native ↔ Intent`）；
+    2. 会话回退（`branchGeneration` 变更）；
+    3. 用户在任意一次 `RequestDocEdit` / `zcode_request_doc_edit` 或 `Agent` / `zcode_worker_dispatch` 确认卡上点了「拒绝」（或全部取消勾选等价拒绝）；
+    4. 运行时关闭。
+  - **静态提示词对齐（零改动 `tools/list` schema 保缓存）**：原生 `runtime-reminders.ts` 与 Antigravity `system-prompt-append.ts` 同步补充两项约束：
+    1. 说明该续跑免重弹语义——仅用于**不改变任务背景、方案或范围**的后续收尾修改（如补丁、测试收口、工单状态同步）；一旦用户发起全新任务或需要变更设计/范围决策，主 Agent 仍须先与用户文字对齐再动手；
+    2. **审批前结构化摘要与不抢弹卡引导（2027-01-01 新增）**：
+       - **提修改先停下总结，绝不抢弹卡**：当用户在讨论中提出新需求、纠正或小幅补充修改且尚未明确确认执行时，本轮必须**仅输出简洁清晰的结构化总结**（优先使用 Markdown 表格整理最新变更点、影响范围与最终口径；涉及复杂 UI 布局、状态机或多维方案时善用 `::visualize` 或 Mermaid）并等待用户明确确认，严禁顺手在同轮弹出文件修改卡或 Worker 派发卡；
+       - **正式弹卡前必先输出清晰摘要，绝不裸弹卡**：用户明确确认后发起 `RequestDocEdit` / `zcode_request_doc_edit` 或可写 `Agent` / `zcode_worker_dispatch` 弹审批卡前，必须先在同轮正文用易扫读的 Markdown 表格（适合交互预览时用 `::visualize`）清楚总结目标文件/Worker 分工、核心改动与验证计划，再调用审批工具，严禁零正文直接裸弹审批卡。
 - **未批先写的硬拒绝分流与同轮弹卡/派发静态防呆**：
   - `Intent` 模式下主 Agent 跳过总卡直接调用 `Write` / `Edit` / `MultiEdit` / `ApplyPatch`：
     - 若目标全部未获批且均属工作区内传统文档扩展名（`.md`/`.mdx`/`.txt`/`.mmd`/`.mermaid`） → 权限层直接 `deny`（`ruleId: "mode.intent.docEditApprovalRequired"`，`reasonCode: "intentDocEditApprovalRequired"`），提示先调 `RequestDocEdit` / `zcode_request_doc_edit`；

@@ -142,6 +142,7 @@ sequenceDiagram
     - 发 `CompactCompleted`（`status: CompactTimelineStatus.Completed`，`postCompactTokenCount` / `truePostCompactTokenCount` 取 `contextUsed`）。
     - 不调用 `invalidateExternalTurnBindings`，保留 `agy.exe` 已压缩的 live 会话。
   - 失败/取消时：复用现有 `finishCompactTimelineFailure` 与取消语义。
+  - **2027-01-01 账号隔离与宿主工具保活补强**：跨账号切换、绑定损坏、`session/resume` 失败禁止回退新建空白会话，以及冷恢复 `/compact` 必须同步初始化 `zcode-host` 与 `claude-mem` 门控工具面的正式约束，见 [antigravity-compact-profile-and-host-tools-preservation.md](./antigravity-compact-profile-and-host-tools-preservation.md)。
 
 ### 2.4 应用用量统计增强
 

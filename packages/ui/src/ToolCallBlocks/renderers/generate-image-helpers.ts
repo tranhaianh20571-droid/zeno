@@ -1,6 +1,6 @@
 /**
  * 原生图片生成工具展示模型的纯解析 helper（无主窗 Zustand Store / React 依赖）。
- * 供主窗 GenerateImageToolCallBlock 与小浮窗 MiniWindowGeneratedImageCard 共同复用，避免解析逻辑分叉。
+ * 供主窗 GenerateImageToolCallBlock 等生图展示组件共同复用，避免解析逻辑分叉。
  */
 import {
   imageGalleryDisplaySchema,

@@ -7,15 +7,20 @@ import {
   SessionEventType,
   STREAM_RECOVERY_DISCARDED_ERROR_NAME,
   STREAM_RECOVERY_DISCARDED_FINISH,
+  type EventId,
   type MessagePart,
   type MessageWithParts,
   type SessionEvent,
+  type SessionId,
+  type TraceId,
+  type TurnId,
 } from "@zcode/contracts";
 import {
   applyConversationDeltas,
   conversationDeltaSchema,
   toolCallGetWorkflowRunDisplaySchema,
   type CommandEnvelope,
+  type ConversationRow,
 } from "@zcode/shared/zcode-protocol-v4";
 import { ProductProjection } from "../src/zcode-protocol-v4/index.js";
 import { inputIntentMetadata } from "../src/zcode-protocol-v4/commands/input-intent.js";
@@ -138,6 +143,72 @@ function reduce(messages: MessageWithParts[]) {
   return { events, projection };
 }
 
+function liveModelCompleteEvents(options: {
+  outputTokens: number;
+  modelTiming: { modelDurationMs: number; modelStepCount: number; ttftSamplesMs?: number[] };
+  turnId?: string;
+}): SessionEvent[] {
+  const turnId = options.turnId ?? "live-turn";
+  const sessionId = "s1" as SessionId;
+  const traceId = "live-trace" as TraceId;
+  return [
+    {
+      id: "live-turn-started" as EventId,
+      sessionId,
+      turnId: turnId as TurnId,
+      type: SessionEventType.TurnStarted,
+      timestamp: new Date(1000),
+      traceId,
+      sequenceNumber: 1,
+      payload: { turnNumber: 1, input: "measure" },
+    },
+    {
+      id: "live-model-complete" as EventId,
+      sessionId,
+      turnId: turnId as TurnId,
+      type: SessionEventType.ModelComplete,
+      timestamp: new Date(3000),
+      traceId,
+      sequenceNumber: 2,
+      payload: {
+        content: "done",
+        querySource: "main_turn",
+        stopReason: "end_turn",
+        usage: { outputTokens: options.outputTokens },
+        modelTiming: options.modelTiming,
+      },
+    },
+    {
+      id: "live-turn-complete" as EventId,
+      sessionId,
+      turnId: turnId as TurnId,
+      type: SessionEventType.TurnComplete,
+      timestamp: new Date(4000),
+      traceId,
+      sequenceNumber: 3,
+      payload: {
+        response: "done",
+        tokenCount: options.outputTokens,
+        toolCallCount: 0,
+        duration: 3000,
+        resultType: "success",
+      },
+    },
+  ];
+}
+
+function decodeTimingOf(row: ConversationRow | undefined) {
+  return row?.kind === "turnHeader"
+    ? {
+        modelDurationMs: row.modelDurationMs,
+        modelStepCount: row.modelStepCount,
+        ttftSamplesMs: row.ttftSamplesMs,
+        decodeOutputTokens: row.decodeOutputTokens,
+        decodeDurationMs: row.decodeDurationMs,
+      }
+    : undefined;
+}
+
 describe("transcript→event 合成", () => {
   it("hydrates exact model timing and never treats transcript wall time as model duration", () => {
     const first = assistantMessageWithParts(
@@ -224,6 +295,69 @@ describe("transcript→event 合成", () => {
       decodeOutputTokens: 160,
       decodeDurationMs: 2000,
     });
+  });
+  it.each<{
+    label: string;
+    modelTiming: { modelDurationMs: number; modelStepCount: number; ttftSamplesMs?: number[] };
+    outputTokens: number;
+    expected: { decodeOutputTokens: number; decodeDurationMs: number };
+  }>([
+    {
+      label: "多步整轮完整 ttftSamplesMs 进入精确解码样本",
+      modelTiming: {
+        modelDurationMs: 2150,
+        modelStepCount: 3,
+        ttftSamplesMs: [100, 150, 200],
+      },
+      outputTokens: 400,
+      expected: { decodeOutputTokens: 400, decodeDurationMs: 1700 },
+    },
+    {
+      label: "多步短窗口突吐被拒绝",
+      modelTiming: {
+        modelDurationMs: 1300,
+        modelStepCount: 3,
+        ttftSamplesMs: [100, 100, 100],
+      },
+      outputTokens: 1200,
+      expected: { decodeOutputTokens: 0, decodeDurationMs: 0 },
+    },
+    {
+      label: "多步 ttftSamplesMs 少于步数被拒绝",
+      modelTiming: { modelDurationMs: 2000, modelStepCount: 3, ttftSamplesMs: [100, 200] },
+      outputTokens: 300,
+      expected: { decodeOutputTokens: 0, decodeDurationMs: 0 },
+    },
+    {
+      label: "多步缺少 ttftSamplesMs 被拒绝",
+      modelTiming: { modelDurationMs: 2000, modelStepCount: 3 },
+      outputTokens: 300,
+      expected: { decodeOutputTokens: 0, decodeDurationMs: 0 },
+    },
+  ])("冷恢复与实时投影的多步解码样本一致: $label", ({ modelTiming, outputTokens, expected }) => {
+    const user = userMessage("u-multi-decode", "measure", 1000);
+    const assistant = assistantMessage("a-multi-decode", "u-multi-decode", "done", 1200, 4000);
+    if (assistant.info.role !== "assistant") throw new Error("expected assistant");
+    assistant.info.tokens.output = outputTokens;
+    assistant.info.metadata = { modelTiming };
+    const { projection: coldProjection } = reduce([user, assistant]);
+    const coldHeader = coldProjection
+      .getSnapshot()
+      .rows.window.find((row) => row.kind === "turnHeader");
+    const liveProjection = new ProductProjection("s1", "epoch");
+    for (const event of liveModelCompleteEvents({ outputTokens, modelTiming })) {
+      liveProjection.applyEvent(event);
+    }
+    const liveHeader = liveProjection
+      .getSnapshot()
+      .rows.window.find((row) => row.kind === "turnHeader");
+    expect(decodeTimingOf(coldHeader)).toMatchObject({
+      modelDurationMs: modelTiming.modelDurationMs,
+      modelStepCount: modelTiming.modelStepCount,
+      ...(modelTiming.ttftSamplesMs ? { ttftSamplesMs: modelTiming.ttftSamplesMs } : {}),
+      ...expected,
+    });
+    expect(decodeTimingOf(liveHeader)).toEqual(decodeTimingOf(coldHeader));
   });
   it.each([
     { output: "任务完成", expectedType: "frontend-demo" },

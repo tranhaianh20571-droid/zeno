@@ -1,13 +1,15 @@
 import { CUA_MCP_SERVER_NAME, CUA_MCP_TOKEN_ENV, CUA_MCP_URL_ENV } from "@zcode/shared";
-import type {
-  CuaHost,
-  ExternalTurnAutomationHost,
-  ExternalTurnDocEditHost,
-  ExternalTurnExecutionRequest,
-  ExternalTurnPluginDiscoveryHost,
-  ExternalTurnSessionControlHost,
-  ExternalTurnTopicResourceHost,
-  ExternalTurnWorkerHost,
+import {
+  MEMORY_SEARCH_TOOL_NAME,
+  type CuaHost,
+  type ExternalTurnAutomationHost,
+  type ExternalTurnDocEditHost,
+  type ExternalTurnExecutionRequest,
+  type ExternalTurnHost,
+  type ExternalTurnPluginDiscoveryHost,
+  type ExternalTurnSessionControlHost,
+  type ExternalTurnTopicResourceHost,
+  type ExternalTurnWorkerHost,
 } from "@zcode/contracts";
 import type { AntigravityAcpInitializeInfo } from "./acp-process-manager.js";
 import type { AntigravitySessionEntryStorage } from "./acp-session-bindings.js";
@@ -29,11 +31,92 @@ import {
   type ZcodeHostMcpServerOptions,
 } from "./zcode-host-mcp-server.js";
 
-import type { AntigravityClaudeMemTurnContext } from "./antigravity-claude-mem.js";
+import {
+  resolveAntigravityClaudeMemTurnContext,
+  type AntigravityClaudeMemRuntime,
+  type AntigravityClaudeMemTurnContext,
+} from "./antigravity-claude-mem.js";
 
 export interface AntigravityZcodeHostState {
   zcodeHost?: ZcodeHostMcpServerHandle;
   zcodeHostStartPromise?: Promise<ZcodeHostMcpServerHandle>;
+  activeHost?: ExternalTurnHost;
+  /** 空闲时保留最近一轮 Worker 宿主供进程池判断，MCP 派发仅在普通轮活跃时使用。 */
+  workerHost?: ExternalTurnWorkerHost;
+  docEditHost?: ExternalTurnDocEditHost;
+  pluginDiscoveryHost?: ExternalTurnPluginDiscoveryHost;
+  automationHost?: ExternalTurnAutomationHost;
+  sessionControlHost?: ExternalTurnSessionControlHost;
+  topicResourceHost?: ExternalTurnTopicResourceHost;
+  governanceMode?: "native" | "intent";
+  cuaHost?: CuaHost;
+  cuaOrigin?: { childSessionId?: string; subagentRole?: string };
+}
+
+export function hostSessionEntryStorage(
+  host: ExternalTurnHost | undefined,
+): AntigravitySessionEntryStorage | undefined {
+  if (!host?.listSessionEntries || !host.saveSessionEntry) return undefined;
+  const list = host.listSessionEntries;
+  const save = host.saveSessionEntry;
+  return {
+    async sessionEntries(input) {
+      return await list(input.type ? { type: input.type } : {});
+    },
+    async saveSessionEntry(entry) {
+      await save(entry);
+    },
+  };
+}
+
+export async function ensureAntigravityTurnHost(
+  options: AntigravityAcpTurnExecutorOptions,
+  state: AntigravityZcodeHostState,
+  request: ExternalTurnExecutionRequest,
+  memoryRuntime: AntigravityClaudeMemRuntime,
+) {
+  const governanceMode =
+    request.governanceMode ??
+    (request.planEnabled || request.mode === "plan" ? "intent" : "native");
+  state.governanceMode = governanceMode;
+  const claudeMem = await resolveAntigravityClaudeMemTurnContext(memoryRuntime, request);
+  const current = state.zcodeHost;
+  // MCP 工具清单在启服时冻结；门控变化时换宿主，由 ACP 会话恢复重新挂载，不能复用旧工具面。
+  if (current && current.tools.includes(MEMORY_SEARCH_TOOL_NAME) !== Boolean(claudeMem)) {
+    state.zcodeHost = undefined;
+    await current.close().catch(() => undefined);
+  }
+  // 压缩先启服时没有普通轮 host，所有动态回调必须在 MCP 调用时取当前会话状态。
+  await ensureAntigravityZcodeHostServer({
+    options,
+    sessionId: String(request.sessionId),
+    state,
+    governanceMode,
+    getGovernanceMode: () => state.governanceMode ?? governanceMode,
+    getWorkerHost: () => (state.activeHost ? state.workerHost : undefined),
+    getDocEditHost: () => state.docEditHost,
+    getPluginDiscoveryHost: () => state.pluginDiscoveryHost,
+    getAutomationHost: () => state.automationHost,
+    getSessionControlHost: () => state.sessionControlHost,
+    getTopicResourceHost: () => state.topicResourceHost,
+    readImageAttachment: async (ref) => {
+      const host = state.activeHost;
+      const image = await host?.readImageAttachment?.(ref);
+      return host === state.activeHost ? image : undefined;
+    },
+    getCuaHost: () => state.cuaHost ?? options.getCuaHost?.(),
+    getCuaOrigin: () => state.cuaOrigin ?? options.getCuaOrigin?.(),
+    sessionEntryStorage: options.sessionEntryStore ?? {
+      async sessionEntries(input) {
+        return (await hostSessionEntryStorage(state.activeHost)?.sessionEntries(input)) ?? [];
+      },
+      async saveSessionEntry(entry) {
+        await hostSessionEntryStorage(state.activeHost)?.saveSessionEntry(entry);
+      },
+    },
+    ...(claudeMem ? { claudeMem } : {}),
+  });
+  return { claudeMem, governanceMode };
 }
 
 export function resolveAntigravityHostCapabilities(
@@ -49,7 +132,7 @@ export function resolveAntigravityHostCapabilities(
   };
 }
 
-export async function ensureAntigravityZcodeHostServer(input: {
+async function ensureAntigravityZcodeHostServer(input: {
   readonly options: AntigravityAcpTurnExecutorOptions;
   readonly sessionEntryStorage?: AntigravitySessionEntryStorage;
   readonly sessionId: string;
@@ -76,7 +159,9 @@ export async function ensureAntigravityZcodeHostServer(input: {
     const starting = startZcodeHostMcpServer({
       browserControlPort: options.browserControlPort,
       browserPluginEnabled: capabilities.browserPluginEnabled === true,
-      ...(options.genUiOutputDirectory ? { genUiOutputDirectory: options.genUiOutputDirectory } : {}),
+      ...(options.genUiOutputDirectory
+        ? { genUiOutputDirectory: options.genUiOutputDirectory }
+        : {}),
       ...(options.genUiInspectPort ? { genUiInspectPort: options.genUiInspectPort } : {}),
       ...(options.imageGenerationPort ? { imageGenerationPort: options.imageGenerationPort } : {}),
       ...(options.webSearchPort ? { webSearchPort: options.webSearchPort } : {}),

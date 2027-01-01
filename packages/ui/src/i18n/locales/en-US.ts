@@ -4052,11 +4052,22 @@ const enUS: Record<string, string> = {
   "settings.shortcuts.desktopOnly": "Desktop only",
   "settings.shortcuts.scopeComposer": "Composer",
   "settings.shortcuts.scopeGlobal": "Global",
-  "settings.shortcuts.cuaGroupTitle": "Global & screen ink shortcuts",
+  "settings.shortcuts.cuaGroupTitle": "Floating ink & conversation shortcuts",
   "settings.shortcuts.scopeSystemGlobal": "System",
   "settings.shortcuts.scopeInkCanvas": "In ink",
   "settings.shortcuts.inkStageOrSend":
-    "Press once to stage in the input. Press twice to send and return to mouse mode.",
+    "Press once to stage (annotations are composited automatically; text-only sends no screenshot). Press twice to send everything staged plus attachments and return to mouse mode.",
+  "settings.shortcuts.inkCycleTool": "Cycle Mouse / Pen / Label / Eraser",
+  "settings.shortcuts.inkQuickMenu":
+    "Right-click quick menu (tools / quick colors / undo / clear / live or frozen / detailed palette)",
+  "settings.shortcuts.inkCaptureScreen":
+    "Capture the current screen into the attachment strip on demand (a blank canvas no longer attaches a full-screen screenshot)",
+  "settings.shortcuts.inkUndoRedo": "Undo / Redo ink",
+  "settings.shortcuts.inkDoubleEsc":
+    "Double-press Esc to hide the floating ink & conversation bar (kept warm, restores the same target session)",
+  "settings.shortcuts.keyRightClick": "Right-click",
+  "settings.shortcuts.scopeInkFloatingBar": "Floating ink bar",
+  "settings.shortcuts.scopeInkCanvasAndPass": "In ink / pass",
   "settings.shortcuts.resetDefaultAria": "Reset default shortcut for {command}",
   "settings.shortcuts.recording": "Press new combination…",
   "settings.shortcuts.recordingHint":
@@ -7226,6 +7237,8 @@ const enUS: Record<string, string> = {
   "chat.contextUsage.turnsAndSteps": "Turns: {turns} · Steps: {steps}",
   "chat.contextUsage.outputSpeed": "Output speed",
   "chat.contextUsage.averageOutputSpeed": "Session average",
+  "chat.contextUsage.averageOutputSpeedShort": "Avg",
+  "chat.contextUsage.outputSpeedTooltip": "This turn {current} · Session average {average}",
   "chat.contextUsage.title": "Context windows",
   "chat.contextUsageDescription":
     "Prompt text, tool calls, and responses all share this context window.",
@@ -10106,13 +10119,18 @@ const enUS: Record<string, string> = {
   "settings.computerUse.ink.legend": "Brush legend convention",
   "settings.computerUse.ink.legendPlaceholder":
     "Optional convention, e.g. red = error, blue = change",
-  "settings.computerUse.ink.screenInkShortcut": "Screen ink shortcut",
-  "settings.computerUse.ink.inkPaletteShortcut": "Ink palette shortcut",
-  "settings.computerUse.miniWindow.title": "Mini window",
-  "settings.computerUse.miniWindow.enabled": "Enable mini window",
-  "settings.computerUse.miniWindow.enabledDescription":
-    "Show a background-resizable Zeno mini window to view and continue conversations (default Alt+Space).",
-  "settings.computerUse.miniWindow.shortcut": "Mini window shortcut",
+  "settings.computerUse.ink.screenInkShortcut": "Silently freeze & toggle floating ink",
+  "settings.computerUse.ink.screenInkShortcutDescription":
+    "Silently freeze the screen and show or hide the floating ink layer (default Alt+X).",
+  "settings.computerUse.ink.inkPaletteShortcut": "Toggle detailed palette",
+  "settings.computerUse.ink.inkPaletteShortcutDescription":
+    "Open or close the detailed ink palette while in draw mode (default B).",
+  "settings.computerUse.ink.inkClearShortcut": "Clear canvas ink",
+  "settings.computerUse.ink.inkClearShortcutDescription":
+    "Clear all ink and labels on the current canvas (default F7).",
+  "settings.computerUse.miniWindow.shortcut": "Open / expand floating conversation",
+  "settings.computerUse.miniWindow.shortcutDescription":
+    "Open or expand the unified floating screen ink & conversation bar (default Alt+Space).",
   "settings.computerUse.voice.title": "Voice input service",
   "settings.computerUse.voice.provider": "Provider",
   "settings.computerUse.voice.providerOfficial": "Official (ZCode)",
@@ -10137,6 +10155,11 @@ const enUS: Record<string, string> = {
     "Invalid shortcut. Global shortcuts need Ctrl/Alt/Shift + a key (or Space) or F1–F12; the ink palette shortcut can be a single letter. Press Esc to cancel.",
   "settings.computerUse.advanced.invalidBaseUrl": "Enter an http(s) Base URL.",
   "settings.computerUse.advanced.saveFailed": "Could not save: {error}",
+  "screenInk.quickMenu.aria": "Screen ink quick menu",
+  "screenInk.tool.mouse": "Mouse",
+  "screenInk.action.freeze": "Freeze screen",
+  "screenInk.action.live": "Live canvas",
+  "screenInk.action.detailedPalette": "Fine-tune colors…",
   "screenInk.toolbar.aria": "Screen ink toolbar",
   "screenInk.tool.pen": "Pen",
   "screenInk.tool.label": "Label",
@@ -10145,7 +10168,34 @@ const enUS: Record<string, string> = {
   "screenInk.action.undo": "Undo",
   "screenInk.action.redo": "Redo",
   "screenInk.action.close": "Close",
+  "screenInk.drawer.expand": "Expand conversation",
+  "screenInk.drawer.collapse": "Collapse conversation",
+  "screenInk.drawer.pin": "Keep above other windows",
+  "screenInk.drawer.unpin": "Stop keeping above other windows",
+  "screenInk.drawer.openMain": "Open in main window",
+  "screenInk.action.captureScreen": "Capture current screen",
+  "screenInk.attachment.videoModelUnsupported":
+    "The selected model does not support video input. The video stays attached, but its contents are omitted from the model request.",
   "screenInk.action.send": "Send",
+  "screenInk.action.stage": "Stage (Enter)",
+  "screenInk.action.sendNow": "Send now (double Enter)",
+  "screenInk.staged.annotationTitle": "Annotation #{index}",
+  "screenInk.staged.clear": "Clear",
+  "screenInk.target.placeholder": "Choose target session",
+  "screenInk.target.noSessions": "No sessions",
+  "screenInk.target.newChat": "New chat",
+  "screenInk.target.newChatAction": "New chat",
+  "screenInk.target.side": "Side",
+  "screenInk.target.current": "Current",
+  "screenInk.target.previewLoading": "Loading last message…",
+  "screenInk.target.previewEmpty": "No messages yet",
+  "screenInk.target.previewUnavailable": "Preview unavailable",
+  "screenInk.target.previewDraft": "Current unsent draft",
+  "screenInk.target.viewAria": "Session list grouping",
+  "screenInk.target.viewRecent": "Recent",
+  "screenInk.target.viewProject": "By project",
+  "screenInk.target.viewGroup": "By group",
+  "screenInk.target.groupUngrouped": "Ungrouped",
   "screenInk.action.correct": "Ink correction",
   "screenInk.correction.hint": "Pause the running desktop task and switch to desktop execution",
   "screenInk.label.delete": "Delete label",
@@ -10193,7 +10243,7 @@ const enUS: Record<string, string> = {
   "settings.computerUse.voice.nonStreamingDegradation":
     "Early action unavailable (runs after you finish speaking): HTTP non-streaming only transcribes after speech ends. Use SSE or WebSocket streaming to enable voice early action.",
   "settings.computerUse.ink.canvasShortcutsHelp":
-    "Canvas shortcuts: Ctrl+Arrow cycles Mouse/Pen/Label/Eraser; right-click Pen for color & width (4 quick colors stay on the toolbar); Press Enter or click Send once to stage; press twice to send and return to mouse mode (auto-clear is configurable); C clears ink; Ctrl+Z / Ctrl+Shift+Z undo/redo; Esc closes palette / exits mouse mode / closes ink. Full list in Settings → Shortcuts.",
+    "Unified floating screen ink & conversation bar: Alt+X silently freezes the screen and toggles the floating ink layer without starting desktop control; Alt+Space opens or expands the floating conversation. In draw/frozen mode, right-click a blank area for the quick menu (tools, quick colors, undo/clear, live or frozen canvas, detailed palette); in mouse pass-through mode, the middle button opens the same quick menu. Inside ink, Ctrl+Arrow cycles Mouse/Pen/Label/Eraser; press Enter once to stage (annotations composite automatically; text-only sends no screenshot), press twice to send everything staged plus attachments and return to mouse mode; Ctrl+Z / Ctrl+Shift+Z undo or redo; B toggles the detailed palette; F7 clears the canvas (both B and F7 are rebindable). The 📷 button on the bottom bar captures the current screen into attachments on demand; double-press Esc hides and keeps it warm. Customize all shortcuts in Settings → Keyboard Shortcuts.",
   "settings.computerUse.ink.legendExamples":
     'Legend example: "Red circle = area to change, blue arrow = where to click." Leave empty to omit the legend line from the payload.',
   "settings.computerUse.diagnostics.notInstalled": "Not installed",
@@ -10226,7 +10276,7 @@ const enUS: Record<string, string> = {
   "settings.computerUse.keepAlive.cuaDriverHint":
     "Stops the cua-driver process after this many idle minutes (0–10, default 3) with no calls; set 0 to reclaim immediately.",
   "settings.computerUse.links.screenInkHint":
-    "Standalone single-screen pen (Alt+D) that sends annotations and screenshots only to the current chat.",
+    "Unified floating screen ink & conversation bar: Alt+X silently freezes and toggles ink, Alt+Space opens the floating conversation, without starting Computer Use.",
   "settings.computerUse.links.miniSkydiveHint":
     "Optional standalone desktop vision & voice companion extension with independent install and settings.",
   "settings.computerUse.links.open": "Open",
@@ -10374,11 +10424,16 @@ const enUS: Record<string, string> = {
   "settings.screenInk.appearanceTitle": "Ink Appearance",
   "settings.screenInk.helpLabel": "Screen Ink help",
   "settings.screenInk.standaloneHint":
-    "Standalone single-screen pen that sends annotations and a screenshot only to the current ZCode chat without starting desktop control.",
+    "Unified floating screen ink & conversation bar: Alt+X silently freezes the screen and toggles the floating ink layer without starting desktop control; Alt+Space opens or expands the Zeno conversation drawer above the bar. In draw/frozen mode, right-click a blank area for the quick menu; in mouse pass-through mode, the middle button opens the same quick menu. The 📷 button on the bar captures the current screen into attachments on demand, and a blank canvas no longer forces a full-screen screenshot; the drawer lets you read replies, approve requests, and switch models or reasoning effort. Configure all shortcuts in Settings → Keyboard Shortcuts.",
   "settings.screenInk.legendHint":
     "Optional short legend (up to 500 chars) attached alongside ink annotations.",
   "settings.screenInk.legendPlaceholder": "e.g. Red box marks area to update",
-  "settings.screenInk.shortcutsTitle": "Pen shortcut (full list in Shortcuts)",
+  "settings.screenInk.shortcutsTitle": "Ink shortcuts",
+  "settings.screenInk.shortcutsHint":
+    "Record, rebind, and reset all floating ink and conversation shortcuts in Settings → Keyboard Shortcuts.",
+  "settings.screenInk.openShortcuts": "Open Keyboard Shortcuts",
+  "settings.screenInk.middleClickToggle":
+    "Open the ink quick menu with the middle button in mouse mode",
   "settings.screenInk.autoClearAfterSend": "Auto-clear canvas after staging or sending",
   "settings.screenInk.autoClearAfterSendHint":
     "When enabled, the canvas ink, annotations, and instruction text clear immediately after staging or sending succeeds, then return to mouse pass-through mode (still undoable with Ctrl+Z).",
@@ -10582,6 +10637,31 @@ const enUS: Record<string, string> = {
   "zcodeBrowserTool.elementLabel": "Target element",
   "zcodeBrowserTool.textLabel": "Input text",
   "zcodeBrowserTool.dialogLabel": "Page dialog",
+  "settings.modelProvider.capabilityProbe.title": "Probe",
+  "settings.modelProvider.capabilityProbe.run": "Run probe",
+  "settings.modelProvider.capabilityProbe.running": "Probing…",
+  "settings.modelProvider.capabilityProbe.invalidRequest":
+    "Invalid capability probe request",
+  "settings.modelProvider.capabilityProbe.failed": "Probe failed: {message}",
+  "settings.modelProvider.capabilityProbe.item.image": "Image",
+  "settings.modelProvider.capabilityProbe.item.pdf": "PDF",
+  "settings.modelProvider.capabilityProbe.item.structuredOutput": "JSON Schema",
+  "settings.modelProvider.capabilityProbe.item.midConversationSystemMessage":
+    "Mid-turn system",
+  "settings.modelProvider.capabilityProbe.item.video": "Video",
+  "settings.modelProvider.capabilityProbe.item.nativeWebSearch": "Native search",
+  "settings.modelProvider.capabilityProbe.note.optional": "optional",
+  "settings.modelProvider.capabilityProbe.note.usesQuota": "uses quota",
+  "settings.modelProvider.capabilityProbe.affectedCount": "{count} items affected",
+  "settings.modelProvider.capabilityProbe.copy": "Copy",
+  "settings.modelProvider.capabilityProbe.copied": "Copied",
+  "settings.modelProvider.capabilityProbe.copyFailed": "Copy failed",
+  "settings.modelProvider.capabilityProbe.protocolUnsupported":
+    "This check is not supported by the current protocol",
+  "settings.modelProvider.capabilityProbe.status.supported": "Supported",
+  "settings.modelProvider.capabilityProbe.status.unsupported": "Unsupported",
+  "settings.modelProvider.capabilityProbe.status.unknown": "Unknown",
+  "settings.modelProvider.capabilityProbe.latency": "Latency: {latency} ms",
 };
 
 export default enUS;

@@ -42,8 +42,10 @@ import type { AgentRuntimeInternal } from "../internal.js";
 import {
   addRuntimeIntentApprovedDocPaths,
   addRuntimePendingContinuationDocEditGrant,
+  captureRuntimeIntentTaskDocEditDecision,
   getRuntimeExternalApprovalLifetime,
   getRuntimeIntentApprovedDocPaths,
+  isRuntimeIntentTaskDocEditContinuationAuthorized,
   readDeferredApprovalDenialFeedback,
   readRuntimeExecutionState,
   waitForRuntimeApproval,
@@ -379,7 +381,6 @@ export async function requestDocEditForRuntime(
   },
 ): Promise<RequestDocEditOutput> {
   const traceContext = options.traceContext;
-  const lifetimeSignal = options.external ? getRuntimeExternalApprovalLifetime(runtime) : undefined;
   const state = readRuntimeExecutionState(runtime);
   if (
     !isIntentGovernanceContext({
@@ -400,6 +401,14 @@ export async function requestDocEditForRuntime(
       message: "RequestDocEdit is not available inside subagents.",
     };
   }
+  const lifetimeSignal = getRuntimeExternalApprovalLifetime(runtime);
+  const recordDecision = captureRuntimeIntentTaskDocEditDecision(runtime);
+  const turnApprovalSignal = options.abortSignal
+    ? AbortSignal.any([options.abortSignal, lifetimeSignal])
+    : lifetimeSignal;
+  const abortSignal = options.external?.signal
+    ? AbortSignal.any([turnApprovalSignal, options.external.signal])
+    : turnApprovalSignal;
   const workingDirectory = runtime.workingDirectory;
   const workspaceRoot = runtime.workspaceRoot;
   let projectRules: PermissionRuleset | null;
@@ -421,9 +430,49 @@ export async function requestDocEditForRuntime(
     if (denial) return rejected(denial);
   }
 
+  const toolName = options.toolName ?? DOC_EDIT_TOOL_NAME;
+  if (abortSignal.aborted || runtime.shuttingDown) {
+    const error = abortSignal.reason ?? new Error("Session runtime closed");
+    if (!options.external) throw error;
+    return { status: "denied", message: error instanceof Error ? error.message : String(error) };
+  }
+  // 续期仅免弹，不绕过以上预检和双路径 deny，也不授予未申报目标。
+  if (
+    isRuntimeIntentTaskDocEditContinuationAuthorized(runtime) &&
+    precheck.items.every(
+      (item) =>
+        item.operation === "upsert" &&
+        !item.outsideWorkspace &&
+        !item.isSymbolicLink &&
+        !item.isSecurityConfig,
+    )
+  ) {
+    const approvedUpsertPaths = precheck.items.map((item) => item.displayPath);
+    addRuntimeIntentApprovedDocPaths(
+      runtime,
+      precheck.items.map((item) => item.realPathKey),
+    );
+    runtime.logger?.info("Automatically approved Intent task continuation file edits", {
+      event: "runtime.intent.doc_edit.continuation_approved",
+      sessionId: runtime.sessionId,
+      turnId: traceContext.turnId,
+      toolCallId: options.toolCallId,
+      toolName,
+      branchGeneration: runtime.branchGeneration,
+      fileCount: approvedUpsertPaths.length,
+    });
+    return {
+      status: "approved",
+      message:
+        "Automatically approved regular workspace upserts for the already approved Intent task. Use Write/Edit only on the approved upsert paths for the rest of this turn.",
+      approvedUpsertPaths,
+      deletedPaths: [],
+      rejectedPaths: [],
+    };
+  }
+
   const toolCallId = (options.toolCallId ?? `req_doc_edit_${crypto.randomUUID()}`) as ToolCallId;
   const requestId = `perm_${crypto.randomUUID()}`;
-  const toolName = options.toolName ?? DOC_EDIT_TOOL_NAME;
   const docEdit = buildDocEditContext(precheck);
   const request: PermissionBrokerRequest = {
     approvalMode: "user-once",
@@ -446,13 +495,6 @@ export async function requestDocEditForRuntime(
     ...(traceContext.turnId ? { turnId: traceContext.turnId } : {}),
   };
 
-  const abortSignal = options.external
-    ? AbortSignal.any(
-        [options.abortSignal, options.external.signal, lifetimeSignal].filter(
-          (signal) => signal !== undefined,
-        ),
-      )
-    : options.abortSignal;
   const applyDecision = async (
     result: PermissionBrokerResult,
     deferred?: RuntimeDeferredApprovalContext,
@@ -493,12 +535,14 @@ export async function requestDocEditForRuntime(
       workingDirectory,
       deleteItems,
       traceContext,
-      deferred?.signal ?? options.abortSignal,
+      deferred?.signal ?? turnApprovalSignal,
     );
 
     const approvedUpsertKeys = upsertItems.map((item) => item.realPathKey);
     // 删除跨异步 I/O：期间若被回退、切模式或普通新轮取代，不再授权或唤醒。
-    if (deferred && !deferred.isCurrent()) return rejected("File approval is no longer current.");
+    if (lifetimeSignal.aborted || (deferred && !deferred.isCurrent())) {
+      return rejected("File approval is no longer current.");
+    }
     if (approvedUpsertKeys.length > 0) {
       if (deferred) {
         addRuntimePendingContinuationDocEditGrant(runtime, {
@@ -565,6 +609,8 @@ export async function requestDocEditForRuntime(
       turnSignal: options.abortSignal,
       requestSignal: options.external?.signal,
       lifetimeSignal,
+      onDecision: (result) =>
+        recordDecision(result, filterApprovedPaths(result.approvedDocPaths, precheck).length > 0),
       onDeferred: options.external
         ? async (result, context) => {
             const notify = (output: RequestDocEditOutput) =>

@@ -121,6 +121,10 @@ const cuaMiniWindowGeometrySettingsSchema = z
     pinned: z.boolean().catch(true).default(true),
   })
   .strict();
+const cuaInkSurfaceGeometrySchema = z.object({
+  x: z.number().int(), bottom: z.number().int(), width: z.number().int().positive(),
+  drawerHeight: z.number().int().positive(),
+});
 const voiceInputProviderSettingsSchema = voiceInputProviderSchema;
 // launch.md「The user's choice」：读文件时未知取值（降级后读到新版本写的值）按「跟随」处理，
 // 不能让一个偏好字段把整份设置读坏。
@@ -868,9 +872,11 @@ const appSettingsObjectSchema = z.object({
     .default(CUA_INK_BRUSH_WIDTH_DEFAULT),
   /** 单屏画笔发送成功后是否自动清屏（默认 true）。 */
   cuaInkAutoClearAfterSend: z.boolean().default(true),
+  cuaInkMiddleClickToggle: z.boolean().default(true),
   cuaShortcuts: cuaShortcutsSettingsSchema.default({ ...CUA_SHORTCUT_DEFAULTS }),
   cuaMiniWindowEnabled: z.boolean().default(true),
   cuaMiniWindowGeometry: cuaMiniWindowGeometrySettingsSchema.optional(),
+  cuaInkSurfaceGeometry: cuaInkSurfaceGeometrySchema.optional(),
   /** MiniSkydive 反馈横栏拖动后的记忆位置（DIP）。 */
   miniSkydiveBarGeometry: miniSkydiveBarGeometrySchema.optional(),
   // MiniSkydive 独立可选扩展配置：与 cua* 命名空间彻底解耦，默认关闭、未安装零占用。
@@ -1117,9 +1123,11 @@ export const appSettingsPatchSchema = z.object({
     .max(CUA_INK_BRUSH_WIDTH_MAX)
     .optional(),
   cuaInkAutoClearAfterSend: z.boolean().optional(),
+  cuaInkMiddleClickToggle: z.boolean().optional(),
   cuaShortcuts: cuaShortcutsSettingsSchema.partial().optional(),
   cuaMiniWindowEnabled: z.boolean().optional(),
   cuaMiniWindowGeometry: cuaMiniWindowGeometrySettingsSchema.optional(),
+  cuaInkSurfaceGeometry: cuaInkSurfaceGeometrySchema.optional(),
   /** MiniSkydive 反馈横栏拖动后的记忆位置（DIP）。 */
   miniSkydiveBarGeometry: miniSkydiveBarGeometrySchema.optional(),
   miniSkydiveEnabled: z.boolean().optional(),

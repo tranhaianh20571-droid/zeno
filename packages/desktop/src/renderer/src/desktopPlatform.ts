@@ -318,8 +318,6 @@ export function createDesktopPlatform(options: {
     reportDisplayedSession: (input) => {
       window.zcode.reportDisplayedSession?.(input);
     },
-    getMiniWindowInitialTarget: () =>
-      window.zcode.getMiniWindowInitialTarget?.() ?? Promise.resolve(null),
     onScreenInkCuaTaskChanged: (handler) =>
       window.zcode.onScreenInkCuaTaskChanged?.(handler) ?? (() => {}),
     revealMiniWindowForBackgroundReply: (options) =>
@@ -375,14 +373,6 @@ export function createDesktopPlatform(options: {
     showMiniSkydiveBar: () => window.zcode.showMiniSkydiveBar?.() ?? Promise.resolve(),
     hideMiniSkydiveBar: () => window.zcode.hideMiniSkydiveBar?.() ?? Promise.resolve(),
     stopMiniSkydiveTask: () => window.zcode.stopMiniSkydiveTask?.() ?? Promise.resolve(),
-    setMiniWindowPinned: (pinned) =>
-      window.zcode.setMiniWindowPinned?.(pinned) ?? Promise.resolve(),
-    expandMiniWindowToMain: (options) =>
-      window.zcode.expandMiniWindowToMain?.(options) ?? Promise.resolve(),
-    onMiniWindowTargetSync: (handler) =>
-      window.zcode.onMiniWindowTargetSync?.(handler) ?? (() => {}),
-    onMiniWindowSelectSession: (handler) =>
-      window.zcode.onMiniWindowSelectSession?.(handler) ?? (() => {}),
     onFocusTask: (handler) => window.zcode.onFocusTask?.(handler) ?? (() => {}),
   };
 }

@@ -17,6 +17,17 @@ function jsonResp(body: unknown, status = 200, headers?: Record<string, string>)
   });
 }
 
+function headerValues(headers: Record<string, string>, name: string): string[] {
+  const target = name.toLowerCase();
+  return Object.entries(headers)
+    .filter(([key]) => key.toLowerCase() === target)
+    .map(([, value]) => value);
+}
+
+function headerValue(headers: Record<string, string>, name: string): string | undefined {
+  return headerValues(headers, name)[0];
+}
+
 function makeSettings(initial?: Partial<WebSearchSettings>) {
   let settings = {
     webSearch: { ...DEFAULT_WEB_SEARCH_SETTINGS, ...initial },
@@ -488,5 +499,303 @@ describe("modelCapabilityProbeService (3-state guard)", () => {
     );
     expect(serializedRes.ok).toBe(true);
     expect(serializedRes.items[0]?.status).toBe("supported");
+  });
+
+  it("injects OpenCode Go session header and User-Agent, and merges hidden provider headers case-insensitively", async () => {
+    const calls: Array<{ url: string; headers: Record<string, string> }> = [];
+    const fetchMock = vi.fn(async (input: unknown, init?: RequestInit) => {
+      calls.push({
+        url: String(input),
+        headers: (init?.headers ?? {}) as unknown as Record<string, string>,
+      });
+      return jsonResp({ choices: [{ message: { content: "OK" } }] }, 200);
+    });
+    const providerSettingsService = {
+      getView: vi.fn(async () => ({
+        providers: [
+          {
+            providerId: "prov-1",
+            effectiveConfig: {
+              api: {
+                headers: {
+                  Authorization: "Bearer hidden-provider-key",
+                  "X-Hidden": "from-store",
+                  "x-custom": "from-store",
+                },
+              },
+            },
+          },
+        ],
+      })),
+    };
+    const svc = createModelCapabilityProbeService({
+      networkFetch: fetchMock as unknown as typeof fetch,
+      providerSettingsService: providerSettingsService as never,
+      defaultHeaders: { "User-Agent": "ZCode/4.7.0" },
+      createSessionId: () => "probe_test-session",
+    });
+
+    const goRes = await svc.probe({
+      apiType: "openai-chat-completions",
+      baseUrl: "https://opencode.ai/zen/go/v1",
+      apiKey: "sk-form-key",
+      providerId: "prov-1",
+      modelId: "test-model",
+      headers: { "X-Custom": "from-form", "X-Request": "req" },
+      probes: ["image"],
+    });
+    expect(goRes.items[0]?.status).toBe("supported");
+    expect(providerSettingsService.getView).toHaveBeenCalledTimes(1);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.url).toBe("https://opencode.ai/zen/go/v1/chat/completions");
+    const headers = calls[0]!.headers;
+    expect(headerValue(headers, "x-opencode-session")).toBe("probe_test-session");
+    expect(headerValue(headers, "user-agent")).toBe("ZCode/4.7.0");
+    expect(headerValue(headers, "x-hidden")).toBe("from-store");
+    expect(headerValue(headers, "x-request")).toBe("req");
+    // 表单草稿覆盖已落盘隐藏头，大小写不敏感合并只保留一份。
+    expect(headerValues(headers, "x-custom")).toEqual(["from-form"]);
+    // 协议显式鉴权覆盖隐藏 Authorization。
+    expect(headerValues(headers, "authorization")).toEqual(["Bearer sk-form-key"]);
+    expect(headerValues(headers, "content-type")).toEqual(["application/json"]);
+
+    // 非 OpenCode Go 入口不注入会话头；未传 defaultHeaders 时回退默认 UA。
+    calls.length = 0;
+    const fallbackSvc = createModelCapabilityProbeService({
+      networkFetch: fetchMock as unknown as typeof fetch,
+    });
+    await fallbackSvc.probe({
+      apiType: "openai-chat-completions",
+      baseUrl: "https://relay.example/v1",
+      modelId: "test-model",
+      probes: ["image"],
+    });
+    expect(headerValue(calls[0]!.headers, "x-opencode-session")).toBeUndefined();
+    expect(headerValue(calls[0]!.headers, "user-agent")).toBe("ZCode/capability-probe");
+
+    // providerSettingsService 读取失败时静默降级，不阻塞探测。
+    calls.length = 0;
+    const brokenStoreSvc = createModelCapabilityProbeService({
+      networkFetch: fetchMock as unknown as typeof fetch,
+      providerSettingsService: {
+        getView: vi.fn(async () => {
+          throw new Error("store unavailable");
+        }),
+      } as never,
+    });
+    const fallbackRes = await brokenStoreSvc.probe({
+      apiType: "openai-chat-completions",
+      baseUrl: "https://relay.example/v1",
+      providerId: "prov-1",
+      headers: { "X-Request": "req" },
+      modelId: "test-model",
+      probes: ["image"],
+    });
+    expect(fallbackRes.items[0]?.status).toBe("supported");
+    expect(headerValue(calls[0]!.headers, "x-request")).toBe("req");
+  });
+
+  it("retries openai-chat-completions max_tokens once with max_completion_tokens on compatible 400", async () => {
+    const bodies: Array<Record<string, unknown>> = [];
+    const fetchMock = vi.fn(async (_input: unknown, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+      bodies.push(body);
+      if ("max_tokens" in body) {
+        return jsonResp(
+          {
+            error: {
+              message:
+                "Unsupported parameter: 'max_tokens' is not supported with this model. Use 'max_completion_tokens' instead.",
+            },
+          },
+          400,
+        );
+      }
+      return jsonResp({ choices: [{ message: { content: '{"ok":true}' } }] }, 200);
+    });
+    const svc = createModelCapabilityProbeService({
+      networkFetch: fetchMock as unknown as typeof fetch,
+    });
+    const res = await svc.probe({
+      apiType: "openai-chat-completions",
+      baseUrl: "https://relay.example/v1",
+      apiKey: "sk-probe-secret",
+      modelId: "reasoning-model",
+      probes: ["structuredOutput"],
+    });
+    expect(res.items[0]?.status).toBe("supported");
+    expect(res.items[0]?.statusCode).toBe(200);
+    expect(bodies).toHaveLength(2);
+    expect(bodies[0]?.max_tokens).toBe(32);
+    expect(bodies[0]?.max_completion_tokens).toBeUndefined();
+    expect(bodies[1]?.max_tokens).toBeUndefined();
+    expect(bodies[1]?.max_completion_tokens).toBe(32);
+  });
+
+  it("classifies anthropic output_config and Gemini response schema rejections as unsupported", async () => {
+    const fetchMock = vi.fn(async (input: unknown) => {
+      const url = String(input);
+      if (url.includes("/messages")) {
+        return jsonResp({ error: { message: "output_config: Extra inputs are not permitted" } }, 400);
+      }
+      return jsonResp(
+        {
+          error: {
+            message:
+              'Invalid JSON payload received. Unknown name "response_schema" at request.generation_config',
+          },
+        },
+        400,
+      );
+    });
+    const svc = createModelCapabilityProbeService({
+      networkFetch: fetchMock as unknown as typeof fetch,
+    });
+    const anthropicRes = await svc.probe({
+      apiType: "anthropic-messages",
+      baseUrl: "https://relay.example/v1",
+      apiKey: "sk-anthropic-secret",
+      modelId: "claude-test",
+      probes: ["structuredOutput"],
+    });
+    expect(anthropicRes.items[0]?.status).toBe("unsupported");
+    expect(anthropicRes.items[0]?.statusCode).toBe(400);
+
+    const googleRes = await svc.probe({
+      apiType: "google-generative-ai",
+      baseUrl: "https://generativelanguage.googleapis.com/v1beta",
+      apiKey: "AIza-google-secret-key",
+      modelId: "gemini-test",
+      probes: ["structuredOutput"],
+    });
+    expect(googleRes.items[0]?.status).toBe("unsupported");
+    expect(googleRes.items[0]?.statusCode).toBe(400);
+  });
+
+  it("supports google-generative-ai probe shapes, OpenCode Go session header, and local protocol_unsupported", async () => {
+    const calls: Array<{
+      url: string;
+      headers: Record<string, string>;
+      body: Record<string, unknown>;
+    }> = [];
+    const fetchMock = vi.fn(async (input: unknown, init?: RequestInit) => {
+      calls.push({
+        url: String(input),
+        headers: (init?.headers ?? {}) as unknown as Record<string, string>,
+        body: JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>,
+      });
+      return jsonResp({ candidates: [{ content: { parts: [{ text: "OK" }] } }] }, 200);
+    });
+    const svc = createModelCapabilityProbeService({
+      networkFetch: fetchMock as unknown as typeof fetch,
+      defaultHeaders: { "User-Agent": "ZCode/4.7.0" },
+      createSessionId: () => "probe_google-session",
+    });
+    const baseUrl = "https://opencode.ai/inference/go/v1beta";
+    const res = await svc.probe({
+      apiType: "google-generative-ai",
+      baseUrl,
+      apiKey: "AIza-google-secret-key",
+      modelId: "gemini-test",
+      probes: [
+        "image",
+        "pdf",
+        "video",
+        "structuredOutput",
+        "nativeWebSearch",
+        "midConversationSystemMessage",
+      ],
+    });
+    const byId = Object.fromEntries(res.items.map((item) => [item.id, item]));
+    expect(byId.image?.status).toBe("supported");
+    expect(byId.pdf?.status).toBe("supported");
+    expect(byId.video?.status).toBe("supported");
+    expect(byId.structuredOutput?.status).toBe("supported");
+    expect(byId.nativeWebSearch?.status).toBe("supported");
+    expect(byId.midConversationSystemMessage?.status).toBe("unsupported");
+    expect(byId.midConversationSystemMessage?.detail).toBe("protocol_unsupported");
+    expect(calls).toHaveLength(5);
+    for (const call of calls) {
+      expect(call.url).toBe(`${baseUrl}/models/gemini-test:generateContent`);
+      expect(headerValue(call.headers, "x-goog-api-key")).toBe("AIza-google-secret-key");
+      expect(headerValue(call.headers, "x-opencode-session")).toBe("probe_google-session");
+      expect(headerValue(call.headers, "user-agent")).toBe("ZCode/4.7.0");
+      expect(headerValue(call.headers, "content-type")).toBe("application/json");
+    }
+    const findCall = (predicate: (body: Record<string, unknown>) => boolean) => {
+      const call = calls.find((candidate) => predicate(candidate.body));
+      expect(call).toBeDefined();
+      return call!.body;
+    };
+    const imageBody = findCall((body) => JSON.stringify(body).includes('"mimeType":"image/png"'));
+    expect((imageBody.generationConfig as Record<string, unknown>).maxOutputTokens).toBe(16);
+    expect(
+      calls.some((call) => JSON.stringify(call.body).includes('"mimeType":"application/pdf"')),
+    ).toBe(true);
+    expect(
+      calls.some((call) => JSON.stringify(call.body).includes('"mimeType":"video/mp4"')),
+    ).toBe(true);
+    const structuredBody = findCall((body) => JSON.stringify(body).includes("responseSchema"));
+    const generationConfig = structuredBody.generationConfig as Record<string, unknown>;
+    expect(generationConfig.responseMimeType).toBe("application/json");
+    expect(generationConfig.responseSchema).toEqual({
+      type: "OBJECT",
+      properties: { ok: { type: "BOOLEAN" } },
+      required: ["ok"],
+    });
+    const searchBody = findCall((body) => JSON.stringify(body).includes("google_search"));
+    expect(searchBody.tools).toEqual([{ google_search: {} }]);
+    expect((searchBody.generationConfig as Record<string, unknown>).maxOutputTokens).toBe(64);
+
+    // baseUrl 已带 :generateContent 时原样使用。
+    calls.length = 0;
+    await svc.probe({
+      apiType: "google-generative-ai",
+      baseUrl:
+        "https://generativelanguage.googleapis.com/v1beta/models/gemini-pro:generateContent",
+      apiKey: "AIza-google-secret-key",
+      modelId: "ignored-model",
+      probes: ["image"],
+    });
+    expect(calls[0]?.url).toBe(
+      "https://generativelanguage.googleapis.com/v1beta/models/gemini-pro:generateContent",
+    );
+  });
+
+  it("redacts google x-goog-api-key from HTTP and network error messages", async () => {
+    const apiKey = "AIza-google-secret-key";
+    const fetchMock = vi.fn(async () =>
+      jsonResp({ error: { message: `API key ${apiKey} is not valid` } }, 401),
+    );
+    const svc = createModelCapabilityProbeService({
+      networkFetch: fetchMock as unknown as typeof fetch,
+    });
+    const res = await svc.probe({
+      apiType: "google-generative-ai",
+      baseUrl: "https://generativelanguage.googleapis.com/v1beta",
+      apiKey,
+      modelId: "gemini-test",
+      probes: ["image"],
+    });
+    expect(res.items[0]?.status).toBe("unknown");
+    expect(res.items[0]?.statusCode).toBe(401);
+    expect(res.items[0]?.error).toContain("[REDACTED]");
+    expect(res.items[0]?.error).not.toContain(apiKey);
+
+    const throwingSvc = createModelCapabilityProbeService({
+      networkFetch: vi.fn(async () => {
+        throw new Error(`request failed for key ${apiKey}`);
+      }) as unknown as typeof fetch,
+    });
+    const failed = await throwingSvc.probe({
+      apiType: "google-generative-ai",
+      baseUrl: "https://generativelanguage.googleapis.com/v1beta",
+      apiKey,
+      modelId: "gemini-test",
+      probes: ["image"],
+    });
+    expect(failed.items[0]?.status).toBe("unknown");
+    expect(failed.items[0]?.error).toContain("[REDACTED]");
+    expect(failed.items[0]?.error).not.toContain(apiKey);
   });
 });

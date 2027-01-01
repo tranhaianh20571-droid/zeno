@@ -1300,21 +1300,6 @@ export function SettingsPage({
     },
     [localHostServices.settingService, platform],
   );
-  const handleMiniWindowEnabledChange = useCallback(
-    async (enabled: boolean) => {
-      await runSettingsActionAsync({
-        featureId: "settings.desktop",
-        action: "toggle_mini_window",
-        trigger: "switch",
-        operation: () => updateSharedSettings({ cuaMiniWindowEnabled: enabled }),
-        completed: {
-          resultSource: "shared_settings",
-          stateAfter: enabled ? "enabled" : "disabled",
-        },
-      });
-    },
-    [updateSharedSettings],
-  );
   // keep-awake：走 useSettings 统一写盘 + syncAppSettings，和 Automations/创建页入口共享同一状态源。
   const handleKeepAwakeWhileRunningChange = useCallback(
     async (enabled: boolean) => {
@@ -1894,8 +1879,6 @@ export function SettingsPage({
                               notificationSoundEnabled={notificationSoundEnabled}
                               closeToTrayOnWindows={closeToTrayOnWindows}
                               keepAwakeWhileRunning={sharedSettings?.keepAwakeWhileRunning ?? false}
-                              miniWindowEnabled={sharedSettings?.cuaMiniWindowEnabled !== false}
-                              onMiniWindowEnabledChange={handleMiniWindowEnabledChange}
                               mobilePushEnabled={sharedSettings?.mobilePushEnabled ?? true}
                               onMobilePushEnabledChange={handleMobilePushEnabledChange}
                               desktopChromiumHardwareAccelerationEnabled={

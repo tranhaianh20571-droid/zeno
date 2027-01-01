@@ -10,6 +10,8 @@ import {
   type SubagentPort,
 } from "@zcode/contracts";
 import { resolveRuntimeSubagentAction } from "../src/runtime/helpers/runtime-tools.js";
+import { isRuntimeIntentTaskDocEditContinuationAuthorized } from "../src/runtime/execution-state.js";
+import type { AgentRuntimeInternal } from "../src/runtime/internal.js";
 import { createTestAgentRuntime } from "./test-agent-runtime.js";
 import { createTestModelFactory } from "./test-runtime-model.js";
 import { createTestSessionEventStore } from "./test-event-store.js";
@@ -67,7 +69,14 @@ function makeFakeSubagentPort() {
 }
 
 describe("Native 路径（Agent 工具 + permission-flow）：allowTurn 单轮派发授权", () => {
-  function buildNativeRuntime(grantTurn: boolean) {
+  function buildNativeRuntime(
+    grantTurn: boolean,
+    options: {
+      denyAfterFirst?: boolean;
+      readOnly?: true;
+      explore?: true;
+    } = {},
+  ) {
     const sessionId = createSessionId(
       `native-worker-turn-${grantTurn}-${Date.now()}-${Math.random()}`,
     );
@@ -95,6 +104,9 @@ describe("Native 路径（Agent 工具 + permission-flow）：allowTurn 单轮�
           async requestPermission(request: PermissionBrokerRequest) {
             if (request.ruleId === "mode.intent.workerDispatch") {
               workerPrompts.push(request);
+              if (options.denyAfterFirst && workerPrompts.length > 1) {
+                return { decision: "deny", reason: "No more workers" };
+              }
               return grantTurn && workerPrompts.length === 1
                 ? { decision: "allow", grantTurnWorkerDispatch: true }
                 : { decision: "allow" };
@@ -125,7 +137,11 @@ describe("Native 路径（Agent 工具 + permission-flow）：allowTurn 单轮�
                   {
                     id: `call_worker_${mainStep}`,
                     name: "Agent",
-                    input: agentInputs[idx]!,
+                    input: {
+                      ...agentInputs[idx]!,
+                      ...(options.explore ? { subagent_type: "Explore" } : {}),
+                      ...(options.readOnly ? { read_only: true } : {}),
+                    },
                   },
                 ],
               };
@@ -179,12 +195,28 @@ describe("Native 路径（Agent 工具 + permission-flow）：allowTurn 单轮�
     expect(decision.ruleId).toBe("mode.intent.workerDispatch");
   });
 
-  it("普通 allowOnce（grantTurnWorkerDispatch 缺省）不置本轮授权：3 次 Agent(worker) 弹 3 次确认", async () => {
+  it("普通 allowOnce 不置本轮派发授权，但开启跨轮文件免弹", async () => {
     const { runtime, workerPrompts, getChildRuns } = buildNativeRuntime(false);
     await runtime.executeTurn("连续派发 3 个 Worker");
     expect(workerPrompts).toHaveLength(3);
     expect(getChildRuns()).toBe(3);
     expect(runtime.isIntentWorkerDispatchAuthorized?.()).toBe(false);
+    expect(
+      isRuntimeIntentTaskDocEditContinuationAuthorized(runtime as unknown as AgentRuntimeInternal),
+    ).toBe(true);
+  });
+
+  it.each([
+    ["可写派发后来被拒绝", { denyAfterFirst: true }, 3],
+    ["只读 Worker", { readOnly: true }, 0],
+    ["Explore", { explore: true }, 0],
+  ] as const)("不保留跨轮文件免弹：%s", async (_scenario, options, prompts) => {
+    const { runtime, workerPrompts } = buildNativeRuntime(false, options);
+    await runtime.executeTurn("派发 Worker");
+    expect(workerPrompts).toHaveLength(prompts);
+    expect(
+      isRuntimeIntentTaskDocEditContinuationAuthorized(runtime as unknown as AgentRuntimeInternal),
+    ).toBe(false);
   });
 
   it("切治理模式（setExecutionState / updateConfig）与 clearIntentWorkerDispatch 同步清零，Native 下不可授予", async () => {

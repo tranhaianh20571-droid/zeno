@@ -1,430 +1,67 @@
+/* eslint-disable max-lines -- 唯一辅助悬浮窗 renderer 集中维护双层胶囊、同源 V4 会话抽屉、附件暂存与双形态表面命令接线。 */
 /**
  * 独立单屏画笔窗口根组件（2026-12-28：与 MiniSkydive 彻底解耦）。
  * 只保留纯粹的屏幕标注 + 语音输入 + 合图发送至当前 ZCode 会话（target: "current-chat"）。
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
+import {
+  Camera,
+  ChevronDown,
+  ChevronUp,
+  ExternalLink,
+  GripVertical,
+  Pin,
+  PinOff,
+  X,
+} from "lucide-react";
 import type { JSX } from "react";
-import { ChevronUp, MessageSquare } from "lucide-react";
 import type { IServiceAccessor } from "@zcode/services";
-import type { ScreenInkSessionContext, ScreenInkTargetSession } from "@zcode/shared";
-import { cn } from "../../../../ui/src/components/lib/utils.js";
+import {
+  mergeComposerTextWithScreenInkSegment,
+  type ScreenInkSessionContext,
+  type ScreenInkTargetSession,
+  type ScreenInkSurfaceCommand,
+} from "@zcode/shared";
 import { useZCodeIntl } from "../../../../ui/src/i18n/IntlProvider.js";
 import { useOptionalPlatform } from "../../../../ui/src/hooks/usePlatform.js";
+import { Button } from "../../../../ui/src/components/ui/button.js";
+import {
+  SessionPane,
+  type SessionPaneExternalComposer,
+} from "../../../../ui/src/v4/SessionPane.js";
+import { V4ConversationProvider } from "../../../../ui/src/v4/V4ConversationContext.js";
+import { CodingPlanUpgradeDialogProvider } from "../../../../ui/src/settings/CodingPlanUpgradeDialogProvider.js";
 import { logger } from "../../../../ui/src/logger.js";
 import {
   DEFAULT_LABEL_METRICS,
   ScreenInkCanvas,
+  ScreenInkAttachmentControls,
+  ScreenInkStagedDraftStrip,
+  captureScreenInkAttachment,
+  createV4ScreenInkDeliveryDeps,
+  deliverStagedScreenInkToCurrentChat,
+  useScreenInkLocalAttachments,
+  useScreenInkStagedDraft,
+  useScreenInkVideoUnsupported,
   buildStructuredAnnotationFromInk,
   isInkLabel,
   isInkStroke,
   renderScreenInkCompositeBlob,
+  loadScreenInkCompositeBaseImage,
+  useScreenInkFrozenFrame,
   type InkItem,
   type LabelMetrics,
   type ScreenInkCanvasLabelsInput,
   type ScreenInkSendPayload,
 } from "@zcode/ui/screen-ink";
 import {
+  blobToBase64,
   buildScreenInkTargetKey,
-  extractLastScreenInkMessagePreview,
-  extractScreenInkFolderName,
   getPenOverlayBridge,
+  useScreenInkSurfaceEnvelope,
 } from "./screenInkOverlayBridge.js";
+import { ScreenInkTargetPicker } from "../screen-ink/ScreenInkTargetPicker.js";
 import { ScreenInkOverlayVoiceButton } from "./ScreenInkOverlayVoiceButton.js";
-
-interface ScreenInkTargetPickerOption {
-  readonly target: ScreenInkTargetSession;
-  readonly projectName?: string;
-}
-
-function ScreenInkTargetPicker(props: {
-  readonly servicesReady: IServiceAccessor | null;
-  readonly value: ScreenInkTargetSession | null;
-  readonly defaultTarget: ScreenInkTargetSession | null;
-  readonly onChange: (next: ScreenInkTargetSession | null) => void;
-  readonly isZh?: boolean;
-}): JSX.Element {
-  const { servicesReady, value, defaultTarget, onChange, isZh = true } = props;
-  const [open, setOpen] = useState(false);
-  const [sessions, setSessions] = useState<ScreenInkTargetPickerOption[]>([]);
-  const [hoveredState, setHoveredState] = useState<{
-    key: string;
-    anchorTop: number;
-    menuLeft: number;
-    menuRight: number;
-  } | null>(null);
-  const [previews, setPreviews] = useState<Record<string, string>>({});
-  const [loadingPreviews, setLoadingPreviews] = useState<Record<string, boolean>>({});
-  const wrapperRef = useRef<HTMLDivElement | null>(null);
-  const menuRef = useRef<HTMLDivElement | null>(null);
-  const previewInFlightRef = useRef(new Set<string>());
-  const previewTimerRef = useRef<number | null>(null);
-
-  const clearPreviewTimer = useCallback(() => {
-    if (previewTimerRef.current !== null) {
-      window.clearTimeout(previewTimerRef.current);
-      previewTimerRef.current = null;
-    }
-  }, []);
-
-  useEffect(() => () => clearPreviewTimer(), [clearPreviewTimer]);
-
-  const refreshSessions = useCallback(async () => {
-    if (!servicesReady) return;
-    try {
-      if (servicesReady.projectService) {
-        const tree = await servicesReady.projectService.readTree({
-          includeDeleted: false,
-          includeDeletedTasks: false,
-        });
-        const projectNameById = new Map<string, string>();
-        for (const project of tree.projects) {
-          if (project.deleted) continue;
-          const primaryRoot =
-            project.roots.find((root) => root.isPrimary)?.rootPath ?? project.roots[0]?.rootPath;
-          const name = project.name.trim() || extractScreenInkFolderName(primaryRoot) || project.id;
-          projectNameById.set(project.id, name);
-        }
-        // 与主侧栏「最近更新」(timeline) 一致：按 updatedAt 倒序排列并附带所属项目名。
-        const items = tree.tasks
-          .filter((task) => !task.archived)
-          .sort(
-            (a, b) =>
-              (b.updatedAt ?? b.createdAt ?? 0) - (a.updatedAt ?? a.createdAt ?? 0) ||
-              b.taskId.localeCompare(a.taskId),
-          )
-          .slice(0, 30)
-          .map((task): ScreenInkTargetPickerOption => {
-            const projectName =
-              (task.projectId ? projectNameById.get(task.projectId) : undefined) ||
-              extractScreenInkFolderName(task.workspacePath) ||
-              undefined;
-            return {
-              target: {
-                sessionId: task.taskId,
-                workspacePath: task.workspacePath,
-                ...(task.workspaceIdentity ? { workspaceIdentity: task.workspaceIdentity } : {}),
-                title: task.title?.trim() || task.taskId,
-              },
-              ...(projectName ? { projectName } : {}),
-            };
-          });
-        setSessions(items);
-        return;
-      }
-      const list = await servicesReady.zcodeTaskService.listTaskList({
-        kind: "timeline",
-        workspaceScopes: "host",
-        sortBy: "updated",
-        limit: 30,
-      });
-      setSessions(
-        list.items
-          .slice()
-          .sort(
-            (a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0) || b.taskId.localeCompare(a.taskId),
-          )
-          .map((item) => {
-            const projectName = extractScreenInkFolderName(item.workspacePath) || undefined;
-            return {
-              target: {
-                sessionId: item.taskId,
-                workspacePath: item.workspacePath,
-                ...(item.workspaceIdentity ? { workspaceIdentity: item.workspaceIdentity } : {}),
-                title: item.title?.trim() || item.taskId,
-              },
-              ...(projectName ? { projectName } : {}),
-            };
-          }),
-      );
-    } catch {
-      // 拉取失败保留已有选项
-    }
-  }, [servicesReady]);
-
-  useEffect(() => {
-    if (!open) {
-      clearPreviewTimer();
-      setHoveredState(null);
-      return;
-    }
-    void refreshSessions();
-    const handleOutside = (event: PointerEvent) => {
-      if (wrapperRef.current && !wrapperRef.current.contains(event.target as Node)) {
-        clearPreviewTimer();
-        setOpen(false);
-        setHoveredState(null);
-      }
-    };
-    window.addEventListener("pointerdown", handleOutside, true);
-    return () => window.removeEventListener("pointerdown", handleOutside, true);
-  }, [clearPreviewTimer, open, refreshSessions]);
-
-  const loadPreview = useCallback(
-    (target: ScreenInkTargetSession) => {
-      if (!target.sessionId || !servicesReady) return;
-      const key = buildScreenInkTargetKey(target);
-      if (previews[key] !== undefined || previewInFlightRef.current.has(key)) return;
-      previewInFlightRef.current.add(key);
-      setLoadingPreviews((prev) => ({ ...prev, [key]: true }));
-      void servicesReady.zcodeTaskService
-        .getTaskSnapshot({
-          taskId: target.sessionId,
-          workspacePath: target.workspacePath,
-          ...(target.workspaceIdentity ? { workspaceIdentity: target.workspaceIdentity } : {}),
-          clientMode: "desktop-continuous",
-          messageLimit: 8,
-        })
-        .then((snapshot) => {
-          const text = extractLastScreenInkMessagePreview(snapshot, isZh);
-          setPreviews((prev) => ({
-            ...prev,
-            [key]: text || (isZh ? "暂无消息" : "No messages yet"),
-          }));
-        })
-        .catch(() => {
-          setPreviews((prev) => ({
-            ...prev,
-            [key]: isZh ? "预览不可用" : "Preview unavailable",
-          }));
-        })
-        .finally(() => {
-          previewInFlightRef.current.delete(key);
-          setLoadingPreviews((prev) => {
-            const next = { ...prev };
-            delete next[key];
-            return next;
-          });
-        });
-    },
-    [isZh, previews, servicesReady],
-  );
-
-  const scheduleLoadPreview = useCallback(
-    (target: ScreenInkTargetSession) => {
-      clearPreviewTimer();
-      const key = buildScreenInkTargetKey(target);
-      if (!target.sessionId || previews[key] !== undefined || previewInFlightRef.current.has(key)) {
-        return;
-      }
-      // 180ms 悬浮防抖，避免鼠标扫过列表时连续触发 getTaskSnapshot / session/resume。
-      previewTimerRef.current = window.setTimeout(() => {
-        previewTimerRef.current = null;
-        loadPreview(target);
-      }, 180);
-    },
-    [clearPreviewTimer, loadPreview, previews],
-  );
-
-  const options = useMemo(() => {
-    const projectNameByKey = new Map<string, string>();
-    for (const item of sessions) {
-      if (item.projectName) {
-        projectNameByKey.set(buildScreenInkTargetKey(item.target), item.projectName);
-      }
-    }
-    const merged: ScreenInkTargetPickerOption[] = [];
-    const seen = new Set<string>();
-    const pushUnique = (
-      target: ScreenInkTargetSession | null | undefined,
-      explicitProject?: string,
-    ) => {
-      if (!target) return;
-      const k = buildScreenInkTargetKey(target);
-      if (seen.has(k)) return;
-      seen.add(k);
-      const projectName =
-        explicitProject ||
-        projectNameByKey.get(k) ||
-        extractScreenInkFolderName(target.workspacePath) ||
-        undefined;
-      merged.push({ target, ...(projectName ? { projectName } : {}) });
-    };
-    // 当前默认显示的会话（含辅助会话/草稿）置顶；其余严格保持「最近更新」顺序，不因选中旧会话打乱排序。
-    pushUnique(defaultTarget);
-    for (const item of sessions) pushUnique(item.target, item.projectName);
-    pushUnique(value);
-    return merged;
-  }, [defaultTarget, sessions, value]);
-
-  const active = value ?? defaultTarget;
-  const activeLabel = active
-    ? active.title?.trim() ||
-      (active.sessionId ? active.sessionId.slice(0, 14) : isZh ? "当前新对话" : "New chat")
-    : isZh
-      ? "当前显示"
-      : "Current";
-
-  const hoveredKey = hoveredState?.key ?? null;
-  const hoveredItem = hoveredKey
-    ? (options.find((item) => buildScreenInkTargetKey(item.target) === hoveredKey)?.target ?? null)
-    : null;
-  const hoveredPreview = hoveredKey ? previews[hoveredKey] : undefined;
-  const hoveredLoading = hoveredKey ? loadingPreviews[hoveredKey] === true : false;
-  const bubbleWidthPx = 256;
-  const bubbleGapPx = 8;
-  const viewportWidth = typeof window !== "undefined" ? window.innerWidth : 1280;
-  const viewportHeight = typeof window !== "undefined" ? window.innerHeight : 720;
-  const bubbleLeft = hoveredState
-    ? hoveredState.menuRight + bubbleGapPx + bubbleWidthPx <= viewportWidth - 8
-      ? hoveredState.menuRight + bubbleGapPx
-      : Math.max(8, hoveredState.menuLeft - bubbleGapPx - bubbleWidthPx)
-    : 0;
-  const bubbleTop = hoveredState
-    ? Math.min(Math.max(8, hoveredState.anchorTop - 2), Math.max(8, viewportHeight - 120))
-    : 0;
-
-  return (
-    <div ref={wrapperRef} className="relative flex shrink-0 items-center" data-ink-chrome="true">
-      <button
-        type="button"
-        data-testid="screen-ink-target-picker-trigger"
-        title={
-          isZh
-            ? "选择发送到的会话（默认当前显示）"
-            : "Choose target session (defaults to displayed)"
-        }
-        onClick={() =>
-          setOpen((prev) => {
-            if (prev) {
-              clearPreviewTimer();
-              setHoveredState(null);
-            }
-            return !prev;
-          })
-        }
-        className="inline-flex h-8 max-w-44 cursor-pointer items-center gap-1 rounded-lg border border-border/80 bg-surface px-2 text-ui-xs text-foreground transition-colors hover:bg-hover"
-      >
-        <MessageSquare className="size-3.5 shrink-0 text-foreground-subtle" aria-hidden="true" />
-        {active?.isSideChat ? (
-          <span className="shrink-0 rounded-sm bg-accent px-1 text-ui-xs text-foreground">
-            {isZh ? "辅助" : "Side"}
-          </span>
-        ) : null}
-        <span className="min-w-0 truncate">{activeLabel}</span>
-        <ChevronUp
-          className={cn(
-            "size-3 shrink-0 text-foreground-subtle transition-transform",
-            !open && "rotate-180",
-          )}
-          aria-hidden="true"
-        />
-      </button>
-
-      {open ? (
-        <div
-          ref={menuRef}
-          role="listbox"
-          data-testid="screen-ink-target-picker-menu"
-          data-ink-chrome="true"
-          className="absolute bottom-full left-0 z-50 mb-2 w-80 rounded-xl border border-popover-border bg-popover p-1.5 text-popover-foreground shadow-lg"
-          onPointerDown={(event) => event.stopPropagation()}
-          onMouseLeave={() => {
-            clearPreviewTimer();
-            setHoveredState(null);
-          }}
-        >
-          <div
-            className="max-h-60 overflow-y-auto"
-            onScroll={() => {
-              clearPreviewTimer();
-              setHoveredState(null);
-            }}
-          >
-            {options.length === 0 ? (
-              <div className="px-2 py-3 text-center text-ui-xs text-foreground-subtle">
-                {isZh ? "暂无可选会话" : "No sessions"}
-              </div>
-            ) : (
-              options.map(({ target: item, projectName }) => {
-                const k = buildScreenInkTargetKey(item);
-                const isSelected = buildScreenInkTargetKey(active) === k;
-                const isDefault =
-                  defaultTarget !== null && buildScreenInkTargetKey(defaultTarget) === k;
-                const label =
-                  item.title?.trim() ||
-                  (item.sessionId ? item.sessionId : isZh ? "当前新对话" : "New chat");
-                return (
-                  <button
-                    key={k}
-                    type="button"
-                    role="option"
-                    aria-selected={isSelected}
-                    data-testid={`screen-ink-target-option-${item.sessionId ?? "draft"}`}
-                    onMouseEnter={(event) => {
-                      const rowRect = event.currentTarget.getBoundingClientRect();
-                      const menuRect = menuRef.current?.getBoundingClientRect() ?? rowRect;
-                      setHoveredState({
-                        key: k,
-                        anchorTop: rowRect.top,
-                        menuLeft: menuRect.left,
-                        menuRight: menuRect.right,
-                      });
-                      scheduleLoadPreview(item);
-                    }}
-                    onClick={() => {
-                      onChange(item);
-                      clearPreviewTimer();
-                      setHoveredState(null);
-                      setOpen(false);
-                    }}
-                    className={cn(
-                      "flex w-full cursor-pointer items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-ui-sm transition-colors hover:bg-menu-hover",
-                      isSelected && "bg-accent text-foreground",
-                    )}
-                  >
-                    {projectName ? (
-                      <span
-                        title={projectName}
-                        className="max-w-24 shrink-0 truncate rounded-sm bg-muted px-1.5 py-0.5 text-ui-xs text-foreground-subtle"
-                      >
-                        {projectName}
-                      </span>
-                    ) : null}
-                    {item.isSideChat ? (
-                      <span className="shrink-0 rounded-sm bg-tag px-1 text-ui-xs text-foreground">
-                        {isZh ? "辅助" : "Side"}
-                      </span>
-                    ) : null}
-                    <span className="min-w-0 flex-1 truncate">{label}</span>
-                    {isDefault ? (
-                      <span className="shrink-0 text-ui-xs text-foreground-subtle">
-                        {isZh ? "当前" : "Now"}
-                      </span>
-                    ) : null}
-                  </button>
-                );
-              })
-            )}
-          </div>
-        </div>
-      ) : null}
-      {/* 经 Portal 挂到 document.body，脱离画笔底栏 transform/backdrop-blur 包含块，确保 fixed 坐标相对视口定位 */}
-      {open && hoveredItem && hoveredState && typeof document !== "undefined"
-        ? createPortal(
-            <div
-              data-testid="screen-ink-target-picker-preview"
-              style={{ left: bubbleLeft, top: bubbleTop, width: bubbleWidthPx }}
-              className="pointer-events-none fixed z-[60] rounded-xl border border-popover-border bg-popover px-3 py-2 text-ui-xs leading-relaxed text-popover-foreground shadow-lg"
-            >
-              <div className="line-clamp-4 break-words text-foreground-subtle">
-                {hoveredItem.sessionId
-                  ? hoveredLoading
-                    ? isZh
-                      ? "正在读取最后一条消息…"
-                      : "Loading last message…"
-                    : (hoveredPreview ?? (isZh ? "正在读取最后一条消息…" : "Loading last message…"))
-                  : isZh
-                    ? "当前未发送的新建草稿"
-                    : "Current unsent draft"}
-              </div>
-            </div>,
-            document.body,
-          )
-        : null}
-    </div>
-  );
-}
 
 function scaleMetrics(scale: number): LabelMetrics {
   return {
@@ -460,16 +97,6 @@ function scaleItemsToPhysical(items: readonly InkItem[], scale: number): InkItem
   });
 }
 
-async function blobToBase64(blob: Blob): Promise<string> {
-  const bytes = new Uint8Array(await blob.arrayBuffer());
-  let binary = "";
-  const chunkSize = 0x8000;
-  for (let i = 0; i < bytes.length; i += chunkSize) {
-    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
-  }
-  return btoa(binary);
-}
-
 export function ScreenInkOverlayWindowApp(props: {
   initialContext: ScreenInkSessionContext;
   servicesReady: IServiceAccessor | null;
@@ -478,8 +105,18 @@ export function ScreenInkOverlayWindowApp(props: {
   const platform = useOptionalPlatform();
   const { intl, locale } = useZCodeIntl();
   const [ctx, setCtx] = useState(initialContext);
-  const [chromeHidden, setChromeHidden] = useState(false);
+  const [surface, setSurface] = useState(initialContext.surface);
+  const [modeSlot, setModeSlot] = useState<HTMLDivElement | null>(null);
+  const [modelSlot, setModelSlot] = useState<HTMLDivElement | null>(null);
+  const [stopSlot, setStopSlot] = useState<HTMLDivElement | null>(null);
+  const externalComposer = useRef<SessionPaneExternalComposer>(null);
+  const dragStart = useRef<{ x: number; y: number } | null>(null);
   const [sending, setSending] = useState(false);
+  const [capturing, setCapturing] = useState(false);
+  const [attachmentPreviewOpen, setAttachmentPreviewOpen] = useState(false);
+  const { snapshot, removeItem, clearAll } = useScreenInkStagedDraft();
+  const { attachments, addFiles, removeFiles, readFiles } = useScreenInkLocalAttachments();
+  const hasVideo = attachments.some((item) => item.mimeType.startsWith("video/"));
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
   const [externalInstruction, setExternalInstruction] = useState<{
@@ -489,6 +126,12 @@ export function ScreenInkOverlayWindowApp(props: {
   const [voiceCaption, setVoiceCaption] = useState<string | null>(null);
   const [selectedTarget, setSelectedTarget] = useState<ScreenInkTargetSession | null>(
     initialContext.defaultTargetSession ?? null,
+  );
+  const videoUnsupported = useScreenInkVideoUnsupported(
+    props.servicesReady,
+    selectedTarget,
+    hasVideo,
+    ctx.openSequence,
   );
   const selectedTargetRef = useRef(selectedTarget);
   selectedTargetRef.current = selectedTarget;
@@ -519,8 +162,18 @@ export function ScreenInkOverlayWindowApp(props: {
   }, [platform, props.servicesReady]);
 
   const bridge = getPenOverlayBridge();
+  const {
+    frozenFrame,
+    getFrozenFrameSrc,
+    getFrozenFrameBlob,
+    quickMenuRequest,
+    handleFrozenFrameReady,
+    handleFreezeChange,
+  } = useScreenInkFrozenFrame(bridge);
   const sessionIdRef = useRef(ctx.sessionId);
   sessionIdRef.current = ctx.sessionId;
+  const openSequenceRef = useRef(ctx.openSequence);
+  const captureInFlightRef = useRef(false);
   const strokeNotifiedForPressRef = useRef(false);
   const sendingRef = useRef(false);
   const noticeTimerRef = useRef<number | null>(null);
@@ -548,25 +201,104 @@ export function ScreenInkOverlayWindowApp(props: {
   }, []);
 
   useEffect(() => {
-    document.body.classList.toggle("screen-ink-chrome-hidden", chromeHidden);
-    return () => {
-      document.body.classList.remove("screen-ink-chrome-hidden");
-    };
-  }, [chromeHidden]);
-
-  useEffect(() => {
     if (!bridge) return;
     return bridge.onContext((next) => {
       sessionIdRef.current = next.sessionId;
+      openSequenceRef.current = next.openSequence;
       setCtx(next);
-      // 每次重新呼出画笔时，将下拉默认目标同步为本次所见会话。
-      setSelectedTarget(next.defaultTargetSession ?? null);
+      // Main 已解析记忆目标或有效的主窗回退，不在 renderer 重新推断。
+      selectedTargetRef.current = next.defaultTargetSession ?? null;
+      setSelectedTarget(selectedTargetRef.current);
     });
   }, [bridge]);
+
+  useEffect(() => bridge?.onSurface(setSurface), [bridge]);
+
+  const surfaceCommand = useCallback(
+    (command: ScreenInkSurfaceCommand) => {
+      if (openSequenceRef.current !== undefined)
+        bridge?.surfaceCommand(command, openSequenceRef.current);
+    },
+    [bridge],
+  );
+  useScreenInkSurfaceEnvelope(
+    surfaceCommand,
+    platform?.setScreenInkMouseChromeRegions,
+    ctx.openSequence,
+    attachmentPreviewOpen,
+  );
+
+  const defaultTarget = ctx.defaultTargetSession;
+  useEffect(() => {
+    if (!props.servicesReady || !defaultTarget?.sessionId) return;
+    let cancelled = false;
+    void props.servicesReady.zcodeTaskService
+      .getTaskMeta({
+        taskId: defaultTarget.sessionId,
+        workspacePath: defaultTarget.workspacePath,
+        workspaceIdentity: defaultTarget.workspaceIdentity,
+      })
+      .then((meta) => {
+        if (!cancelled && meta === null && selectedTargetRef.current === defaultTarget) {
+          surfaceCommand({ kind: "target-missing", target: defaultTarget });
+        }
+      })
+      .catch(() => {
+        /* 不可查询不能视作删除 */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [ctx.openSequence, defaultTarget, props.servicesReady, surfaceCommand]);
+
+  const selectTarget = useCallback(
+    (target: ScreenInkTargetSession | null) => {
+      selectedTargetRef.current = target;
+      setSelectedTarget(target);
+      setErrorMessage(null);
+      if (target && openSequenceRef.current !== undefined)
+        bridge?.selectTarget(target, openSequenceRef.current);
+    },
+    [bridge],
+  );
+
+  const promoteTarget = useCallback(
+    (sessionId: string) => {
+      if (selectedTarget && selectedTargetRef.current === selectedTarget)
+        selectTarget({ ...selectedTarget, sessionId });
+    },
+    [selectTarget, selectedTarget],
+  );
+
+  const dragHandlers = (resize: boolean) => ({
+    onPointerDown: (event: PointerEvent<HTMLElement>) => {
+      if (event.button !== 0) return;
+      event.preventDefault();
+      event.stopPropagation();
+      event.currentTarget.setPointerCapture(event.pointerId);
+      dragStart.current = { x: event.screenX, y: event.screenY };
+      surfaceCommand({ kind: "drag-start", resize });
+    },
+    onPointerMove: (event: PointerEvent<HTMLElement>) => {
+      const start = dragStart.current;
+      if (start && event.currentTarget.hasPointerCapture(event.pointerId)) {
+        surfaceCommand({ kind: "drag", dx: event.screenX - start.x, dy: event.screenY - start.y });
+      }
+    },
+    onLostPointerCapture: () => {
+      dragStart.current = null;
+      surfaceCommand({ kind: "drag-end" });
+    },
+  });
 
   const labels = useMemo<ScreenInkCanvasLabelsInput>(
     () => ({
       toolbarAriaLabel: intl.formatMessage({ id: "screenInk.toolbar.aria" }),
+      quickMenu: intl.formatMessage({ id: "screenInk.quickMenu.aria" }),
+      mouse: intl.formatMessage({ id: "screenInk.tool.mouse" }),
+      freeze: intl.formatMessage({ id: "screenInk.action.freeze" }),
+      live: intl.formatMessage({ id: "screenInk.action.live" }),
+      detailedPalette: intl.formatMessage({ id: "screenInk.action.detailedPalette" }),
       pen: intl.formatMessage({ id: "screenInk.tool.pen" }),
       label: intl.formatMessage({ id: "screenInk.tool.label" }),
       eraser: intl.formatMessage({ id: "screenInk.tool.eraser" }),
@@ -580,6 +312,8 @@ export function ScreenInkOverlayWindowApp(props: {
       inputPlaceholder: intl.formatMessage({ id: "screenInk.label.inputPlaceholder" }),
       deleteLabel: intl.formatMessage({ id: "screenInk.label.delete" }),
       send: intl.formatMessage({ id: "screenInk.action.send" }),
+      stage: intl.formatMessage({ id: "screenInk.action.stage" }),
+      sendNow: intl.formatMessage({ id: "screenInk.action.sendNow" }),
       instructionPlaceholder: intl.formatMessage({
         id: "screenInk.input.instructionPlaceholder",
       }),
@@ -597,63 +331,68 @@ export function ScreenInkOverlayWindowApp(props: {
   }, [ctx.settings.cuaInkAutoClearAfterSend, intl, showStatusNotice]);
 
   const submitInkPayload = useCallback(
-    async (
-      payload: ScreenInkSendPayload,
-      deliveryAction: "stage" | "send",
-      commandId?: string,
-    ): Promise<boolean> => {
+    async (payload: ScreenInkSendPayload, commandId: string): Promise<boolean> => {
+      const isTextOnly = payload.kind === "text";
       if (!bridge || sendingRef.current) return false;
+      if (!isTextOnly && !payload.document.items.length) return false;
+      if (isTextOnly && !payload.instruction.trim()) return false;
+      const sequence = openSequenceRef.current;
+      const target = selectedTargetRef.current;
       sendingRef.current = true;
       setSending(true);
       setErrorMessage(null);
       try {
-        // 2026-12-28 方案 1A：干净底图抓取改由 Main 在 capturePrimaryScreen 瞬间短暂开启
-        // setContentProtection(true) 排除本窗（及可见小浮屏），Renderer 发送期间不再隐藏工具条和输入栏避免整窗闪烁。
-        const shot = await bridge.capturePrimaryScreen(ctx.sessionId);
-        if (!shot.ok || !shot.dataBase64) {
-          throw new Error(shot.error || "capture_failed");
+        const screenDipSize = { width: ctx.screenDip.width, height: ctx.screenDip.height };
+        let dataBase64 = "";
+        let mime: "image/png" | "image/jpeg" = "image/png";
+        let width = 0;
+        let height = 0;
+        let structuredAnnotation: ReturnType<typeof buildStructuredAnnotationFromInk> | undefined;
+        if (!isTextOnly) {
+          const img = await loadScreenInkCompositeBaseImage(getFrozenFrameSrc(), () =>
+            bridge.capturePrimaryScreen(ctx.sessionId),
+          );
+          const scale = ctx.screenDip.scaleFactor;
+          const composite = await renderScreenInkCompositeBlob({
+            baseImage: img,
+            screen: ctx.screenPhysical,
+            items: scaleItemsToPhysical(payload.document.items, scale),
+            metrics: scaleMetrics(scale),
+            type: "image/png",
+          });
+          dataBase64 = await blobToBase64(composite.blob);
+          width = composite.width;
+          height = composite.height;
+          structuredAnnotation = buildStructuredAnnotationFromInk({
+            document: payload.document,
+            screen: screenDipSize,
+            legend: payload.legend,
+            userInstruction: payload.instruction || undefined,
+          });
         }
 
-        const screenDipSize = { width: ctx.screenDip.width, height: ctx.screenDip.height };
-        const scale = ctx.screenDip.scaleFactor;
-        const img = new Image();
-        img.src = `data:image/png;base64,${shot.dataBase64}`;
-        await img.decode();
-        const { blob, width, height } = await renderScreenInkCompositeBlob({
-          baseImage: img,
-          screen: ctx.screenPhysical,
-          items: scaleItemsToPhysical(payload.document.items, scale),
-          metrics: scaleMetrics(scale),
-          type: "image/png",
-        });
-        const dataBase64 = await blobToBase64(blob);
-
-        const structuredAnnotation = buildStructuredAnnotationFromInk({
-          document: payload.document,
-          screen: screenDipSize,
-          legend: payload.legend,
-          userInstruction: payload.instruction || undefined,
-        });
-
+        if (openSequenceRef.current !== sequence) return false;
         const result = await bridge.submitComposite({
+          kind: isTextOnly ? "text" : "annotation",
           sessionId: ctx.sessionId,
           dataBase64,
-          mime: "image/png",
+          mime,
           width,
           height,
           screenDip: screenDipSize,
           target: "current-chat",
           cuaTaskId: null,
           payloadText: payload.payloadText,
-          annotationBlock: payload.annotationBlock,
+          annotationBlock: isTextOnly ? "" : payload.annotationBlock,
           instruction: payload.instruction,
-          source: "alt-d",
-          entrySource: "alt-d",
+          source: ctx.entrySource,
+          entrySource: ctx.entrySource,
           structuredAnnotation,
-          deliveryAction,
-          ...(commandId ? { commandId } : {}),
-          ...(selectedTargetRef.current ? { targetSession: selectedTargetRef.current } : {}),
+          deliveryAction: "stage",
+          commandId,
+          ...(target ? { targetSession: target } : {}),
         });
+        if (openSequenceRef.current !== sequence) return false;
         if (!result.ok) {
           setErrorMessage(
             intl.formatMessage(
@@ -663,7 +402,7 @@ export function ScreenInkOverlayWindowApp(props: {
           );
           return false;
         }
-        if (deliveryAction === "send") showSentNotice();
+        showStatusNotice(intl.formatMessage({ id: "screenInk.status.staged" }));
         return true;
       } catch (error) {
         logger.warn("[screen-ink] send failed", error);
@@ -675,64 +414,142 @@ export function ScreenInkOverlayWindowApp(props: {
         );
         return false;
       } finally {
-        // 原因（2026-12-28）：发送成功后窗口不再销毁，必须在 finally 恢复工具条和输入栏可见。
-        setChromeHidden(false);
         sendingRef.current = false;
         setSending(false);
       }
     },
     [
       bridge,
+      ctx.entrySource,
       ctx.screenDip.height,
       ctx.screenDip.scaleFactor,
       ctx.screenDip.width,
       ctx.screenPhysical,
       ctx.sessionId,
+      getFrozenFrameSrc,
       intl,
-      showSentNotice,
+      showStatusNotice,
     ],
   );
 
-  const handleSend = useCallback(
-    (payload: ScreenInkSendPayload) => submitInkPayload(payload, "send"),
+  const handleStage = useCallback(
+    (payload: ScreenInkSendPayload, { commandId }: { commandId: string }) =>
+      submitInkPayload(payload, commandId),
     [submitInkPayload],
   );
 
-  const handleStage = useCallback(
-    async (payload: ScreenInkSendPayload, options: { commandId: string }) => {
-      const staged = await submitInkPayload(payload, "stage", options.commandId);
-      if (staged) showStatusNotice(intl.formatMessage({ id: "screenInk.status.staged" }));
-      return staged;
-    },
-    [intl, showStatusNotice, submitInkPayload],
-  );
-
-  const handleRequestSendStaged = useCallback(async (): Promise<boolean> => {
-    if (!bridge?.sendStagedRequest || sendingRef.current) return false;
-    sendingRef.current = true;
-    setSending(true);
+  const handleCapture = useCallback(async () => {
+    if (!bridge || captureInFlightRef.current) return;
+    captureInFlightRef.current = true;
+    setCapturing(true);
     setErrorMessage(null);
+    const sequence = openSequenceRef.current;
+    const sessionId = sessionIdRef.current;
     try {
-      const result = await bridge.sendStagedRequest({
-        targetSession: selectedTargetRef.current ?? undefined,
-      });
-      if (!result.ok) throw new Error(result.error ?? result.status);
-      showSentNotice();
-      return true;
-    } catch (error) {
-      logger.warn("[screen-ink] staged send failed", error);
-      setErrorMessage(
-        intl.formatMessage(
-          { id: "screenInk.error.sendFailed" },
-          { error: error instanceof Error ? error.message : String(error) },
-        ),
+      const file = await captureScreenInkAttachment(getFrozenFrameBlob(), () =>
+        bridge.capturePrimaryScreen(sessionId, true),
       );
-      return false;
+      if (openSequenceRef.current === sequence) addFiles([file]);
+    } catch (error) {
+      if (openSequenceRef.current === sequence) {
+        setErrorMessage(
+          intl.formatMessage(
+            { id: "screenInk.error.captureFailed" },
+            {
+              error: error instanceof Error ? error.message : String(error),
+            },
+          ),
+        );
+      }
     } finally {
-      sendingRef.current = false;
-      setSending(false);
+      captureInFlightRef.current = false;
+      setCapturing(false);
     }
-  }, [bridge, intl, showSentNotice]);
+  }, [addFiles, bridge, getFrozenFrameBlob, intl]);
+
+  const handleRequestSendStaged = useCallback(
+    async (text: string): Promise<boolean> => {
+      if (sendingRef.current) return false;
+      const files = readFiles();
+      const target = selectedTargetRef.current;
+      const sequence = openSequenceRef.current;
+      sendingRef.current = true;
+      setErrorMessage(null);
+      try {
+        // 暂存 ACK 与广播渲染的顺序不可假定：双击必须读取 Main 的当前快照。
+        const draft = (await platform?.getScreenInkStagedDraft?.()) ?? snapshot;
+        if (!text.trim() && !draft.entries.length && !files.length) return false;
+        const agent = props.servicesReady?.zcodeAgentService;
+        if (openSequenceRef.current !== sequence) return false;
+        if (!agent || !target) throw new Error("no_target_session");
+        setSending(true);
+        const composer = externalComposer.current;
+        if (!composer || selectedTargetRef.current !== target)
+          throw new Error("session_unavailable");
+        const deps = {
+          ...createV4ScreenInkDeliveryDeps(agent),
+          createSession: composer.prepareSession,
+          sendText: async (
+            input: Parameters<ReturnType<typeof createV4ScreenInkDeliveryDeps>["sendText"]>[0],
+          ) => {
+            if (selectedTargetRef.current !== target || openSequenceRef.current !== sequence)
+              return false;
+            return (
+              (await composer.submit(input.text, { attachments: input.attachments })) === "sent"
+            );
+          },
+        };
+        const result = await deliverStagedScreenInkToCurrentChat(
+          {
+            snapshot: draft,
+            files,
+            text: mergeComposerTextWithScreenInkSegment({
+              currentText: text,
+              previousSegment: "",
+              nextSegment: draft.formattedText,
+            }),
+            entrySource: ctx.entrySource,
+          },
+          { ...target, activeSessionId: target.sessionId },
+          deps,
+        );
+        if (!result.ok) throw new Error(result.error ?? "send_text_rejected");
+        removeFiles(files.map((file) => file.id));
+        if (result.sentStageIds?.length)
+          await clearAll(result.sentStageIds).catch((error) => {
+            logger.warn("[screen-ink] clear sent draft failed", error);
+          });
+        if (openSequenceRef.current !== sequence) return false;
+        showSentNotice();
+        return true;
+      } catch (error) {
+        logger.warn("[screen-ink] staged send failed", error);
+        setErrorMessage(
+          intl.formatMessage(
+            { id: "screenInk.error.sendFailed" },
+            {
+              error: error instanceof Error ? error.message : String(error),
+            },
+          ),
+        );
+        return false;
+      } finally {
+        sendingRef.current = false;
+        setSending(false);
+      }
+    },
+    [
+      clearAll,
+      ctx.entrySource,
+      intl,
+      platform,
+      props.servicesReady,
+      readFiles,
+      removeFiles,
+      showSentNotice,
+      snapshot,
+    ],
+  );
 
   const screenDipSize = useMemo(
     () => ({ width: ctx.screenDip.width, height: ctx.screenDip.height }),
@@ -763,6 +580,27 @@ export function ScreenInkOverlayWindowApp(props: {
     [props.servicesReady],
   );
 
+  const drawerVisible = !!surface?.expanded && !surface.drawing;
+  const drawerLabel = intl.formatMessage({
+    id: drawerVisible ? "screenInk.drawer.collapse" : "screenInk.drawer.expand",
+  });
+  const pinLabel = intl.formatMessage({
+    id: surface?.pinned ? "screenInk.drawer.unpin" : "screenInk.drawer.pin",
+  });
+  const openMainLabel = intl.formatMessage({ id: "screenInk.drawer.openMain" });
+  const captureLabel = intl.formatMessage({ id: "screenInk.action.captureScreen" });
+  const status =
+    errorMessage || sending || statusNotice ? (
+      <div
+        role={errorMessage ? "alert" : "status"}
+        className="mb-1 max-w-full break-words rounded-lg border border-popover-border bg-popover px-3 py-1 text-ui-sm text-popover-foreground"
+        data-testid="screen-ink-status-banner"
+      >
+        {sending
+          ? intl.formatMessage({ id: "screenInk.status.sending" })
+          : (errorMessage ?? statusNotice)}
+      </div>
+    ) : null;
   return (
     <div
       className="relative h-screen w-screen overflow-hidden bg-transparent"
@@ -770,7 +608,7 @@ export function ScreenInkOverlayWindowApp(props: {
       onPointerDownCapture={(event) => {
         if (event.button !== 0 || strokeNotifiedForPressRef.current) return;
         if (
-          event.target instanceof HTMLElement &&
+          event.target instanceof Element &&
           event.target.closest('button, input, [role="dialog"], [data-ink-chrome="true"]')
         ) {
           return;
@@ -799,13 +637,18 @@ export function ScreenInkOverlayWindowApp(props: {
         paletteShortcut={ctx.settings.cuaShortcuts?.inkPalette}
         clearShortcut={ctx.settings.cuaShortcuts?.inkClear}
         initialMousePassThrough={ctx.initialMousePassThrough === true}
+        frozenFrame={frozenFrame}
+        onFrozenFrameReady={handleFrozenFrameReady}
+        onFreezeChange={handleFreezeChange}
+        quickMenuRequest={quickMenuRequest}
+        subscribeMouseMode={bridge?.onMouseModeChanged}
+        subscribeStepTool={bridge?.onStepTool}
         openSequence={ctx.openSequence}
-        chromeHidden={chromeHidden}
         labels={labels}
         externalInstruction={externalInstruction}
-        onSend={handleSend}
         onStage={handleStage}
         onRequestSendStaged={handleRequestSendStaged}
+        hasExternalContent={snapshot.entries.length > 0 || attachments.length > 0}
         onAutoClear={() => setVoiceCaption(null)}
         onClose={handleClose}
         footerLeading={
@@ -813,33 +656,208 @@ export function ScreenInkOverlayWindowApp(props: {
             servicesReady={props.servicesReady}
             value={selectedTarget}
             defaultTarget={ctx.defaultTargetSession ?? null}
-            onChange={setSelectedTarget}
+            onChange={selectTarget}
+            isZh={locale.toLowerCase().startsWith("zh")}
+          />
+        }
+        onAddFiles={addFiles}
+        attachmentPreviewOpen={attachmentPreviewOpen}
+        footerAttachments={
+          <ScreenInkStagedDraftStrip
+            snapshot={snapshot}
+            attachments={attachments}
+            onRemove={removeItem}
+            onRemoveAttachment={(id) => removeFiles([id])}
+            onPreviewOpenChange={setAttachmentPreviewOpen}
+            videoUnsupported={videoUnsupported}
             isZh={locale.toLowerCase().startsWith("zh")}
           />
         }
         footerExtra={
-          <ScreenInkOverlayVoiceButton
-            sessionId={ctx.sessionId}
-            disabled={sending}
-            autoRecordActive={false}
-            onTranscript={(text) => {
-              setExternalInstruction((prev) => ({ text, nonce: (prev?.nonce ?? 0) + 1 }));
-              setVoiceCaption(text.trim() ? text.trim() : null);
-            }}
-            onError={(message) => setErrorMessage(message)}
-          />
+          <>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-lg"
+              className="size-8 shrink-0 rounded-lg"
+              title={captureLabel}
+              aria-label={captureLabel}
+              disabled={capturing}
+              onClick={() => void handleCapture()}
+            >
+              <Camera className="size-4" aria-hidden="true" />
+            </Button>
+            <ScreenInkOverlayVoiceButton
+              sessionId={ctx.sessionId}
+              disabled={sending}
+              autoRecordActive={false}
+              onTranscript={(text) => {
+                setExternalInstruction((prev) => ({ text, nonce: (prev?.nonce ?? 0) + 1 }));
+                setVoiceCaption(text.trim() ? text.trim() : null);
+              }}
+              onError={(message) => setErrorMessage(message)}
+            />
+          </>
+        }
+        unifiedFooter={
+          surface && {
+            frame: surface.capsule,
+            dragHandle: (
+              <span
+                {...dragHandlers(false)}
+                data-testid="screen-ink-instruction-drag"
+                className="grid size-6 shrink-0 touch-none cursor-grab place-items-center text-foreground-subtle active:cursor-grabbing"
+                aria-hidden="true"
+              >
+                <GripVertical className="size-4" />
+              </span>
+            ),
+            status,
+            stop: <div className="contents" data-ink-stop ref={setStopSlot} />,
+            controlLeading: (
+              <>
+                <ScreenInkAttachmentControls onAddFiles={addFiles} />
+                <div className="min-w-0" ref={setModeSlot} />
+              </>
+            ),
+            controlTrailing: (
+              <>
+                <div
+                  className="group/toolbar flex min-w-0 items-center gap-1 [&_.composer-model-trigger]:max-w-32"
+                  ref={setModelSlot}
+                />
+                {!surface.drawing && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-md"
+                    className="size-7 shrink-0 rounded-lg"
+                    title={drawerLabel}
+                    aria-label={drawerLabel}
+                    aria-expanded={drawerVisible}
+                    onClick={() => surfaceCommand({ kind: "toggle-drawer" })}
+                  >
+                    {drawerVisible ? (
+                      <ChevronDown className="size-4" />
+                    ) : (
+                      <ChevronUp className="size-4" />
+                    )}
+                  </Button>
+                )}
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-md"
+                  className="size-7 shrink-0 rounded-lg"
+                  aria-label={labels.close}
+                  title={labels.close}
+                  onClick={handleClose}
+                >
+                  <X className="size-4" />
+                </Button>
+              </>
+            ),
+            drawer: (
+              <div
+                data-ink-drawer="true"
+                className="overflow-clip transition-[height,opacity] duration-150 ease-out motion-reduce:transition-none"
+                style={{
+                  height: drawerVisible ? surface.drawerHeight + 6 : 0,
+                  opacity: drawerVisible ? 1 : 0,
+                }}
+              >
+                <section
+                  data-ink-chrome={drawerVisible || undefined}
+                  inert={!drawerVisible}
+                  aria-hidden={!drawerVisible}
+                  className="relative flex min-w-0 flex-col rounded-xl border border-popover-border bg-popover/95"
+                  style={{ height: surface.drawerHeight }}
+                >
+                  <div
+                    className="absolute inset-x-4 top-0 z-10 h-2 touch-none cursor-ns-resize"
+                    {...dragHandlers(true)}
+                  />
+                  <div
+                    className="absolute inset-y-4 right-0 z-10 w-2 touch-none cursor-ew-resize"
+                    {...dragHandlers(true)}
+                  />
+                  <div
+                    className="absolute top-0 right-0 z-10 size-4 touch-none cursor-nesw-resize"
+                    {...dragHandlers(true)}
+                  />
+                  <header className="flex h-8 shrink-0 items-center justify-end gap-1 px-3">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-md"
+                      className="size-7 rounded-lg"
+                      aria-label={openMainLabel}
+                      title={openMainLabel}
+                      onClick={() => surfaceCommand({ kind: "open-main" })}
+                    >
+                      <ExternalLink className="size-4" />
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-md"
+                      className="size-7 rounded-lg"
+                      aria-pressed={surface.pinned}
+                      aria-label={pinLabel}
+                      title={pinLabel}
+                      onClick={() => surfaceCommand({ kind: "toggle-pin" })}
+                    >
+                      {surface.pinned ? <Pin className="size-4" /> : <PinOff className="size-4" />}
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-md"
+                      className="size-7 rounded-lg"
+                      aria-label={labels.close}
+                      title={labels.close}
+                      onClick={handleClose}
+                    >
+                      <X className="size-4" />
+                    </Button>
+                  </header>
+                  <div className="min-h-0 min-w-0 flex-1">
+                    {props.servicesReady && selectedTarget && (
+                      <V4ConversationProvider
+                        workspacePath={selectedTarget.workspacePath}
+                        workspaceIdentity={selectedTarget.workspaceIdentity}
+                        sessionId={selectedTarget.sessionId}
+                      >
+                        <CodingPlanUpgradeDialogProvider>
+                          <SessionPane
+                            key={buildScreenInkTargetKey({ ...selectedTarget, sessionId: null })}
+                            paneId="screen-ink"
+                            sessionId={selectedTarget.sessionId}
+                            workspacePath={selectedTarget.workspacePath}
+                            workspaceIdentity={selectedTarget.workspaceIdentity}
+                            isDesktop
+                            focused={drawerVisible}
+                            telemetryVisible={drawerVisible}
+                            onSessionCreated={promoteTarget}
+                            externalComposer={{
+                              commands: externalComposer,
+                              mode: modeSlot,
+                              model: modelSlot,
+                              stop: stopSlot,
+                              onConfigError: setErrorMessage,
+                            }}
+                          />
+                        </CodingPlanUpgradeDialogProvider>
+                      </V4ConversationProvider>
+                    )}
+                  </div>
+                </section>
+              </div>
+            ),
+          }
         }
       />
-      {!chromeHidden && (errorMessage || sending || statusNotice) ? (
-        <div
-          className="pointer-events-none absolute bottom-16 left-1/2 z-50 -translate-x-1/2 rounded-lg border border-border bg-popover px-3 py-1.5 text-ui-sm text-popover-foreground shadow-md"
-          data-testid="screen-ink-status-banner"
-        >
-          {sending
-            ? intl.formatMessage({ id: "screenInk.status.sending" })
-            : (errorMessage ?? statusNotice)}
-        </div>
-      ) : null}
+      {!surface ? status : null}
     </div>
   );
 }

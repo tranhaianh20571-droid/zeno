@@ -178,6 +178,29 @@ describe("zcode-host static Worker MCP tools (Ticket 02)", () => {
       additionalProperties: false,
     });
 
+    // 已批准的慢启动只改变 tools/call 结果，不能改变 tools/list 字节。
+    const launchMessage = "Approved; preparing isolated worktrees. Do not dispatch again.";
+    currentHost.dispatch = async (input) => ({
+      status: "launching",
+      role: input.role,
+      message: launchMessage,
+    });
+    currentHost.dispatchBatch = async () => ({ status: "launching", message: launchMessage });
+    const worker = { role: "r", description: "d", prompt: "p", isolation: "worktree" };
+    for (const args of [worker, { workers: [worker, worker] }, { ...worker, role: "隔离".repeat(4_000) }]) {
+      const { parsed } = await callTool(server.mcpServerEntry, "zcode_worker_dispatch", args);
+      expect(parsed).toMatchObject({ status: "launching", message: launchMessage });
+    }
+    currentHost.dispatchBatch = undefined;
+    const fallback = await callTool(server.mcpServerEntry, "zcode_worker_dispatch", {
+      workers: [worker, worker],
+    });
+    expect(fallback.parsed).toEqual({ status: "launching", message: launchMessage });
+    const launchingList = await rpc(server.mcpServerEntry, "tools/list");
+    expect(JSON.stringify((launchingList.json.result as { tools: unknown }).tools)).toBe(
+      JSON.stringify(firstTools),
+    );
+
     // 模拟模型刷新、切换模式、甚至新一轮 host 重新注入：tools/list 的 JSON 必须逐字节不变。
     currentHost = undefined;
     const secondList = await rpc(server.mcpServerEntry, "tools/list");

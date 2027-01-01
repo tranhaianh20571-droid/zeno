@@ -91,6 +91,25 @@ describe("旧 setting.json 宽容解析与 entryDecider 移除", () => {
     expect(invalidBrushWidth.cuaInkBrushWidth).toBe(4);
   });
 
+  it("旧 settings.json 残留的小浮窗开关与几何字段仍宽容解析且不报错", () => {
+    const parsed = appSettingsSchema.parse({
+      cuaMiniWindowEnabled: false,
+      cuaMiniWindowGeometry: { x: 120, y: 80, width: 420, height: 320, pinned: false },
+    });
+    expect(parsed.cuaMiniWindowEnabled).toBe(false);
+    expect(parsed.cuaMiniWindowGeometry).toEqual({
+      x: 120,
+      y: 80,
+      width: 420,
+      height: 320,
+      pinned: false,
+    });
+    expect(parsed.cuaInkMiddleClickToggle).toBe(true);
+
+    const patch = appSettingsPatchSchema.parse({ cuaMiniWindowEnabled: true });
+    expect(patch.cuaMiniWindowEnabled).toBe(true);
+  });
+
   it("关闭时返回结构化 disabled 结果与错误码", () => {
     expect(createCuaDisabledError()).toMatchObject({ code: CUA_DISABLED_ERROR_CODE });
     expect(createCuaDisabledActionResult()).toMatchObject({

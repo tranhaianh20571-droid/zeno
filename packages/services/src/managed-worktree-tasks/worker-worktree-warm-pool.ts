@@ -97,7 +97,9 @@ export async function ensureWorkerSlotDependencies(input: {
   const effectiveFingerprint =
     input.worktreeFingerprint && input.worktreeFingerprint !== input.sourceFingerprint
       ? input.worktreeFingerprint
-      : (input.sourceFingerprint !== undefined ? input.sourceFingerprint : current.fingerprint);
+      : input.sourceFingerprint !== undefined
+        ? input.sourceFingerprint
+        : current.fingerprint;
   const depState = {
     fingerprint: effectiveFingerprint,
     manager: input.sourceManager !== undefined ? input.sourceManager : current.manager,
@@ -112,7 +114,8 @@ export async function ensureWorkerSlotDependencies(input: {
       return {
         hasDependencies: hasDeps,
         dependencyFingerprint: keepFingerprintOnFailure ? depState.fingerprint : null,
-        dependencyStatus: hasDeps && !keepFingerprintOnFailure ? ("ready" as const) : ("unavailable" as const),
+        dependencyStatus:
+          hasDeps && !keepFingerprintOnFailure ? ("ready" as const) : ("unavailable" as const),
         ...(hasDeps && !keepFingerprintOnFailure
           ? {}
           : {
@@ -187,6 +190,7 @@ export function createWorkerWarmPool(deps: {
   hasTerminalsUnder?: (path: string) => Promise<boolean>;
   releaseSessionsUnder?: (directory: string) => Promise<{ released: string[]; busy: string[] }>;
   removeWarmSlot: (sourceRoot: string, worktreeRoot: string) => Promise<void>;
+  isPreparing: (worktreeRoot: string) => boolean;
   onChanged: () => void;
 }) {
   const { git, now, removalGate } = deps;
@@ -219,19 +223,37 @@ export function createWorkerWarmPool(deps: {
     }
   }
 
-  async function removeEvictedSlot(slot: WarmPoolEntry, alreadyLeasedRoot?: string): Promise<boolean> {
+  function canEvict(slot: WarmPoolEntry, alreadyLeasedRoot?: string): boolean {
+    return (
+      warmSlots.get(mapKey(slot.worktreeRoot)) === slot &&
+      !slot.pinned &&
+      !deps.isPreparing(slot.worktreeRoot) &&
+      !isLeasedHere(slot.worktreeRoot, alreadyLeasedRoot)
+    );
+  }
+
+  async function removeEvictedSlot(
+    slot: WarmPoolEntry,
+    alreadyLeasedRoot?: string,
+  ): Promise<boolean> {
+    // 淘汰快照可能在上一个目录清理时过期；不能删除已被 take 或被新 Worker 钉住的槽位。
+    if (!canEvict(slot, alreadyLeasedRoot)) return false;
     const alreadyLeased = Boolean(
       alreadyLeasedRoot && isSamePath(slot.worktreeRoot, alreadyLeasedRoot),
     );
     const ownsLease = Boolean(removalGate) && !alreadyLeased;
     if (ownsLease && !removalGate!.acquire(slot.worktreeRoot)) return false;
+    slot.pinned = true;
     try {
       // 热槽位淘汰同样先确认无终端与无忙子进程，绝不拔盘。
       if (deps.hasTerminalsUnder && (await deps.hasTerminalsUnder(slot.worktreeRoot))) return false;
       if (deps.releaseSessionsUnder) {
-        const released = await deps.releaseSessionsUnder(slot.worktreeRoot).catch(() => ({ released: [], busy: ["unknown"] }));
+        const released = await deps
+          .releaseSessionsUnder(slot.worktreeRoot)
+          .catch(() => ({ released: [], busy: ["unknown"] }));
         if (released.busy.length > 0) return false;
       }
+      if (deps.isPreparing(slot.worktreeRoot)) return false;
       await deps.removeWarmSlot(slot.sourceRoot, slot.worktreeRoot);
       warmSlots.delete(mapKey(slot.worktreeRoot));
       deps.onChanged();
@@ -243,6 +265,7 @@ export function createWorkerWarmPool(deps: {
       });
       return false;
     } finally {
+      slot.pinned = false;
       if (ownsLease) removalGate!.release(slot.worktreeRoot);
     }
   }
@@ -250,7 +273,7 @@ export function createWorkerWarmPool(deps: {
   async function evict(alreadyLeasedRoot?: string): Promise<void> {
     const cutoff = now() - deps.idleTtlMs;
     const expired = [...warmSlots.values()].filter(
-      (slot) => !slot.pinned && slot.lastUsedAt < cutoff && !isLeasedHere(slot.worktreeRoot, alreadyLeasedRoot),
+      (slot) => slot.lastUsedAt < cutoff && canEvict(slot, alreadyLeasedRoot),
     );
     for (const slot of expired) {
       await removeEvictedSlot(slot, alreadyLeasedRoot);
@@ -258,7 +281,7 @@ export function createWorkerWarmPool(deps: {
 
     const unpinnedSorted = () =>
       [...warmSlots.values()]
-        .filter((slot) => !slot.pinned && !isLeasedHere(slot.worktreeRoot, alreadyLeasedRoot))
+        .filter((slot) => canEvict(slot, alreadyLeasedRoot))
         .sort((left, right) => left.lastUsedAt - right.lastUsedAt);
 
     for (const slot of unpinnedSorted()) {
@@ -271,7 +294,7 @@ export function createWorkerWarmPool(deps: {
     while (true) {
       const byPool = new Map<string, WarmPoolEntry[]>();
       for (const slot of warmSlots.values()) {
-        if (slot.pinned || isLeasedHere(slot.worktreeRoot, alreadyLeasedRoot)) continue;
+        if (!canEvict(slot, alreadyLeasedRoot)) continue;
         const list = byPool.get(slot.poolKey) ?? [];
         list.push(slot);
         byPool.set(slot.poolKey, list);
@@ -283,31 +306,38 @@ export function createWorkerWarmPool(deps: {
     }
   }
 
-  async function take(workspaceKey: string, sourceRoot: string): Promise<WarmPoolEntry | undefined> {
+  async function take(
+    workspaceKey: string,
+    sourceRoot: string,
+  ): Promise<WarmPoolEntry | undefined> {
     const key = warmPoolGroupKey(workspaceKey, sourceRoot);
     const candidates = [...warmSlots.entries()]
       .filter(([, slot]) => slot.poolKey === key && !slot.pinned)
       // 优先取最新使用的槽位（与依赖热度一致），同时间按路径稳定排序。
-      .sort((left, right) => right[1].lastUsedAt - left[1].lastUsedAt || left[0].localeCompare(right[0]));
+      .sort(
+        (left, right) =>
+          right[1].lastUsedAt - left[1].lastUsedAt || left[0].localeCompare(right[0]),
+      );
     for (const [id, slot] of candidates) {
-      if (removalGate?.isRemoving(slot.worktreeRoot)) continue;
-      if (await git.isRemovalLeftover(slot.worktreeRoot)) {
-        warmSlots.delete(id);
-        continue;
-      }
+      if (!canEvict(slot)) continue;
+      const missing = await git.isRemovalLeftover(slot.worktreeRoot);
+      if (!canEvict(slot)) continue;
       warmSlots.delete(id);
-      return slot;
+      if (!missing) return slot;
     }
     return undefined;
   }
 
-  async function putFromActive(record: {
-    workspaceKey: string;
-    sourceRoot: string;
-    worktreeRoot: string;
-    bucketDir: string;
-    dependencyFingerprint: string | null;
-  }, alreadyLeasedRoot?: string): Promise<boolean> {
+  async function putFromActive(
+    record: {
+      workspaceKey: string;
+      sourceRoot: string;
+      worktreeRoot: string;
+      bucketDir: string;
+      dependencyFingerprint: string | null;
+    },
+    alreadyLeasedRoot?: string,
+  ): Promise<boolean> {
     try {
       await git.resetWorktreeToWarm(record.worktreeRoot, record.sourceRoot);
     } catch (error) {
@@ -358,7 +388,13 @@ export function createWorkerWarmPool(deps: {
     forget(worktreeRoot: string): boolean {
       return warmSlots.delete(mapKey(worktreeRoot));
     },
-    list(): Array<{ key: string; sourceRoot: string; worktreeRoot: string; lastUsedAt: number; pinned: boolean }> {
+    list(): Array<{
+      key: string;
+      sourceRoot: string;
+      worktreeRoot: string;
+      lastUsedAt: number;
+      pinned: boolean;
+    }> {
       return [...warmSlots.values()].map((slot) => ({
         key: slot.poolKey,
         sourceRoot: slot.sourceRoot,
@@ -529,7 +565,10 @@ export async function releaseWorkerSessionsUnder(
   releaseSessionsUnder?: (directory: string) => Promise<{ released: string[]; busy: string[] }>,
 ): Promise<{ busy: string[]; error?: string }> {
   if (hasTerminalsUnder && (await hasTerminalsUnder(worktreeRoot))) {
-    return { busy: ["terminal"], error: "Close the terminals running in this Worker worktree first." };
+    return {
+      busy: ["terminal"],
+      error: "Close the terminals running in this Worker worktree first.",
+    };
   }
   if (!releaseSessionsUnder) return { busy: [] };
   try {

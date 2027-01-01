@@ -27,6 +27,8 @@ import {
   type CompactBoundaryPayload,
   type CompactTimelinePayload,
   type ContextSourcePort,
+  type ExternalTurnCompactRequest,
+  type ExternalTurnCompactResult,
   type MicrocompactBoundaryPayload,
   type MessageInfo,
   type MessagePart,
@@ -1349,6 +1351,57 @@ describe("AgentRuntime manual compact", () => {
     expect(postCompactContext).toContain("Prompt is too long was mentioned");
     expect(postCompactContext).toContain("context-usage.ts");
     expect(postCompactContext).toContain("continue after compact marker text");
+  });
+
+  it("passes the session memory gate to the external compact and leaves binding invalidation to the executor", async () => {
+    const sessionId = createSessionId("runtime-external-compact-skipped");
+    const eventStore = createTestSessionEventStore();
+    const selection = { providerId: "antigravity-profile-acct-b", modelId: "gemini-helium" };
+    const compactSession = vi.fn(
+      async (_request: ExternalTurnCompactRequest): Promise<ExternalTurnCompactResult> => ({
+        compacted: false,
+        reason: "nothing_to_compact",
+      }),
+    );
+    const invalidateSessionBindings = vi.fn();
+    const executeTurn = vi.fn();
+    const runtime = createTestAgentRuntime(
+      sessionId,
+      {
+        modelSelection: selection,
+        taskType: "interactive",
+        memory: { memoryPromptMode: "claude-mem", enabled: false, use: false },
+      },
+      {
+        eventStore,
+        externalTurnExecutor: {
+          supportsSelection: () => true,
+          compactSession,
+          executeTurn,
+          invalidateSessionBindings,
+        },
+      },
+    );
+
+    const result = await runtime.executeTurn("/compact keep API paths");
+
+    expect(compactSession).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        sessionId,
+        selection,
+        taskType: "interactive",
+        memoryPromptMode: "claude-mem",
+        customInstructions: "keep API paths",
+      }),
+    );
+    expect(executeTurn).not.toHaveBeenCalled();
+    // Core 的作废端口会清理所有账号；目标账号跳过时不应调用它。
+    expect(invalidateSessionBindings).not.toHaveBeenCalled();
+    expect(result.response).toBe("Context is up to date; no compression needed");
+    const events = await eventStore.getEvents(sessionId);
+    expect(
+      events.find(({ type }) => type === SessionEventType.CompactCompleted)?.payload,
+    ).toMatchObject({ status: CompactTimelineStatus.Skipped, trigger: CompactTrigger.Manual });
   });
 
   it("skips manual compact when there is not enough conversation to summarize", async () => {

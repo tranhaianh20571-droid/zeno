@@ -11,11 +11,11 @@ import {
   CUA_INK_BRUSH_WIDTH_MAX,
   CUA_INK_BRUSH_WIDTH_MIN,
   CUA_INK_LEGEND_MAX_LENGTH,
-  CUA_SHORTCUT_DEFAULTS,
 } from "@zcode/shared";
 import { useSettings } from "@/hooks/useSettingService.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { Button } from "@/components/ui/button.js";
+import { setPendingSettingsSectionIntent } from "@/lib/settingsNavigation.js";
 import { Input } from "@/components/ui/input.js";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover.js";
 import { Switch } from "@/components/ui/switch.js";
@@ -36,7 +36,11 @@ function HelpTip(props: { text: string; label: string }): JSX.Element {
           <HelpCircle className="size-3.5" aria-hidden="true" />
         </button>
       </PopoverTrigger>
-      <PopoverContent side="top" align="start" className="max-w-72 p-2.5 text-xs leading-relaxed">
+      <PopoverContent
+        side="top"
+        align="start"
+        className="max-w-72 p-2.5 text-ui-xs leading-relaxed"
+      >
         {props.text}
       </PopoverContent>
     </Popover>
@@ -55,6 +59,9 @@ export function ScreenInkSettingsSection(): JSX.Element {
   const [autoClearAfterSend, setAutoClearAfterSend] = useState(
     settings?.cuaInkAutoClearAfterSend !== false,
   );
+  const [middleClickToggle, setMiddleClickToggle] = useState(
+    settings?.cuaInkMiddleClickToggle !== false,
+  );
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -63,17 +70,21 @@ export function ScreenInkSettingsSection(): JSX.Element {
     setWidth(String(settings.cuaInkBrushWidth ?? CUA_INK_BRUSH_WIDTH_DEFAULT));
     setLegend(settings.cuaInkLegend ?? "");
     setAutoClearAfterSend(settings.cuaInkAutoClearAfterSend !== false);
+    setMiddleClickToggle(settings.cuaInkMiddleClickToggle !== false);
   }, [settings]);
 
   const savedColor = settings?.cuaInkBrushColor ?? CUA_INK_BRUSH_COLOR_DEFAULT;
   const savedWidth = String(settings?.cuaInkBrushWidth ?? CUA_INK_BRUSH_WIDTH_DEFAULT);
   const savedLegend = settings?.cuaInkLegend ?? "";
   const savedAutoClearAfterSend = settings?.cuaInkAutoClearAfterSend !== false;
+  const savedMiddleClickToggle = settings?.cuaInkMiddleClickToggle !== false;
+  const middleClickLabel = intl.formatMessage({ id: "settings.screenInk.middleClickToggle" });
   const dirty =
     color !== savedColor ||
     width !== savedWidth ||
     legend !== savedLegend ||
-    autoClearAfterSend !== savedAutoClearAfterSend;
+    autoClearAfterSend !== savedAutoClearAfterSend ||
+    middleClickToggle !== savedMiddleClickToggle;
 
   const handleSave = useCallback(async () => {
     const parsedWidth = Math.round(Number(width));
@@ -87,6 +98,7 @@ export function ScreenInkSettingsSection(): JSX.Element {
         cuaInkBrushWidth: safeWidth,
         cuaInkLegend: legend.slice(0, CUA_INK_LEGEND_MAX_LENGTH),
         cuaInkAutoClearAfterSend: autoClearAfterSend,
+        cuaInkMiddleClickToggle: middleClickToggle,
       });
       toast(intl.formatMessage({ id: "settings.screenInk.saved" }));
     } catch (error) {
@@ -99,21 +111,21 @@ export function ScreenInkSettingsSection(): JSX.Element {
     } finally {
       setSaving(false);
     }
-  }, [autoClearAfterSend, color, intl, legend, update, width]);
+  }, [autoClearAfterSend, color, intl, legend, middleClickToggle, update, width]);
 
   const handleReset = useCallback(() => {
     setColor(savedColor);
     setWidth(savedWidth);
     setLegend(savedLegend);
     setAutoClearAfterSend(savedAutoClearAfterSend);
-  }, [savedAutoClearAfterSend, savedColor, savedLegend, savedWidth]);
-
-  const screenInkKey = settings?.cuaShortcuts?.screenInk ?? CUA_SHORTCUT_DEFAULTS.screenInk;
+    setMiddleClickToggle(savedMiddleClickToggle);
+  }, [savedAutoClearAfterSend, savedColor, savedLegend, savedMiddleClickToggle, savedWidth]);
 
   return (
     <div className="space-y-4">
       <SettingsGroupCard>
         <SettingsRow
+          searchId="settings.computerUse.ink.brushColor"
           label={
             <span className="inline-flex items-center gap-1.5">
               {intl.formatMessage({ id: "settings.computerUse.ink.brushColor" })}
@@ -134,7 +146,7 @@ export function ScreenInkSettingsSection(): JSX.Element {
               <Input
                 value={color}
                 onChange={(event) => setColor(event.target.value)}
-                className="w-28 font-mono text-xs"
+                className="w-28 font-mono text-ui-xs"
               />
             </div>
           }
@@ -153,6 +165,7 @@ export function ScreenInkSettingsSection(): JSX.Element {
           }
         />
         <SettingsRow
+          searchId="settings.computerUse.ink.legend"
           label={
             <span className="inline-flex items-center gap-1.5">
               {intl.formatMessage({ id: "settings.computerUse.ink.legend" })}
@@ -173,6 +186,7 @@ export function ScreenInkSettingsSection(): JSX.Element {
           }
         />
         <SettingsRow
+          searchId="settings.screenInk.autoClearAfterSend"
           label={
             <span className="inline-flex items-center gap-1.5">
               {intl.formatMessage({ id: "settings.screenInk.autoClearAfterSend" })}
@@ -192,26 +206,60 @@ export function ScreenInkSettingsSection(): JSX.Element {
           }
         />
         <SettingsRow
-          label={intl.formatMessage({ id: "settings.screenInk.shortcutsTitle" })}
-          control={
-            <div className="flex flex-wrap items-center gap-2 text-ui-sm text-foreground-subtle">
-              <kbd className="rounded-md border border-border bg-muted px-1.5 py-0.5 font-mono text-foreground">
-                {screenInkKey}
-              </kbd>
+          searchId="settings.screenInk.middleClickToggle"
+          label={
+            <span className="inline-flex items-center gap-1.5">
+              {middleClickLabel}
               <HelpTip
-                label={intl.formatMessage({ id: "settings.screenInk.shortcutsTitle" })}
-                text={intl.formatMessage({ id: "settings.computerUse.ink.canvasShortcutsHelp" })}
+                label={intl.formatMessage({ id: "settings.screenInk.helpLabel" })}
+                text={intl.formatMessage({ id: "settings.screenInk.standaloneHint" })}
               />
-            </div>
+            </span>
+          }
+          control={
+            <Switch
+              checked={middleClickToggle}
+              onCheckedChange={setMiddleClickToggle}
+              aria-label={middleClickLabel}
+              data-testid="settings-screen-ink-middle-click-switch"
+            />
+          }
+        />
+        <SettingsRow
+          searchId="settings.screenInk.shortcutsTitle"
+          label={intl.formatMessage({ id: "settings.screenInk.shortcutsTitle" })}
+          description={intl.formatMessage({ id: "settings.screenInk.shortcutsHint" })}
+          control={
+            <Button
+              type="button"
+              variant="outline"
+              size="lg"
+              data-testid="settings-screen-ink-open-shortcuts"
+              onClick={() => setPendingSettingsSectionIntent("shortcuts")}
+            >
+              {intl.formatMessage({ id: "settings.screenInk.openShortcuts" })}
+            </Button>
           }
         />
         {dirty ? (
           <div className="border-t border-border/60 px-4 py-3">
             <SettingsFormActions>
-              <Button type="button" variant="outline" size="lg" disabled={saving} onClick={handleReset}>
+              <Button
+                type="button"
+                variant="outline"
+                size="lg"
+                disabled={saving}
+                onClick={handleReset}
+              >
                 {intl.formatMessage({ id: "common.cancel" })}
               </Button>
-              <Button type="button" variant="default" size="lg" disabled={saving} onClick={() => void handleSave()}>
+              <Button
+                type="button"
+                variant="default"
+                size="lg"
+                disabled={saving}
+                onClick={() => void handleSave()}
+              >
                 {saving
                   ? intl.formatMessage({ id: "common.saving" })
                   : intl.formatMessage({ id: "common.save" })}

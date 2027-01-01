@@ -17,6 +17,7 @@ import { createManualPermissionBroker } from "../src/permission/broker.js";
 import {
   addRuntimePendingContinuationDocEditGrant,
   consumeRuntimePendingContinuationDocEditGrants,
+  isRuntimeIntentTaskDocEditContinuationAuthorized,
 } from "../src/runtime/execution-state.js";
 import type { AgentRuntimeInternal } from "../src/runtime/internal.js";
 import { createExternalTurnDocEditHost } from "../src/runtime/methods/doc-edit.js";
@@ -178,6 +179,9 @@ describe("external document approval and its background continuation", () => {
     const recordingStore = createRecordingMessageStore();
     const store = {
       ...recordingStore,
+      // 修复原因：doc-edit 会在发卡前按 failClosed 读取项目 deny 规则；
+      // 原测试桩缺失 getProjectPermission 会抛错并提前返回 rejected，导致 open() 永远等不到 PermissionRequested 事件而整组超时。
+      getProjectPermission: async () => null,
       setRevert: ({ sessionID, revert }: { sessionID: string; revert: unknown }) =>
         recordingStore.updateSession({ id: sessionID, revert }),
     };
@@ -312,6 +316,23 @@ describe("external document approval and its background continuation", () => {
     fixture.http.abort();
     fixture.turn.abort();
     await vi.advanceTimersByTimeAsync(60_000);
+    fixture.executeTurn.mockImplementationOnce(async (request) => {
+      fixture.grants.push([...fixture.runtime.getIntentApprovedDocPaths()]);
+      const result = await request.host.docEdit!.requestDocEdit({
+        reason: "Finish the already approved task",
+        files: [{ path: "follow-up.ts", operation: "upsert", summary: "Follow-up fix" }],
+      });
+      expect(result).toMatchObject({
+        status: "approved",
+        approvedUpsertPaths: ["follow-up.ts"],
+        message: expect.stringContaining("Automatically approved"),
+      });
+      expect(fixture.runtime.getIntentApprovedDocPaths()).toEqual([
+        expect.stringMatching(/new[.]md$/),
+        expect.stringMatching(/follow-up[.]ts$/),
+      ]);
+      return { response: "done", stopReason: "end_turn", toolCallCount: 1 };
+    });
     const turnEnded = fixture.seen(SessionEventType.TurnComplete);
     expect(
       fixture.broker.resolvePermission(requestId, {
@@ -342,6 +363,11 @@ describe("external document approval and its background continuation", () => {
     expect(fixture.broker.listPendingRequests().map((request) => request.requestId)).toEqual([
       otherRequestId,
     ]);
+    expect(fixture.broker.resolvePermission(otherRequestId, { decision: "deny" })).toBe(true);
+    await vi.waitFor(() =>
+      expect(isRuntimeIntentTaskDocEditContinuationAuthorized(fixture.internal)).toBe(false),
+    );
+    expect(fixture.executeTurn).toHaveBeenCalledTimes(2);
     await fixture.runtime.close();
     expect(fixture.broker.listPendingRequests()).toHaveLength(0);
   });
@@ -352,6 +378,13 @@ describe("external document approval and its background continuation", () => {
       const fixture = await setup();
       await fixture.runtime.executeTurn("anchor for rewind");
       vi.useFakeTimers();
+      const seed = await fixture.open();
+      fixture.broker.resolvePermission(seed.requestId, {
+        decision: "allow",
+        approvedDocPaths: [join(fixture.workspace, "new.md")],
+      });
+      expect(await seed.result).toMatchObject({ status: "partially_approved" });
+      expect(isRuntimeIntentTaskDocEditContinuationAuthorized(fixture.internal)).toBe(true);
       const requestId = await fixture.handoff();
       const resolved = fixture.seen(SessionEventType.PermissionResolved);
       addRuntimePendingContinuationDocEditGrant(fixture.internal, {
@@ -376,6 +409,9 @@ describe("external document approval and its background continuation", () => {
       fixture.runtime.updateConfig({ governanceMode: "intent" });
       consumeRuntimePendingContinuationDocEditGrants(fixture.internal);
       expect(fixture.runtime.getIntentApprovedDocPaths()).toEqual([]);
+      expect(isRuntimeIntentTaskDocEditContinuationAuthorized(fixture.internal)).toBe(
+        boundary === "ordinary turn",
+      );
     },
   );
 });

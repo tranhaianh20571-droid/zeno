@@ -469,6 +469,9 @@ async function fallbackDispatchBatch(
       message: pending.message,
     };
   }
+  // 旧宿主也可能单条交接慢启动；不能把已接受的 Worker 汇总成失败并诱导重派。
+  const launching = settled.find((item) => item.status === "launching");
+  if (launching) return { status: "launching", message: launching.message };
   const workers = settled.map((item) => ({
     role: item.role,
     ...(item.agentId ? { agentId: item.agentId } : {}),
@@ -555,6 +558,14 @@ function boundWorktreePayload(result: Record<string, unknown>): Record<string, u
 function boundDispatchPayload<T extends object>(payload: T): T {
   if (utf8ByteLength(JSON.stringify(payload)) <= MAX_TOOL_TEXT_BYTES) return payload;
   const record = payload as Record<string, unknown>;
+  if (record.status === "launching") {
+    // 保留交接状态与防重派说明；限制任意输入的角色名，避免整体结果被 8 KB 硬顶丢弃。
+    return {
+      status: "launching",
+      ...(typeof record.role === "string" ? { role: clipUtf8Bytes(record.role, 512) } : {}),
+      ...(typeof record.message === "string" ? { message: clipUtf8Bytes(record.message, 768) } : {}),
+    } as unknown as T;
+  }
   const sourceWorkers = Array.isArray(record.workers)
     ? (record.workers as Array<Record<string, unknown>>)
     : undefined;

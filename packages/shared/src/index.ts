@@ -320,9 +320,14 @@ export type {
   ScreenInkSendStagedDraftEvent,
   ScreenInkSendStagedRequest,
   ScreenInkSessionContext,
+  ScreenInkSurfaceCommand,
+  ScreenInkSurfaceState,
   ScreenInkStagedDraftEntry,
   ScreenInkStagedDraftSnapshot,
+  ScreenInkStagedEntryKind,
   ScreenInkStepToolEvent,
+  ScreenInkFreezeCommand,
+  ScreenInkFreezeEvent,
   ScreenInkStrokeNotification,
   ScreenInkTargetSession,
   ScreenInkSubmitTextRequest,
@@ -332,8 +337,6 @@ export type {
   MiniSkydiveBarSnapshot,
   RevealMiniWindowForBackgroundReplyOptions,
   RevealMiniWindowForBackgroundReplyResult,
-  ExpandMiniWindowToMainOptions,
-  MiniWindowSelectSessionPayload,
   FocusTaskRequest,
 } from "./platform.js";
 export * from "./cuaAccessibilitySettings.js";

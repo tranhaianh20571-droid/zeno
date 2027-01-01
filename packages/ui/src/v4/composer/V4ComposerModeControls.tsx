@@ -37,6 +37,7 @@ const GOVERNANCE_MODES = ["native", "intent"] as const;
 function V4ComposerModeSwitchImpl({
   draftConfig,
   disabled,
+  compactSurface = false,
   activeConfigPicker,
   onConfigPickerOpenChange,
   onSwitchMode,
@@ -47,6 +48,7 @@ function V4ComposerModeSwitchImpl({
   | "provider"
   | "draftConfig"
   | "disabled"
+  | "compactSurface"
   | "activeConfigPicker"
   | "onConfigPickerOpenChange"
   | "onSwitchMode"
@@ -103,15 +105,26 @@ function V4ComposerModeSwitchImpl({
               data-composer-collapse-priority="1"
               aria-label={intl.formatMessage({ id: "chat.toolbar.mode.label" })}
               className={cn(
-                "group/mode h-7 gap-1 rounded-lg px-2 text-ui-base data-[composer-compact=true]:w-7 data-[composer-compact=true]:px-0",
+                "group/mode h-7 shrink-0 gap-1 rounded-lg px-2 text-ui-base data-[composer-compact=true]:w-7 data-[composer-compact=true]:px-0",
+                compactSurface && "px-1.5 @sm/composer:px-2",
                 modeTriggerColor(intentEnabled ? "plan" : "build"),
               )}
             >
               <SelectedIcon className="size-4" />
-              <span className="inline group-data-[composer-compact=true]/mode:hidden">
+              <span
+                className={cn(
+                  "inline group-data-[composer-compact=true]/mode:hidden",
+                  compactSurface && "hidden @sm/composer:inline",
+                )}
+              >
                 <RollingToolbarLabel label={selectedLabel} />
               </span>
-              <ChevronDownIcon className="size-3.5 group-data-[composer-compact=true]/mode:hidden" />
+              <ChevronDownIcon
+                className={cn(
+                  "size-3.5 group-data-[composer-compact=true]/mode:hidden",
+                  compactSurface && "hidden @sm/composer:inline",
+                )}
+              />
             </Button>
           </DropdownMenuTrigger>
         </ControlHintTooltip>

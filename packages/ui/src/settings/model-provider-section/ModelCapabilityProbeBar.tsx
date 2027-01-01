@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Check, HelpCircle, LoaderCircle, Sparkles, X } from "lucide-react";
+import { Check, Copy, HelpCircle, LoaderCircle, Sparkles, X } from "lucide-react";
 import {
   DEFAULT_MODEL_CAPABILITY_PROBE_IDS,
   type ModelCapabilityProbeId,
@@ -14,32 +14,78 @@ import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import type { ProviderModelDraftValues } from "@/settings/model-provider-section/ProviderModelMetadata.js";
 
 export interface ModelCapabilityProbeContext {
-  apiType: "openai-chat-completions" | "openai-responses" | "anthropic-messages";
+  apiType:
+    | "openai-chat-completions"
+    | "openai-responses"
+    | "anthropic-messages"
+    | "google-generative-ai";
   baseUrl: string;
   apiKey?: string;
   providerId?: string;
+  headers?: Record<string, string>;
 }
 
 const ALL_PROBES: ReadonlyArray<{
   id: ModelCapabilityProbeId;
-  zh: string;
-  en: string;
-  optionalNoteZh?: string;
-  optionalNoteEn?: string;
+  labelKey: string;
+  optionalNoteKey?: string;
 }> = [
-  { id: "image", zh: "图片", en: "Image" },
-  { id: "pdf", zh: "PDF", en: "PDF" },
-  { id: "structuredOutput", zh: "结构化输出", en: "JSON Schema" },
-  { id: "midConversationSystemMessage", zh: "对话中系统消息", en: "Mid-turn system" },
-  { id: "video", zh: "视频", en: "Video", optionalNoteZh: "可选", optionalNoteEn: "optional" },
+  { id: "image", labelKey: "settings.modelProvider.capabilityProbe.item.image" },
+  { id: "pdf", labelKey: "settings.modelProvider.capabilityProbe.item.pdf" },
+  {
+    id: "structuredOutput",
+    labelKey: "settings.modelProvider.capabilityProbe.item.structuredOutput",
+  },
+  {
+    id: "midConversationSystemMessage",
+    labelKey: "settings.modelProvider.capabilityProbe.item.midConversationSystemMessage",
+  },
+  {
+    id: "video",
+    labelKey: "settings.modelProvider.capabilityProbe.item.video",
+    optionalNoteKey: "settings.modelProvider.capabilityProbe.note.optional",
+  },
   {
     id: "nativeWebSearch",
-    zh: "原生联网搜索",
-    en: "Native search",
-    optionalNoteZh: "耗搜索额度",
-    optionalNoteEn: "uses quota",
+    labelKey: "settings.modelProvider.capabilityProbe.item.nativeWebSearch",
+    optionalNoteKey: "settings.modelProvider.capabilityProbe.note.usesQuota",
   },
 ];
+
+async function writeClipboardText(text: string): Promise<boolean> {
+  if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      // 剪贴板权限受限时回退到隐藏 textarea 复制。
+    }
+  }
+  if (typeof document === "undefined") return false;
+  try {
+    const textarea = document.createElement("textarea");
+    textarea.value = text;
+    textarea.setAttribute("readonly", "true");
+    textarea.style.position = "fixed";
+    textarea.style.opacity = "0";
+    textarea.style.pointerEvents = "none";
+    document.body.appendChild(textarea);
+    textarea.select();
+    const ok = document.execCommand("copy");
+    document.body.removeChild(textarea);
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
+interface FailureGroup {
+  key: string;
+  status: "unsupported" | "unknown";
+  statusCode: number | null;
+  message: string;
+  count: number;
+}
 
 export function ModelCapabilityProbeBar({
   open,
@@ -52,8 +98,7 @@ export function ModelCapabilityProbeBar({
   probeContext: ModelCapabilityProbeContext;
   onDraftChange: (patch: Partial<ProviderModelDraftValues>) => void;
 }) {
-  const { locale } = useZCodeIntl();
-  const isZh = locale.toLowerCase().startsWith("zh");
+  const { intl } = useZCodeIntl();
   const services = useOptionalServices();
   const probeService = services?.modelCapabilityProbeService;
 
@@ -64,7 +109,10 @@ export function ModelCapabilityProbeBar({
   const [results, setResults] = useState<Record<string, ModelCapabilityProbeItemResult>>({});
   const [errorText, setErrorText] = useState<string | null>(null);
   const [popoverOpen, setPopoverOpen] = useState(false);
+  const [expandedProbeId, setExpandedProbeId] = useState<ModelCapabilityProbeId | null>(null);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const requestSeqRef = useRef(0);
+  const copyResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     if (!open) {
@@ -73,8 +121,17 @@ export function ModelCapabilityProbeBar({
       setResults({});
       setErrorText(null);
       setPopoverOpen(false);
+      setExpandedProbeId(null);
+      setCopiedKey(null);
     }
   }, [open]);
+
+  useEffect(
+    () => () => {
+      if (copyResetTimerRef.current) clearTimeout(copyResetTimerRef.current);
+    },
+    [],
+  );
 
   if (!probeService || !probeContext.baseUrl.trim()) {
     return null;
@@ -128,12 +185,18 @@ export function ModelCapabilityProbeBar({
     requestSeqRef.current = seq;
     setRunning(true);
     setErrorText(null);
+    setResults({});
+    setExpandedProbeId(null);
+    setCopiedKey(null);
     try {
       const res = await probeService.probe({
         apiType: probeContext.apiType,
         baseUrl: probeContext.baseUrl.trim(),
         ...(probeContext.apiKey ? { apiKey: probeContext.apiKey } : {}),
         ...(probeContext.providerId ? { providerId: probeContext.providerId } : {}),
+        ...(probeContext.headers && Object.keys(probeContext.headers).length > 0
+          ? { headers: probeContext.headers }
+          : {}),
         modelId,
         probes,
       });
@@ -143,15 +206,21 @@ export function ModelCapabilityProbeBar({
       setResults(nextMap);
       applyProbeResults(res.items);
       if (!res.ok && res.items.length === 0) {
-        const msg = isZh ? "能力检测请求无效" : "Invalid capability probe request";
+        const msg = intl.formatMessage({
+          id: "settings.modelProvider.capabilityProbe.invalidRequest",
+        });
         setErrorText(msg);
         toast(msg);
       }
     } catch (error) {
       if (requestSeqRef.current !== seq) return;
       const msg = error instanceof Error ? error.message : String(error);
-      setErrorText(msg);
-      toast(isZh ? `检测失败：${msg}` : `Probe failed: ${msg}`);
+      const toastMsg = intl.formatMessage(
+        { id: "settings.modelProvider.capabilityProbe.failed" },
+        { message: msg },
+      );
+      setErrorText(toastMsg);
+      toast(toastMsg);
     } finally {
       if (requestSeqRef.current === seq) {
         setRunning(false);
@@ -159,10 +228,83 @@ export function ModelCapabilityProbeBar({
     }
   };
 
+  const resolveItemReason = (item: ModelCapabilityProbeItemResult): string => {
+    if (item.detail === "protocol_unsupported") {
+      return intl.formatMessage({
+        id: "settings.modelProvider.capabilityProbe.protocolUnsupported",
+      });
+    }
+    return (
+      item.error ||
+      item.detail ||
+      intl.formatMessage({
+        id: `settings.modelProvider.capabilityProbe.status.${item.status}`,
+      })
+    );
+  };
+
+  const handleCopy = async (key: string, text: string) => {
+    const ok = await writeClipboardText(text);
+    if (!ok) {
+      toast(intl.formatMessage({ id: "settings.modelProvider.capabilityProbe.copyFailed" }));
+      return;
+    }
+    setCopiedKey(key);
+    if (copyResetTimerRef.current) clearTimeout(copyResetTimerRef.current);
+    copyResetTimerRef.current = setTimeout(() => setCopiedKey(null), 1500);
+  };
+
   const resultList = ALL_PROBES.map((p) => ({ def: p, item: results[p.id] })).filter(
     (entry): entry is { def: (typeof ALL_PROBES)[number]; item: ModelCapabilityProbeItemResult } =>
       Boolean(entry.item),
   );
+
+  const failureGroupMap = new Map<string, FailureGroup>();
+  for (const { item } of resultList) {
+    if (item.status === "supported") continue;
+    if (!item.error && !item.detail) continue;
+    const statusCode = item.statusCode ?? null;
+    const message = resolveItemReason(item);
+    const key = `${statusCode ?? ""}|${message}`;
+    const existing = failureGroupMap.get(key);
+    if (existing) {
+      existing.count += 1;
+      if (item.status === "unsupported") existing.status = "unsupported";
+    } else {
+      failureGroupMap.set(key, {
+        key,
+        status: item.status === "unsupported" ? "unsupported" : "unknown",
+        statusCode,
+        message,
+        count: 1,
+      });
+    }
+  }
+  const failureGroups = [...failureGroupMap.values()];
+  const formatGroupText = (group: FailureGroup): string => {
+    if (group.statusCode == null) return group.message;
+    const prefix = `HTTP ${group.statusCode}`;
+    return group.message.startsWith(prefix) ? group.message : `${prefix} · ${group.message}`;
+  };
+
+  const expandedEntry = expandedProbeId
+    ? resultList.find(({ def }) => def.id === expandedProbeId)
+    : undefined;
+  const expandedDetailText = (() => {
+    if (!expandedEntry) return "";
+    const parts: string[] = [];
+    if (expandedEntry.item.statusCode != null) {
+      parts.push(`HTTP ${expandedEntry.item.statusCode}`);
+    }
+    parts.push(
+      intl.formatMessage(
+        { id: "settings.modelProvider.capabilityProbe.latency" },
+        { latency: expandedEntry.item.latencyMs },
+      ),
+    );
+    parts.push(resolveItemReason(expandedEntry.item));
+    return parts.join(" · ");
+  })();
 
   return (
     <div className="flex flex-wrap items-center gap-1.5">
@@ -175,17 +317,19 @@ export function ModelCapabilityProbeBar({
             className="h-7 gap-1 px-2 text-ui-xs text-foreground-subtle"
           >
             <Sparkles className="size-3.5" />
-            {isZh ? "检测能力" : "Probe"}
+            {intl.formatMessage({ id: "settings.modelProvider.capabilityProbe.title" })}
             {selected.size > 0 ? (
               <span className="font-mono text-foreground-subtlest">({selected.size})</span>
             ) : null}
           </Button>
         </PopoverTrigger>
-        <PopoverContent align="end" className="w-64 space-y-3 p-3">
+        <PopoverContent align="end" className="w-72 space-y-3 p-3">
           <div className="grid gap-1.5">
             {ALL_PROBES.map((p) => {
               const checked = selected.has(p.id);
-              const note = isZh ? p.optionalNoteZh : p.optionalNoteEn;
+              const note = p.optionalNoteKey
+                ? intl.formatMessage({ id: p.optionalNoteKey })
+                : undefined;
               return (
                 <label
                   key={p.id}
@@ -198,7 +342,9 @@ export function ModelCapabilityProbeBar({
                       onChange={() => toggleProbe(p.id)}
                       className="size-3.5 accent-primary"
                     />
-                    <span className="text-foreground">{isZh ? p.zh : p.en}</span>
+                    <span className="text-foreground">
+                      {intl.formatMessage({ id: p.labelKey })}
+                    </span>
                   </span>
                   {note ? (
                     <span className="text-ui-xs text-foreground-subtlest">{note}</span>
@@ -215,38 +361,143 @@ export function ModelCapabilityProbeBar({
             onClick={() => void runProbe()}
           >
             {running ? <LoaderCircle className="size-3.5 animate-spin" /> : null}
-            {running ? (isZh ? "检测中…" : "Probing…") : isZh ? "开始检测" : "Run probe"}
+            {running
+              ? intl.formatMessage({ id: "settings.modelProvider.capabilityProbe.running" })
+              : intl.formatMessage({ id: "settings.modelProvider.capabilityProbe.run" })}
           </Button>
           {errorText ? (
-            <div className="rounded-md bg-destructive/10 px-2 py-1.5 text-ui-xs text-destructive break-all">
+            <div className="rounded-md bg-destructive-surface px-2 py-1.5 text-ui-xs text-destructive-surface-foreground break-all">
               {errorText}
             </div>
           ) : null}
           {resultList.length > 0 ? (
             <div className="flex flex-wrap gap-1 border-t border-border pt-2">
-              {resultList.map(({ def, item }) => (
-                <Badge
-                  key={def.id}
-                  variant={
-                    item.status === "supported"
-                      ? "secondary"
-                      : item.status === "unsupported"
-                        ? "outline"
-                        : "destructive"
-                  }
-                  title={item.error || item.detail || undefined}
-                  className="gap-1 font-normal"
-                >
-                  {item.status === "supported" ? (
-                    <Check className="size-3 text-success" />
-                  ) : item.status === "unsupported" ? (
-                    <X className="size-3 text-foreground-subtlest" />
-                  ) : (
-                    <HelpCircle className="size-3" />
-                  )}
-                  {isZh ? def.zh : def.en}
-                </Badge>
-              ))}
+              {resultList.map(({ def, item }) => {
+                const badge = (
+                  <Badge
+                    variant={item.status === "supported" ? "secondary" : "outline"}
+                    className={
+                      item.status === "unknown"
+                        ? "gap-1 border-warning bg-warning-surface font-normal text-warning-surface-foreground"
+                        : "gap-1 font-normal"
+                    }
+                  >
+                    {item.status === "supported" ? (
+                      <Check className="size-3 text-success" />
+                    ) : item.status === "unsupported" ? (
+                      <X className="size-3 text-foreground-subtlest" />
+                    ) : (
+                      <HelpCircle className="size-3" />
+                    )}
+                    {intl.formatMessage({ id: def.labelKey })}
+                  </Badge>
+                );
+                if (item.status === "supported") {
+                  return <span key={def.id}>{badge}</span>;
+                }
+                const expanded = expandedProbeId === def.id;
+                return (
+                  <button
+                    key={def.id}
+                    type="button"
+                    aria-expanded={expanded}
+                    className="cursor-pointer rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    onClick={() =>
+                      setExpandedProbeId((prev) => (prev === def.id ? null : def.id))
+                    }
+                  >
+                    {badge}
+                  </button>
+                );
+              })}
+            </div>
+          ) : null}
+          {failureGroups.length > 0 ? (
+            <div className="space-y-1.5">
+              {failureGroups.map((group) => {
+                const copyKey = `group:${group.key}`;
+                const text = formatGroupText(group);
+                const copied = copiedKey === copyKey;
+                return (
+                  <div
+                    key={group.key}
+                    className={
+                      group.status === "unknown"
+                        ? "rounded-md border border-border bg-warning-surface px-2 py-1.5 text-ui-xs text-warning-surface-foreground"
+                        : "rounded-md border border-border bg-destructive-surface px-2 py-1.5 text-ui-xs text-destructive-surface-foreground"
+                    }
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-medium">
+                        {intl.formatMessage(
+                          { id: "settings.modelProvider.capabilityProbe.affectedCount" },
+                          { count: group.count },
+                        )}
+                      </span>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="h-5 gap-1 px-1.5 text-ui-xs text-current"
+                        onClick={() => void handleCopy(copyKey, text)}
+                      >
+                        {copied ? <Check className="size-3" /> : <Copy className="size-3" />}
+                        {intl.formatMessage({
+                          id: copied
+                            ? "settings.modelProvider.capabilityProbe.copied"
+                            : "settings.modelProvider.capabilityProbe.copy",
+                        })}
+                      </Button>
+                    </div>
+                    <div className="mt-1 break-all whitespace-pre-wrap select-text text-current">
+                      {text}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          ) : null}
+          {expandedEntry ? (
+            <div className="rounded-md border border-border bg-surface px-2 py-1.5 text-ui-xs">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-medium text-foreground">
+                  {intl.formatMessage({ id: expandedEntry.def.labelKey })}
+                </span>
+                <div className="flex items-center gap-1">
+                  <span className="text-foreground-subtlest">
+                    {intl.formatMessage({
+                      id: `settings.modelProvider.capabilityProbe.status.${expandedEntry.item.status}`,
+                    })}
+                  </span>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="h-5 gap-1 px-1.5 text-ui-xs text-foreground-subtle hover:text-foreground"
+                    onClick={() =>
+                      void handleCopy(
+                        `item:${expandedEntry.item.id}`,
+                        expandedDetailText,
+                      )
+                    }
+                  >
+                    {copiedKey === `item:${expandedEntry.item.id}` ? (
+                      <Check className="size-3 text-success" />
+                    ) : (
+                      <Copy className="size-3" />
+                    )}
+                    {intl.formatMessage({
+                      id:
+                        copiedKey === `item:${expandedEntry.item.id}`
+                          ? "settings.modelProvider.capabilityProbe.copied"
+                          : "settings.modelProvider.capabilityProbe.copy",
+                    })}
+                  </Button>
+                </div>
+              </div>
+              <div className="mt-1 break-all whitespace-pre-wrap select-text text-foreground-subtle">
+                {expandedDetailText}
+              </div>
             </div>
           ) : null}
         </PopoverContent>

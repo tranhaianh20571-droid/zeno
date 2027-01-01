@@ -23,11 +23,11 @@ import {
 } from "#src/git/managed-worktree/index.js";
 import { createServiceLogger } from "#src/logger/serviceLogger.js";
 import type { WorktreeRemovalGate } from "./removal-gate.js";
+import { prepareWorkerWorktree, rollbackWorkerWorktree } from "./worker-worktree-preparation.js";
 import {
   buildWorkerBatchBaselineKey,
   computeNextWorkerConflictBudget,
   createWorkerWarmPool,
-  ensureWorkerSlotDependencies,
   isSameWorkerTarget,
   normalizeWorkerKeyPath,
   releaseWorkerSessionsUnder,
@@ -98,9 +98,6 @@ interface WorkerRecord {
 }
 
 interface BatchBaseline {
-  workspaceKey: string;
-  sourceRoot: string;
-  checkoutRoot: string;
   head: string;
   changes: WorkerWorktreeCarriedChanges;
   createdAt: number;
@@ -177,11 +174,32 @@ export function createWorkerWorktreeHostService(
   const records = new Map<string, WorkerRecord>();
   const batchBaselines = new Map<string, BatchBaseline>();
   const sourceQueues = new Map<string, Promise<unknown>>();
+  const inFlightAcquires = new Map<
+    string,
+    {
+      executionId: string;
+      workspaceKey: string;
+      work: Promise<WorkerWorktreeAcquireResult>;
+    }
+  >();
+  const inFlightWorktrees = new Map<string, { checkoutRoot: string; worktreeRoot?: string }>();
+  const isPreparing = (path: string) =>
+    [...inFlightWorktrees.values()].some(
+      ({ checkoutRoot, worktreeRoot }) =>
+        isSamePath(path, checkoutRoot) ||
+        (worktreeRoot !== undefined && isSamePath(path, worktreeRoot)),
+    );
   let hydrated = false;
   let hydrating: Promise<void> | null = null;
 
   function notifyChanged(): void {
-    options.onWorktreesChanged?.();
+    try {
+      options.onWorktreesChanged?.();
+    } catch (error) {
+      log.warn(undefined, "通知 Worker worktree 变更失败", {
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
   }
 
   function recordKey(sessionId: string, agentId: string): string {
@@ -208,6 +226,7 @@ export function createWorkerWorktreeHostService(
     ...(hasTerminalsUnder ? { hasTerminalsUnder } : {}),
     ...(releaseSessionsUnder ? { releaseSessionsUnder } : {}),
     removeWarmSlot,
+    isPreparing,
     onChanged: notifyChanged,
   });
 
@@ -329,173 +348,147 @@ export function createWorkerWorktreeHostService(
       );
       if (!validated.ok) return validated;
       const { targetPath, source } = validated;
-      return await enqueueBySource(source.sourceRoot, async () => {
-        // 同一执行重复 acquire（例如 RPC 超时重试）直接返回已绑定的槽位，不重复分配目录。
+      const acquireKey = recordKey(input.sessionId, input.agentId);
+      const pinned: { checkoutRoot: string; worktreeRoot?: string } = {
+        checkoutRoot: source.checkoutRoot,
+      };
+      let location: { bucketDir: string; worktreeRoot: string } | undefined;
+      const slotOwner = { workspaceKey: input.workspaceKey, sourceRoot: source.sourceRoot };
+      const rollback = (location: { bucketDir: string; worktreeRoot: string }) =>
+        rollbackWorkerWorktree(git, location, { ...slotOwner, lastUsedAt: now() });
+      const rejectAcquire = (code: string, detail?: string) =>
+        ({ kind: "failure", result: { ok: false, code, ...(detail ? { detail } : {}) } }) as const;
+      const admission = enqueueBySource(source.sourceRoot, async () => {
+        // 同一执行的 RPC 重试复用在途结果，但不能在源仓队列内等待它完成目录准备。
+        const duplicate = inFlightAcquires.get(acquireKey);
+        if (
+          duplicate?.executionId === input.executionId &&
+          duplicate.workspaceKey === input.workspaceKey
+        ) {
+          return { kind: "duplicate", work: duplicate.work } as const;
+        }
         const existing = findActiveRecord(input);
-        if (existing) {
-          return {
-            ok: true,
-            worktreeRoot: existing.worktreeRoot,
-            cwd: existing.relativeCwd
-              ? join(existing.worktreeRoot, existing.relativeCwd)
-              : existing.worktreeRoot,
-            baselineHead: existing.baselineHead,
-            baselineTreeOid: existing.baselineTreeOid,
-            carriedCount: 0,
-            hasDependencies: await git.hasDependencies(existing.worktreeRoot),
-            warmReused: existing.warmReused,
-          };
+        if (existing) return { kind: "existing", record: existing } as const;
+        if (duplicate || records.get(acquireKey)?.status === "active") {
+          return rejectAcquire("worker-worktree-in-use");
+        }
+        if (removalGate?.isRemoving(source.checkoutRoot)) {
+          return rejectAcquire("invalid-cwd", "Source checkout is being removed.");
+        }
+        inFlightAcquires.set(acquireKey, {
+          work,
+          executionId: input.executionId,
+          workspaceKey: input.workspaceKey,
+        });
+        inFlightWorktrees.set(acquireKey, pinned);
+
+        // 先取样并缓存再分配，让同批后续 Worker 不必等待第一个目录准备完才拿到一致基线。
+        const batchKey =
+          input.batchId &&
+          buildWorkerBatchBaselineKey(
+            input.workspaceKey,
+            source.sourceRoot,
+            source.checkoutRoot,
+            input.batchId,
+          );
+        let baseline = batchKey ? batchBaselines.get(batchKey) : undefined;
+        if (!baseline) {
+          const sampled = await sampleWorkerDirtyBaseline(git, source.checkoutRoot);
+          if (!sampled) return rejectAcquire("head-unavailable");
+          baseline = { ...sampled, createdAt: now() };
+          if (batchKey) batchBaselines.set(batchKey, baseline);
         }
 
-        const head = await git.resolveHead(source.checkoutRoot);
-        if (!head) return { ok: false, code: "head-unavailable" };
-
-        // 同批隔离 Worker 共享同一脏基线快照（workspaceKey + sourceRoot + checkoutRoot + batchId），
-        // 避免不同任务级 worktree 之间错用或覆盖脏基线。
-        const batchKey = input.batchId
-          ? buildWorkerBatchBaselineKey(
-              input.workspaceKey,
-              source.sourceRoot,
-              source.checkoutRoot,
-              input.batchId,
-            )
-          : undefined;
-        let baseline: BatchBaseline | undefined;
-        if (batchKey) {
-          const cached = batchBaselines.get(batchKey);
-          if (
-            cached &&
-            cached.workspaceKey === input.workspaceKey &&
-            isSamePath(cached.sourceRoot, source.sourceRoot) &&
-            isSamePath(cached.checkoutRoot, source.checkoutRoot)
-          ) {
-            baseline = cached;
-          }
-        }
-
-        let worktreeRoot = "";
-        let bucketDir = "";
-        let warmReused = false;
-        let previousFingerprint: string | null = null;
-        let previousInstalled = false;
-        const baseHead = baseline?.head ?? head;
-        const sourceDependencyState = await git.computeDependencyState(source.checkoutRoot);
-        const warm = await warmPool.take(input.workspaceKey, source.sourceRoot);
+        let warm = await warmPool.take(input.workspaceKey, source.sourceRoot);
         if (warm) {
-          worktreeRoot = warm.worktreeRoot;
-          bucketDir = warm.bucketDir;
-          previousFingerprint = warm.dependencyFingerprint;
-          previousInstalled = warm.hasDependencies;
-          warmReused = true;
+          location = warm;
+          pinned.worktreeRoot = warm.worktreeRoot;
           try {
-            // 复用前刷新到目标基线 HEAD 并清掉上次遗留的非忽略改动；保留被忽略的依赖与构建产物。
-            await git.resetWorktreeToWarm(worktreeRoot, source.sourceRoot, baseHead);
+            await git.resetWorktreeToWarm(warm.worktreeRoot, source.sourceRoot, baseline.head);
           } catch (error) {
             log.warn(undefined, "Warm 槽位刷新失败，删除该槽位后退回新建受管 worktree", {
               worktreeRoot: warm.worktreeRoot,
               error: error instanceof Error ? error.message : String(error),
             });
-            warmReused = false;
-            previousFingerprint = null;
-            previousInstalled = false;
-            await removeWarmSlot(source.sourceRoot, warm.worktreeRoot).catch(() => undefined);
+            await removeWarmSlot(source.sourceRoot, warm.worktreeRoot);
+            warm = undefined;
+            location = undefined;
           }
         }
-        if (!warmReused) {
-          const location = await git.allocateLocation(source.sourceRoot);
-          worktreeRoot = location.worktreeRoot;
-          bucketDir = location.bucketDir;
-          const created = await git.createDetachedWorktree(source, worktreeRoot, baseHead);
+        if (!location) {
+          location = await git.allocateLocation(source.sourceRoot);
+          pinned.worktreeRoot = location.worktreeRoot;
+          const created = await git.createDetachedWorktree(
+            source,
+            location.worktreeRoot,
+            baseline.head,
+          );
           if (!created.ok) {
-            await git.rollbackCreate(source.sourceRoot, bucketDir, worktreeRoot);
-            return { ok: false, code: "worktree-create-failed", detail: created.detail };
+            await rollback(location);
+            return rejectAcquire("worktree-create-failed", created.detail);
           }
         }
+        return { kind: "allocated", location, baseline, warm } as const;
+      });
+      const work: Promise<WorkerWorktreeAcquireResult> = admission
+        .then(async (allocated): Promise<WorkerWorktreeAcquireResult> => {
+          if (allocated.kind === "duplicate") return await allocated.work;
+          if (allocated.kind === "failure") return allocated.result;
+          if (allocated.kind === "existing") {
+            const { record } = allocated;
+            return {
+              ok: true,
+              worktreeRoot: record.worktreeRoot,
+              cwd: join(record.worktreeRoot, record.relativeCwd),
+              baselineHead: record.baselineHead,
+              baselineTreeOid: record.baselineTreeOid,
+              carriedCount: 0,
+              hasDependencies: await git.hasDependencies(record.worktreeRoot),
+              warmReused: record.warmReused,
+            };
+          }
 
-        try {
-          let changes: WorkerWorktreeCarriedChanges;
-          let resolvedHead = baseHead;
-          if (baseline) {
-            changes = baseline.changes;
-          } else {
-            const sampled = await sampleWorkerDirtyBaseline(git, source.checkoutRoot);
-            if (!sampled) {
-              throw new Error("worktree.head-unavailable");
-            }
-            resolvedHead = sampled.head;
-            changes = sampled.changes;
-          }
-          // 复用热槽位时 reset 用的是 baseHead；若采样 HEAD 晚于它且非 batch 复用，需对齐到采样 HEAD。
-          if (resolvedHead !== baseHead) {
-            await git.resetWorktreeToWarm(worktreeRoot, source.sourceRoot, resolvedHead);
-          }
-          await git.applyDirtyChanges(source.checkoutRoot, bucketDir, worktreeRoot, changes);
-          await git.copyIncludedFiles(source.sourceRoot, worktreeRoot);
-          const depOutcome = await ensureWorkerSlotDependencies({
-            git,
-            installDependencies,
-            isCrossDrive,
-            worktreeRoot,
-            warmReused,
-            previousFingerprint,
-            previousInstalled,
-            sourceFingerprint: sourceDependencyState.fingerprint,
-            sourceManager: sourceDependencyState.manager,
-            worktreeFingerprint: (await git.computeDependencyState(worktreeRoot)).fingerprint,
-          });
-          const baselineTreeOid = await git.computeTreeOid(worktreeRoot);
-          if (batchKey && !baseline) {
-            batchBaselines.set(batchKey, {
-              workspaceKey: input.workspaceKey,
-              sourceRoot: source.sourceRoot,
-              checkoutRoot: source.checkoutRoot,
-              head: resolvedHead,
-              changes,
-              createdAt: now(),
-            });
-          }
-          const lastUsedAt = now();
-          const record: WorkerRecord = {
+          // 脏文件带入与离线安装只修改各自目录，继续持有源仓串行锁会把同批 Worker 的耗时相加。
+          const {
+            location: { worktreeRoot, bucketDir },
+            baseline: { head, changes },
+            warm,
+          } = allocated;
+          // 磁盘标记记录真实发起目录，供重启后还原父 checkoutRoot；不持有源仓队列。
+          const identity = {
+            ...slotOwner,
             sessionId: input.sessionId,
             agentId: input.agentId,
             executionId: input.executionId,
-            workspaceKey: input.workspaceKey,
-            // 记录实际发起目录 targetPath（任务级 worktree 会话即其 worktree 路径），
-            // 确保重启 hydrate 时能无损重建真实的 checkoutRoot 与 relativeCwd。
             workspacePath: targetPath,
-            sourceRoot: source.sourceRoot,
-            checkoutRoot: source.checkoutRoot,
+            baselineHead: head,
             relativeCwd: source.relativeCwd,
+            lastUsedAt: now(),
+          };
+          const { baselineTreeOid, depOutcome } = await prepareWorkerWorktree(
+            { git, installDependencies, isCrossDrive },
+            { source, bucketDir, worktreeRoot, changes, warm, marker: identity },
+          );
+          const warmReused = warm !== undefined;
+          const record: WorkerRecord = {
+            ...identity,
+            checkoutRoot: source.checkoutRoot,
             worktreeRoot,
             bucketDir,
-            baselineHead: resolvedHead,
             baselineTreeOid,
             dependencyFingerprint: depOutcome.dependencyFingerprint,
             status: "active",
             operationResults: new Map(),
             warmReused,
-            lastUsedAt,
           };
-          await git.writeSlotMarker(worktreeRoot, {
-            kind: "active",
-            workspaceKey: input.workspaceKey,
-            sourceRoot: source.sourceRoot,
-            lastUsedAt,
-            dependencyFingerprint: depOutcome.dependencyFingerprint,
-            sessionId: input.sessionId,
-            agentId: input.agentId,
-            executionId: input.executionId,
-            baselineTreeOid,
-            baselineHead: resolvedHead,
-            workspacePath: targetPath,
-            relativeCwd: source.relativeCwd,
-          });
-          records.set(recordKey(input.sessionId, input.agentId), record);
+          records.set(acquireKey, record);
           notifyChanged();
           return {
             ok: true,
             worktreeRoot: record.worktreeRoot,
-            cwd: record.relativeCwd ? join(record.worktreeRoot, record.relativeCwd) : record.worktreeRoot,
+            cwd: record.relativeCwd
+              ? join(record.worktreeRoot, record.relativeCwd)
+              : record.worktreeRoot,
             baselineHead: record.baselineHead,
             baselineTreeOid,
             carriedCount: changes.count,
@@ -504,18 +497,27 @@ export function createWorkerWorktreeHostService(
             ...(depOutcome.dependencyNote ? { dependencyNote: depOutcome.dependencyNote } : {}),
             ...(warmReused ? { warmReused: true } : {}),
           };
-        } catch (error) {
-          // 分配后任一步失败：回收本次占用的目录并返回明确 fail-closed 错误，绝不留下无主目录。
-          if (worktreeRoot && bucketDir) {
-            await git.rollbackCreate(source.sourceRoot, bucketDir, worktreeRoot).catch(() => undefined);
+        })
+        .catch(async (error: unknown): Promise<WorkerWorktreeAcquireResult> => {
+          // 目录准备失败仍须排队回滚 Git 元数据；在清理完成前保持父子目录钉住。
+          const failed = location;
+          if (failed) {
+            await enqueueBySource(source.sourceRoot, () => rollback(failed));
+            notifyChanged();
           }
           return {
             ok: false,
             code: "carry-failed",
             detail: error instanceof Error ? error.message : String(error),
           };
-        }
-      });
+        })
+        .finally(() => {
+          if (inFlightAcquires.get(acquireKey)?.work === work) {
+            inFlightWorktrees.delete(acquireKey);
+            inFlightAcquires.delete(acquireKey);
+          }
+        });
+      return await work;
     },
 
     async inspect(input) {
@@ -754,6 +756,7 @@ export function createWorkerWorktreeHostService(
     },
 
     isWorktreePinned(worktreeRoot) {
+      if (isPreparing(worktreeRoot)) return true;
       for (const record of records.values()) {
         // 除保护子 Worker 自身的 worktreeRoot 外，还必须保护其绑定的父任务级 checkoutRoot，
         // 防止子 Worker 尚未合入/丢弃前父任务级 worktree 被设置页误删。

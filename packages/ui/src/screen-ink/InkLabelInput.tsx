@@ -95,7 +95,7 @@ export function InkLabelInput({
         aria-label="确认"
         title="确认"
         data-testid={`${testId}-commit`}
-        className="inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded text-xs text-foreground hover:bg-hover"
+        className="inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-ui-xs text-foreground hover:bg-hover"
         onClick={onCommit}
       >
         ✓
@@ -105,7 +105,7 @@ export function InkLabelInput({
         aria-label="取消"
         title="取消"
         data-testid={`${testId}-cancel`}
-        className="inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded text-xs text-foreground-subtle hover:bg-hover"
+        className="inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-ui-xs text-foreground-subtle hover:bg-hover"
         onClick={onCancel}
       >
         ×

@@ -187,6 +187,7 @@ Supersedes: [miniskydive-desktop-agent-and-standalone-ink.md](./miniskydive-desk
       - 底部浮动输入栏（`screen-ink-instruction-bar`）左侧将原先无图标的 8px 占位改为清晰可见的 6 点 `GripVertical` 拖拽把手（与顶部工具栏视觉一致、舒适命中宽度），栏内非输入/非按钮空白区域仍可拖动；
       - 顶部工具栏拖拽（`toolbar-drag`）、底部输入栏拖拽（`instruction-drag`）与四角缩放（`instruction-resize`）**绝不切换鼠标/画笔工具态**：若起拖前处于鼠标穿透态（`mousePassThroughRef.current === true`），仅向 Main 临时暂停穿透（`setScreenInkMousePassThrough(false)`）以防中途被 25ms 命中轮询打断，**不改变 React `mousePassThrough` 工具态（图标不跳变为画笔）**；松手或取消（`finishGesture`）后立即上报最新 `[data-ink-chrome="true"]` 矩形并恢复 `setScreenInkMousePassThrough(true)`；
       - `ScreenInkOverlayWindowApp` 根捕获 `onPointerDownCapture` 排除 `[data-ink-chrome="true"]`，点击或拖动顶栏/底栏把手不误触发 `notifyStroke`。
+  - **2027-01-01 取代说明**：独立后台小浮窗（`zcodeMiniWindow`）、旧默认顶部画笔调色栏与空白画布强制抓图条款已由新正式规格 [unified-screen-ink-overlay-and-turn-timing.md](./unified-screen-ink-overlay-and-turn-timing.md)（`Status: ready-for-agent`）取代；统一悬浮画笔对话条、`Alt+X` 静默定格、右键快捷选单、穿透态中键、📷 按需抓屏、上方展开 Zeno V4 会话抽屉及单轮模型/工具用时重置均以该新规格为唯一权威口径。本文件继续维护 MiniSkydive 独立可选扩展与应用退出统一强清理条款。
 
 ```text
 Main: ScreenInkOverlayController

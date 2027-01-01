@@ -17,7 +17,6 @@ import {
   type MessageWithParts,
   type ModelSelection,
   type ModelUsage,
-  type SessionEntryInfo,
   type SessionId,
 } from "@zcode/contracts";
 import type { AntigravityProfileAuthMethod } from "@zcode/provider";
@@ -365,22 +364,6 @@ export function resolveHandoffMode(
   return "none";
 }
 
-export function hostSessionEntryStorage(
-  host: ExternalTurnHost,
-): AntigravitySessionEntryStorage | undefined {
-  if (!host.listSessionEntries || !host.saveSessionEntry) return undefined;
-  const list = host.listSessionEntries;
-  const save = host.saveSessionEntry;
-  return {
-    async sessionEntries(input) {
-      return await list(input.type ? { type: input.type } : {});
-    },
-    async saveSessionEntry(entry: SessionEntryInfo) {
-      await save(entry);
-    },
-  };
-}
-
 export function hasUnsyncedCanonicalMessages(
   messages: readonly MessageWithParts[],
   lastSyncedMessageId: string | undefined,
@@ -546,9 +529,11 @@ export interface AntigravitySessionEnsureState extends AntigravityConfigOptionSt
   acpSessionId?: string;
   syncedMcpServers?: readonly AntigravityAcpMcpServer[];
   zcodeHost?: ZcodeHostMcpServerHandle;
+  acpSessionZcodeHost?: ZcodeHostMcpServerHandle;
 }
 
-export async function ensureAntigravityAcpSession(input: {
+interface EnsureAntigravityAcpSessionInput {
+  allowCreate?: boolean;
   options: AntigravityAcpTurnExecutorOptions;
   manager: AntigravityAcpProcessManager;
   state: AntigravitySessionEnsureState;
@@ -562,8 +547,19 @@ export async function ensureAntigravityAcpSession(input: {
   existingBinding: AntigravitySessionBinding | undefined;
   canonicalBefore: readonly MessageWithParts[];
   claudeMem?: AntigravityClaudeMemTurnContext;
-}): Promise<EnsureAcpSessionOutcome> {
+}
+
+export function ensureAntigravityAcpSession(
+  input: EnsureAntigravityAcpSessionInput & { allowCreate?: true },
+): Promise<EnsureAcpSessionOutcome>;
+export function ensureAntigravityAcpSession(
+  input: EnsureAntigravityAcpSessionInput,
+): Promise<EnsureAcpSessionOutcome | undefined>;
+export async function ensureAntigravityAcpSession(
+  input: EnsureAntigravityAcpSessionInput,
+): Promise<EnsureAcpSessionOutcome | undefined> {
   const {
+    allowCreate = true,
     options,
     manager,
     state,
@@ -574,6 +570,7 @@ export async function ensureAntigravityAcpSession(input: {
     canonicalBefore,
     claudeMem,
   } = input;
+  const zcodeHost = state.zcodeHost;
   const platform = options.platform ?? process.platform;
   const hookMcpServers =
     (await options.hooks?.resolveMcpServers?.({
@@ -588,7 +585,7 @@ export async function ensureAntigravityAcpSession(input: {
       platform,
       request,
       ...(state.syncedMcpServers ? { syncedMcpServers: state.syncedMcpServers } : {}),
-      ...(state.zcodeHost ? { zcodeHostEntry: state.zcodeHost.mcpServerEntry } : {}),
+      ...(zcodeHost ? { zcodeHostEntry: zcodeHost.mcpServerEntry } : {}),
       ...(claudeMem?.enabled ? { claudeMemPromptMode: "claude-mem" as const } : {}),
       ...(timeline !== undefined ? { claudeMemTimeline: timeline } : {}),
       ...(systemPromptAppendOverride !== undefined ? { systemPromptAppendOverride } : {}),
@@ -602,21 +599,22 @@ export async function ensureAntigravityAcpSession(input: {
     return await buildSessionParams(undefined, storedAppend);
   };
 
-  let attemptedResume = false;
-  if (state.acpSessionId) {
-    const liveStoredSessionId = existingBinding?.acpSessionId;
-    const shouldResume = Boolean(
-      liveStoredSessionId &&
-      liveStoredSessionId === state.acpSessionId &&
-      !existingBinding?.broken &&
+  // 进程仍存活也不代表 ACP 会话已挂对宿主。补启或更换 zcode-host 后必须重新 resume。
+  const needsHostRemount =
+    state.acpSessionId !== undefined && state.acpSessionZcodeHost !== zcodeHost;
+  const resumableSessionId = existingBinding?.broken
+    ? undefined
+    : (existingBinding?.acpSessionId ?? (needsHostRemount ? state.acpSessionId : undefined));
+  if (state.acpSessionId && !needsHostRemount) {
+    const shouldResume =
+      resumableSessionId === state.acpSessionId &&
       existingBinding?.handoffPending !== true &&
       hasUnsyncedCanonicalMessages(
         canonicalBefore,
         existingBinding?.lastSyncedMessageId,
         request.userMessageId,
-      ),
-    );
-    if (!shouldResume || !liveStoredSessionId) {
+      );
+    if (!shouldResume) {
       return {
         acpSessionId: state.acpSessionId,
         mode: "reused-live",
@@ -625,7 +623,9 @@ export async function ensureAntigravityAcpSession(input: {
           : {}),
       };
     }
-    attemptedResume = true;
+  }
+
+  if (resumableSessionId) {
     const resumed = await tryResumeAntigravitySession({
       baseParams: await resolveResumeParams(),
       logger: options.logger,
@@ -633,29 +633,21 @@ export async function ensureAntigravityAcpSession(input: {
       profileId: resolved.profileId,
       sessionId: request.sessionId,
       state,
-      storedSessionId: liveStoredSessionId,
+      storedSessionId: resumableSessionId,
+      zcodeHost,
     });
     if (resumed) return resumed;
+  }
+
+  // 恢复失败时清掉旧 ID 和配置；压缩不能靠新建空会话继续，留给下一轮普通消息重建。
+  if (resumableSessionId || needsHostRemount || !allowCreate) {
     state.acpSessionId = undefined;
+    state.acpSessionZcodeHost = undefined;
     state.configOptions = [];
     state.lastModelId = undefined;
     state.lastReasoningLevel = undefined;
   }
-
-  const resumable = existingBinding?.acpSessionId && !existingBinding.broken;
-  if (!attemptedResume && resumable && existingBinding?.acpSessionId) {
-    attemptedResume = true;
-    const resumed = await tryResumeAntigravitySession({
-      baseParams: await resolveResumeParams(),
-      logger: options.logger,
-      manager,
-      profileId: resolved.profileId,
-      sessionId: request.sessionId,
-      state,
-      storedSessionId: existingBinding.acpSessionId,
-    });
-    if (resumed) return resumed;
-  }
+  if (!allowCreate) return undefined;
 
   const newSessionParams = claudeMem?.enabled
     ? await buildSessionParams(
@@ -674,6 +666,7 @@ export async function ensureAntigravityAcpSession(input: {
     throw new Error("Antigravity ACP session/new did not return a sessionId");
   }
   state.acpSessionId = acpSessionId;
+  state.acpSessionZcodeHost = zcodeHost;
   state.configOptions = Array.isArray(result.configOptions) ? result.configOptions : [];
   state.lastModelId = undefined;
   state.lastReasoningLevel = undefined;
@@ -690,6 +683,7 @@ async function tryResumeAntigravitySession(input: {
   state: AntigravitySessionEnsureState;
   baseParams: Record<string, unknown>;
   storedSessionId: string;
+  zcodeHost: ZcodeHostMcpServerHandle | undefined;
   profileId: string;
   sessionId: SessionId;
   logger: Logger | undefined;
@@ -707,6 +701,7 @@ async function tryResumeAntigravitySession(input: {
         ? result.sessionId.trim()
         : input.storedSessionId;
     input.state.acpSessionId = acpSessionId;
+    input.state.acpSessionZcodeHost = input.zcodeHost;
     input.state.configOptions = Array.isArray(result.configOptions) ? result.configOptions : [];
     input.state.lastModelId = undefined;
     input.state.lastReasoningLevel = undefined;
@@ -717,7 +712,7 @@ async function tryResumeAntigravitySession(input: {
       ...(sentAppend ? { systemPromptAppend: sentAppend } : {}),
     };
   } catch (error) {
-    input.logger?.warn("Antigravity session/resume failed; rebuilding from canonical history", {
+    input.logger?.warn("Antigravity session/resume failed", {
       errorMessage: error instanceof Error ? error.message : String(error),
       event: "antigravity.acp.session_resume.fallback",
       module: "adapters.antigravity",

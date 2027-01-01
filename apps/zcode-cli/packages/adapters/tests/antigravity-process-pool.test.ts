@@ -492,23 +492,30 @@ describe("Antigravity empty turn recovery", () => {
   const worker = { role: "Reviewer", description: "Review", prompt: "Check links" };
   it.each([
     [
+      "awaiting_user_approval",
       "zcode_request_doc_edit",
       {
         reason: "Fix docs",
         files: [{ path: "doc.md", summary: "Fix links", operation: "upsert" }],
       },
     ],
-    ["zcode_worker_dispatch", worker],
-    ["zcode_worker_dispatch", { workers: [worker, worker] }],
-    ["zcode_worker_message", { agentId: "agent_1", message: "Continue" }],
-  ] as const)("does not nudge an empty reply after %s hands off approval", async (name, args) => {
+    ["awaiting_user_approval", "zcode_worker_dispatch", worker],
+    ["awaiting_user_approval", "zcode_worker_dispatch", { workers: [worker, worker] }],
+    ["awaiting_user_approval", "zcode_worker_message", { agentId: "agent_1", message: "Continue" }],
+    ["launching", "zcode_worker_dispatch", { ...worker, isolation: "worktree" }],
+    ["launching", "zcode_worker_dispatch", { workers: [worker, { ...worker, isolation: "worktree" }] }],
+  ] as const)("does not nudge an empty reply after %s from %s", async (status, name, args) => {
     const resolveApproval = vi.fn(async (_input: unknown, _options?: { signal?: AbortSignal }) => ({
-      status: "awaiting_user_approval" as const,
+      status,
       requestId: "perm_pending",
-      message: "Approval remains open.",
-      agentId: "agent_1",
+      message: "Work continues in Zeno.",
       role: "Reviewer",
     }));
+    const pendingApproval = async (input: unknown, options?: { signal?: AbortSignal }) => ({
+      ...await resolveApproval(input, options),
+      status: "awaiting_user_approval" as const,
+      agentId: "agent_1",
+    });
     const fixture = await createExecutorFixture({
       async promptImpl(manager) {
         const servers = manager.newSessionCalls[0]?.mcpServers as Array<{
@@ -531,18 +538,18 @@ describe("Antigravity empty turn recovery", () => {
             params: { name, arguments: args },
           }),
         });
-        expect(await response.text()).toContain("awaiting_user_approval");
+        expect(await response.text()).toContain(status);
         return { stopReason: "end_turn" };
       },
     });
     await expect(
       fixture.runTurn("pending-approval", "Request an approval", {
         host: {
-          docEdit: { requestDocEdit: resolveApproval },
+          docEdit: { requestDocEdit: pendingApproval },
           workers: {
             dispatch: resolveApproval,
             dispatchBatch: resolveApproval,
-            message: resolveApproval,
+            message: pendingApproval,
             listModels: async () => [],
             status: async () => ({ workers: [], total: 0, truncated: false }),
           },

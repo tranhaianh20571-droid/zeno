@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { restartIntoWorkspacePreservingProfile as restartWithFixture } from "#e2e/helpers/model-provider-restart-runtime";
 import {
+  TID_CHAT_CONTEXT_USAGE_TRIGGER,
   TID_V4_COMPOSER_INPUT,
   TID_V4_MODEL_CONFIG,
   TID_V4_SESSION_PANE,
@@ -142,6 +143,9 @@ describe("上下文窗口与输出预算冷恢复 E2E", () => {
     expect(afterTool.every((record) => record.modelId === MODEL_ID)).toBe(true);
     expect(JSON.stringify(afterToolMainTurns[2]?.body)).toContain(TOOL_CALL_ID);
     expect(await getV4CompactMarkers()).toHaveLength(0);
+    const toolTurnTimes = await readContextTurnTimes();
+    expect(toolTurnTimes.model).not.toBe("0 s");
+    expect(toolTurnTimes.tool).not.toBe("0 s");
 
     await sendV4Prompt("继续");
     await waitForV4TimelineContaining(CONTINUE_REPLY);
@@ -162,6 +166,10 @@ describe("上下文窗口与输出预算冷恢复 E2E", () => {
     expect(JSON.stringify(finalMainTurns[3]?.body)).toContain("继续");
     expect(await getV4CompactMarkers()).toHaveLength(0);
     expect((await getV4ConfigProjection()).usageMax).toBe(CONTEXT_WINDOW);
+    // “继续”是新一轮纯文本任务，不能继承上一轮 Bash 的工具用时。
+    const textTurnTimes = await readContextTurnTimes();
+    expect(textTurnTimes.model).not.toBe("0 s");
+    expect(textTurnTimes.tool).toBe("0 s");
   });
 
   it("CW04: compact 后重启保持压缩后水位", async () => {
@@ -216,6 +224,8 @@ describe("上下文窗口与输出预算冷恢复 E2E", () => {
     );
     expect(coldPostCompactProjection.usageUsed).toBe(postCompactProjection.usageUsed);
     expect(coldPostCompactProjection.usageUsed).toBeLessThan(preCompactProjection.usageUsed);
+    // 恢复多轮历史时不能把更早的 Bash 工具时间加回来。
+    expect((await readContextTurnTimes()).tool).toBe("0 s");
   });
 
   it("CW05-CW06: 缺档位历史选择保留容量，未知模型不伪造容量", async () => {
@@ -251,6 +261,25 @@ describe("上下文窗口与输出预算冷恢复 E2E", () => {
     );
   });
 });
+
+async function readContextTurnTimes(): Promise<{ model: string; tool: string }> {
+  await $(`[data-testid="${TID_CHAT_CONTEXT_USAGE_TRIGGER}"]`).moveTo();
+  const panel = $('[data-testid="context-usage-tps"]');
+  await panel.waitForDisplayed({ timeout: 10_000 });
+  const times = await browser.execute(() => {
+    const labels = Array.from(document.querySelectorAll('[data-testid="context-usage-tps"] dt'));
+    const value = (label: RegExp) =>
+      labels
+        .find((item) => label.test(item.textContent?.trim() ?? ""))
+        ?.nextElementSibling?.textContent?.trim();
+    return { model: value(/^(Model time|模型用时)$/), tool: value(/^(Tool time|工具用时)$/) };
+  });
+  await $(`[data-testid="${TID_V4_COMPOSER_INPUT}"]`).moveTo();
+  if (!times.model || !times.tool) {
+    throw new Error(`上下文面板没有模型与工具用时：${JSON.stringify(times)}`);
+  }
+  return { model: times.model, tool: times.tool };
+}
 
 function patchFixtureSelection(sessionId: string, unknownModel: boolean): void {
   // node:sqlite 仅有同步 API；这里只写测试专属库中指定 session 的新字段。

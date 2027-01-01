@@ -98,12 +98,9 @@ import type {
   OpenScreenInkOverlayResult,
   RevealMiniWindowForBackgroundReplyOptions,
   RevealMiniWindowForBackgroundReplyResult,
-  ExpandMiniWindowToMainOptions,
-  MiniWindowSelectSessionPayload,
   FocusTaskRequest,
   ScreenInkCuaTaskSnapshot,
   ScreenInkOverlayEvent,
-  ScreenInkTargetSession,
 } from "./platform.js";
 import type { BrowserViewportSize } from "./browser-use/command-metadata.js";
 import type {
@@ -413,26 +410,23 @@ export const PlatformChannels = {
   SetScreenInkMouseChromeRegions: "zcode:set-screen-ink-mouse-chrome-regions",
   /** Main → Renderer：画笔结果回传事件 */
   ScreenInkOverlayResult: "zcode:screen-ink-overlay-result",
-  /** Renderer → Main：获取当前共享画笔暂存草稿（主窗与小浮屏同步） */
+  /** Renderer → Main：获取当前共享画笔暂存草稿（主窗与唯一辅助悬浮窗同步） */
   GetScreenInkStagedDraft: "zcode:get-screen-ink-staged-draft",
   /** Renderer → Main：移除单条画笔暂存截图 */
   RemoveScreenInkStagedItem: "zcode:remove-screen-ink-staged-item",
   /** Renderer → Main：清空指定或全部画笔暂存截图 */
   ClearScreenInkStagedDraft: "zcode:clear-screen-ink-staged-draft",
-  /** Main → Renderer：共享画笔暂存草稿变化（广播给主窗与小浮屏） */
+  /** Main → Renderer：共享画笔暂存草稿变化（广播给主窗与唯一辅助悬浮窗） */
   ScreenInkStagedDraftChanged: "zcode:screen-ink-staged-draft-changed",
-  /** Main → Renderer：通知目标窗口（小浮屏可见时优先小浮屏，否则主窗）发出全部暂存项 */
+  /** Main → Renderer：通知主窗发出全部暂存项 */
   ScreenInkSendStagedDraft: "zcode:screen-ink-send-staged-draft",
-  /** Renderer → Main：上报主窗或小浮屏当前显示的会话目标（双端独立追踪，含辅助会话） */
+  /** Renderer → Main：上报主窗当前显示的会话目标（含辅助会话与全视图遮挡态） */
   ReportDisplayedSession: "zcode:report-displayed-session",
-  /** 小浮屏 → Main：首次打开时读取主窗最小化/后台前最后显示的会话 */
-  GetMiniWindowInitialTarget: "zcode:get-mini-window-initial-target",
-  MiniWindowTargetSync: "zcode:mini-window-target-sync",
   /** Main → Renderer：CUA 活跃任务变化（用于目标胶囊显隐） */
   ScreenInkCuaTaskChanged: "zcode:screen-ink-cua-task-changed",
-  /** Renderer → Main：主窗后台/最小化时唤出后台小浮窗流式回复（Track H 联动） */
+  /** Renderer → Main：主窗后台/最小化时唤出统一悬浮窗流式回复（历史通道名沿用） */
   RevealMiniWindowForBackgroundReply: "zcode:reveal-mini-window-for-background-reply",
-  /** Renderer → Main：唤出/收回后台小浮窗（默认全局快捷键 Alt+Space） */
+  /** Renderer → Main：唤出 / 展开统一悬浮对话条（默认全局快捷键 Alt+Space，历史通道名沿用） */
   ToggleMiniWindow: "zcode:toggle-mini-window",
   /** MiniSkydive 桌面控制（仅 desktop-local） */
   GetMiniSkydiveStatus: "zcode:miniskydive-get-status",
@@ -451,15 +445,7 @@ export const PlatformChannels = {
   ShowMiniSkydiveBar: "zcode:miniskydive-show-bar",
   HideMiniSkydiveBar: "zcode:miniskydive-hide-bar",
   StopMiniSkydiveTask: "zcode:miniskydive-stop-task",
-  /** Renderer → Main：小浮窗空白区拖动（start/move/end，Main 以光标与初始 bounds 计算无漂移位移） */
-  DragMiniWindow: "zcode:drag-mini-window",
-  /** Renderer → Main：切换后台小浮窗置顶图钉 */
-  SetMiniWindowPinned: "zcode:set-mini-window-pinned",
-  /** Renderer → Main：小浮窗「在主窗口展开」，定位主窗到同一会话并隐藏小浮窗 */
-  ExpandMiniWindowToMain: "zcode:expand-mini-window-to-main",
-  /** Main → 小浮窗 renderer：切换到指定会话（后台画笔回复/定位） */
-  MiniWindowSelectSession: "zcode:mini-window-select-session",
-  /** Main → 主窗口 renderer：定位到指定会话（小浮窗「在主窗口展开」） */
+  /** Main → 主窗口 renderer：定位到指定会话（统一悬浮窗「在主窗口打开」） */
   FocusTask: "zcode:focus-task",
   /** Main → Renderer：窗口全屏状态变化 */
   WindowFullscreenChanged: "zcode:window-fullscreen-changed",
@@ -790,6 +776,8 @@ export const InternalChannels = {
   /** main → 单屏画笔窗口 renderer：转发主窗口 Local Host 的 MessagePort（作为第二 attachment） */
   ScreenInkServicePort: "zcode:screen-ink-service-port",
   /** 画笔窗口内部 IPC（仅允许画笔窗口自身 sender 调用） */
+  ScreenInkFreezeCommand: "zcode:screen-ink-freeze-command",
+  ScreenInkFreezeChanged: "zcode:screen-ink-freeze-changed",
   ScreenInkCapturePrimaryScreen: "zcode:screen-ink-capture-primary-screen",
   ScreenInkSubmitComposite: "zcode:screen-ink-submit-composite",
   /** 画笔窗口 → Main：边说边画实时轻量合图喂帧（供工单 03 使用） */
@@ -800,6 +788,8 @@ export const InternalChannels = {
   /** 画笔窗口 → Main：点击底栏「画笔纠偏」/ 切到桌面执行时立即软暂停活跃 CuaTask */
   ScreenInkRequestCorrection: "zcode:screen-ink-request-correction",
   ScreenInkRendererReady: "zcode:screen-ink-renderer-ready",
+  ScreenInkSurfaceCommand: "zcode:screen-ink-surface-command",
+  ScreenInkSurfaceChanged: "zcode:screen-ink-surface-changed",
   ScreenInkContextUpdated: "zcode:screen-ink-context-updated",
   /** Main → 画笔窗口：桌面语音指挥开关变化（通知画笔内语音按钮开始/停止录音） */
   ScreenInkDesktopVoiceCommand: "zcode:screen-ink-desktop-voice-command",
@@ -1730,26 +1720,6 @@ export interface PlatformChannelMap {
   };
   [PlatformChannels.StopMiniSkydiveTask]: {
     request: void;
-    response: void;
-  };
-  [PlatformChannels.DragMiniWindow]: {
-    request: { phase: "start" | "move" | "end"; dx?: number; dy?: number };
-    response: void;
-  };
-  [PlatformChannels.SetMiniWindowPinned]: {
-    request: boolean;
-    response: void;
-  };
-  [PlatformChannels.ExpandMiniWindowToMain]: {
-    request: ExpandMiniWindowToMainOptions | undefined;
-    response: void;
-  };
-  [PlatformChannels.MiniWindowTargetSync]: {
-    request: ScreenInkTargetSession | null;
-    response: void;
-  };
-  [PlatformChannels.MiniWindowSelectSession]: {
-    request: MiniWindowSelectSessionPayload;
     response: void;
   };
   [PlatformChannels.FocusTask]: {

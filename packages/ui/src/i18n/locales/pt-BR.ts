@@ -4040,11 +4040,22 @@ const ptBR: Record<string, string> = {
   "settings.shortcuts.desktopOnly": "Somente desktop",
   "settings.shortcuts.scopeComposer": "Campo de entrada",
   "settings.shortcuts.scopeGlobal": "Global",
-  "settings.shortcuts.cuaGroupTitle": "Atalhos globais e da caneta",
+  "settings.shortcuts.cuaGroupTitle": "Atalhos da caneta flutuante e da barra de conversa",
   "settings.shortcuts.scopeSystemGlobal": "Sistema",
   "settings.shortcuts.scopeInkCanvas": "Na caneta",
   "settings.shortcuts.inkStageOrSend":
-    "Pressione uma vez para adicionar ao rascunho. Pressione duas vezes para enviar e voltar ao modo mouse.",
+    "Pressione uma vez para preparar (anotações são compostas automaticamente; apenas texto não envia captura). Pressione duas vezes para enviar tudo que foi preparado e os anexos e voltar ao modo mouse.",
+  "settings.shortcuts.inkCycleTool": "Alternar Mouse / Caneta / Rótulo / Borracha",
+  "settings.shortcuts.inkQuickMenu":
+    "Menu rápido com botão direito (ferramentas / cores rápidas / desfazer / limpar / tela ao vivo ou congelada / paleta detalhada)",
+  "settings.shortcuts.inkCaptureScreen":
+    "Capturar a tela atual na faixa de anexos sob demanda (tela em branco não anexa mais uma captura completa)",
+  "settings.shortcuts.inkUndoRedo": "Desfazer / Refazer traços",
+  "settings.shortcuts.inkDoubleEsc":
+    "Pressione Esc duas vezes para ocultar a caneta flutuante e a barra de conversa (mantida aquecida e restaura a mesma sessão de destino)",
+  "settings.shortcuts.keyRightClick": "Botão direito",
+  "settings.shortcuts.scopeInkFloatingBar": "Barra flutuante de caneta",
+  "settings.shortcuts.scopeInkCanvasAndPass": "Na caneta / passagem",
   "settings.shortcuts.resetDefaultAria": "Restaurar atalho padrão de {command}",
   "settings.shortcuts.recording": "Pressione a nova combinação…",
   "settings.shortcuts.recordingHint":
@@ -7057,6 +7068,8 @@ const ptBR: Record<string, string> = {
   "chat.contextUsage.turnsAndSteps": "Turnos: {turns} · Etapas: {steps}",
   "chat.contextUsage.outputSpeed": "Velocidade de saída",
   "chat.contextUsage.averageOutputSpeed": "Média da sessão",
+  "chat.contextUsage.averageOutputSpeedShort": "Méd.",
+  "chat.contextUsage.outputSpeedTooltip": "Este turno {current} · Média da sessão {average}",
   "chat.contextUsage.title": "Janela de contexto",
   "chat.contextUsageDescription":
     "Texto do prompt, chamadas de ferramentas e respostas compartilham esta janela de contexto.",
@@ -10126,13 +10139,19 @@ const ptBR: Record<string, string> = {
   "settings.computerUse.ink.legend": "Convenção de legenda do pincel",
   "settings.computerUse.ink.legendPlaceholder":
     "Convenção opcional, ex.: vermelho = erro, azul = alteração",
-  "settings.computerUse.ink.screenInkShortcut": "Atalho de tinta na tela",
-  "settings.computerUse.ink.inkPaletteShortcut": "Atalho da paleta de tinta",
-  "settings.computerUse.miniWindow.title": "Janela mini",
-  "settings.computerUse.miniWindow.enabled": "Ativar janela mini",
-  "settings.computerUse.miniWindow.enabledDescription":
-    "Mostra uma janela mini redimensionável em segundo plano com status e correções do CUA.",
-  "settings.computerUse.miniWindow.shortcut": "Atalho da janela mini",
+  "settings.computerUse.ink.screenInkShortcut":
+    "Congelar silenciosamente e alternar caneta flutuante",
+  "settings.computerUse.ink.screenInkShortcutDescription":
+    "Congela a tela silenciosamente e mostra ou oculta a camada de caneta flutuante (padrão Alt+X).",
+  "settings.computerUse.ink.inkPaletteShortcut": "Alternar paleta detalhada",
+  "settings.computerUse.ink.inkPaletteShortcutDescription":
+    "Abre ou fecha a paleta detalhada dentro da caneta (padrão B).",
+  "settings.computerUse.ink.inkClearShortcut": "Limpar os traços da tela atual",
+  "settings.computerUse.ink.inkClearShortcutDescription":
+    "Limpa todos os traços e rótulos da tela atual (padrão F7).",
+  "settings.computerUse.miniWindow.shortcut": "Abrir / expandir conversa flutuante",
+  "settings.computerUse.miniWindow.shortcutDescription":
+    "Abre ou expande a barra flutuante unificada de caneta e conversa (padrão Alt+Space).",
   "settings.computerUse.voice.title": "Serviço de entrada de voz",
   "settings.computerUse.voice.provider": "Provedor",
   "settings.computerUse.voice.providerOfficial": "Oficial (ZCode)",
@@ -10157,6 +10176,11 @@ const ptBR: Record<string, string> = {
     "Formato inválido. Atalhos globais exigem Ctrl/Alt/Shift + tecla (ou Space) ou F1–F12; a paleta aceita uma letra. Esc para cancelar.",
   "settings.computerUse.advanced.invalidBaseUrl": "Informe uma Base URL http(s).",
   "settings.computerUse.advanced.saveFailed": "Não foi possível salvar: {error}",
+  "screenInk.quickMenu.aria": "Menu rápido de anotação",
+  "screenInk.tool.mouse": "Mouse",
+  "screenInk.action.freeze": "Congelar tela",
+  "screenInk.action.live": "Tela ao vivo",
+  "screenInk.action.detailedPalette": "Ajustar cores…",
   "screenInk.toolbar.aria": "Barra de anotação na tela",
   "screenInk.tool.pen": "Caneta",
   "screenInk.tool.label": "Etiqueta",
@@ -10165,7 +10189,34 @@ const ptBR: Record<string, string> = {
   "screenInk.action.undo": "Desfazer",
   "screenInk.action.redo": "Refazer",
   "screenInk.action.close": "Fechar",
+  "screenInk.drawer.expand": "Expandir conversa",
+  "screenInk.drawer.collapse": "Recolher conversa",
+  "screenInk.drawer.pin": "Manter acima das outras janelas",
+  "screenInk.drawer.unpin": "Remover da frente das outras janelas",
+  "screenInk.drawer.openMain": "Abrir na janela principal",
+  "screenInk.action.captureScreen": "Capturar a tela atual",
+  "screenInk.attachment.videoModelUnsupported":
+    "O modelo selecionado não aceita vídeo como entrada. O vídeo continua anexado, mas seu conteúdo não é enviado ao modelo.",
   "screenInk.action.send": "Enviar",
+  "screenInk.action.stage": "Guardar em rascunho (Enter)",
+  "screenInk.action.sendNow": "Enviar agora (Enter duas vezes)",
+  "screenInk.staged.annotationTitle": "Anotação #{index}",
+  "screenInk.staged.clear": "Limpar",
+  "screenInk.target.placeholder": "Escolha a sessão de destino",
+  "screenInk.target.noSessions": "Nenhuma sessão",
+  "screenInk.target.newChat": "Novo chat",
+  "screenInk.target.newChatAction": "Novo chat",
+  "screenInk.target.side": "Lateral",
+  "screenInk.target.current": "Atual",
+  "screenInk.target.previewLoading": "Carregando última mensagem…",
+  "screenInk.target.previewEmpty": "Nenhuma mensagem ainda",
+  "screenInk.target.previewUnavailable": "Pré-visualização indisponível",
+  "screenInk.target.previewDraft": "Rascunho não enviado",
+  "screenInk.target.viewAria": "Agrupamento de sessões",
+  "screenInk.target.viewRecent": "Recentes",
+  "screenInk.target.viewProject": "Por projeto",
+  "screenInk.target.viewGroup": "Por grupo",
+  "screenInk.target.groupUngrouped": "Sem grupo",
   "screenInk.action.correct": "Corrigir com tinta",
   "screenInk.correction.hint":
     "Pausa a tarefa de desktop em execução e muda para execução na área de trabalho",
@@ -10214,7 +10265,7 @@ const ptBR: Record<string, string> = {
   "settings.computerUse.voice.nonStreamingDegradation":
     "Ação antecipada indisponível (executa após terminar de falar): o modo HTTP não streaming só transcreve quando a fala termina. Use SSE ou WebSocket para ação antecipada por voz.",
   "settings.computerUse.ink.canvasShortcutsHelp":
-    "Atalhos da tela: Ctrl+Seta alterna Mouse/Caneta/Etiqueta/Borracha; botão direito na Caneta abre cor e espessura (4 cores rápidas); Pressione Enter ou clique em Enviar uma vez para adicionar ao rascunho e duas vezes para enviar e voltar ao modo mouse (limpeza automática configurável); C limpa; Ctrl+Z / Ctrl+Shift+Z desfaz/refaz; Esc fecha.",
+    "Barra flutuante unificada de caneta e conversa: Alt+X congela a tela silenciosamente e mostra ou oculta a camada de caneta flutuante sem iniciar o controle de desktop; Alt+Space abre ou expande a conversa flutuante. No modo desenho/congelado, clique com o botão direito em uma área vazia para abrir o menu rápido (ferramentas, cores rápidas, desfazer/limpar, tela ao vivo ou congelada, paleta detalhada); no modo de passagem do mouse, o botão do meio abre o mesmo menu. Dentro da caneta, Ctrl+Seta alterna Mouse/Caneta/Rótulo/Borracha; pressione Enter uma vez para preparar (anotações são compostas automaticamente; apenas texto não envia captura), duas vezes para enviar o preparado e os anexos e voltar ao modo mouse; Ctrl+Z / Ctrl+Shift+Z desfaz ou refaz; B alterna a paleta detalhada; F7 limpa a tela (B e F7 podem ser reatribuídos). O botão 📷 da barra inferior captura a tela atual para os anexos sob demanda; pressione Esc duas vezes para ocultar e manter aquecido. Personalize todos os atalhos em Configurações → Atalhos de teclado.",
   "settings.computerUse.ink.legendExamples":
     'Exemplo de legenda: "Círculo vermelho = área a alterar, seta azul = onde clicar." Deixe vazio para omitir a linha de legenda.',
   "settings.computerUse.diagnostics.notInstalled": "Não instalado",
@@ -10247,7 +10298,7 @@ const ptBR: Record<string, string> = {
   "settings.computerUse.keepAlive.cuaDriverHint":
     "Encerra o processo cua-driver após esses minutos ocioso (0–10, padrão 3); 0 libera imediatamente.",
   "settings.computerUse.links.screenInkHint":
-    "Caneta de tela independente (Alt+D) que envia anotações e capturas apenas para o chat atual.",
+    "Barra flutuante unificada de caneta e conversa: Alt+X congela silenciosamente e alterna a caneta, Alt+Space abre a conversa flutuante, sem iniciar o controle de desktop.",
   "settings.computerUse.links.miniSkydiveHint":
     "Extensão opcional independente de visão e voz para desktop com instalação e ajustes próprios.",
   "settings.computerUse.links.open": "Abrir",
@@ -10371,11 +10422,16 @@ const ptBR: Record<string, string> = {
   "settings.screenInk.appearanceTitle": "Ink Appearance",
   "settings.screenInk.helpLabel": "Screen Ink help",
   "settings.screenInk.standaloneHint":
-    "Standalone single-screen pen that sends annotations and a screenshot only to the current ZCode chat without starting desktop control.",
+    "Barra flutuante unificada de caneta e conversa: Alt+X congela a tela silenciosamente e mostra ou oculta a camada de caneta flutuante sem iniciar o controle de desktop; Alt+Space abre ou expande a gaveta de conversa do Zeno acima da barra. No modo desenho/congelado, clique com o botão direito em uma área vazia para abrir o menu rápido; no modo de passagem do mouse, o botão do meio abre o mesmo menu. O botão 📷 da barra captura a tela atual para os anexos sob demanda, e uma tela vazia não força mais uma captura completa; a gaveta permite ler respostas, aprovar solicitações e alternar modelo ou esforço de raciocínio. Configure todos os atalhos em Configurações → Atalhos de teclado.",
   "settings.screenInk.legendHint":
     "Optional short legend (up to 500 chars) attached alongside ink annotations.",
   "settings.screenInk.legendPlaceholder": "e.g. Red box marks area to update",
-  "settings.screenInk.shortcutsTitle": "Shortcuts (Pen / Palette)",
+  "settings.screenInk.shortcutsTitle": "Atalhos da caneta",
+  "settings.screenInk.shortcutsHint":
+    "Grave, reatribua e redefina todos os atalhos da caneta flutuante e da conversa em Configurações → Atalhos de teclado.",
+  "settings.screenInk.openShortcuts": "Abrir Atalhos de teclado",
+  "settings.screenInk.middleClickToggle":
+    "Abrir o menu rápido de anotação com o botão do meio no modo mouse",
   "settings.screenInk.autoClearAfterSend": "Limpar a tela após preparar ou enviar",
   "settings.screenInk.autoClearAfterSendHint":
     "Quando ativado, os traços, as anotações e o texto da instrução são apagados imediatamente após preparar ou enviar com sucesso; em seguida, volta ao modo de passagem do mouse (Ctrl+Z ainda desfaz).",
@@ -10580,6 +10636,32 @@ const ptBR: Record<string, string> = {
   "zcodeBrowserTool.elementLabel": "Elemento de destino",
   "zcodeBrowserTool.textLabel": "Texto de entrada",
   "zcodeBrowserTool.dialogLabel": "Diálogo da página",
+  "settings.modelProvider.capabilityProbe.title": "Testar",
+  "settings.modelProvider.capabilityProbe.run": "Iniciar teste",
+  "settings.modelProvider.capabilityProbe.running": "Testando…",
+  "settings.modelProvider.capabilityProbe.invalidRequest":
+    "Solicitação de teste de capacidade inválida",
+  "settings.modelProvider.capabilityProbe.failed": "Falha no teste: {message}",
+  "settings.modelProvider.capabilityProbe.item.image": "Imagem",
+  "settings.modelProvider.capabilityProbe.item.pdf": "PDF",
+  "settings.modelProvider.capabilityProbe.item.structuredOutput":
+    "Saída estruturada",
+  "settings.modelProvider.capabilityProbe.item.midConversationSystemMessage":
+    "Sistema no meio",
+  "settings.modelProvider.capabilityProbe.item.video": "Vídeo",
+  "settings.modelProvider.capabilityProbe.item.nativeWebSearch": "Busca nativa",
+  "settings.modelProvider.capabilityProbe.note.optional": "opcional",
+  "settings.modelProvider.capabilityProbe.note.usesQuota": "usa cota",
+  "settings.modelProvider.capabilityProbe.affectedCount": "{count} itens afetados",
+  "settings.modelProvider.capabilityProbe.copy": "Copiar",
+  "settings.modelProvider.capabilityProbe.copied": "Copiado",
+  "settings.modelProvider.capabilityProbe.copyFailed": "Falha ao copiar",
+  "settings.modelProvider.capabilityProbe.protocolUnsupported":
+    "O protocolo atual não suporta esta verificação",
+  "settings.modelProvider.capabilityProbe.status.supported": "Compatível",
+  "settings.modelProvider.capabilityProbe.status.unsupported": "Incompatível",
+  "settings.modelProvider.capabilityProbe.status.unknown": "Desconhecido",
+  "settings.modelProvider.capabilityProbe.latency": "Latência: {latency} ms",
 };
 
 export default ptBR;

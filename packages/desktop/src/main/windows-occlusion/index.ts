@@ -98,16 +98,8 @@ function readHwndBuffer(handle: Buffer | undefined): bigint | null {
   return BigInt(handle.readUInt32LE(0));
 }
 
-function loadBindings(): Win32OcclusionBindings | null {
-  if (cachedBindings !== undefined) return cachedBindings;
-  if (process.platform !== "win32") {
-    cachedBindings = null;
-    return null;
-  }
-  try {
-    const req = createRequire(import.meta.url);
-    // 原因：koffi 为原生 .node addon，必须在运行期按需 require，且在 electron-builder 中配置 asarUnpack。
-    const koffi = req("koffi") as {
+// koffi 原生 .node 插件只能在运行期按需加载；两个读取路径共享 user32 句柄。
+const loadKoffi = () => createRequire(import.meta.url)("koffi") as {
       load: (name: string) => { func: (...args: unknown[]) => unknown };
       struct: (name: string, fields: Record<string, unknown>) => unknown;
       proto: (def: string) => unknown;
@@ -116,20 +108,84 @@ function loadBindings(): Win32OcclusionBindings | null {
       register: (cb: (hwnd: number | bigint, lParam: number) => number, proto: unknown) => unknown;
       unregister: (cb: unknown) => void;
     };
+let user32: ReturnType<ReturnType<typeof loadKoffi>["load"]> | undefined;
+const loadUser32 = () => (user32 ??= loadKoffi().load("user32.dll"));
+
+let getAsyncKeyState: ((key: number) => number) | null | undefined;
+export function readWindowsMiddleButtonDown(): boolean | undefined {
+  if (process.platform !== "win32") return undefined;
+  try {
+    if (getAsyncKeyState === undefined) {
+      getAsyncKeyState = loadUser32().func("short __stdcall GetAsyncKeyState(int vKey)") as (key: number) => number;
+    }
+    // 只读 VK_MBUTTON 当前状态；不采信共享的低位，也不安装鼠标钩子。
+    return getAsyncKeyState ? Boolean(getAsyncKeyState(0x04) & 0x8000) : undefined;
+  } catch {
+    getAsyncKeyState = null;
+    return undefined;
+  }
+}
+
+let foregroundBindings: {
+  getForegroundWindow(): number | bigint;
+  isWindow(hwnd: bigint): number;
+  isVisible(hwnd: bigint): number;
+  isIconic(hwnd: bigint): number;
+  setForegroundWindow(hwnd: bigint): number;
+} | null | undefined;
+
+function getForegroundBindings() {
+  if (process.platform !== "win32") return null;
+  if (foregroundBindings !== undefined) return foregroundBindings;
+  try {
+    const user32 = loadUser32();
+    foregroundBindings = {
+      getForegroundWindow: user32.func("uintptr_t GetForegroundWindow()") as NonNullable<typeof foregroundBindings>["getForegroundWindow"],
+      isWindow: user32.func("int IsWindow(uintptr_t hwnd)") as NonNullable<typeof foregroundBindings>["isWindow"],
+      isVisible: user32.func("int IsWindowVisible(uintptr_t hwnd)") as NonNullable<typeof foregroundBindings>["isVisible"],
+      isIconic: user32.func("int IsIconic(uintptr_t hwnd)") as NonNullable<typeof foregroundBindings>["isIconic"],
+      setForegroundWindow: user32.func("int SetForegroundWindow(uintptr_t hwnd)") as NonNullable<typeof foregroundBindings>["setForegroundWindow"],
+    };
+  } catch {
+    foregroundBindings = null;
+  }
+  return foregroundBindings;
+}
+
+export function readWindowsForegroundWindow(exclude: Buffer | undefined): bigint | null {
+  const hwnd = BigInt(getForegroundBindings()?.getForegroundWindow() ?? 0);
+  return hwnd && hwnd !== readHwndBuffer(exclude) ? hwnd : null;
+}
+
+export function restoreWindowsForegroundWindow(hwnd: bigint): void {
+  const native = getForegroundBindings();
+  if (native?.isWindow(hwnd) && native.isVisible(hwnd) && !native.isIconic(hwnd)) {
+    native.setForegroundWindow(hwnd);
+  }
+}
+
+function loadBindings(): Win32OcclusionBindings | null {
+  if (cachedBindings !== undefined) return cachedBindings;
+  if (process.platform !== "win32") {
+    cachedBindings = null;
+    return null;
+  }
+  try {
+    const koffi = loadKoffi();
     const RECT = koffi.struct("ZENO_OCCLUSION_RECT", {
       left: "long",
       top: "long",
       right: "long",
       bottom: "long",
     });
-    const MONITORINFO = koffi.struct("ZENO_OCCLUSION_MONITORINFO", {
+    koffi.struct("ZENO_OCCLUSION_MONITORINFO", {
       cbSize: "uint32",
       rcMonitor: RECT,
       rcWork: RECT,
       dwFlags: "uint32",
     });
     const wndEnumProcProto = koffi.proto("int __stdcall ZenoEnumWindowsProc(uintptr_t hwnd, intptr_t lParam)");
-    const user32 = koffi.load("user32.dll");
+    const user32 = loadUser32();
     const dwmapi = koffi.load("dwmapi.dll");
     cachedBindings = {
       enumWindows: user32.func("int EnumWindows(ZenoEnumWindowsProc *lpEnumFunc, intptr_t lParam)") as Win32OcclusionBindings["enumWindows"],

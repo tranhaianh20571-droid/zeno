@@ -9,11 +9,18 @@
  * 4. 若入口来自全局快捷键 `Alt+D`（或后台标记）则调用 `revealMiniWindowForBackgroundReply`，
  *    由 Main 判断主窗是否在前台决定是否真正弹小浮窗（Track H）。
  */
-import type {
-  ScreenInkEntrySourceKind,
-  ScreenInkOverlayEvent,
-  ScreenInkStagedDraftSnapshot,
+import {
+  parseRemoteWorkspaceIdentity,
+  type ScreenInkEntrySourceKind,
+  type ScreenInkOverlayEvent,
+  type ScreenInkStagedDraftSnapshot,
+  type ZCodePromptAttachment,
 } from "@zcode/shared";
+
+import {
+  serializeChatComposerAttachment,
+  type ChatComposerAttachment,
+} from "../lib/chatAttachments.js";
 
 export type ScreenInkSendOverlayEvent = Extract<ScreenInkOverlayEvent, { kind: "send" }>;
 
@@ -39,6 +46,12 @@ export interface ScreenInkDeliveryDeps {
     mime: "image/png" | "image/jpeg";
     fileName?: string;
   }): Promise<{ ref: string; bytes: number }>;
+  uploadAttachment?(input: {
+    sessionId: string;
+    workspacePath: string;
+    workspaceIdentity?: string;
+    attachment: ZCodePromptAttachment;
+  }): Promise<ScreenInkDeliveryAttachment | null>;
   createSession(input: {
     workspacePath: string;
     workspaceIdentity?: string;
@@ -48,7 +61,7 @@ export interface ScreenInkDeliveryDeps {
     workspacePath: string;
     workspaceIdentity?: string;
     text: string;
-    attachment: ScreenInkDeliveryAttachment;
+    attachment?: ScreenInkDeliveryAttachment;
     attachments?: ScreenInkDeliveryAttachment[];
     planEnabled?: boolean;
   }): Promise<boolean>;
@@ -88,6 +101,7 @@ export function base64DecodedByteLength(dataBase64: string): number {
 export async function deliverStagedScreenInkToCurrentChat(
   input: {
     readonly snapshot: ScreenInkStagedDraftSnapshot;
+    readonly files?: readonly ChatComposerAttachment[];
     readonly text: string;
     readonly entrySource: ScreenInkEntrySourceKind;
     readonly planEnabled?: boolean;
@@ -96,7 +110,9 @@ export async function deliverStagedScreenInkToCurrentChat(
   deps: ScreenInkDeliveryDeps,
 ): Promise<ScreenInkDeliveryResult> {
   const entries = input.snapshot.entries;
-  if (entries.length === 0) return { ok: false, error: "no_staged_items" };
+  if (!entries.length && !input.files?.length && !input.text.trim()) {
+    return { ok: false, error: "no_staged_items" };
+  }
   if (!target.workspacePath.trim()) return { ok: false, error: "no_workspace" };
 
   let sessionId = target.activeSessionId?.trim() || "";
@@ -115,14 +131,18 @@ export async function deliverStagedScreenInkToCurrentChat(
   }
 
   const attachments: ScreenInkDeliveryAttachment[] = [];
-  for (const entry of entries) {
-    const fileName = `screen-annotation-${entry.index}.png`;
+  // 纯文字暂存条目只参与文本拼接，不携带合图；图片编号仅统计带图标注条目。
+  const annotationEntries = entries.filter((entry) => entry.kind !== "text" && entry.composite);
+  for (let index = 0; index < annotationEntries.length; index += 1) {
+    const entry = annotationEntries[index]!;
+    const composite = entry.composite!;
+    const fileName = `screen-annotation-${index + 1}.png`;
     const uploaded = await deps.uploadComposite({
       sessionId,
       workspacePath: target.workspacePath,
       ...(target.workspaceIdentity ? { workspaceIdentity: target.workspaceIdentity } : {}),
-      dataBase64: entry.composite.dataBase64,
-      mime: entry.composite.mime,
+      dataBase64: composite.dataBase64,
+      mime: composite.mime,
       fileName,
     });
     if (!uploaded.ref.startsWith("zcode-artifact://")) {
@@ -131,12 +151,29 @@ export async function deliverStagedScreenInkToCurrentChat(
     attachments.push({
       ref: uploaded.ref,
       fileName,
-      mime: entry.composite.mime,
+      mime: composite.mime,
       bytes:
         typeof uploaded.bytes === "number" && uploaded.bytes > 0
           ? uploaded.bytes
-          : base64DecodedByteLength(entry.composite.dataBase64),
+          : base64DecodedByteLength(composite.dataBase64),
     });
+  }
+
+  const targetIsRemote = !!parseRemoteWorkspaceIdentity(target.workspaceIdentity ?? "");
+  for (const file of input.files ?? []) {
+    // 本机路径不可直接交给远端模型；经同一事务发送文件字节。
+    const attachment = await serializeChatComposerAttachment(
+      targetIsRemote ? { ...file, localPath: undefined } : file,
+      { inlineBinaryFile: true },
+    );
+    const uploaded = await deps.uploadAttachment?.({
+      sessionId,
+      workspacePath: target.workspacePath,
+      ...(target.workspaceIdentity ? { workspaceIdentity: target.workspaceIdentity } : {}),
+      attachment,
+    });
+    if (!uploaded) return { ok: false, sessionId, error: "attachment_upload_failed" };
+    attachments.push(uploaded);
   }
 
   const finalText = input.text.trim() ? input.text : input.snapshot.formattedText;
@@ -145,7 +182,7 @@ export async function deliverStagedScreenInkToCurrentChat(
     workspacePath: target.workspacePath,
     ...(target.workspaceIdentity ? { workspaceIdentity: target.workspaceIdentity } : {}),
     text: finalText,
-    attachment: attachments[0]!,
+    ...(attachments[0] ? { attachment: attachments[0] } : {}),
     attachments,
     ...(input.planEnabled !== undefined ? { planEnabled: input.planEnabled } : {}),
   });

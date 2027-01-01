@@ -263,7 +263,28 @@ function SessionStats({
       : `${decimal.format(Math.round(ms))} ms`;
   const formatTps = (value: number, estimated: boolean) =>
     `${estimated ? "~" : ""}${tpsNumber.format(value)} t/s`;
-  const showStreamingSpeed = speed.avgTps === null && speed.streaming && speed.tps !== null;
+  // 主格始终优先展示当前/最新轮；先前已完成轮的会话均值只作为下方副标与 Tooltip 对照。
+  const showStreamingSpeed = speed.streaming && speed.tps !== null;
+  const latestTpsText =
+    speed.tps !== null ? formatTps(speed.tps, speed.estimated || showStreamingSpeed) : null;
+  const averageTpsText =
+    speed.avgTps !== null ? formatTps(speed.avgTps, speed.avgTpsEstimated) : null;
+  const outputSpeedValue = latestTpsText ?? averageTpsText ?? "—";
+  const showAverageComparison =
+    speed.avgTps !== null && (speed.turnCount > 1 || showStreamingSpeed);
+  const averageSpeedShortLabel = intl.formatMessage({
+    id: "chat.contextUsage.averageOutputSpeedShort",
+  });
+  const outputSpeedTooltip =
+    showAverageComparison && averageTpsText !== null
+      ? intl.formatMessage(
+          { id: "chat.contextUsage.outputSpeedTooltip" },
+          {
+            current: latestTpsText ?? "—",
+            average: averageTpsText,
+          },
+        )
+      : undefined;
   const stats: readonly (readonly [label: string, value: string])[] = [
     [
       "chat.contextUsage.modelDuration",
@@ -274,14 +295,7 @@ function SessionStats({
       "chat.contextUsage.averageTtft",
       speed.avgTtftMs === null ? "—" : formatDuration(speed.avgTtftMs),
     ],
-    [
-      "chat.contextUsage.outputSpeed",
-      speed.avgTps !== null
-        ? formatTps(speed.avgTps, false)
-        : showStreamingSpeed && speed.tps !== null
-          ? formatTps(speed.tps, true)
-          : "—",
-    ],
+    ["chat.contextUsage.outputSpeed", outputSpeedValue],
   ];
   return (
     <div className="space-y-2" data-testid="context-usage-tps">
@@ -291,15 +305,31 @@ function SessionStats({
             <dt className="text-ui-xs text-foreground-subtle">
               {intl.formatMessage({ id: label })}
             </dt>
-            <dd className="flex flex-wrap items-center gap-x-1.5 text-ui-sm font-medium tabular-nums text-foreground">
-              {label === "chat.contextUsage.outputSpeed" && showStreamingSpeed ? (
-                <span
-                  aria-hidden="true"
-                  className="size-1.5 motion-safe:animate-pulse rounded-full bg-success"
-                />
-              ) : null}
-              {value}
-            </dd>
+            {label === "chat.contextUsage.outputSpeed" ? (
+              <dd
+                className="min-w-0 text-ui-sm font-medium tabular-nums text-foreground"
+                title={outputSpeedTooltip}
+              >
+                <span className="flex min-w-0 items-center gap-x-1.5">
+                  {showStreamingSpeed ? (
+                    <span
+                      aria-hidden="true"
+                      className="size-1.5 shrink-0 motion-safe:animate-pulse rounded-full bg-success"
+                    />
+                  ) : null}
+                  <span className="min-w-0 truncate">{value}</span>
+                </span>
+                {showAverageComparison && averageTpsText !== null ? (
+                  <span className="mt-0.5 block truncate text-ui-2xs font-normal tabular-nums text-foreground-subtlest">
+                    {`${averageSpeedShortLabel} ${averageTpsText}`}
+                  </span>
+                ) : null}
+              </dd>
+            ) : (
+              <dd className="flex items-center gap-x-1.5 text-ui-sm font-medium tabular-nums text-foreground">
+                <span className="min-w-0 truncate">{value}</span>
+              </dd>
+            )}
           </div>
         ))}
       </dl>

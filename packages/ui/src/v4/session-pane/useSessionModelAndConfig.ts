@@ -155,6 +155,8 @@ export interface UseSessionModelAndConfigOptions {
   ) => void;
   zcodeSessionService: ReturnType<typeof useServices>["zcodeSessionService"];
   zcodeTaskService: ReturnType<typeof useServices>["zcodeTaskService"];
+  onConfigError?: (message: string) => void;
+  waitForDraftSession?: () => Promise<{ sessionId: string } | null>;
   intl: SessionPaneIntl;
 }
 
@@ -184,6 +186,8 @@ export function useSessionModelAndConfig({
   zcodeSessionService,
   zcodeTaskService,
   intl,
+  onConfigError,
+  waitForDraftSession,
 }: UseSessionModelAndConfigOptions) {
   // 配置面 CAS 命令的 stale 重试。模型→思考深度→模式连续操作时，前一条命令的
   // revision bump 可能尚未回流到本地投影，直接用本地 revision 会被 CAS 判 stale。
@@ -348,12 +352,11 @@ export function useSessionModelAndConfig({
         toast(intl.formatMessage({ id: "chat.highspeed.modelLocked" }));
         return;
       }
-      if (!sessionId) {
+      if (!sessionId && !onConfigError) {
         handleDraftSelectModel(resolvedProvider, model, reasoningLevel);
         return;
       }
       if (modelSelectionFlightsRef.current.has(modelSelectionOwnerKey)) return;
-      const targetSessionId = sessionId;
       const selection = reasoningLevel
         ? { providerId: resolvedProvider, modelId: model, options: { reasoningLevel } }
         : modelSelectionDisplayView
@@ -363,7 +366,7 @@ export function useSessionModelAndConfig({
             })
           : undefined;
       if (!selection?.options?.reasoningLevel) {
-        toast(intl.formatMessage({ id: "chat.toolbar.connection.switchFailed" }));
+        (onConfigError ?? toast)(intl.formatMessage({ id: "chat.toolbar.connection.switchFailed" }));
         return;
       }
       // Bug 原因：面板共用 pending 会阻塞 B；按会话和请求归属，返回 A 仍保留门禁。
@@ -371,6 +374,8 @@ export function useSessionModelAndConfig({
       modelSelectionFlightsRef.current.set(modelSelectionOwnerKey, flight);
       refreshModelSelectionPending((value) => value + 1);
       try {
+        const targetSessionId = sessionId ?? (await waitForDraftSession?.())?.sessionId;
+        if (!targetSessionId) throw new Error("session_unavailable");
         // Bug 原因：只改 Composer 草稿，飞书仍读取旧 Session。配置命令与发送共用
         // 顺序屏障；成功才确认草稿，不能把 UI 展示变化当成会话已生效。
         const ack = await configCommandBarrier.enqueue(() =>
@@ -385,7 +390,7 @@ export function useSessionModelAndConfig({
           ),
         );
         if (ack?.status !== "accepted" && ack?.status !== "noop" && ack?.status !== "duplicate")
-          throw new Error(`switchModelConfig: ${ack?.status ?? "missing-ack"}`);
+          throw new Error(ack?.reasonCode ?? ack?.status ?? "missing-ack");
         logger.debug("[v4-pane] 会话模型配置回执", {
           targetSessionId,
           status: ack.status,
@@ -405,11 +410,14 @@ export function useSessionModelAndConfig({
         });
       } catch (error) {
         logger.warn("[v4-pane] 会话模型切换失败，保留旧选择", {
-          targetSessionId,
+          targetSessionId: sessionId,
           error: String(error),
         });
-        if (modelSelectionOwnerRef.current.key === modelSelectionOwnerKey)
-          toast(intl.formatMessage({ id: "chat.toolbar.connection.switchFailed" }));
+        if (modelSelectionOwnerRef.current.key === modelSelectionOwnerKey) {
+          const label = intl.formatMessage({ id: "chat.toolbar.connection.switchFailed" });
+          if (onConfigError) onConfigError(`${label}: ${error instanceof Error ? error.message : String(error)}`);
+          else toast(label);
+        }
       } finally {
         // 旧回执只能释放自己的请求，不能解除另一个会话的 pending。
         if (modelSelectionFlightsRef.current.get(modelSelectionOwnerKey) === flight) {
@@ -424,6 +432,8 @@ export function useSessionModelAndConfig({
       dispatchConfigCas,
       draftConfigRef,
       handleDraftSelectModel,
+      onConfigError,
+      waitForDraftSession,
       intl,
       modelSelectionDisplayView,
       modelSelectionOwnerKey,
@@ -434,7 +444,7 @@ export function useSessionModelAndConfig({
 
   const handleSelectThought = useCallback(
     async (thought: string, modelContext: { provider: string; model: string }) => {
-      if (!sessionId) {
+      if (!sessionId && !onConfigError) {
         handleDraftSelectThought(thought);
         return;
       }
@@ -442,7 +452,7 @@ export function useSessionModelAndConfig({
       // ACK 成功才确认草稿；命令不改写运行轮或已接纳队列的冻结选择。
       await handleSelectModel(modelContext.provider, modelContext.model, modelContext, thought);
     },
-    [handleDraftSelectThought, handleSelectModel, sessionId],
+    [handleDraftSelectThought, handleSelectModel, onConfigError, sessionId],
   );
 
   const handleRecoverCustomModelSelection = useCallback(
@@ -542,9 +552,21 @@ export function useSessionModelAndConfig({
   // 模式与模型一样属于下一次 Submission；选择时只更新 Composer。
   const handleSwitchMode = useCallback(
     (mode: string) => {
-      handleDraftSwitchMode(mode);
+      if (!onConfigError) { handleDraftSwitchMode(mode); return; }
+      const owner = modelSelectionOwnerKey;
+      void configCommandBarrier.enqueue(async () => {
+        const targetSessionId = sessionId ?? (await waitForDraftSession?.())?.sessionId;
+        if (!targetSessionId) throw new Error("session_unavailable");
+        const ack = await dispatchConfigCas("switchCollaborationMode", { mode: mode === "plan" ? "plan" : "yolo" }, { targetSessionId });
+        if (ack?.status !== "accepted" && ack?.status !== "noop" && ack?.status !== "duplicate") {
+          throw new Error(ack?.reasonCode ?? ack?.status ?? "missing-ack");
+        }
+        if (modelSelectionOwnerRef.current.key === owner) handleDraftSwitchMode(mode);
+      }).catch((error: unknown) => {
+        if (modelSelectionOwnerRef.current.key === owner) onConfigError(String(error));
+      });
     },
-    [handleDraftSwitchMode],
+    [configCommandBarrier, dispatchConfigCas, handleDraftSwitchMode, modelSelectionOwnerKey, onConfigError, sessionId, waitForDraftSession],
   );
 
   return {

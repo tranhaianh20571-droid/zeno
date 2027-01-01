@@ -160,7 +160,8 @@ export function ScreenInkOverlayVoiceButton(props: {
     // 先广播进入桌面语音态，再启动底层识别
     signalVoiceActivity(true);
 
-    const access = (await platform.microphone?.ensureAccess().catch(() => "unsupported")) ?? "unsupported";
+    const access =
+      (await platform.microphone?.ensureAccess().catch(() => "unsupported")) ?? "unsupported";
     if (attemptIdRef.current !== attemptId) return;
     if (access === "denied") {
       cleanupAttempt(true);
@@ -244,7 +245,7 @@ export function ScreenInkOverlayVoiceButton(props: {
     <span className="flex shrink-0 items-center gap-1.5">
       {nonStreaming ? (
         <span
-          className="max-w-40 text-[11px] leading-tight text-muted-foreground"
+          className="hidden max-w-40 text-ui-xs leading-tight text-muted-foreground @sm:inline"
           data-testid="screen-ink-voice-non-streaming-hint"
         >
           {intl.formatMessage({ id: "voiceInput.earlyAction.unavailableHint" })}
@@ -252,9 +253,9 @@ export function ScreenInkOverlayVoiceButton(props: {
       ) : null}
       <Button
         type="button"
-        size="icon"
+        size="icon-lg"
         variant={state === "recording" ? "destructive" : "ghost"}
-        className="size-9 shrink-0 rounded-full"
+        className="size-8 shrink-0 rounded-lg"
         title={title}
         aria-label={title}
         data-testid="screen-ink-voice-button"

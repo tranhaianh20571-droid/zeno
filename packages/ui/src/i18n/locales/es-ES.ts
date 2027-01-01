@@ -4077,11 +4077,22 @@ const esES: Record<string, string> = {
   "settings.shortcuts.desktopOnly": "Solo escritorio",
   "settings.shortcuts.scopeComposer": "Editor de mensajes",
   "settings.shortcuts.scopeGlobal": "Global",
-  "settings.shortcuts.cuaGroupTitle": "Atajos globales y de lápiz",
+  "settings.shortcuts.cuaGroupTitle": "Atajos de tinta flotante y barra de conversación",
   "settings.shortcuts.scopeSystemGlobal": "Sistema",
   "settings.shortcuts.scopeInkCanvas": "En lápiz",
   "settings.shortcuts.inkStageOrSend":
-    "Pulsa una vez para añadir al borrador y dos veces para enviar y volver al modo ratón.",
+    "Pulsa una vez para preparar (las anotaciones se componen automáticamente; solo texto no envía captura). Pulsa dos veces para enviar todo lo preparado y los adjuntos y volver al modo ratón.",
+  "settings.shortcuts.inkCycleTool": "Alternar Ratón / Lápiz / Etiqueta / Borrador",
+  "settings.shortcuts.inkQuickMenu":
+    "Menú rápido con clic derecho (herramientas / colores rápidos / deshacer / borrar / lienzo en vivo o congelado / paleta detallada)",
+  "settings.shortcuts.inkCaptureScreen":
+    "Capturar la pantalla actual en la tira de adjuntos cuando se necesite (un lienzo vacío ya no adjunta una captura completa)",
+  "settings.shortcuts.inkUndoRedo": "Deshacer / Rehacer trazos",
+  "settings.shortcuts.inkDoubleEsc":
+    "Pulsa Esc dos veces para ocultar la barra flotante de tinta y conversación (se mantiene caliente y restaura la misma sesión de destino)",
+  "settings.shortcuts.keyRightClick": "Clic derecho",
+  "settings.shortcuts.scopeInkFloatingBar": "Barra flotante de tinta",
+  "settings.shortcuts.scopeInkCanvasAndPass": "En tinta / paso",
   "settings.shortcuts.resetDefaultAria": "Restablecer atajo predeterminado para {command}",
   "settings.shortcuts.recording": "Pulsa la nueva combinación…",
   "settings.shortcuts.recordingHint":
@@ -7113,6 +7124,8 @@ const esES: Record<string, string> = {
   "chat.contextUsage.turnsAndSteps": "Turnos: {turns} · Pasos: {steps}",
   "chat.contextUsage.outputSpeed": "Velocidad de salida",
   "chat.contextUsage.averageOutputSpeed": "Promedio de la sesión",
+  "chat.contextUsage.averageOutputSpeedShort": "Prom.",
+  "chat.contextUsage.outputSpeedTooltip": "Este turno {current} · Promedio de la sesión {average}",
   "chat.contextUsage.title": "Ventana de contexto",
   "chat.contextUsageDescription":
     "El texto del prompt, las llamadas a herramientas y las respuestas comparten esta ventana de contexto.",
@@ -10195,13 +10208,19 @@ const esES: Record<string, string> = {
   "settings.computerUse.ink.legend": "Convención de leyenda del pincel",
   "settings.computerUse.ink.legendPlaceholder":
     "Convención opcional, p. ej. rojo = error, azul = cambio",
-  "settings.computerUse.ink.screenInkShortcut": "Atajo de tinta en pantalla",
-  "settings.computerUse.ink.inkPaletteShortcut": "Atajo de paleta de tinta",
-  "settings.computerUse.miniWindow.title": "Ventana mini",
-  "settings.computerUse.miniWindow.enabled": "Habilitar ventana mini",
-  "settings.computerUse.miniWindow.enabledDescription":
-    "Muestra una ventana mini redimensionable en segundo plano con el estado y las correcciones de CUA.",
-  "settings.computerUse.miniWindow.shortcut": "Atajo de ventana mini",
+  "settings.computerUse.ink.screenInkShortcut":
+    "Congelar en silencio y mostrar/ocultar tinta flotante",
+  "settings.computerUse.ink.screenInkShortcutDescription":
+    "Congela la pantalla en silencio y muestra u oculta la capa de tinta flotante (por defecto Alt+X).",
+  "settings.computerUse.ink.inkPaletteShortcut": "Mostrar/ocultar paleta detallada",
+  "settings.computerUse.ink.inkPaletteShortcutDescription":
+    "Abre o cierra la paleta detallada dentro de la tinta (por defecto B).",
+  "settings.computerUse.ink.inkClearShortcut": "Borrar los trazos del lienzo actual",
+  "settings.computerUse.ink.inkClearShortcutDescription":
+    "Borra todos los trazos y etiquetas del lienzo actual (por defecto F7).",
+  "settings.computerUse.miniWindow.shortcut": "Abrir / expandir conversación flotante",
+  "settings.computerUse.miniWindow.shortcutDescription":
+    "Abre o expande la barra flotante unificada de tinta y conversación (por defecto Alt+Space).",
   "settings.computerUse.voice.title": "Servicio de entrada de voz",
   "settings.computerUse.voice.provider": "Proveedor",
   "settings.computerUse.voice.providerOfficial": "Oficial (ZCode)",
@@ -10227,6 +10246,11 @@ const esES: Record<string, string> = {
     "Formato no válido. Los atajos globales requieren Ctrl/Alt/Shift + una tecla (o Space) o F1–F12; la paleta admite una sola letra. Esc para cancelar.",
   "settings.computerUse.advanced.invalidBaseUrl": "Introduce una Base URL http(s).",
   "settings.computerUse.advanced.saveFailed": "No se pudo guardar: {error}",
+  "screenInk.quickMenu.aria": "Menú rápido de anotación",
+  "screenInk.tool.mouse": "Ratón",
+  "screenInk.action.freeze": "Congelar pantalla",
+  "screenInk.action.live": "Lienzo en vivo",
+  "screenInk.action.detailedPalette": "Ajustar colores…",
   "screenInk.toolbar.aria": "Barra de dibujo en pantalla",
   "screenInk.tool.pen": "Lápiz",
   "screenInk.tool.label": "Etiqueta",
@@ -10235,7 +10259,34 @@ const esES: Record<string, string> = {
   "screenInk.action.undo": "Deshacer",
   "screenInk.action.redo": "Rehacer",
   "screenInk.action.close": "Cerrar",
+  "screenInk.drawer.expand": "Expandir conversación",
+  "screenInk.drawer.collapse": "Contraer conversación",
+  "screenInk.drawer.pin": "Mantener en primer plano",
+  "screenInk.drawer.unpin": "Quitar del primer plano",
+  "screenInk.drawer.openMain": "Abrir en la ventana principal",
+  "screenInk.action.captureScreen": "Capturar la pantalla actual",
+  "screenInk.attachment.videoModelUnsupported":
+    "El modelo seleccionado no admite vídeo como entrada. El vídeo sigue adjunto, pero su contenido no se envía al modelo.",
   "screenInk.action.send": "Enviar",
+  "screenInk.action.stage": "Guardar en borrador (Enter)",
+  "screenInk.action.sendNow": "Enviar ahora (doble Enter)",
+  "screenInk.staged.annotationTitle": "Anotación #{index}",
+  "screenInk.staged.clear": "Vaciar",
+  "screenInk.target.placeholder": "Elige la sesión de destino",
+  "screenInk.target.noSessions": "No hay sesiones",
+  "screenInk.target.newChat": "Nuevo chat",
+  "screenInk.target.newChatAction": "Nuevo chat",
+  "screenInk.target.side": "Lateral",
+  "screenInk.target.current": "Actual",
+  "screenInk.target.previewLoading": "Cargando el último mensaje…",
+  "screenInk.target.previewEmpty": "Aún no hay mensajes",
+  "screenInk.target.previewUnavailable": "Vista previa no disponible",
+  "screenInk.target.previewDraft": "Borrador sin enviar",
+  "screenInk.target.viewAria": "Agrupación de sesiones",
+  "screenInk.target.viewRecent": "Recientes",
+  "screenInk.target.viewProject": "Por proyecto",
+  "screenInk.target.viewGroup": "Por grupo",
+  "screenInk.target.groupUngrouped": "Sin grupo",
   "screenInk.action.correct": "Corregir con tinta",
   "screenInk.correction.hint":
     "Pausa la tarea de escritorio en curso y cambia a ejecución de escritorio",
@@ -10284,7 +10335,7 @@ const esES: Record<string, string> = {
   "settings.computerUse.voice.nonStreamingDegradation":
     "Acción anticipada no disponible (se ejecuta al terminar de hablar): el modo HTTP sin streaming solo transcribe al terminar la voz. Usa SSE o WebSocket para habilitar la acción anticipada.",
   "settings.computerUse.ink.canvasShortcutsHelp":
-    "Atajos del lienzo: Ctrl+Flecha cambia Ratón/Lápiz/Etiqueta/Borrador; clic derecho en Lápiz abre color y grosor (4 colores rápidos); Pulsa Enter o haz clic en Enviar una vez para añadir al borrador y dos veces para enviar y volver al modo ratón (limpieza automática configurable); C limpia; Ctrl+Z / Ctrl+Shift+Z deshacer/rehacer; Esc cierra panel / sale del modo ratón / cierra lienzo.",
+    "Barra flotante unificada de tinta y conversación: Alt+X congela la pantalla en silencio y muestra u oculta la capa de tinta flotante sin iniciar el control de escritorio; Alt+Space abre o expande la conversación flotante. En modo dibujo/congelado, haz clic derecho en una zona vacía para el menú rápido (herramientas, colores rápidos, deshacer/borrar, lienzo en vivo o congelado, paleta detallada); en modo de paso del ratón, el botón central abre el mismo menú. Dentro de la tinta, Ctrl+Flecha alterna Ratón/Lápiz/Etiqueta/Borrador; pulsa Enter una vez para preparar (las anotaciones se componen automáticamente; solo texto no envía captura), dos veces para enviar lo preparado y los adjuntos y volver al modo ratón; Ctrl+Z / Ctrl+Shift+Z deshace o rehace; B alterna la paleta detallada; F7 borra el lienzo (tanto B como F7 se pueden reasignar). El botón 📷 de la barra inferior captura la pantalla actual en los adjuntos cuando se necesite; pulsa Esc dos veces para ocultar y mantener caliente. Personaliza todos los atajos en Configuración → Atajos de teclado.",
   "settings.computerUse.ink.legendExamples":
     "Ejemplo de leyenda: «Círculo rojo = zona a modificar, flecha azul = dónde hacer clic». Déjalo vacío para omitir la línea de leyenda.",
   "settings.computerUse.diagnostics.notInstalled": "No instalado",
@@ -10317,7 +10368,7 @@ const esES: Record<string, string> = {
   "settings.computerUse.keepAlive.cuaDriverHint":
     "Detiene el proceso cua-driver tras estos minutos de inactividad (0–10, predeterminado 3); 0 lo cierra de inmediato.",
   "settings.computerUse.links.screenInkHint":
-    "Lápiz de pantalla independiente (Alt+D) que envía anotaciones y capturas solo al chat actual.",
+    "Barra flotante unificada de tinta y conversación: Alt+X congela en silencio y alterna la tinta, Alt+Space abre la conversación flotante, sin iniciar el control de escritorio.",
   "settings.computerUse.links.miniSkydiveHint":
     "Extensión opcional independiente de visión y voz para escritorio con instalación y ajustes propios.",
   "settings.computerUse.links.open": "Abrir",
@@ -10440,11 +10491,16 @@ const esES: Record<string, string> = {
   "settings.screenInk.appearanceTitle": "Ink Appearance",
   "settings.screenInk.helpLabel": "Screen Ink help",
   "settings.screenInk.standaloneHint":
-    "Standalone single-screen pen that sends annotations and a screenshot only to the current ZCode chat without starting desktop control.",
+    "Barra flotante unificada de tinta y conversación: Alt+X congela la pantalla en silencio y muestra u oculta la capa de tinta flotante sin iniciar el control de escritorio; Alt+Space abre o expande el cajón de conversación de Zeno sobre la barra. En modo dibujo/congelado, haz clic derecho en una zona vacía para el menú rápido; en modo de paso del ratón, el botón central abre el mismo menú. El botón 📷 de la barra captura la pantalla actual en los adjuntos cuando se necesite, y un lienzo vacío ya no fuerza una captura completa; el cajón permite leer respuestas, aprobar solicitudes y cambiar modelo o esfuerzo de razonamiento. Configura todos los atajos en Configuración → Atajos de teclado.",
   "settings.screenInk.legendHint":
     "Optional short legend (up to 500 chars) attached alongside ink annotations.",
   "settings.screenInk.legendPlaceholder": "e.g. Red box marks area to update",
-  "settings.screenInk.shortcutsTitle": "Shortcuts (Pen / Palette)",
+  "settings.screenInk.shortcutsTitle": "Atajos de tinta",
+  "settings.screenInk.shortcutsHint":
+    "Graba, reasigna y restablece todos los atajos de tinta flotante y conversación en Configuración → Atajos de teclado.",
+  "settings.screenInk.openShortcuts": "Abrir Atajos de teclado",
+  "settings.screenInk.middleClickToggle":
+    "Abrir el menú rápido de anotación con el botón central en modo ratón",
   "settings.screenInk.autoClearAfterSend": "Limpiar el lienzo tras guardar o enviar",
   "settings.screenInk.autoClearAfterSendHint":
     "Al activarlo, la tinta, las anotaciones y el texto de instrucción se borran inmediatamente tras guardar o enviar correctamente; después se vuelve al modo de paso del ratón (Ctrl+Z permite deshacer).",
@@ -10650,6 +10706,33 @@ const esES: Record<string, string> = {
   "zcodeBrowserTool.elementLabel": "Elemento de destino",
   "zcodeBrowserTool.textLabel": "Texto introducido",
   "zcodeBrowserTool.dialogLabel": "Diálogo de la página",
+  "settings.modelProvider.capabilityProbe.title": "Probar",
+  "settings.modelProvider.capabilityProbe.run": "Iniciar prueba",
+  "settings.modelProvider.capabilityProbe.running": "Probando…",
+  "settings.modelProvider.capabilityProbe.invalidRequest":
+    "Solicitud de prueba de capacidad no válida",
+  "settings.modelProvider.capabilityProbe.failed": "Error en la prueba: {message}",
+  "settings.modelProvider.capabilityProbe.item.image": "Imagen",
+  "settings.modelProvider.capabilityProbe.item.pdf": "PDF",
+  "settings.modelProvider.capabilityProbe.item.structuredOutput":
+    "Salida estructurada",
+  "settings.modelProvider.capabilityProbe.item.midConversationSystemMessage":
+    "Sistema intermedio",
+  "settings.modelProvider.capabilityProbe.item.video": "Vídeo",
+  "settings.modelProvider.capabilityProbe.item.nativeWebSearch": "Búsqueda nativa",
+  "settings.modelProvider.capabilityProbe.note.optional": "opcional",
+  "settings.modelProvider.capabilityProbe.note.usesQuota": "consume cuota",
+  "settings.modelProvider.capabilityProbe.affectedCount":
+    "{count} elementos afectados",
+  "settings.modelProvider.capabilityProbe.copy": "Copiar",
+  "settings.modelProvider.capabilityProbe.copied": "Copiado",
+  "settings.modelProvider.capabilityProbe.copyFailed": "Error al copiar",
+  "settings.modelProvider.capabilityProbe.protocolUnsupported":
+    "El protocolo actual no admite esta comprobación",
+  "settings.modelProvider.capabilityProbe.status.supported": "Compatible",
+  "settings.modelProvider.capabilityProbe.status.unsupported": "No compatible",
+  "settings.modelProvider.capabilityProbe.status.unknown": "Desconocido",
+  "settings.modelProvider.capabilityProbe.latency": "Latencia: {latency} ms",
 };
 
 export default esES;

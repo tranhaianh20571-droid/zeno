@@ -27,6 +27,7 @@ import {
   WORKER_STATUS_TARGET_MAX_BYTES,
   createExternalTurnWorkerHost,
 } from "../src/runtime/methods/external-turn-workers.js";
+import { isRuntimeIntentTaskDocEditContinuationAuthorized } from "../src/runtime/execution-state.js";
 import type { AgentRuntimeInternal } from "../src/runtime/internal.js";
 
 const SESSION_ID = createSessionId("sess-external-workers");
@@ -272,6 +273,7 @@ describe("external Worker approval handoff", () => {
         expect(launch).toHaveBeenCalledTimes(name === "batch" ? 2 : name === "dispatch" ? 1 : 0);
         expect(persistedParts).toHaveLength(launch.mock.calls.length);
         expect(sendMessage).toHaveBeenCalledTimes(name === "message" ? 1 : 0);
+        expect(isRuntimeIntentTaskDocEditContinuationAuthorized(runtime)).toBe(name !== "message");
 
         const before = launch.mock.calls.length;
         const http2 = new AbortController();
@@ -314,6 +316,9 @@ describe("external Worker approval handoff", () => {
       vi.useFakeTimers();
       try {
         const { host, runtime, launch } = createFakeRuntime({ parentSelection: NATIVE_SELECTION });
+        expect((await host.dispatch(worker)).status).toBe("launched");
+        expect(isRuntimeIntentTaskDocEditContinuationAuthorized(runtime)).toBe(true);
+        launch.mockClear();
         const enqueue = vi.fn<AgentRuntimeInternal["enqueueRuntimeCommand"]>();
         runtime.enqueueRuntimeCommand = enqueue;
         const broker = createManualPermissionBroker();
@@ -338,6 +343,9 @@ describe("external Worker approval handoff", () => {
           expect(enqueue).not.toHaveBeenCalled();
         }
         expect(launch).toHaveBeenCalledTimes(scenario === "batch launch failure" ? 2 : 0);
+        expect(isRuntimeIntentTaskDocEditContinuationAuthorized(runtime)).toBe(
+          scenario === "system cancellation" || decision.decision === "allow",
+        );
       } finally {
         vi.useRealTimers();
       }

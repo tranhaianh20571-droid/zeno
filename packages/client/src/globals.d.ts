@@ -480,7 +480,7 @@ declare global {
         workspacePath?: string;
         reason?: string;
       }): Promise<{ revealed: boolean; reason?: string }>;
-      /** 唤出/收回后台小浮窗（默认全局快捷键 Alt+Space） */
+      /** 唤出 / 展开统一悬浮对话条（默认全局快捷键 Alt+Space，历史方法名沿用） */
       toggleMiniWindow?(): Promise<void>;
       getMiniSkydiveStatus?(): Promise<import("@zcode/shared").MiniSkydiveRuntimeStatus>;
       installMiniSkydive?(): Promise<import("@zcode/shared").MiniSkydiveRuntimeStatus>;
@@ -498,23 +498,7 @@ declare global {
       showMiniSkydiveBar?(): Promise<void>;
       hideMiniSkydiveBar?(): Promise<void>;
       stopMiniSkydiveTask?(): Promise<void>;
-      /** 切换后台小浮窗置顶图钉 */
-      setMiniWindowPinned?(pinned: boolean): Promise<void>;
-      /** 小浮窗「在主窗口展开」：定位主窗到同一会话并隐藏小浮窗 */
-      expandMiniWindowToMain?(options?: {
-        sessionId?: string;
-        workspacePath?: string;
-        workspaceIdentity?: string;
-      }): Promise<void>;
-      /** 订阅 Main 要求小浮窗切换到指定会话 */
-      onMiniWindowSelectSession?(
-        handler: (payload: {
-          sessionId: string;
-          workspacePath?: string;
-          workspaceIdentity?: string;
-        }) => void,
-      ): () => void;
-      /** 订阅 Main 要求主窗口定位到指定会话 */
+      /** 订阅 Main 要求主窗口定位到指定会话（统一悬浮窗「在主窗口打开」） */
       onFocusTask?(
         handler: (request: {
           taskId: string;
@@ -526,10 +510,16 @@ declare global {
     /** 单屏画笔独立窗口专用内部桥（仅画笔窗口可使用；Main 校验 sender） */
     zcodeScreenInkOverlay?: {
       getContext(): Promise<import("@zcode/shared").ScreenInkSessionContext | null>;
+      selectTarget(target: import("@zcode/shared").ScreenInkTargetSession, openSequence: number): void;
       onContext(
         callback: (session: import("@zcode/shared").ScreenInkSessionContext) => void,
       ): () => void;
       onDesktopVoiceCommand?(callback: (payload: { active: boolean }) => void): () => void;
+      surfaceCommand(command: import("@zcode/shared").ScreenInkSurfaceCommand, openSequence: number): void;
+      onSurface(callback: (state: import("@zcode/shared").ScreenInkSurfaceState) => void): () => void;
+      freezeCommand(command: import("@zcode/shared").ScreenInkFreezeCommand): Promise<void>;
+      onFreezeChanged(callback: (event: import("@zcode/shared").ScreenInkFreezeEvent) => void): () => void;
+      onStepTool?(callback: (event: import("@zcode/shared").ScreenInkStepToolEvent) => void): () => void;
       onMouseModeChanged?(callback: (payload: { active: boolean }) => void): () => void;
       onPanelModeChanged?(callback: (payload: { mode: "pen" | "status" }) => void): () => void;
       submitText?(payload: {
@@ -545,7 +535,7 @@ declare global {
         compact: boolean;
         rect?: { x: number; y: number; width: number; height: number };
       }): Promise<{ ok: boolean }>;
-      capturePrimaryScreen(sessionId: string): Promise<{
+      capturePrimaryScreen(sessionId: string, silent?: boolean): Promise<{
         ok: boolean;
         dataBase64?: string;
         width?: number;

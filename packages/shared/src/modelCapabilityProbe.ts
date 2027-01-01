@@ -28,7 +28,12 @@ export type ModelCapabilityProbeStatus = z.infer<typeof modelCapabilityProbeStat
 
 export const modelCapabilityProbeRequestSchema = z
   .object({
-    apiType: z.enum(["openai-chat-completions", "openai-responses", "anthropic-messages"]),
+    apiType: z.enum([
+      "openai-chat-completions",
+      "openai-responses",
+      "anthropic-messages",
+      "google-generative-ai",
+    ]),
     baseUrl: z.string().trim().min(1).max(2048),
     apiKey: z.string().max(4096).optional(),
     providerId: z.string().trim().max(256).optional(),

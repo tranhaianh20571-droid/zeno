@@ -522,20 +522,21 @@ export interface WindowScreenshotResult {
 }
 
 // ============================================================================
-// 单主屏用户画笔（工单 04）与后台小浮窗联动平台契约
+// 单主屏用户画笔（工单 04）与统一辅助悬浮窗平台契约
 // ============================================================================
 
 export type ScreenInkEntrySourceKind = "correction-bar" | "alt-d";
 
 export interface DesktopFloatingOverlayVisibility {
+  /** 历史字段：独立小浮窗已退役并并入唯一辅助悬浮窗（screenInkVisible），恒为 false 保持协议兼容。 */
   miniWindowVisible: boolean;
   screenInkVisible: boolean;
 }
 
 export interface OpenScreenInkOverlayOptions {
-  /** 入口来源：浮条/小浮窗「纠偏」进入默认纠偏目标并软暂停；Alt+D 默认当前对话 */
+  /** 入口来源：浮条「纠偏」进入默认纠偏目标并软暂停；Alt+D 默认当前对话 */
   source?: ScreenInkEntrySourceKind;
-  /** 已知要纠偏的 CuaTask id（浮条/小浮窗进入时可指定） */
+  /** 已知要纠偏的 CuaTask id（浮条进入时可指定） */
   cuaTaskId?: string;
   /** 主窗口 webContents.id（用于把当前对话结果投递回正确的主窗口会话上下文） */
   originWebContentsId?: number;
@@ -549,7 +550,24 @@ export interface OpenScreenInkOverlayResult {
 }
 
 /** 画笔窗口从 Main 收到的一次性会话上下文（含主屏物理尺寸、入口与 UI 标签参数） */
+export interface ScreenInkSurfaceState {
+  expanded: boolean;
+  drawing: boolean;
+  pinned: boolean;
+  capsule: { x: number; bottom: number; width: number };
+  drawerHeight: number;
+}
+
+export type ScreenInkSurfaceCommand =
+  | { kind: "toggle-drawer" | "toggle-pin" | "open-main" }
+  | { kind: "envelope"; height: number; lightbox: boolean; popup?: boolean }
+  | { kind: "target-missing"; target: ScreenInkTargetSession }
+  | { kind: "drag-start"; resize: boolean }
+  | { kind: "drag"; dx: number; dy: number }
+  | { kind: "drag-end" };
+
 export interface ScreenInkSessionContext {
+  surface?: ScreenInkSurfaceState;
   sessionId: string;
   entrySource: ScreenInkEntrySourceKind;
   requestedCuaTaskId?: string;
@@ -666,11 +684,23 @@ export interface ScreenInkCompositePayload {
   screenDip: { width: number; height: number };
 }
 
-export interface ScreenInkSendResultRequest extends ScreenInkCompositePayload {
+/** 暂存条目类型：纯文字分段不携带合图，也不生成 `<screen_annotation>` 块。 */
+export type ScreenInkStagedEntryKind = "annotation" | "text";
+
+export interface ScreenInkSendResultRequest {
+  /** 缺省为 annotation，保持旧调用方向后兼容。 */
+  kind?: ScreenInkStagedEntryKind;
+  sessionId: string;
+  /** 仅 annotation 请求必填；text 请求不携带合图。 */
+  dataBase64?: string;
+  mime?: "image/png" | "image/jpeg";
+  width?: number;
+  height?: number;
+  screenDip?: { width: number; height: number };
   target: "current-chat" | "correct-cua-task";
   cuaTaskId: string | null;
   payloadText: string;
-  annotationBlock: string;
+  annotationBlock?: string;
   instruction: string;
   source: ScreenInkEntrySourceKind;
   entrySource: ScreenInkEntrySourceKind;
@@ -685,14 +715,19 @@ export interface ScreenInkSendResultRequest extends ScreenInkCompositePayload {
 }
 
 export interface ScreenInkStagedDraftEntry {
+  /** 缺省视为 annotation，保持历史快照兼容。 */
+  kind?: ScreenInkStagedEntryKind;
   stageId: string;
   commandId: string;
+  /** 仅带图条目按 #1..#N 连续编号；纯文字条目不占图片编号。 */
   index: number;
   createdAt: number;
   entrySource: ScreenInkEntrySourceKind;
-  annotationBlock: string;
+  /** text 条目省略该字段，不包含 `<screen_annotation>`。 */
+  annotationBlock?: string;
+  /** annotation 条目保存旁注说明；text 条目直接保存原文。 */
   instruction: string;
-  composite: Omit<ScreenInkCompositePayload, "sessionId">;
+  composite?: Omit<ScreenInkCompositePayload, "sessionId">;
   targetSession?: ScreenInkTargetSession | null;
 }
 
@@ -715,6 +750,15 @@ export interface ScreenInkSendStagedRequest {
   requestId?: string;
   targetSession?: ScreenInkTargetSession | null;
 }
+
+export type ScreenInkFreezeCommand =
+  | { kind: "ready" | "freeze" | "live" }
+  | { kind: "painted"; id: number; ok: boolean };
+
+export type ScreenInkFreezeEvent =
+  | { kind: "frame"; id: number; dataBase64: string }
+  | { kind: "clear" }
+  | { kind: "menu"; x: number; y: number };
 
 export interface ScreenInkStepToolEvent {
   direction: "prev" | "next";
@@ -802,7 +846,7 @@ export interface MiniSkydiveBarSnapshot {
   recentActivity: Array<{ at: number; text: string }>;
 }
 
-/** 主窗口收到后台回复联动请求（Track H revealMiniWindowForBackgroundReply 钩子） */
+/** 主窗口收到后台回复联动请求（历史接口名 revealMiniWindowForBackgroundReply 沿用，用于唤出统一悬浮窗） */
 export interface RevealMiniWindowForBackgroundReplyOptions {
   sessionId?: string;
   workspacePath?: string;
@@ -814,25 +858,7 @@ export interface RevealMiniWindowForBackgroundReplyResult {
   reason?: string;
 }
 
-// ============================================================================
-// 后台小浮窗（工单 05 Track H）平台契约
-// ============================================================================
-
-/** 小浮窗「在主窗口展开」：定位主窗到同一会话并隐藏小浮窗。 */
-export interface ExpandMiniWindowToMainOptions {
-  sessionId?: string;
-  workspacePath?: string;
-  workspaceIdentity?: string;
-}
-
-/** Main → 小浮窗 renderer：后台画笔回复/展开定位时切换到指定会话。 */
-export interface MiniWindowSelectSessionPayload {
-  sessionId: string;
-  workspacePath?: string;
-  workspaceIdentity?: string;
-}
-
-/** Main → 主窗口 renderer：定位到指定会话（小浮窗「在主窗口展开」）。 */
+/** Main → 主窗口 renderer：定位到指定会话（统一悬浮窗「在主窗口打开」）。 */
 export interface FocusTaskRequest {
   taskId: string;
   workspacePath?: string;
@@ -1857,7 +1883,7 @@ export interface IPlatformService {
   ): Promise<void>;
   /** 画笔结果/关闭回传事件（主窗口用它投递到当前活跃会话并联动后台回复）。Desktop only。 */
   onScreenInkResult?(handler: (result: ScreenInkOverlayEvent) => void): () => void;
-  /** 获取共享画笔暂存草稿快照（主窗与小浮屏共用）。Desktop only。 */
+  /** 获取共享画笔暂存草稿快照（主窗与唯一辅助悬浮窗共用）。Desktop only。 */
   getScreenInkStagedDraft?(): Promise<ScreenInkStagedDraftSnapshot>;
   /** 移除单条共享画笔暂存项。Desktop only。 */
   removeScreenInkStagedItem?(stageId: string): Promise<ScreenInkStagedDraftSnapshot>;
@@ -1867,26 +1893,22 @@ export interface IPlatformService {
   onScreenInkStagedDraftChanged?(
     handler: (snapshot: ScreenInkStagedDraftSnapshot) => void,
   ): () => void;
-  /** 订阅 Main 发出的「立即发送全部暂存项」指令（小浮屏可见时只发给小浮屏，否则主窗）。Desktop only。 */
+  /** 订阅 Main 发出的「立即发送全部暂存项」指令。Desktop only。 */
   onScreenInkSendStagedDraft?(handler: (event: ScreenInkSendStagedDraftEvent) => void): () => void;
-  /** 上报主窗或小浮屏当前显示的会话目标（双端独立追踪，含辅助会话与全视图非会话遮挡态）。Desktop only。 */
+  /** 上报主窗当前显示的会话目标（含辅助会话与全视图非会话遮挡态）。Desktop only。 */
   reportDisplayedSession?(input: {
-    surface: "main" | "mini";
+    surface: "main";
     target: ScreenInkTargetSession | null;
     mainChatOccludedByFullView?: boolean;
   }): void;
-  /** 获取小浮屏首次打开的默认目标会话（主窗最小化/后台前最后显示的会话）。Desktop only。 */
-  getMiniWindowInitialTarget?(): Promise<ScreenInkTargetSession | null>;
-  /** 小浮窗从隐藏变为可见时同步主窗会话或草稿；可见期间不跟踪主窗切换。 */
-  onMiniWindowTargetSync?(handler: (target: ScreenInkTargetSession | null) => void): () => void;
   /** 订阅本机 CUA 活跃任务投影（只读事实，绝不启动驱动）。Desktop only。 */
   onScreenInkCuaTaskChanged?(handler: (task: ScreenInkCuaTaskSnapshot | null) => void): () => void;
-  /** 主窗后台/最小化时收到画笔提问回复：唤出后台小浮窗流式展示（Track H 接线）。 */
+  /** 主窗后台/最小化时收到画笔提问回复：唤出统一悬浮窗流式展示（历史方法名沿用）。 */
   revealMiniWindowForBackgroundReply?(
     options?: RevealMiniWindowForBackgroundReplyOptions,
   ): Promise<RevealMiniWindowForBackgroundReplyResult>;
 
-  /** 唤出/收回后台小浮窗（默认全局快捷键 Alt+Space，Main 控制器拥有实例生命周期）。Desktop only。 */
+  /** 唤出 / 展开统一悬浮对话条（默认全局快捷键 Alt+Space，历史方法名沿用）。Desktop only。 */
   toggleMiniWindow?(): Promise<void>;
   /** MiniSkydive 桌面控制：查询状态/安装/卸载/显隐反馈横栏。Desktop local only。 */
   getMiniSkydiveStatus?(): Promise<MiniSkydiveRuntimeStatus>;
@@ -1906,15 +1928,7 @@ export interface IPlatformService {
   showMiniSkydiveBar?(): Promise<void>;
   hideMiniSkydiveBar?(): Promise<void>;
   stopMiniSkydiveTask?(): Promise<void>;
-  /** 切换后台小浮窗置顶图钉（默认开启，blur 不隐藏不沉底）。Desktop only。 */
-  setMiniWindowPinned?(pinned: boolean): Promise<void>;
-  /** 在小浮窗与主窗口之间展开：定位主窗到同一会话并隐藏小浮窗。Desktop only。 */
-  expandMiniWindowToMain?(options?: ExpandMiniWindowToMainOptions): Promise<void>;
-  /** 订阅 Main 要求小浮窗切换到指定会话（后台画笔回复/定位）。Desktop only。 */
-  onMiniWindowSelectSession?(
-    handler: (payload: MiniWindowSelectSessionPayload) => void,
-  ): () => void;
-  /** 订阅 Main 要求主窗口定位到指定会话（小浮窗「在主窗口展开」）。Desktop only。 */
+  /** 订阅 Main 要求主窗口定位到指定会话（统一悬浮窗「在主窗口打开」）。Desktop only。 */
   onFocusTask?(handler: (request: FocusTaskRequest) => void): () => void;
 
   /** 桌面主进程解析后的应用语言变化；独立轻量窗口没有 settingService 时使用。 */

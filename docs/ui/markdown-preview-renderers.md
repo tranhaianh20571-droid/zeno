@@ -31,6 +31,37 @@ unchanged, so the behavior of non-CJK text and of a URL that is still streaming
 does not change. Known limitation: the scan is line based, so inline code that
 spans several lines is not detected and a URL inside it can still be rewritten.
 
+After the existing single-dollar normalization, `normalizeLatexBracketMath`
+preprocesses LaTeX delimiters before Streamdown parses the message. CommonMark
+would otherwise consume the backslash escapes, and the math plugin only
+recognizes dollar delimiters. Same-line `\(...\)` becomes `$...$`, with leading
+and trailing whitespace inside the delimiters trimmed. Ordinary parentheses in
+the body, such as `C(n)` and `\left(...\right)`, do not close the formula.
+A standalone `\[...\]`, with either a single-line or a multiline body, becomes
+a display math fence with `$$` on separate lines. With `remark-math`, `$$...$$`
+on one line is inline math, not a `.katex-display` block. Quote prefixes and
+list continuation indentation keep the display fence in its original container.
+A bracket formula amid prose is separated from that prose as a display block.
+If a generated inline delimiter would pair with a literal dollar in the same
+paragraph (for example in `$5-$10`), that dollar is escaped without changing
+the displayed text. Adjacent formulas remain separate; an inline body that
+contains a dollar uses a longer delimiter run.
+
+Only nonempty bodies with a TeX command or mathematical syntax are rewritten;
+short variable names such as `i`, `n`, and `x1` also qualify for inline math,
+and a single-letter variable qualifies in a standalone display formula.
+Ordinary escaped words, labels, and numbers such as `\[注意\]`, `\[TODO\]`, and
+`\[1\]` stay unchanged. A display closer followed immediately by `(`, `[` or an
+escaped `\[` stays unchanged, preserving link-like text such as
+`\[text\](url)` and `\[ref\]\[1\]`.
+
+Fenced code (including under lists and blockquotes), indented code, inline code,
+link destinations, and existing dollar math are left intact. An even-length run
+of backslashes before a bracket or parenthesis is not a math delimiter. During
+streaming, an unmatched opener is left as source text; when its closer arrives,
+the same preprocessing renders the completed formula. Reasoning text does not
+use this preprocessing and continues to render as plain text.
+
 The markdown renderer now routes high-impact block elements through local UI
 components instead of relying only on Streamdown defaults:
 

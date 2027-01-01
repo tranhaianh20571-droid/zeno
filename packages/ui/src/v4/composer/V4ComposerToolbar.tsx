@@ -389,6 +389,7 @@ function resolveContextCodingPlanUsageSource(params: {
 }
 
 export interface V4ComposerToolbarProps {
+  compactSurface?: boolean;
   workspacePath: string;
   workspaceIdentity?: string;
   modelSelectionView?: ModelSelectionView | null;
@@ -451,6 +452,7 @@ export interface V4ComposerToolbarProps {
 
 /** 模型 / 思考深度 / context usage 簇（渲染在发送键左侧，与旧 UI 同位）。 */
 function V4ComposerModelControlsImpl({
+  compactSurface = false,
   workspacePath,
   workspaceIdentity,
   modelSelectionView = null,
@@ -1309,6 +1311,7 @@ function V4ComposerModelControlsImpl({
         <ChatContextUsage
           codingPlanUsageRemaining={codingPlanUsageRemaining}
           taskUsage={taskUsage}
+          showUnavailableUsage={compactSurface}
           startPlanBalance={contextStartPlanBalance}
           selectedProvider={displayProvider}
           intl={intl}
@@ -1401,9 +1404,17 @@ function V4ComposerModelControlsImpl({
           openRequestKey={modelMenuOpenRequestKey}
           labelVisibilityClassName="hidden @sm/composer:inline-flex"
           indicatorClassName="block group-data-[composer-model-icon=true]/toolbar:hidden"
-          triggerLabelClassName="block min-w-0 text-left group-data-[composer-model-icon=true]/toolbar:hidden [&>span]:max-w-full [&>span>span]:block [&>span>span]:truncate"
+          triggerLabelClassName={
+            compactSurface
+              ? "hidden min-w-0 text-left group-data-[composer-model-icon=true]/toolbar:hidden @sm/composer:block [&>span]:max-w-full [&>span>span]:block [&>span>span]:truncate"
+              : "block min-w-0 text-left group-data-[composer-model-icon=true]/toolbar:hidden [&>span]:max-w-full [&>span>span]:block [&>span>span]:truncate"
+          }
           triggerClassName="composer-model-trigger group-data-[composer-model-icon=true]/toolbar:px-1.5 group-data-[composer-model-icon=true]/toolbar:justify-center"
-          triggerIconClassName="hidden group-data-[composer-model-icon=true]/toolbar:inline-flex"
+          triggerIconClassName={
+            compactSurface
+              ? "inline-flex shrink-0 text-foreground-subtle @sm/composer:hidden"
+              : "hidden group-data-[composer-model-icon=true]/toolbar:inline-flex"
+          }
           focusSelectorOnClose={V4_COMPOSER_INPUT_SELECTOR}
           providerSubmenuClassName={providerSubmenuClassName}
         />

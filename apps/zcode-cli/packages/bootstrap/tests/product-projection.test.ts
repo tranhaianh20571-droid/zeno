@@ -335,6 +335,100 @@ describe("ProductProjection 黄金测试（L1）", () => {
       decodeDurationMs: 2000,
     });
   });
+  it("counts a complete multi-step model timing as one exact decode sample", () => {
+    const log = new EventLog();
+    const turnId = "turn-multi-step-decode";
+    log.push(SessionEventType.TurnStarted, { turnNumber: 1, input: "拆解任务" }, { turnId });
+    log.push(
+      SessionEventType.ModelComplete,
+      {
+        content: "done",
+        querySource: "main_turn",
+        stopReason: "end_turn",
+        usage: { outputTokens: 400 },
+        modelTiming: {
+          modelDurationMs: 2150,
+          modelStepCount: 3,
+          ttftSamplesMs: [100, 150, 200],
+        },
+      },
+      { turnId },
+    );
+    log.push(SessionEventType.TurnComplete, { resultType: "success", duration: 3000 }, { turnId });
+    expect(
+      runAll(log.events)
+        .projection.getSnapshot()
+        .rows.window.find((row) => row.kind === "turnHeader"),
+    ).toMatchObject({
+      modelDurationMs: 2150,
+      modelStepCount: 3,
+      ttftMs: 100,
+      ttftSamplesMs: [100, 150, 200],
+      decodeOutputTokens: 400,
+      decodeDurationMs: 1700,
+    });
+  });
+  it.each<{
+    label: string;
+    modelTiming: { modelDurationMs: number; modelStepCount: number; ttftSamplesMs?: number[] };
+    outputTokens: number;
+  }>([
+    {
+      label: "缺少完整 ttftSamplesMs",
+      modelTiming: { modelDurationMs: 2000, modelStepCount: 3, ttftSamplesMs: [100, 200] },
+      outputTokens: 300,
+    },
+    {
+      label: "完全缺少 ttftSamplesMs",
+      modelTiming: { modelDurationMs: 2000, modelStepCount: 3 },
+      outputTokens: 300,
+    },
+    {
+      label: "ttftSamplesMs 含非法样本",
+      modelTiming: { modelDurationMs: 2000, modelStepCount: 3, ttftSamplesMs: [100, -1, 200] },
+      outputTokens: 300,
+    },
+    {
+      label: "短窗口突吐超过 1000 t/s",
+      modelTiming: { modelDurationMs: 1300, modelStepCount: 3, ttftSamplesMs: [100, 100, 100] },
+      outputTokens: 1200,
+    },
+    {
+      label: "纯解码窗口低于步数缩放下限",
+      modelTiming: { modelDurationMs: 700, modelStepCount: 3, ttftSamplesMs: [100, 100, 100] },
+      outputTokens: 120,
+    },
+  ])("rejects multi-step model timing when $label", ({ modelTiming, outputTokens }) => {
+    const log = new EventLog();
+    const turnId = "turn-multi-step-rejected";
+    log.push(SessionEventType.TurnStarted, { turnNumber: 1, input: "measure" }, { turnId });
+    log.push(
+      SessionEventType.ModelComplete,
+      {
+        content: "",
+        querySource: "main_turn",
+        stopReason: "end_turn",
+        usage: { outputTokens },
+        modelTiming,
+      },
+      { turnId },
+    );
+    log.push(SessionEventType.TurnComplete, { resultType: "success", duration: 2000 }, { turnId });
+    const header = runAll(log.events)
+      .projection.getSnapshot()
+      .rows.window.find((row) => row.kind === "turnHeader");
+    expect(header).toMatchObject({
+      modelDurationMs: modelTiming.modelDurationMs,
+      modelStepCount: modelTiming.modelStepCount,
+      decodeOutputTokens: 0,
+      decodeDurationMs: 0,
+    });
+    if (modelTiming.ttftSamplesMs?.every((value) => value >= 0)) {
+      expect(header).toMatchObject({ ttftSamplesMs: modelTiming.ttftSamplesMs });
+    } else {
+      expect(header).not.toHaveProperty("ttftSamplesMs");
+    }
+  });
 
   it("Highspeed 卡失效降级后只记录 fallback 时间，不改变分享资格", () => {
     const log = new EventLog();

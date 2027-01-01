@@ -3885,11 +3885,22 @@ const hiIN: Record<string, string> = {
   "settings.shortcuts.desktopOnly": "केवल डेस्कटॉप पर",
   "settings.shortcuts.scopeComposer": "संदेश बॉक्स",
   "settings.shortcuts.scopeGlobal": "ग्लोबल",
-  "settings.shortcuts.cuaGroupTitle": "ग्लोबल और स्क्रीन पेन शॉर्टकट",
+  "settings.shortcuts.cuaGroupTitle": "फ़्लोटिंग स्क्रीन पेन और वार्तालाप बार शॉर्टकट",
   "settings.shortcuts.scopeSystemGlobal": "सिस्टम",
   "settings.shortcuts.scopeInkCanvas": "पेन में",
   "settings.shortcuts.inkStageOrSend":
-    "एक बार दबाकर ड्राफ़्ट में रखें। भेजने और माउस मोड में लौटने के लिए दो बार दबाएँ।",
+    "एक बार दबाकर ड्राफ़्ट में रखें (एनोटेशन अपने आप जुड़ते हैं; केवल टेक्स्ट होने पर स्क्रीनशॉट नहीं भेजा जाता)। दो बार दबाकर ड्राफ़्ट और अटैचमेंट भेजें और माउस मोड में लौटें।",
+  "settings.shortcuts.inkCycleTool": "माउस / पेन / लेबल / इरेज़र बदलें",
+  "settings.shortcuts.inkQuickMenu":
+    "राइट-क्लिक त्वरित मेनू (टूल / त्वरित रंग / पूर्ववत / साफ़ करें / लाइव या फ़्रीज़ कैनवास / विस्तृत पैलेट)",
+  "settings.shortcuts.inkCaptureScreen":
+    "मौजूदा स्क्रीन को ज़रूरत पर कैप्चर करके अटैचमेंट पट्टी में जोड़ें (खाली कैनवास अब पूरा स्क्रीनशॉट ज़बरदस्ती नहीं जोड़ता)",
+  "settings.shortcuts.inkUndoRedo": "लिखावट पूर्ववत / दोहराएँ",
+  "settings.shortcuts.inkDoubleEsc":
+    "फ़्लोटिंग पेन और वार्तालाप बार छिपाने के लिए Esc दो बार दबाएँ (गर्म रखा जाता है और वही लक्ष्य सत्र बहाल होता है)",
+  "settings.shortcuts.keyRightClick": "राइट-क्लिक",
+  "settings.shortcuts.scopeInkFloatingBar": "फ़्लोटिंग पेन बार",
+  "settings.shortcuts.scopeInkCanvasAndPass": "पेन में / पास-थ्रू",
   "settings.shortcuts.resetDefaultAria": "{command} के लिए डिफ़ॉल्ट शॉर्टकट रीसेट करें",
   "settings.shortcuts.recording": "नया कुंजी संयोजन दबाएँ…",
   "settings.shortcuts.recordingHint":
@@ -6780,6 +6791,8 @@ const hiIN: Record<string, string> = {
   "chat.contextUsage.turnsAndSteps": "{turns} दौर · {steps} चरण",
   "chat.contextUsage.outputSpeed": "आउटपुट गति",
   "chat.contextUsage.averageOutputSpeed": "सेशन की औसत गति",
+  "chat.contextUsage.averageOutputSpeedShort": "औसत",
+  "chat.contextUsage.outputSpeedTooltip": "यह टर्न {current} · सेशन की औसत गति {average}",
   "chat.contextUsage.title": "कॉन्टेक्स्ट विंडो",
   "chat.contextUsageDescription": "प्रॉम्प्ट का टेक्स्ट, टूल कॉल और जवाब इसी कॉन्टेक्स्ट विंडो का उपयोग करते हैं।",
   "chat.contextUsage.cacheHitRate": "औसत कैश हिट दर",
@@ -9690,13 +9703,18 @@ const hiIN: Record<string, string> = {
   "settings.computerUse.ink.brushWidth": "डिफ़ॉल्ट ब्रश चौड़ाई",
   "settings.computerUse.ink.legend": "ब्रश लेजेंड परंपरा",
   "settings.computerUse.ink.legendPlaceholder": "वैकल्पिक परंपरा, जैसे लाल = त्रुटि, नीला = बदलाव",
-  "settings.computerUse.ink.screenInkShortcut": "स्क्रीन इंक शॉर्टकट",
-  "settings.computerUse.ink.inkPaletteShortcut": "इंक पैलेट शॉर्टकट",
-  "settings.computerUse.miniWindow.title": "मिनी विंडो",
-  "settings.computerUse.miniWindow.enabled": "मिनी विंडो सक्षम करें",
-  "settings.computerUse.miniWindow.enabledDescription":
-    "CUA कार्य स्थिति और सुधार के लिए पृष्ठभूमि में आकार बदलने योग्य मिनी विंडो दिखाता है।",
-  "settings.computerUse.miniWindow.shortcut": "मिनी विंडो शॉर्टकट",
+  "settings.computerUse.ink.screenInkShortcut": "चुपचाप फ़्रीज़ करें और फ़्लोटिंग पेन दिखाएँ/छिपाएँ",
+  "settings.computerUse.ink.screenInkShortcutDescription":
+    "स्क्रीन को चुपचाप फ़्रीज़ करके फ़्लोटिंग पेन परत दिखाता या छिपाता है (डिफ़ॉल्ट Alt+X)।",
+  "settings.computerUse.ink.inkPaletteShortcut": "विस्तृत पैलेट टॉगल करें",
+  "settings.computerUse.ink.inkPaletteShortcutDescription":
+    "पेन में विस्तृत पैलेट खोलता या बंद करता है (डिफ़ॉल्ट B)।",
+  "settings.computerUse.ink.inkClearShortcut": "मौजूदा कैनवास की लिखावट साफ़ करें",
+  "settings.computerUse.ink.inkClearShortcutDescription":
+    "मौजूदा कैनवास की सभी लिखावट और लेबल साफ़ करता है (डिफ़ॉल्ट F7)।",
+  "settings.computerUse.miniWindow.shortcut": "फ़्लोटिंग वार्तालाप खोलें / विस्तारित करें",
+  "settings.computerUse.miniWindow.shortcutDescription":
+    "एकीकृत फ़्लोटिंग स्क्रीन पेन और वार्तालाप बार खोलता या विस्तारित करता है (डिफ़ॉल्ट Alt+Space)।",
   "settings.computerUse.voice.title": "वॉइस इनपुट सेवा",
   "settings.computerUse.voice.provider": "प्रदाता",
   "settings.computerUse.voice.providerOfficial": "आधिकारिक (ZCode)",
@@ -9720,6 +9738,11 @@ const hiIN: Record<string, string> = {
     "अमान्य प्रारूप। वैश्विक शॉर्टकट के लिए Ctrl/Alt/Shift + कुंजी (या Space) या F1–F12 चाहिए; पैलेट के लिए एक अक्षर भी चलेगा। रद्द करने हेतु Esc दबाएँ।",
   "settings.computerUse.advanced.invalidBaseUrl": "http(s) Base URL दर्ज करें।",
   "settings.computerUse.advanced.saveFailed": "सहेजा नहीं जा सका: {error}",
+  "screenInk.quickMenu.aria": "स्क्रीन अंकन का त्वरित मेनू",
+  "screenInk.tool.mouse": "माउस",
+  "screenInk.action.freeze": "स्क्रीन स्थिर करें",
+  "screenInk.action.live": "लाइव कैनवस",
+  "screenInk.action.detailedPalette": "रंग समायोजित करें…",
   "screenInk.toolbar.aria": "स्क्रीन इंक टूलबार",
   "screenInk.tool.pen": "पेन",
   "screenInk.tool.label": "लेबल",
@@ -9728,7 +9751,34 @@ const hiIN: Record<string, string> = {
   "screenInk.action.undo": "पूर्ववत",
   "screenInk.action.redo": "फिर से करें",
   "screenInk.action.close": "बंद करें",
+  "screenInk.drawer.expand": "बातचीत विस्तृत करें",
+  "screenInk.drawer.collapse": "बातचीत समेटें",
+  "screenInk.drawer.pin": "अन्य विंडो के ऊपर रखें",
+  "screenInk.drawer.unpin": "हमेशा ऊपर रखना बंद करें",
+  "screenInk.drawer.openMain": "मुख्य विंडो में खोलें",
+  "screenInk.action.captureScreen": "वर्तमान स्क्रीन कैप्चर करें",
+  "screenInk.attachment.videoModelUnsupported":
+    "चुना गया मॉडल वीडियो इनपुट का समर्थन नहीं करता। वीडियो संलग्न रहेगा, लेकिन उसकी सामग्री मॉडल को नहीं भेजी जाएगी।",
   "screenInk.action.send": "भेजें",
+  "screenInk.action.stage": "ड्राफ़्ट में रखें (Enter)",
+  "screenInk.action.sendNow": "अभी भेजें (Enter दो बार)",
+  "screenInk.staged.annotationTitle": "एनोटेशन #{index}",
+  "screenInk.staged.clear": "साफ़ करें",
+  "screenInk.target.placeholder": "भेजने का सत्र चुनें",
+  "screenInk.target.noSessions": "कोई सत्र नहीं",
+  "screenInk.target.newChat": "नई चैट",
+  "screenInk.target.newChatAction": "नई चैट",
+  "screenInk.target.side": "साइड",
+  "screenInk.target.current": "वर्तमान",
+  "screenInk.target.previewLoading": "अंतिम संदेश लोड हो रहा है…",
+  "screenInk.target.previewEmpty": "अभी कोई संदेश नहीं",
+  "screenInk.target.previewUnavailable": "पूर्वावलोकन उपलब्ध नहीं",
+  "screenInk.target.previewDraft": "अभी भेजा न गया ड्राफ़्ट",
+  "screenInk.target.viewAria": "सत्र सूची समूहन",
+  "screenInk.target.viewRecent": "हाल के",
+  "screenInk.target.viewProject": "प्रोजेक्ट के अनुसार",
+  "screenInk.target.viewGroup": "समूह के अनुसार",
+  "screenInk.target.groupUngrouped": "बिना समूह",
   "screenInk.action.correct": "इंक सुधार",
   "screenInk.correction.hint": "चल रहे डेस्कटॉप कार्य को रोकें और डेस्कटॉप निष्पादन पर स्विच करें",
   "screenInk.label.delete": "लेबल हटाएँ",
@@ -9774,7 +9824,7 @@ const hiIN: Record<string, string> = {
   "settings.computerUse.voice.nonStreamingDegradation":
     "शुरुआती क्रिया उपलब्ध नहीं (बोलना समाप्त करने पर चलेगा): HTTP गैर-स्ट्रीमिंग केवल बोलना समाप्त होने पर प्रतिलेखन करता है। वॉइस शुरुआती क्रिया के लिए SSE या WebSocket चुनें।",
   "settings.computerUse.ink.canvasShortcutsHelp":
-    "कैनवास शॉर्टकट: Ctrl+तीर माउस/पेन/लेबल/इरेज़र बदलता है; पेन बटन पर राइट-क्लिक से रंग व मोटाई (4 त्वरित रंग); Enter या भेजें एक बार दबाकर ड्राफ़्ट में रखें, दो बार दबाकर भेजें और माउस मोड में लौटें (अपने आप साफ़ करने का विकल्प सेटिंग में है); C साफ़ करता है; Ctrl+Z / Ctrl+Shift+Z पूर्ववत/पुनः; Esc बंद करता है।",
+    "एकीकृत फ़्लोटिंग स्क्रीन पेन और वार्तालाप बार: Alt+X स्क्रीन को चुपचाप फ़्रीज़ करके फ़्लोटिंग पेन दिखाता/छिपाता है (डेस्कटॉप नियंत्रण शुरू नहीं करता); Alt+Space फ़्लोटिंग वार्तालाप खोलता या विस्तारित करता है। ड्रॉ/फ़्रीज़ मोड में खाली जगह पर राइट-क्लिक करने से त्वरित मेनू खुलता है (टूल, त्वरित रंग, पूर्ववत/साफ़, लाइव या फ़्रीज़ कैनवास, विस्तृत पैलेट); माउस पास-थ्रू मोड में मध्य बटन से वही मेनू खुलता है। पेन के भीतर Ctrl+तीर माउस/पेन/लेबल/इरेज़र बदलता है; Enter एक बार पर ड्राफ़्ट (एनोटेशन अपने आप जुड़ते हैं; केवल टेक्स्ट होने पर छवि नहीं), दो बार पर ड्राफ़्ट और अटैचमेंट भेजकर माउस मोड में वापसी; Ctrl+Z / Ctrl+Shift+Z पूर्ववत/दोहराएँ; B विस्तृत पैलेट टॉगल करता है; F7 कैनवास साफ़ करता है (B और F7 दोनों बदले जा सकते हैं)। नीचे की पट्टी का 📷 बटन मौजूदा स्क्रीन को ज़रूरत पर अटैचमेंट में जोड़ता है; Esc दो बार दबाने पर छिपकर गर्म बना रहता है। सभी शॉर्टकट सेटिंग्स → कीबोर्ड शॉर्टकट में अनुकूलित करें।",
   "settings.computerUse.ink.legendExamples":
     "किंवदंती उदाहरण: «लाल घेरा = बदलने योग्य क्षेत्र, नीला तीर = कहाँ क्लिक करना है»। पंक्ति न जोड़ने के लिए खाली छोड़ें।",
   "settings.computerUse.diagnostics.notInstalled": "इंस्टॉल नहीं है",
@@ -9807,7 +9857,7 @@ const hiIN: Record<string, string> = {
   "settings.computerUse.keepAlive.cuaDriverHint":
     "इतने निष्क्रिय मिनटों (0–10, डिफ़ॉल्ट 3) के बाद cua-driver प्रक्रिया को बंद करता है; 0 तुरंत बंद करता है।",
   "settings.computerUse.links.screenInkHint":
-    "स्वतंत्र सिंगल-स्क्रीन पेन (Alt+D) जो एनोटेशन और स्क्रीनशॉट केवल वर्तमान चैट को भेजता है।",
+    "एकीकृत फ़्लोटिंग स्क्रीन पेन और वार्तालाप बार: Alt+X चुपचाप फ़्रीज़ करके पेन दिखाता/छिपाता है, Alt+Space फ़्लोटिंग वार्तालाप खोलता है; डेस्कटॉप नियंत्रण की ज़रूरत नहीं।",
   "settings.computerUse.links.miniSkydiveHint":
     "स्वतंत्र इंस्टॉल और सेटिंग्स वाला वैकल्पिक डेस्कटॉप विज़न और वॉइस साथी एक्सटेंशन।",
   "settings.computerUse.links.open": "खोलें",
@@ -9924,11 +9974,15 @@ const hiIN: Record<string, string> = {
   "settings.screenInk.appearanceTitle": "Ink Appearance",
   "settings.screenInk.helpLabel": "Screen Ink help",
   "settings.screenInk.standaloneHint":
-    "Standalone single-screen pen that sends annotations and a screenshot only to the current ZCode chat without starting desktop control.",
+    "एकीकृत फ़्लोटिंग स्क्रीन पेन और वार्तालाप बार: Alt+X स्क्रीन को चुपचाप फ़्रीज़ करके फ़्लोटिंग पेन दिखाता/छिपाता है (डेस्कटॉप नियंत्रण शुरू नहीं करता); Alt+Space पट्टी के ऊपर Zeno वार्तालाप दराज़ खोलता या विस्तारित करता है। ड्रॉ/फ़्रीज़ मोड में खाली जगह पर राइट-क्लिक से त्वरित मेनू, माउस पास-थ्रू मोड में मध्य बटन से वही त्वरित मेनू खुलता है। पट्टी का 📷 बटन मौजूदा स्क्रीन को ज़रूरत पर अटैचमेंट में जोड़ता है और खाली कैनवास पूरा स्क्रीनशॉट ज़बरदस्ती नहीं जोड़ता; ऊपरी दराज़ में उत्तर पढ़ें, अनुरोध स्वीकृत करें और मॉडल या तर्क-स्तर बदलें। सभी शॉर्टकट सेटिंग्स → कीबोर्ड शॉर्टकट में सेट करें।",
   "settings.screenInk.legendHint":
     "Optional short legend (up to 500 chars) attached alongside ink annotations.",
   "settings.screenInk.legendPlaceholder": "e.g. Red box marks area to update",
-  "settings.screenInk.shortcutsTitle": "Shortcuts (Pen / Palette)",
+  "settings.screenInk.shortcutsTitle": "पेन शॉर्टकट",
+  "settings.screenInk.shortcutsHint":
+    "फ़्लोटिंग पेन और वार्तालाप बार के सभी शॉर्टकट रिकॉर्ड, बदलाव और रीसेट सेटिंग्स → कीबोर्ड शॉर्टकट में होते हैं।",
+  "settings.screenInk.openShortcuts": "कीबोर्ड शॉर्टकट खोलें",
+  "settings.screenInk.middleClickToggle": "माउस मोड में मध्य बटन से अंकन का त्वरित मेनू खोलें",
   "settings.screenInk.autoClearAfterSend": "स्टेज या भेजने के बाद कैनवास अपने आप साफ़ करें",
   "settings.screenInk.autoClearAfterSendHint":
     "चालू होने पर, सफलतापूर्वक स्टेज या भेजने के तुरंत बाद स्याही, टिप्पणियाँ और निर्देश-पाठ साफ़ हो जाते हैं और माउस पास-थ्रू मोड लौट आता है (Ctrl+Z से वापस किया जा सकता है)।",
@@ -10130,6 +10184,32 @@ const hiIN: Record<string, string> = {
   "zcodeBrowserTool.elementLabel": "लक्ष्य तत्व",
   "zcodeBrowserTool.textLabel": "इनपुट टेक्स्ट",
   "zcodeBrowserTool.dialogLabel": "पृष्ठ संवाद",
+  "settings.modelProvider.capabilityProbe.title": "जाँच करें",
+  "settings.modelProvider.capabilityProbe.run": "जाँच चलाएँ",
+  "settings.modelProvider.capabilityProbe.running": "जाँच हो रही है…",
+  "settings.modelProvider.capabilityProbe.invalidRequest":
+    "क्षमता जाँच अनुरोध अमान्य है",
+  "settings.modelProvider.capabilityProbe.failed": "जाँच विफल: {message}",
+  "settings.modelProvider.capabilityProbe.item.image": "छवि",
+  "settings.modelProvider.capabilityProbe.item.pdf": "PDF",
+  "settings.modelProvider.capabilityProbe.item.structuredOutput":
+    "संरचित आउटपुट",
+  "settings.modelProvider.capabilityProbe.item.midConversationSystemMessage":
+    "बीच-बातचीत सिस्टम",
+  "settings.modelProvider.capabilityProbe.item.video": "वीडियो",
+  "settings.modelProvider.capabilityProbe.item.nativeWebSearch": "नेटिव खोज",
+  "settings.modelProvider.capabilityProbe.note.optional": "वैकल्पिक",
+  "settings.modelProvider.capabilityProbe.note.usesQuota": "कोटा खर्च करता है",
+  "settings.modelProvider.capabilityProbe.affectedCount": "{count} आइटम प्रभावित",
+  "settings.modelProvider.capabilityProbe.copy": "कॉपी",
+  "settings.modelProvider.capabilityProbe.copied": "कॉपी हो गया",
+  "settings.modelProvider.capabilityProbe.copyFailed": "कॉपी विफल",
+  "settings.modelProvider.capabilityProbe.protocolUnsupported":
+    "वर्तमान प्रोटोकॉल इस जाँच का समर्थन नहीं करता",
+  "settings.modelProvider.capabilityProbe.status.supported": "समर्थित",
+  "settings.modelProvider.capabilityProbe.status.unsupported": "असमर्थित",
+  "settings.modelProvider.capabilityProbe.status.unknown": "अज्ञात",
+  "settings.modelProvider.capabilityProbe.latency": "विलंब: {latency} ms",
 };
 
 export default hiIN;

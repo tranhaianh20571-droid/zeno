@@ -1,8 +1,9 @@
-import type { SessionModePort } from "./deps.js";
+import type { ToolExecutorSessionModePort } from "../tool/executor/types.js";
 import type { AgentRuntimeInternal } from "./internal.js";
 import {
   addRuntimeIntentApprovedDocPaths,
   applyRuntimeExecutionState,
+  captureRuntimeIntentTaskDocEditDecision,
   clearRuntimeIntentApprovedDocPaths,
   getRuntimeIntentApprovedDocPaths,
   grantRuntimeIntentCommandRun,
@@ -12,7 +13,9 @@ import {
   readRuntimeExecutionState,
 } from "./execution-state.js";
 
-export function createRuntimeSessionModePort(runtime: AgentRuntimeInternal): SessionModePort {
+export function createRuntimeSessionModePort(
+  runtime: AgentRuntimeInternal,
+): ToolExecutorSessionModePort {
   return {
     supportsPermissionFullAccess: () => Boolean(runtime.sessionStore?.commitPermissionFullAccess),
     getMode: () => runtime.config.mode ?? "yolo",
@@ -27,6 +30,7 @@ export function createRuntimeSessionModePort(runtime: AgentRuntimeInternal): Ses
     grantIntentWorkerDispatch() {
       grantRuntimeIntentWorkerDispatch(runtime);
     },
+    captureIntentTaskDocEditDecision: () => captureRuntimeIntentTaskDocEditDecision(runtime),
     getIntentApprovedDocPaths: () => getRuntimeIntentApprovedDocPaths(runtime),
     addIntentApprovedDocPaths(keys) {
       addRuntimeIntentApprovedDocPaths(runtime, keys);

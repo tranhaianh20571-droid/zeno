@@ -1,3 +1,8 @@
+import { createMathPlugin } from "@streamdown/math";
+import remarkParse from "remark-parse";
+import { defaultRemarkPlugins } from "streamdown";
+import { unified } from "unified";
+
 const CJK_PUNCTUATION_RE = new RegExp("[\\u3000-\\u303f\\uff00-\\uffef]", "u");
 const CJK_LETTER_RE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
 const CODE_FENCE_RE = /^[\s>]*(`{3,}|~{3,})/u;
@@ -193,4 +198,253 @@ export function normalizeMarkdownCjkBareUrls(markdown: string): string {
   }
 
   return output;
+}
+
+// @streamdown/math 默认不解析 `$...$` 行内公式，聊天消息需要兼容常见 Markdown/LaTeX 输出。
+export const messageMathPlugin = createMathPlugin({ singleDollarTextMath: true });
+
+const latexBoundaryParser = unified()
+  .use(remarkParse)
+  .use(Object.values(defaultRemarkPlugins))
+  .use([messageMathPlugin.remarkPlugin]);
+const latexTokenPattern = /(?<!\\)(?:\\\\)*(?:\\([()[\]])|(?<!\$)\$(?!\$))/g;
+const latexMathSyntaxPattern = /\\[A-Za-z]+|[{}^_=+\-*/<>|()[\]∇∂∫∑√∞≈≠≤≥±×÷α-ωΑ-Ω]/u;
+const latexVariablePattern = /^[A-Za-z]\d{0,2}$/;
+const newlinePattern = /\r\n?|\n/;
+const taskListPrefixPattern = /\[[ xX]\][ \t]+$/;
+
+type MarkdownSourceNode = {
+  type: string;
+  position?: { start: { offset?: number }; end: { offset?: number } };
+  children?: MarkdownSourceNode[];
+};
+type SourceRange = { start: number; end: number };
+type LatexEdit = SourceRange & { replacement: string };
+
+function getSourceRange(node: MarkdownSourceNode): SourceRange | undefined {
+  const start = node.position?.start.offset;
+  const end = node.position?.end.offset;
+  return start === undefined || end === undefined ? undefined : { start, end };
+}
+
+function collectInlineExemptions(node: MarkdownSourceNode, ranges: SourceRange[]): void {
+  const range = getSourceRange(node);
+  if (!range) return;
+
+  if (["inlineCode", "inlineMath", "image", "imageReference", "html"].includes(node.type)) {
+    ranges.push(range);
+    return;
+  }
+
+  node.children?.forEach((child) => collectInlineExemptions(child, ranges));
+  if (node.type === "link" || node.type === "linkReference") {
+    const labelEnd = node.children?.at(-1)?.position?.end.offset ?? range.start;
+    ranges.push({ start: labelEnd, end: range.end });
+  }
+}
+
+function getSourceLineStart(markdown: string, offset: number): number {
+  return (
+    Math.max(markdown.lastIndexOf("\n", offset - 1), markdown.lastIndexOf("\r", offset - 1)) + 1
+  );
+}
+
+function stripQuotePrefixes(line: string, depth: number): string {
+  for (let index = 0; index < depth; index++) {
+    const prefix = /^[ \t]*>[ \t]?/.exec(line)?.[0];
+    if (!prefix) break;
+    line = line.slice(prefix.length);
+  }
+  return line;
+}
+
+function createDisplayMathEdit(
+  markdown: string,
+  paragraphStart: number,
+  start: number,
+  end: number,
+  newline: string,
+): LatexEdit | undefined {
+  if (/^(?:\(|\[|\\\[)/.test(markdown.slice(end))) return;
+  if (markdown.slice(start - 2, start) === "\\]") return;
+
+  const content = markdown.slice(start + 2, end - 2);
+  const rows = content.split(newlinePattern);
+  const linePrefix = markdown.slice(getSourceLineStart(markdown, paragraphStart), paragraphStart);
+  // 列表标记只出现在首行；新增的围栏、公式行和尾随正文须用等宽的列表续行缩进。
+  const prefix = linePrefix
+    .replace(taskListPrefixPattern, "")
+    .replace(/(?:[-+*]|\d{1,9}[.)])(?=[ \t])/g, (marker) => " ".repeat(marker.length));
+  const quoteDepth = prefix.split(">").length - 1;
+  const startsLine = !stripQuotePrefixes(
+    markdown.slice(Math.max(paragraphStart, getSourceLineStart(markdown, start)), start),
+    quoteDepth,
+  ).trim();
+  const endsLine = /^[ \t]*(?:\r\n?|\n|$)/.test(markdown.slice(end));
+  const continuation = (row: string) =>
+    row.startsWith(prefix) ? row : prefix + stripQuotePrefixes(row, quoteDepth).trimStart();
+  const body = rows
+    .map((row, index) => (index === 0 ? row : stripQuotePrefixes(row, quoteDepth)))
+    .join("\n")
+    .trim();
+  if (!latexMathSyntaxPattern.test(body) && !(startsLine && endsLine && /^[A-Za-z]$/.test(body))) {
+    return;
+  }
+
+  const firstRow = rows.shift()?.trim();
+  const lastRow = rows.pop();
+  const closingLine = lastRow !== undefined && !stripQuotePrefixes(lastRow, quoteDepth).trim();
+  // 单行 `$$ ... $$` 仍被 remark-math 识别为 inlineMath，展示公式的围栏必须单独成行。
+  // 任务标记仍需有正文才能被 GFM 识别，用不可见注释保留任务标记后另起围栏。
+  const afterTaskMarker = start === paragraphStart && taskListPrefixPattern.test(linePrefix);
+  const replacement = [
+    ...(afterTaskMarker ? ["<!-- -->"] : startsLine ? [] : [""]),
+    (startsLine && !afterTaskMarker ? "" : prefix) + "$$",
+    ...(firstRow ? [prefix + firstRow] : []),
+    ...rows.map(continuation),
+    ...(lastRow !== undefined && !closingLine ? [continuation(lastRow)] : []),
+    (closingLine ? continuation(lastRow) : prefix) + "$$",
+    ...(endsLine ? [] : [prefix]),
+  ].join(newline);
+  if (!endsLine) end += /^[ \t]*/.exec(markdown.slice(end))?.[0].length ?? 0;
+  return { start, end, replacement };
+}
+
+function collectLatexTextEdits(
+  markdown: string,
+  blocks: MarkdownSourceNode[],
+  edits: LatexEdit[],
+  newline: string,
+): void {
+  const firstBlock = blocks[0];
+  const lastBlock = blocks[blocks.length - 1];
+  if (!firstBlock || !lastBlock) return;
+  const first = getSourceRange(firstBlock);
+  const last = getSourceRange(lastBlock);
+  if (!first || !last) return;
+
+  const exemptions: SourceRange[] = [];
+  blocks.forEach((node) => collectInlineExemptions(node, exemptions));
+  const firstEditIndex = edits.length;
+  const inlineParagraphs = new Set<number>();
+  const literalDollars: { index: number; paragraphStart: number }[] = [];
+  const isParagraph = firstBlock.type === "paragraph";
+  let paragraphIndex = 0;
+  let exemptionIndex = 0;
+  let opening: { index: number; paragraphStart: number; delimiter: string } | undefined;
+  for (const match of markdown.slice(first.start, last.end).matchAll(latexTokenPattern)) {
+    const delimiter = match[1];
+    const end = first.start + match.index + match[0].length;
+    const index = end - (delimiter ? 2 : 1);
+    while ((exemptions[exemptionIndex]?.end ?? Infinity) <= index) exemptionIndex++;
+    const exemption = exemptions[exemptionIndex];
+    if (exemption && exemption.start < end) {
+      opening = undefined;
+      continue;
+    }
+    while ((blocks[paragraphIndex + 1]?.position?.start.offset ?? Infinity) <= index) {
+      paragraphIndex++;
+    }
+    const paragraphStart = blocks[paragraphIndex]?.position?.start.offset ?? first.start;
+    if (!delimiter) {
+      literalDollars.push({ index, paragraphStart });
+      continue;
+    }
+    if (delimiter === "(" || delimiter === "[") {
+      opening = { index, paragraphStart, delimiter };
+      continue;
+    }
+    if (!opening || delimiter !== (opening.delimiter === "(" ? ")" : "]")) continue;
+    const { index: start, paragraphStart: openingParagraphStart } = opening;
+    opening = undefined;
+    if ((exemptions[exemptionIndex - 1]?.end ?? -1) > start) continue;
+
+    if (delimiter === ")") {
+      const body = markdown.slice(start + 2, index).trim();
+      if (
+        !newlinePattern.test(markdown.slice(start, end)) &&
+        (latexMathSyntaxPattern.test(body) || latexVariablePattern.test(body))
+      ) {
+        // 相邻公式需要不可见的边界，避免生成的美元符与前一个数学围栏合并。
+        const previous = edits.at(-1);
+        const before =
+          markdown[start - 1] === "$" ||
+          (previous?.end === start && previous.replacement.endsWith("$"))
+            ? "<!-- -->"
+            : "";
+        const after = markdown[end] === "$" ? "<!-- -->" : "";
+        const dollarCount = [...body.matchAll(/\$+/g)].reduce(
+          (length, run) => Math.max(length, run[0].length + 1),
+          1,
+        );
+        const fence = "$".repeat(dollarCount);
+        edits.push({ start, end, replacement: `${before}${fence}${body}${fence}${after}` });
+        inlineParagraphs.add(openingParagraphStart);
+      }
+    } else if (isParagraph) {
+      const edit = createDisplayMathEdit(markdown, openingParagraphStart, start, end, newline);
+      if (edit) edits.push(edit);
+    }
+  }
+
+  // 新增的 `$` 可能和同段价格/环境变量里原本未配对的 `$` 错配；只保护这些字面美元符。
+  let editIndex = firstEditIndex;
+  const lastEditIndex = edits.length;
+  for (const { index, paragraphStart } of literalDollars) {
+    if (!inlineParagraphs.has(paragraphStart)) continue;
+    while (editIndex < lastEditIndex && (edits[editIndex]?.end ?? Infinity) <= index) editIndex++;
+    const nextEdit = edits[editIndex];
+    if (editIndex === lastEditIndex || (nextEdit !== undefined && index < nextEdit.start)) {
+      edits.push({ start: index, end: index + 1, replacement: "\\$" });
+    }
+  }
+}
+
+function collectLatexEdits(
+  markdown: string,
+  node: MarkdownSourceNode,
+  edits: LatexEdit[],
+  newline: string,
+): void {
+  const children = node.children ?? [];
+  for (let index = 0; index < children.length; index++) {
+    const child = children[index];
+    if (!child) continue;
+    if (child.type === "paragraph") {
+      const blocks: MarkdownSourceNode[] = [child];
+      // 展示公式可以包含空行，但不能越过代码、其他块或 Markdown 容器边界。
+      while (children[index + 1]?.type === "paragraph") {
+        const nextChild = children[++index];
+        if (nextChild) blocks.push(nextChild);
+      }
+      collectLatexTextEdits(markdown, blocks, edits, newline);
+    } else if (child.type === "heading" || child.type === "tableCell") {
+      collectLatexTextEdits(markdown, [child], edits, newline);
+    } else {
+      collectLatexEdits(markdown, child, edits, newline);
+    }
+  }
+}
+
+export function normalizeLatexBracketMath(markdown: string): string {
+  if (
+    !(markdown.includes("\\(") && markdown.includes("\\)")) &&
+    !(markdown.includes("\\[") && markdown.includes("\\]"))
+  ) {
+    return markdown;
+  }
+
+  // CommonMark 会先吞掉 `\(`/`\[` 的反斜杠，而 @streamdown/math / remark-math 只识别 `$`。
+  // 用同一套解析器的源位置跳过代码、链接目标和已有公式，再改写原文，避免二次拼装 Markdown。
+  const edits: LatexEdit[] = [];
+  const newline = markdown.match(newlinePattern)?.[0] ?? "\n";
+  collectLatexEdits(markdown, latexBoundaryParser.parse(markdown), edits, newline);
+  edits.sort((left, right) => left.start - right.start);
+  let output = "";
+  let cursor = 0;
+  for (const { start, end, replacement } of edits) {
+    output += markdown.slice(cursor, start) + replacement;
+    cursor = end;
+  }
+  return output + markdown.slice(cursor);
 }

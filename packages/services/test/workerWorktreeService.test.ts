@@ -167,6 +167,102 @@ describe("Worker worktree Host service（真实临时 Git 仓库）", () => {
     expect(await readFile(join(repo, "feature-b.txt"), "utf8")).toBe("feature B\n");
   });
 
+  it("同批脏变更与依赖安装各自并行、并发重试复用同一占位且准备期间钉住目录", async () => {
+    const repo = await makeRepo();
+    const dataBaseDir = await makeTempDir("zcode-worker-wt-parallel-");
+    await writeFile(join(repo, "pnpm-lock.yaml"), "lockfileVersion: '9.0'\n");
+    git(repo, ["add", "pnpm-lock.yaml"]);
+    git(repo, ["commit", "-qm", "lockfile"]);
+    await makeBaselineDirty(repo);
+    const ops = createWorkerWorktreeGitOps({
+      commandProvider: createGitCommandProvider(),
+      dataBaseDir: () => dataBaseDir,
+    });
+    const releaseApply = Promise.withResolvers<void>();
+    const releaseInstall = Promise.withResolvers<void>();
+    const applyDirtyChanges = vi.fn(async (...args: Parameters<typeof ops.applyDirtyChanges>) => {
+      await releaseApply.promise;
+      await ops.applyDirtyChanges(...args);
+    });
+    const installDependencies = vi.fn(async ({ worktreeRoot }: { worktreeRoot: string }) => {
+      await releaseInstall.promise;
+      await mkdir(join(worktreeRoot, "node_modules"), { recursive: true });
+      return { ok: true as const };
+    });
+    const createDetachedWorktree = vi.fn(ops.createDetachedWorktree);
+    const readDirtyChanges = vi.fn(ops.readDirtyChanges);
+    const service = createWorkerWorktreeHostService({
+      git: { ...ops, applyDirtyChanges, createDetachedWorktree, readDirtyChanges },
+      installDependencies,
+    });
+    const base = { workspaceKey: repo, workspacePath: repo, sessionId: "batch", batchId: "shared" };
+    const first = { ...base, agentId: "a", executionId: "exec-a" };
+    const pending = Promise.all([
+      service.acquire(first),
+      service.acquire({ ...base, agentId: "b", executionId: "exec-b" }),
+      service.acquire(first),
+    ]);
+    try {
+      await vi.waitFor(() => expect(applyDirtyChanges).toHaveBeenCalledTimes(2), { timeout: 6000 });
+      const roots = applyDirtyChanges.mock.calls.map(([, , root]) => root);
+      expect(new Set(roots).size).toBe(2);
+      expect(roots.every((root) => service.isWorktreePinned(root))).toBe(true);
+      expect(service.isWorktreePinned(repo)).toBe(true);
+      releaseApply.resolve();
+      await vi.waitFor(() => expect(installDependencies).toHaveBeenCalledTimes(2), { timeout: 6000 });
+      expect(roots.every((root) => service.isWorktreePinned(root))).toBe(true);
+      releaseInstall.resolve();
+      const [a, b, duplicate] = await pending;
+      expect(a).toMatchObject({ ok: true, dependencyStatus: "installed" });
+      expect(b).toMatchObject({ ok: true, dependencyStatus: "installed" });
+      expect(a?.ok && b?.ok && a.baselineTreeOid).toBe(b?.ok && b.baselineTreeOid);
+      expect(duplicate).toEqual(a);
+      expect(createDetachedWorktree).toHaveBeenCalledTimes(2);
+      expect(readDirtyChanges).toHaveBeenCalledTimes(1);
+    } finally {
+      releaseApply.resolve();
+      releaseInstall.resolve();
+      await pending;
+    }
+  }, 20_000);
+
+  it("并行准备失败回滚后解除占位，其他工人不受影响且同执行可重试", async () => {
+    const repo = await makeRepo();
+    const dataBaseDir = await makeTempDir("zcode-worker-wt-rollback-");
+    const ops = createWorkerWorktreeGitOps({
+      commandProvider: createGitCommandProvider(),
+      dataBaseDir: () => dataBaseDir,
+    });
+    const entered = Promise.withResolvers<string>();
+    const failCarry = Promise.withResolvers<void>();
+    const applyDirtyChanges = vi.fn(ops.applyDirtyChanges).mockImplementationOnce(async (_, __, root) => {
+      entered.resolve(root);
+      await failCarry.promise;
+      throw new Error("test carry failure");
+    });
+    const rollbackCreate = vi.fn(ops.rollbackCreate);
+    const service = createWorkerWorktreeHostService({ git: { ...ops, applyDirtyChanges, rollbackCreate } });
+    const base = { workspaceKey: repo, workspacePath: repo, sessionId: "rollback", batchId: "shared" };
+    const input = { ...base, agentId: "a", executionId: "exec-a" };
+    const failed = service.acquire(input);
+    try {
+      const root = await entered.promise;
+      expect(service.isWorktreePinned(root)).toBe(true);
+      const other = service.acquire({ ...base, agentId: "b", executionId: "exec-b" });
+      await vi.waitFor(() => expect(applyDirtyChanges).toHaveBeenCalledTimes(2), { timeout: 6000 });
+      expect(await other).toMatchObject({ ok: true });
+      failCarry.resolve();
+      expect(await failed).toMatchObject({ ok: false, code: "carry-failed", detail: "test carry failure" });
+      expect(rollbackCreate).toHaveBeenCalledTimes(1);
+      expect(service.isWorktreePinned(root)).toBe(false);
+      expect(await statOrNull(root)).toBeNull();
+      expect(await service.acquire(input)).toMatchObject({ ok: true });
+    } finally {
+      failCarry.resolve();
+      await failed;
+    }
+  }, 20_000);
+
   it("真实冲突：主工作区零改动、worktree 保留，再次合并仍可走冲突返回", async () => {
     const repo = await makeRepo();
     const dataBaseDir = await makeTempDir("zcode-worker-wt-data-");

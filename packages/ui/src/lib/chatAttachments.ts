@@ -332,6 +332,7 @@ export function revokeChatComposerAttachment(attachment: ChatComposerAttachment)
 
 export async function serializeChatComposerAttachment(
   attachment: ChatComposerAttachment,
+  options?: { inlineBinaryFile?: boolean },
 ): Promise<ZCodePromptAttachment> {
   const mimeType = normalizeComposerMimeType(
     attachment.mimeType || inferAttachmentMimeType(attachment.filename),
@@ -443,6 +444,20 @@ export async function serializeChatComposerAttachment(
         ? { sourceKind: attachment.sourceKind, messageCount: attachment.messageCount }
         : {}),
       sizeBytes: attachment.sizeBytes,
+    };
+  }
+
+  // 例如剪贴板文件没有本机路径；保留字节，不将未知格式当成文本解码。
+  if (options?.inlineBinaryFile && attachment.file) {
+    if (attachment.sizeBytes > PROTOCOL_V4_LIMITS.attachmentMaxBytes) {
+      throw new Error("attachment_too_large");
+    }
+    return {
+      kind: "file",
+      filename: attachment.filename,
+      mimeType,
+      sizeBytes: attachment.sizeBytes,
+      dataBase64: await readAttachmentBase64(attachment),
     };
   }
 

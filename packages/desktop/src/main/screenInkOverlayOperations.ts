@@ -1,3 +1,4 @@
+/* eslint-disable max-lines -- 暂存草稿、目标记忆、冻结过渡与 Host attachment 管理器集中维护单屏画笔主进程状态所有权。 */
 /**
  * 单屏画笔抓图与合图投递操作（独立单屏画笔：纯发送至当前 ZCode 会话，0 依赖旧 CUA 驱动/大脑/steer）。
  */
@@ -8,7 +9,9 @@ import {
   InternalChannels,
   PlatformChannels,
   buildStagedScreenInkText,
+  type FocusTaskRequest,
   type ScreenInkOperationResult,
+  type ScreenInkCancelRequest,
   type ScreenInkOverlayEvent,
   type ScreenInkSendResultRequest,
   type ScreenInkSendStagedDraftEvent,
@@ -16,41 +19,19 @@ import {
   type ScreenInkStagedDraftEntry,
   type ScreenInkStagedDraftSnapshot,
   type ScreenInkTargetSession,
+  type ScreenInkSurfaceState,
 } from "@zcode/shared";
 import {
-  createDefaultBroadcastClient,
+  isValidScreenInkLiveFrameRequest,
+  isValidScreenInkSubmitCompositeRequest,
   type ScreenInkHostTarget,
+  type ScreenInkGeometry,
   type ScreenInkLiveFrameRequest,
   type ScreenInkLiveFrameResult,
   type ScreenInkOverlayControllerOptions,
+  type ScreenInkOverlayLogger,
   type ScreenInkOverlayWindowLike,
 } from "./screenInkOverlayTypes.js";
-
-/** 校验画笔合图投递 IPC 载荷（纯函数，与 screenInkOverlay.ts 共享）。 */
-export function isValidScreenInkSubmitCompositeRequest(
-  raw: unknown,
-): raw is ScreenInkSendResultRequest {
-  const req = raw as ScreenInkSendResultRequest | null;
-  return Boolean(
-    req &&
-    typeof req.sessionId === "string" &&
-    typeof req.dataBase64 === "string" &&
-    (req.target === "current-chat" || req.target === "correct-cua-task"),
-  );
-}
-
-/** 校验画笔实时帧 IPC 载荷（纯函数，与 screenInkOverlay.ts 共享）。 */
-export function isValidScreenInkLiveFrameRequest(raw: unknown): raw is ScreenInkLiveFrameRequest {
-  const req = raw as ScreenInkLiveFrameRequest | null;
-  return Boolean(
-    req &&
-    typeof req.sessionId === "string" &&
-    typeof req.inkRevision === "number" &&
-    typeof req.dataBase64 === "string" &&
-    typeof req.annotationBlock === "string" &&
-    (req.mime === "image/jpeg" || req.mime === "image/png"),
-  );
-}
 
 export interface ScreenInkOperationHandlersContext {
   options: ScreenInkOverlayControllerOptions;
@@ -67,20 +48,17 @@ export interface ScreenInkOperationHandlersContext {
   stageComposite?: (
     request: ScreenInkSendResultRequest,
   ) => Promise<ScreenInkOperationResult> | ScreenInkOperationResult;
-  close(reason?: string): Promise<void>;
 }
 
-/** 统一解析画笔结果投递目标窗口：后台呼出优先可见小浮屏，前台呼出优先来源主窗。 */
+/** 统一解析画笔结果投递目标窗口：后台呼出优先当前聚焦主窗，前台呼出优先来源主窗。 */
 export function resolveScreenInkDeliveryWindow(input: {
   getMainApplicationWindows: () => ScreenInkOverlayWindowLike[];
-  getMiniWindow?: () => ScreenInkOverlayWindowLike | null;
   isWindowAlive: (
     win: ScreenInkOverlayWindowLike | null | undefined,
   ) => win is ScreenInkOverlayWindowLike;
   originWebContentsId?: number;
   openedInBackground: boolean;
 }): ScreenInkOverlayWindowLike | null {
-  const miniWin = input.getMiniWindow?.();
   const candidates = input.getMainApplicationWindows().filter(input.isWindowAlive);
   const originMainWin =
     input.originWebContentsId !== undefined
@@ -88,10 +66,48 @@ export function resolveScreenInkDeliveryWindow(input: {
       : undefined;
   const focusedMainWin =
     candidates.find((w) => w.isFocused()) ?? originMainWin ?? candidates[0] ?? null;
-  const visibleMiniWin = input.isWindowAlive(miniWin) && miniWin.isVisible() ? miniWin : null;
-  return input.openedInBackground
-    ? (visibleMiniWin ?? focusedMainWin)
-    : (originMainWin ?? focusedMainWin ?? visibleMiniWin);
+  return input.openedInBackground ? focusedMainWin : (originMainWin ?? focusedMainWin);
+}
+
+export interface ScreenInkMainWindowHandle {
+  isMinimized(): boolean;
+  restore(): void;
+  isVisible(): boolean;
+  show(): void;
+  focus(): void;
+  sendFocusTask(payload: FocusTaskRequest): void;
+}
+
+/** 「在主窗口打开」：恢复/显示/聚焦主窗，并把同一会话定位请求发给主窗 renderer。 */
+export function createOpenScreenInkTargetInMainHandler(options: {
+  getMainWindow: () => ScreenInkMainWindowHandle | null;
+  logger?: ScreenInkOverlayLogger;
+}): (context: {
+  sessionId?: string | null;
+  workspacePath?: string;
+  workspaceIdentity?: string;
+}) => void {
+  return (context) => {
+    const win = options.getMainWindow();
+    if (!win) {
+      options.logger?.warn?.("[screen-ink] no main window available to open target");
+      return;
+    }
+    try {
+      if (win.isMinimized()) win.restore();
+      if (!win.isVisible()) win.show();
+      win.focus();
+      if (context.sessionId) {
+        win.sendFocusTask({
+          taskId: context.sessionId,
+          ...(context.workspacePath ? { workspacePath: context.workspacePath } : {}),
+          ...(context.workspaceIdentity ? { workspaceIdentity: context.workspaceIdentity } : {}),
+        });
+      }
+    } catch (error) {
+      options.logger?.warn?.("[screen-ink] open target in main failed", error);
+    }
+  };
 }
 
 export function createScreenInkOperationHandlers(ctx: ScreenInkOperationHandlersContext) {
@@ -101,8 +117,10 @@ export function createScreenInkOperationHandlers(ctx: ScreenInkOperationHandlers
     return Boolean(ctx.isWindowAlive(pen) && ctx.getSession() && senderId === pen.webContents.id);
   };
 
+  let capturing = false;
   const capturePrimaryScreen = async (
-    sessionId: string,
+    sessionId?: string,
+    silent = sessionId === undefined,
   ): Promise<{
     ok: boolean;
     dataBase64?: string;
@@ -110,81 +128,78 @@ export function createScreenInkOperationHandlers(ctx: ScreenInkOperationHandlers
     height?: number;
     error?: string;
   }> => {
-    const { options } = ctx;
-    const { logger, screen } = options;
-    const pen = ctx.getPenWindow();
-    if (!ctx.getSession() || ctx.getSession()!.sessionId !== sessionId || !ctx.isWindowAlive(pen)) {
+    const {
+      options,
+      options: { logger, screen },
+    } = ctx;
+    const win = ctx.getPenWindow();
+    if (
+      sessionId !== undefined &&
+      (ctx.getSession()?.sessionId !== sessionId || !ctx.isWindowAlive(win))
+    ) {
       return { ok: false, error: "invalid_session" };
     }
-    const win = pen;
+    if (capturing) return { ok: false, error: "capture_in_progress" };
     const display = screen.getPrimaryDisplay();
     const scaleFactor = display.scaleFactor || 1;
     const pixelWidth = Math.max(1, Math.round(display.bounds.width * scaleFactor));
     const pixelHeight = Math.max(1, Math.round(display.bounds.height * scaleFactor));
 
-    // 2026-12-28 方案 1A（零闪烁抓底图）：平时保持 setContentProtection(false) 以便 MiniSkydive
-    // GDI BitBlt 直接看到屏幕画笔；仅在抓取 current-chat 干净底图的瞬间短暂开启 setContentProtection(true)
-    // 让 DWM 排除本窗（~35ms），抓完立即恢复 false，不再调用 win.setOpacity(0) / win.hide() 造成整窗闪烁。
-    // 若窗口对象不支持 setContentProtection，才兜底退回 hide() 路径。
-    const canToggleContentProtection = typeof win.setContentProtection === "function";
-    const hideSelfForCapture = !canToggleContentProtection;
-    const extraProtectedWindows = (options.getExtraCaptureProtectionWindows?.() ?? []).filter(
-      (extra) =>
-        extra !== win &&
-        ctx.isWindowAlive(extra) &&
-        extra.isVisible() &&
-        typeof extra.setContentProtection === "function",
-    );
-
-    const restoreSelf = (): void => {
-      for (const extra of extraProtectedWindows) {
-        if (!ctx.isWindowAlive(extra)) continue;
-        try {
-          extra.setContentProtection(false);
-        } catch {
-          // ignore
-        }
-      }
-      if (!ctx.isWindowAlive(win)) return;
+    const protectSelf = ctx.isWindowAlive(win) && (!silent || win.isVisible());
+    // 静默定格没有 hide/show 兜底：后者会改变焦点，使待标注的瞬时菜单消失。
+    const hideSelf = protectSelf && typeof win.setContentProtection !== "function";
+    if (silent && hideSelf) return { ok: false, error: "content_protection_unavailable" };
+    const protect = (target: ScreenInkOverlayWindowLike) => {
+      if (target.isContentProtected?.()) return;
+      target.setContentProtection(true);
+      protectedWindows.push(target);
+    };
+    const protectedWindows: ScreenInkOverlayWindowLike[] = [];
+    const captureSources = async () => {
+      capturing = true;
       try {
-        if (canToggleContentProtection) {
-          win.setContentProtection(false);
-          return;
+        if (protectSelf) {
+          if (hideSelf) {
+            win.setOpacity(0);
+            win.hide();
+          } else {
+            protect(win);
+          }
         }
-        win.setOpacity(1);
-        if (ctx.getSession()) {
-          win.show();
-          win.setAlwaysOnTop(true, "screen-saver");
-          win.moveTop();
-          win.focus();
+        // 给 DWM 提交内容保护一个合成帧，隐藏且无需保护时立即抓取原屏。
+        if (hideSelf || protectedWindows.length) await options.delay(hideSelf ? 90 : 35);
+        return await options.desktopCapturer.getSources({
+          types: ["screen"],
+          thumbnailSize: { width: pixelWidth, height: pixelHeight },
+        });
+      } finally {
+        for (const target of protectedWindows) {
+          if (!ctx.isWindowAlive(target)) continue;
+          try {
+            target.setContentProtection(false);
+          } catch (error) {
+            logger.debug?.("[screen-ink] restore content protection failed", error);
+          }
         }
-      } catch {
-        // ignore
+        try {
+          if (hideSelf && ctx.isWindowAlive(win)) {
+            win.setOpacity(1);
+            if (ctx.getSession()) {
+              win.show();
+              win.setAlwaysOnTop(true, "screen-saver");
+              win.moveTop();
+              win.focus();
+            }
+          }
+        } catch (error) {
+          logger.debug?.("[screen-ink] restore window after capture failed", error);
+        } finally {
+          capturing = false;
+        }
       }
     };
-
     try {
-      for (const extra of extraProtectedWindows) {
-        try {
-          extra.setContentProtection(true);
-        } catch {
-          // ignore
-        }
-      }
-      if (canToggleContentProtection) {
-        win.setContentProtection(true);
-        await options.delay(35);
-      } else if (hideSelfForCapture) {
-        win.setOpacity(0);
-        win.hide();
-        await options.delay(90);
-      } else {
-        await options.delay(20);
-      }
-      const sources = await options.desktopCapturer.getSources({
-        types: ["screen"],
-        thumbnailSize: { width: pixelWidth, height: pixelHeight },
-      });
+      const sources = await captureSources();
       const displayId = display.id !== undefined ? String(display.id) : null;
       const chosen =
         sources.find((s) => displayId !== null && s.display_id === displayId) ??
@@ -195,7 +210,7 @@ export function createScreenInkOperationHandlers(ctx: ScreenInkOperationHandlers
         sources[0];
       if (!chosen) return { ok: false, error: "no_screen_source" };
       const png = chosen.thumbnail.toPNG();
-      if (!png || png.length === 0) return { ok: false, error: "empty_screenshot" };
+      if (!png.length) return { ok: false, error: "empty_screenshot" };
       return {
         ok: true,
         dataBase64: png.toString("base64"),
@@ -205,8 +220,6 @@ export function createScreenInkOperationHandlers(ctx: ScreenInkOperationHandlers
     } catch (error) {
       logger.warn?.("[screen-ink] capture primary screen failed", error);
       return { ok: false, error: error instanceof Error ? error.message : String(error) };
-    } finally {
-      restoreSelf();
     }
   };
 
@@ -240,13 +253,22 @@ export function createScreenInkOperationHandlers(ctx: ScreenInkOperationHandlers
       };
     }
 
+    if (request.kind === "text" && request.deliveryAction !== "stage") {
+      // 纯文字内容不携带合图，统一先进入共享暂存区，再由统一投递链路合并发送。
+      return {
+        ok: false,
+        status: "failed",
+        error: "text_requires_stage",
+        sessionId: session.sessionId,
+      };
+    }
+
     if (request.deliveryAction === "stage" && ctx.stageComposite) {
       return await ctx.stageComposite(request);
     }
 
     const targetWin = resolveScreenInkDeliveryWindow({
       getMainApplicationWindows: options.getMainApplicationWindows,
-      getMiniWindow: options.getMiniWindow,
       isWindowAlive: ctx.isWindowAlive,
       originWebContentsId: session.originWebContentsId,
       openedInBackground: ctx.getOpenedInBackground?.() === true,
@@ -266,14 +288,14 @@ export function createScreenInkOperationHandlers(ctx: ScreenInkOperationHandlers
       cuaTaskId: null,
       entrySource: session.entrySource,
       payloadText: request.payloadText,
-      annotationBlock: request.annotationBlock,
+      annotationBlock: request.annotationBlock ?? "",
       instruction: request.instruction,
       composite: {
-        dataBase64: request.dataBase64,
-        mime: request.mime,
-        width: request.width,
-        height: request.height,
-        screenDip: request.screenDip,
+        dataBase64: request.dataBase64 ?? "",
+        mime: request.mime ?? "image/png",
+        width: request.width ?? 0,
+        height: request.height ?? 0,
+        screenDip: request.screenDip ?? { width: 0, height: 0 },
       },
       commandId: randomUUID(),
       ...(request.targetSession !== undefined ? { targetSession: request.targetSession } : {}),
@@ -292,12 +314,72 @@ export function createScreenInkOperationHandlers(ctx: ScreenInkOperationHandlers
     return { ok: true, status: "sent", sessionId: session.sessionId };
   };
 
+  const registerIpc = (
+    ipcMain: IpcMain,
+    input: {
+      isOpen(): boolean;
+      getOpenSequence(): number | undefined;
+      getFrameId(): number | undefined;
+      clearFreeze(): void;
+      close(reason: string): Promise<void>;
+    },
+  ): void => {
+    ipcMain.handle(
+      InternalChannels.ScreenInkCapturePrimaryScreen,
+      async (event, sessionId, silent: unknown) => {
+        if (
+          !isSenderPenWindow(event) ||
+          typeof sessionId !== "string" ||
+          (silent === true && !input.isOpen())
+        ) {
+          return { ok: false, error: "forbidden" };
+        }
+        const sequence = input.getOpenSequence();
+        const result = await capturePrimaryScreen(sessionId, silent === true);
+        if (silent === true && (!input.isOpen() || input.getOpenSequence() !== sequence)) {
+          return { ok: false, error: "invalid_session" };
+        }
+        return result;
+      },
+    );
+
+    ipcMain.handle(InternalChannels.ScreenInkSubmitComposite, async (event, raw: unknown) => {
+      if (!isSenderPenWindow(event)) {
+        return { ok: false, status: "failed", error: "forbidden" };
+      }
+      if (!isValidScreenInkSubmitCompositeRequest(raw)) {
+        return { ok: false, status: "failed", error: "invalid_payload" };
+      }
+      const frameId = input.getFrameId();
+      const result = await submitComposite(raw);
+      if (result.ok && frameId !== undefined && frameId === input.getFrameId()) input.clearFreeze();
+      return result;
+    });
+
+    ipcMain.handle(InternalChannels.ScreenInkSubmitLiveFrame, async (event, raw: unknown) => {
+      if (!isSenderPenWindow(event)) {
+        return { ok: false, status: "failed", error: "forbidden" };
+      }
+      if (!isValidScreenInkLiveFrameRequest(raw)) {
+        return { ok: false, status: "failed", error: "invalid_payload" };
+      }
+      return submitLiveFrame(raw);
+    });
+
+    ipcMain.handle(InternalChannels.ScreenInkRequestClose, async (event, raw: unknown) => {
+      if (!isSenderPenWindow(event)) return;
+      const req = (raw ?? {}) as ScreenInkCancelRequest;
+      if (req.sessionId && req.sessionId !== ctx.getSession()?.sessionId) return;
+      await input.close(req.reason ?? "renderer_request");
+    });
+  };
+
   return {
+    registerIpc,
     isSenderPenWindow,
     capturePrimaryScreen,
     submitComposite,
     submitLiveFrame,
-    onSessionClosed: (_sessionId?: string) => {},
   };
 }
 
@@ -305,16 +387,14 @@ export function createScreenInkOperationHandlers(ctx: ScreenInkOperationHandlers
  * 共享画笔多图多段暂存草稿管理器（唯一状态所有者，纯内存不落盘）：
  * - 按 commandId 幂等追加并从 #1 自动重编号；
  * - 按 stageIds 精确清理（上传期间新追加的条目不会被误删）；
- * - 每次变更广播给全部存活主窗口与小浮屏。
+ * - 每次变更广播给全部存活主窗口与唯一辅助悬浮窗。
  */
 export function createScreenInkStagedDraftManager(input: {
-  options: Pick<
-    ScreenInkOverlayControllerOptions,
-    "getMainApplicationWindows" | "getMiniWindow" | "logger"
-  >;
+  options: Pick<ScreenInkOverlayControllerOptions, "getMainApplicationWindows" | "logger">;
   isWindowAlive: (
     win: ScreenInkOverlayWindowLike | null | undefined,
   ) => win is ScreenInkOverlayWindowLike;
+  getOverlayWindow?: () => ScreenInkOverlayWindowLike | null;
   getActiveSession: () => {
     sessionId: string;
     entrySource: "correction-bar" | "alt-d";
@@ -327,7 +407,13 @@ export function createScreenInkStagedDraftManager(input: {
   let stagedTargetSession: ScreenInkTargetSession | null = null;
 
   const getSnapshot = (): ScreenInkStagedDraftSnapshot => {
-    const entries = stagedEntries.map((entry, idx) => ({ ...entry, index: idx + 1 }));
+    // 纯文字分段不占图片编号：带图条目按 #1..#N 连续编号，文字条目保持 index=0。
+    let annotationIndex = 0;
+    const entries = stagedEntries.map((entry) => {
+      if (entry.kind === "text") return entry;
+      annotationIndex += 1;
+      return { ...entry, index: annotationIndex };
+    });
     return {
       revision: stagedRevision,
       entries,
@@ -339,8 +425,8 @@ export function createScreenInkStagedDraftManager(input: {
   const broadcast = (): ScreenInkStagedDraftSnapshot => {
     const snapshot = getSnapshot();
     const targets: ScreenInkOverlayWindowLike[] = [...input.options.getMainApplicationWindows()];
-    const miniWin = input.options.getMiniWindow?.();
-    if (miniWin) targets.push(miniWin);
+    const overlay = input.getOverlayWindow?.();
+    if (overlay) targets.push(overlay);
     for (const target of targets) {
       if (!input.isWindowAlive(target)) continue;
       try {
@@ -361,25 +447,60 @@ export function createScreenInkStagedDraftManager(input: {
     if (stagedEntries.some((entry) => entry.commandId === commandId)) {
       return { ok: true, status: "staged", sessionId: session.sessionId };
     }
+    const kind = request.kind === "text" ? "text" : "annotation";
+    if (kind === "text") {
+      const rawText = (request.instruction ?? request.payloadText ?? "").trim();
+      if (!rawText) {
+        return { ok: false, status: "failed", error: "empty_text", sessionId: session.sessionId };
+      }
+      if (request.targetSession !== undefined) {
+        stagedTargetSession = request.targetSession ?? null;
+      }
+      stagedEntries = [
+        ...stagedEntries,
+        {
+          kind: "text",
+          stageId: randomUUID(),
+          commandId,
+          index: 0,
+          createdAt: Date.now(),
+          entrySource: session.entrySource,
+          instruction: rawText,
+          ...(request.targetSession ? { targetSession: request.targetSession } : {}),
+        },
+      ];
+      stagedRevision += 1;
+      broadcast();
+      return { ok: true, status: "staged", sessionId: session.sessionId };
+    }
+    if (typeof request.dataBase64 !== "string" || !request.dataBase64) {
+      return {
+        ok: false,
+        status: "failed",
+        error: "invalid_payload",
+        sessionId: session.sessionId,
+      };
+    }
     if (request.targetSession !== undefined) {
       stagedTargetSession = request.targetSession ?? null;
     }
+    const annotationCount = stagedEntries.filter((entry) => entry.kind !== "text").length;
     stagedEntries = [
       ...stagedEntries,
       {
         stageId: randomUUID(),
         commandId,
-        index: stagedEntries.length + 1,
+        index: annotationCount + 1,
         createdAt: Date.now(),
         entrySource: session.entrySource,
-        annotationBlock: request.annotationBlock,
+        annotationBlock: request.annotationBlock ?? "",
         instruction: request.instruction,
         composite: {
           dataBase64: request.dataBase64,
-          mime: request.mime,
-          width: request.width,
-          height: request.height,
-          screenDip: request.screenDip,
+          mime: request.mime ?? "image/png",
+          width: request.width ?? 0,
+          height: request.height ?? 0,
+          screenDip: request.screenDip ?? { width: 0, height: 0 },
         },
         ...(request.targetSession ? { targetSession: request.targetSession } : {}),
       },
@@ -432,7 +553,6 @@ export function createScreenInkStagedDraftManager(input: {
     const session = input.getActiveSession();
     const targetWin = resolveScreenInkDeliveryWindow({
       getMainApplicationWindows: input.options.getMainApplicationWindows,
-      getMiniWindow: input.options.getMiniWindow,
       isWindowAlive: input.isWindowAlive,
       originWebContentsId: session?.originWebContentsId,
       openedInBackground: session?.openedInBackground === true,
@@ -503,39 +623,48 @@ export function normalizeScreenInkTargetSession(raw: unknown): ScreenInkTargetSe
   };
 }
 
-/** 主窗与小浮屏当前显示会话独立追踪器（唯一所有者，互不覆盖）。 */
+/** 主窗当前显示会话追踪器（主窗上报与会话内显式选择的唯一所有者）。 */
 export function createScreenInkDisplayedTargetTracker(
   resolveMainWindowId?: () => number | undefined,
 ) {
-  // 多主窗各有自己的 Host，后台 renderer 不能覆盖实际将与小浮窗共享 Host 的主窗目标。
+  // 多主窗各有自己的 Host，按窗口分别记录其当前显示目标，避免互相覆盖。
   const mainReports = new Map<
     number,
     { target: ScreenInkTargetSession | null; occluded: boolean }
   >();
   const readMain = () => mainReports.get(resolveMainWindowId?.() ?? 0);
-  let lastDisplayedMiniTarget: ScreenInkTargetSession | null = null;
+  let lastSelectedTargetSession: ScreenInkTargetSession | null = null;
   return {
+    remember: (target: ScreenInkTargetSession) => {
+      lastSelectedTargetSession = target;
+    },
+    resolveRemembered: () => lastSelectedTargetSession ?? readMain()?.target ?? null,
+    discardMissing(target: ScreenInkTargetSession) {
+      const remembered = lastSelectedTargetSession;
+      if (
+        !remembered ||
+        remembered.sessionId !== target.sessionId ||
+        (remembered.workspaceIdentity?.trim() || remembered.workspacePath) !==
+          (target.workspaceIdentity?.trim() || target.workspacePath)
+      )
+        return false;
+      lastSelectedTargetSession = null;
+      return true;
+    },
     report: (
-      surface: "main" | "mini",
       rawTarget: unknown,
       options?: { mainChatOccludedByFullView?: boolean; mainWindowId?: number },
     ) => {
       const next = normalizeScreenInkTargetSession(rawTarget);
-      if (surface === "main") {
-        const id = options?.mainWindowId ?? 0;
-        mainReports.set(id, {
-          target: next,
-          occluded: options?.mainChatOccludedByFullView ?? mainReports.get(id)?.occluded ?? false,
-        });
-      } else {
-        lastDisplayedMiniTarget = next;
-      }
+      const id = options?.mainWindowId ?? 0;
+      mainReports.set(id, {
+        target: next,
+        occluded: options?.mainChatOccludedByFullView ?? mainReports.get(id)?.occluded ?? false,
+      });
     },
     isMainChatOccludedByFullView: () => readMain()?.occluded ?? false,
     getMainTarget: () => readMain()?.target ?? null,
     forgetMainWindow: (id: number) => mainReports.delete(id),
-    resolveDefault: (useMini: boolean): ScreenInkTargetSession | null =>
-      (useMini ? lastDisplayedMiniTarget : null) ?? readMain()?.target ?? null,
   };
 }
 
@@ -581,8 +710,8 @@ export function registerScreenInkDraftAndTargetIpc(
     stagedDraft: ReturnType<typeof createScreenInkStagedDraftManager>;
     displayedTargets: ReturnType<typeof createScreenInkDisplayedTargetTracker>;
     getMainSenderId?: (event: unknown) => number | undefined;
-    getMiniSenderId?: (event: unknown) => number | undefined;
-    getMiniWindowInitialTarget?: () => ScreenInkTargetSession | null;
+    onStagedSent?: () => void;
+    getInkOpenSequence(): number | undefined;
   },
 ): void {
   ipcMain.handle(PlatformChannels.GetScreenInkStagedDraft, (event) => {
@@ -607,39 +736,34 @@ export function registerScreenInkDraftAndTargetIpc(
   });
 
   ipcMain.on(PlatformChannels.ReportDisplayedSession, (event, raw: unknown) => {
-    if (!input.isAuthorizedDraftSender(event) || !raw || typeof raw !== "object") return;
+    if (!raw || typeof raw !== "object") return;
     const payload = raw as {
       surface?: unknown;
+      openSequence?: unknown;
       target?: unknown;
       mainChatOccludedByFullView?: unknown;
     };
-    if (payload.surface !== "main" && payload.surface !== "mini") return;
-    const mainWindowId = input.getMainSenderId?.(event);
-    if (payload.surface === "main" && input.getMainSenderId && mainWindowId === undefined) return;
-    if (
-      payload.surface === "mini" &&
-      input.getMiniSenderId &&
-      input.getMiniSenderId(event) === undefined
-    )
+    if (payload.surface === "ink") {
+      if (
+        !input.isSenderPenWindow(event) ||
+        typeof payload.openSequence !== "number" ||
+        payload.openSequence !== input.getInkOpenSequence()
+      )
+        return;
+      const target = normalizeScreenInkTargetSession(payload.target);
+      if (target) input.displayedTargets.remember(target);
       return;
-    input.displayedTargets.report(payload.surface, payload.target, {
+    }
+    if (!input.isAuthorizedDraftSender(event) || payload.surface !== "main") return;
+    const mainWindowId = input.getMainSenderId?.(event);
+    if (input.getMainSenderId && mainWindowId === undefined) return;
+    input.displayedTargets.report(payload.target, {
       mainWindowId,
       mainChatOccludedByFullView:
         typeof payload.mainChatOccludedByFullView === "boolean"
           ? payload.mainChatOccludedByFullView
           : undefined,
     });
-  });
-
-  ipcMain.handle(PlatformChannels.GetMiniWindowInitialTarget, (event) => {
-    if (
-      !input.isAuthorizedDraftSender(event) ||
-      (input.getMiniSenderId && input.getMiniSenderId(event) === undefined)
-    )
-      return null;
-    return input.getMiniWindowInitialTarget
-      ? input.getMiniWindowInitialTarget()
-      : input.displayedTargets.getMainTarget();
   });
 
   ipcMain.handle(InternalChannels.ScreenInkSendStagedRequest, (event, raw: unknown) => {
@@ -649,229 +773,184 @@ export function registerScreenInkDraftAndTargetIpc(
     const req = (raw && typeof raw === "object" ? raw : undefined) as
       | ScreenInkSendStagedRequest
       | undefined;
-    return input.stagedDraft.dispatchSend(req);
+    const result = input.stagedDraft.dispatchSend(req);
+    if (result.ok) input.onStagedSent?.();
+    return result;
   });
 }
 
-/** 单槽 Host attachment（main + renderer）管理器：杜绝热重开孤儿端口并在销毁/切换时成对 detach。 */
+/** 辅助 Renderer 独占一条 desktop-continuous Host attachment；Main 仅转发端口。 */
 export function createScreenInkHostAttachmentManager(input: {
   options: Pick<
     ScreenInkOverlayControllerOptions,
     "createMessageChannel" | "getMainApplicationWindows" | "getWindowHost" | "logger"
   >;
-  isWindowAlive: (
+  isWindowAlive(
     win: ScreenInkOverlayWindowLike | null | undefined,
-  ) => win is ScreenInkOverlayWindowLike;
-  getPenWindow: () => ScreenInkOverlayWindowLike | null;
-  getActiveSessionId: () => string | null;
-  isDisposed: () => boolean;
-  onBroadcast: (channel: string | undefined, payload: unknown) => void;
+  ): win is ScreenInkOverlayWindowLike;
+  getPenWindow(): ScreenInkOverlayWindowLike | null;
+  getActiveSessionId(): string | null;
 }) {
-  let hostAttachment: {
-    host: ScreenInkHostTarget;
-    attachmentId: string;
-    port: unknown;
-    dispose: () => void;
-    broadcastSub?: { dispose(): void };
-  } | null = null;
-  let rendererHostAttachment: {
-    host: ScreenInkHostTarget;
-    attachmentId: string;
-    webContentsId: number;
-  } | null = null;
-  let rendererPortReadyForWcId: number | null = null;
-  let connecting = false;
-
-  const closePorts = (ports: readonly unknown[]): void => {
-    for (const port of ports) {
-      try {
-        (port as { close?: () => void } | null)?.close?.();
-      } catch {
-        // ignore
-      }
-    }
-  };
-
-  const detachRenderer = (): void => {
-    const current = rendererHostAttachment;
-    if (!current) return;
-    rendererHostAttachment = null;
-    try {
+  let attachment: { host: ScreenInkHostTarget; attachmentId: string; ownerId: number } | null =
+    null;
+  let target: ReturnType<ScreenInkOverlayControllerOptions["getWindowHost"]> = null;
+  let readyId: number | null = null;
+  const detach = () => {
+    const current = attachment;
+    attachment = null;
+    if (current)
       current.host.postMessage({
         type: HostMessageTypes.DetachServicePort,
         attachmentId: current.attachmentId,
       });
-    } catch {
-      // ignore
-    }
   };
-
-  const detachAll = (): void => {
-    // 原因：关闭/销毁或切换 Host 时必须同步释放 screen-ink-renderer-*，避免在 Host registry 堆积孤儿端口。
-    detachRenderer();
-    const current = hostAttachment;
-    if (!current) return;
-    hostAttachment = null;
-    try {
-      current.broadcastSub?.dispose();
-    } catch {
-      // ignore
-    }
-    try {
-      current.dispose();
-    } catch {
-      // ignore
-    }
-    try {
-      current.host.postMessage({
-        type: HostMessageTypes.DetachServicePort,
-        attachmentId: current.attachmentId,
-      });
-    } catch {
-      // ignore
-    }
-    closePorts([current.port]);
-  };
-
-  const resolveHostTarget = (
-    originWebContentsId?: number,
-  ): { process: ScreenInkHostTarget; webContentsId: number } | null => {
-    const direct =
-      originWebContentsId !== undefined ? input.options.getWindowHost(originWebContentsId) : null;
-    if (direct) return direct;
-    for (const win of input.options.getMainApplicationWindows()) {
-      if (!input.isWindowAlive(win)) continue;
-      const found = input.options.getWindowHost(win.webContents.id);
-      if (found) return found;
-    }
-    return input.options.getWindowHost(undefined);
-  };
-
-  const attachRendererPort = (forceReplace = false): void => {
-    const entry = hostAttachment;
-    const penWindow = input.getPenWindow();
+  const resolveTarget = (origin?: number) =>
+    (origin !== undefined ? input.options.getWindowHost(origin) : null) ??
+    input.options
+      .getMainApplicationWindows()
+      .filter(input.isWindowAlive)
+      .map((win) => input.options.getWindowHost(win.webContents.id))
+      .find(Boolean) ??
+    input.options.getWindowHost(undefined);
+  const attach = (replace = false) => {
+    const win = input.getPenWindow();
     const sessionId = input.getActiveSessionId();
-    if (!entry || !input.isWindowAlive(penWindow) || !sessionId) return;
-    const wcId = penWindow.webContents.id;
-    // 原因：渲染层仅在页面首次加载时接收端口；热重开重复创建 MessageChannel 会让后续 port1 被丢弃并在 Host 泄漏。
-    if (
-      !forceReplace &&
-      rendererHostAttachment &&
-      rendererHostAttachment.host === entry.host &&
-      rendererHostAttachment.webContentsId === wcId
-    ) {
+    if (!target || !sessionId || !input.isWindowAlive(win) || readyId !== win.webContents.id)
       return;
-    }
-    detachRenderer();
-    const { port1, port2 } = input.options.createMessageChannel();
+    if (!replace && attachment?.host === target.process) return;
+    const { process: host, webContentsId: ownerId } = target;
     const attachmentId = `screen-ink-renderer-${sessionId}-${randomUUID().slice(0, 8)}`;
-    let hostAttached = false;
+    const { port1, port2 } = input.options.createMessageChannel();
     try {
-      entry.host.postMessage(
-        {
-          type: HostMessageTypes.AttachServicePort,
-          requestId: `screen-ink-renderer-req-${randomUUID()}`,
-          attachmentId,
-          clientMode: "desktop-continuous",
-          scope: { kind: "local" },
-        },
-        [port2],
-      );
-      hostAttached = true;
-      penWindow.webContents.postMessage(
-        InternalChannels.ScreenInkServicePort,
-        { attachmentId: sessionId },
-        [port1],
-      );
-      rendererHostAttachment = { host: entry.host, attachmentId, webContentsId: wcId };
-    } catch (error) {
-      input.options.logger.warn?.("[screen-ink] deliver renderer host port failed", error);
-      if (hostAttached) {
-        try {
-          entry.host.postMessage({ type: HostMessageTypes.DetachServicePort, attachmentId });
-        } catch {
-          // ignore
-        }
-      }
-      closePorts([port1, port2]);
-    }
-  };
-
-  const ensure = async (
-    originWebContentsId?: number,
-    attachOpts?: { attachRenderer?: boolean; replaceRenderer?: boolean },
-  ): Promise<void> => {
-    if (input.isDisposed()) return;
-    const target = resolveHostTarget(originWebContentsId);
-    if (!target) return;
-    const penWindow = input.getPenWindow();
-    const shouldAttachRenderer = attachOpts?.attachRenderer !== false;
-    const rendererReady =
-      input.isWindowAlive(penWindow) && rendererPortReadyForWcId === penWindow.webContents.id;
-    if (hostAttachment && hostAttachment.host === target.process) {
-      if (shouldAttachRenderer && (attachOpts?.replaceRenderer || rendererReady)) {
-        attachRendererPort(Boolean(attachOpts?.replaceRenderer));
-      }
-      return;
-    }
-    if (connecting) return;
-    connecting = true;
-    try {
-      detachAll();
-      const { port1, port2 } = input.options.createMessageChannel();
-      const attachmentId = `screen-ink-main-${randomUUID()}`;
-      let mainHostAttached = false;
-      try {
-        target.process.postMessage(
+      detach();
+      if (
+        host.postMessage(
           {
             type: HostMessageTypes.AttachServicePort,
-            requestId: `screen-ink-main-req-${randomUUID()}`,
+            requestId: randomUUID(),
             attachmentId,
             clientMode: "desktop-continuous",
             scope: { kind: "local" },
           },
           [port2],
-        );
-        mainHostAttached = true;
-        const bundle = createDefaultBroadcastClient(port1);
-        hostAttachment = {
-          host: target.process,
-          attachmentId,
-          port: port1,
-          dispose: bundle.dispose,
-          broadcastSub: bundle.broadcast.onMessage((msg) => {
-            input.onBroadcast(msg.channel, msg.payload);
-          }),
-        };
-      } catch (error) {
-        if (mainHostAttached) {
-          try {
-            target.process.postMessage({ type: HostMessageTypes.DetachServicePort, attachmentId });
-          } catch {
-            // ignore
-          }
-        }
-        closePorts([port1, port2]);
-        throw error;
-      }
-      if (shouldAttachRenderer && (attachOpts?.replaceRenderer || rendererReady)) {
-        attachRendererPort(Boolean(attachOpts?.replaceRenderer));
-      }
+        ) === false
+      )
+        throw new Error("Host rejected screen ink attachment");
+      attachment = { host, attachmentId, ownerId };
+      win.webContents.postMessage(
+        InternalChannels.ScreenInkServicePort,
+        { attachmentId: sessionId },
+        [port1],
+      );
     } catch (error) {
-      input.options.logger.warn?.("[screen-ink] attach main Host failed", error);
-    } finally {
-      connecting = false;
+      try {
+        detach();
+      } catch {
+        /* Host already exited */
+      }
+      for (const port of [port1, port2]) (port as { close?: () => void } | null)?.close?.();
+      input.options.logger.warn?.("[screen-ink] deliver renderer Host port failed", error);
     }
   };
-
   return {
-    hasMainAttachment: () => hostAttachment !== null,
-    markRendererReady: (wcId: number | null) => {
-      rendererPortReadyForWcId = wcId;
+    ensure(origin?: number) {
+      // 保活窗口继续使用原 Host，主窗切换项目或焦点不重新绑定会话。
+      target = target ?? resolveTarget(origin);
+      attach();
     },
-    attachRendererPort,
-    ensure,
-    detachRenderer,
-    detachAll,
+    hasTarget: () => target !== null,
+    ownsHost: (id: number) => attachment?.ownerId === id || target?.webContentsId === id,
+    markRendererReady(id: number | null) {
+      readyId = id;
+      if (id !== null) attach(true);
+    },
+    detachAll() {
+      target = null;
+      try {
+        detach();
+      } catch {
+        /* Host already exited */
+      }
+    },
+  };
+}
+
+export function createScreenInkPlacement(screen: ScreenInkOverlayControllerOptions["screen"]) {
+  const workArea = () => screen.getPrimaryDisplay().workArea ?? screen.getPrimaryDisplay().bounds;
+  const clamp = (value: number, min: number, max: number) =>
+    Math.round(Math.min(Math.max(value, min), Math.max(min, max)));
+  const defaultGeometry = (): ScreenInkGeometry => {
+    const area = workArea();
+    const width = Math.min(580, area.width);
+    return {
+      x: area.x + Math.round((area.width - width) / 2),
+      bottom: area.y + area.height - 16,
+      width,
+      drawerHeight: 420,
+    };
+  };
+  return {
+    defaultGeometry,
+    layout({
+      geometry,
+      envelopeHeight,
+      lightbox,
+      expanded,
+      drawing,
+      pinned,
+      popup,
+    }: {
+      geometry?: ScreenInkGeometry;
+      envelopeHeight: number;
+      lightbox: boolean;
+      expanded: boolean;
+      drawing: boolean;
+      pinned: boolean;
+      popup: boolean;
+    }) {
+      const area = workArea();
+      const g = geometry ?? defaultGeometry();
+      const width = clamp(g.width, Math.min(320, area.width), area.width);
+      const x = clamp(g.x, area.x, area.x + area.width - width);
+      const drawerHeight = clamp(g.drawerHeight, 180, area.height - 120);
+      const height = clamp(envelopeHeight, 88, area.height);
+      const bottom = clamp(g.bottom, area.y + height, area.y + area.height);
+      const safeWidth = popup ? Math.min(area.width, Math.max(width, 640)) : width;
+      const safeX = Math.min(x, area.x + area.width - safeWidth);
+      const bounds =
+        drawing || lightbox
+          ? screen.getPrimaryDisplay().bounds
+          : { x: safeX, y: bottom - height, width: safeWidth, height };
+      const state: ScreenInkSurfaceState = {
+        expanded,
+        drawing,
+        pinned,
+        drawerHeight,
+        capsule: { x: x - bounds.x, bottom: bounds.y + bounds.height - bottom, width },
+      };
+      return { bounds, state };
+    },
+    drag(
+      { start, resize }: { start: ScreenInkGeometry; resize: boolean },
+      dx: number,
+      dy: number,
+      height: number,
+    ): ScreenInkGeometry {
+      const area = workArea();
+      return {
+        x: clamp(start.x + (resize ? 0 : dx), area.x, area.x + area.width - start.width),
+        bottom: clamp(
+          start.bottom + (resize ? 0 : dy),
+          area.y + Math.min(height, area.height),
+          area.y + area.height,
+        ),
+        width: clamp(
+          start.width + (resize ? dx : 0),
+          Math.min(320, area.width),
+          area.x + area.width - start.x,
+        ),
+        drawerHeight: clamp(start.drawerHeight - (resize ? dy : 0), 180, area.height - 120),
+      };
+    },
   };
 }

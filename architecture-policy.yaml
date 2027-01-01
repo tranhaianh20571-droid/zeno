@@ -3147,18 +3147,8 @@ exceptions:
   - id: cua-redesign-05-mini-window-new-files
     rule: unmanaged-new-file
     paths:
-      - packages/desktop/src/main/zcodeMiniWindow.ts
-      - packages/desktop/src/main/zcodeMiniWindowController.ts
-      - packages/desktop/src/main/zcodeMiniWindowGeometry.ts
-      - packages/desktop/src/main/zcodeMiniWindowHostAttachment.ts
-      - packages/desktop/src/main/zcodeMiniWindowIpc.ts
-      - packages/desktop/src/main/zcodeMiniWindowShortcut.ts
-      - packages/desktop/src/main/zcodeMiniWindowTypes.ts
-      - packages/desktop/src/main/zcodeMiniWindowWindowOptions.ts
-      - packages/desktop/src/renderer/mini/**
-      - packages/desktop/src/renderer/src/mini/**
       - packages/ui/src/mini-window/**
-    reason: CUA 重设计工单 05 前置 Track G 与 Track H 集成（docs/issues/cua-redesign/05-zcode-background-resizable-mini-window.md §1–2、Spec §2.7）在未受管 desktop/ui 根新增后台小浮窗纯窗口控制器（zcodeMiniWindow*.ts，全依赖注入、不 import main/index）、小浮窗 Main 侧纯 IPC/联动适配器（zcodeMiniWindowIpc.ts：sender 校验、后台回复 reveal 与展开主窗）与小浮窗紧凑视图 UI（packages/ui/src/mini-window，与 Track E 的 screen-ink 并列）及 renderer 入口；均与既有职责目录/模块并列，不改变模块边界，接管整个 legacy desktop/ui 根不在本次范围。
+    reason: 统一悬浮画笔与对话条工单 06（docs/issues/unified-screen-ink-overlay/06-retire-standalone-mini-window-and-final-verification.md）已物理退役独立后台小浮窗控制器、renderer/mini 入口与旧视图；仅保留 packages/ui/src/mini-window 下被统一悬浮窗与 SubagentSidePaneFooter 复用的模型选择器/标签/类型文件，仍位于未受管 ui 根目录，接管整个 legacy ui 根不在本次范围。
   - id: cua-local-runtime-new-files
     rule: unmanaged-new-file
     paths:

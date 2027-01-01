@@ -2,8 +2,16 @@
  * 主窗与小浮屏共用的画笔暂存草稿订阅 hook 与缩略图条组件。
  * 唯一真相源位于 Desktop Main 的 `screenInkOverlayController` 暂存缓冲；本组件只做订阅与指令转发。
  */
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Camera, FileText, Plus, Video, X } from "lucide-react";
+import type { IServiceAccessor } from "@zcode/services";
+import { Button } from "../components/ui/button.js";
+import { useZCodeIntl } from "../i18n/IntlProvider.js";
+import {
+  createChatComposerAttachment,
+  revokeChatComposerAttachment,
+  type ChatComposerAttachment,
+} from "../lib/chatAttachments.js";
 import {
   formatScreenInkAnnotationSection,
   type ScreenInkStagedDraftSnapshot,
@@ -87,7 +95,9 @@ export function resolveAppendedScreenInkEntrySection(
 ): string | undefined {
   if (next.entries.length <= previous.entries.length) return undefined;
   const added = next.entries.at(-1);
-  return added ? formatScreenInkAnnotationSection(added) : undefined;
+  if (!added) return undefined;
+  if (added.kind === "text") return added.instruction.trim() || undefined;
+  return formatScreenInkAnnotationSection(added);
 }
 
 export function useScreenInkStagedDraft() {
@@ -108,7 +118,7 @@ export function useScreenInkStagedDraft() {
       })
       .catch(() => undefined);
     const unsubscribe = platform.onScreenInkStagedDraftChanged?.((next) => {
-      if (active) setSnapshot(next);
+      if (active) setSnapshot((current) => (next.revision >= current.revision ? next : current));
     });
     return () => {
       active = false;
@@ -119,7 +129,7 @@ export function useScreenInkStagedDraft() {
   const removeItem = useCallback(
     async (stageId: string) => {
       const next = await platform?.removeScreenInkStagedItem?.(stageId);
-      if (next) setSnapshot(next);
+      if (next) setSnapshot((current) => (next.revision >= current.revision ? next : current));
     },
     [platform],
   );
@@ -136,103 +146,350 @@ export function useScreenInkStagedDraft() {
   return { snapshot, removeItem, clearAll };
 }
 
+export function useScreenInkLocalAttachments() {
+  const platform = useOptionalPlatform();
+  const [attachments, setAttachments] = useState<ChatComposerAttachment[]>([]);
+  const current = useRef<ChatComposerAttachment[]>([]);
+  useEffect(() => {
+    return () => {
+      current.current.forEach(revokeChatComposerAttachment);
+    };
+  }, []);
+  const addFiles = useCallback(
+    (files: readonly File[]) => {
+      current.current = [
+        ...current.current,
+        ...files.map((file) =>
+          createChatComposerAttachment(file, platform?.getPathForFile?.(file) ?? undefined),
+        ),
+      ];
+      setAttachments(current.current);
+    },
+    [platform],
+  );
+  const removeFiles = useCallback((ids: readonly string[]) => {
+    const removed = new Set(ids);
+    current.current = current.current.filter((item) => {
+      if (!removed.has(item.id)) return true;
+      revokeChatComposerAttachment(item);
+      return false;
+    });
+    setAttachments(current.current);
+  }, []);
+  const readFiles = useCallback(() => current.current, []);
+  return { attachments, addFiles, removeFiles, readFiles };
+}
+
+export function useScreenInkVideoUnsupported(
+  services: Pick<IServiceAccessor, "modelSelectionService" | "zcodeAgentService"> | null,
+  target: ScreenInkTargetSession | null,
+  hasVideo: boolean,
+  openSequence?: number,
+): boolean {
+  const [unsupported, setUnsupported] = useState(false);
+  const sessionId = target?.sessionId;
+  const workspacePath = target?.workspacePath;
+  const workspaceIdentity = target?.workspaceIdentity;
+  useEffect(() => {
+    setUnsupported(false);
+    if (!services || !hasVideo || !workspacePath) return;
+    const { modelSelectionService, zcodeAgentService } = services;
+    if (!modelSelectionService) return;
+    let revision = 0;
+    const refresh = async () => {
+      const request = ++revision;
+      try {
+        const selection = sessionId
+          ? ((
+              await zcodeAgentService.readSession({
+                sessionId,
+                workspacePath,
+                ...(workspaceIdentity ? { workspaceIdentity } : {}),
+              })
+            ).settings.model.current ?? null)
+          : null;
+        const view = await modelSelectionService.getView(selection ? { selection } : undefined);
+        const effective = view.effectiveSelection ?? selection;
+        const model = view.providers
+          .find((p) => p.providerId === effective?.providerId)
+          ?.models.find((m) => m.modelId === effective?.modelId);
+        if (request === revision)
+          setUnsupported(model?.config.properties.inputFormat.supportsVideo === false);
+      } catch {
+        if (request === revision) setUnsupported(false);
+      }
+    };
+    void refresh();
+    const refreshOnFocus = () => {
+      void refresh();
+    };
+    const subscription = modelSelectionService.onDidChange(refreshOnFocus);
+    window.addEventListener("focus", refreshOnFocus);
+    return () => {
+      revision += 1;
+      subscription.dispose();
+      window.removeEventListener("focus", refreshOnFocus);
+    };
+  }, [hasVideo, openSequence, services, sessionId, workspaceIdentity, workspacePath]);
+  return hasVideo && unsupported;
+}
+
+export function ScreenInkAttachmentControls({
+  onAddFiles,
+  onCapture,
+  capturing,
+}: {
+  onAddFiles: (files: readonly File[]) => void;
+  onCapture?: () => void;
+  capturing?: boolean;
+}) {
+  const input = useRef<HTMLInputElement>(null);
+  const { intl } = useZCodeIntl();
+  const addLabel = intl.formatMessage({ id: "chat.attachments.add" });
+  const captureLabel = intl.formatMessage({ id: "screenInk.action.captureScreen" });
+  return (
+    <>
+      <input
+        ref={input}
+        hidden
+        type="file"
+        multiple
+        data-testid="screen-ink-attachment-picker"
+        onChange={(event) => {
+          onAddFiles(Array.from(event.currentTarget.files ?? []));
+          event.currentTarget.value = "";
+        }}
+      />
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-md"
+        className="size-7 shrink-0 rounded-lg"
+        title={addLabel}
+        aria-label={addLabel}
+        onClick={() => input.current?.click()}
+      >
+        <Plus className="size-4" aria-hidden="true" />
+      </Button>
+      {onCapture && (
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-md"
+          className="size-7 shrink-0 rounded-lg"
+          title={captureLabel}
+          aria-label={captureLabel}
+          disabled={capturing}
+          onClick={onCapture}
+        >
+          <Camera className="size-4" aria-hidden="true" />
+        </Button>
+      )}
+    </>
+  );
+}
+
 export function ScreenInkStagedDraftStrip(props: {
   readonly snapshot: ScreenInkStagedDraftSnapshot;
   readonly onRemove: (stageId: string) => void | Promise<void>;
   readonly onClear?: () => void | Promise<void>;
   readonly isZh?: boolean;
+  readonly attachments?: readonly ChatComposerAttachment[];
+  readonly onRemoveAttachment?: (id: string) => void;
+  readonly onPreviewOpenChange?: (open: boolean) => void;
+  readonly videoUnsupported?: boolean;
 }) {
-  const { snapshot, onRemove, onClear } = props;
-  const [previewIndex, setPreviewIndex] = useState<number | null>(null);
-  const isZh =
-    props.isZh ??
-    (typeof navigator !== "undefined" ? navigator.language.toLowerCase().startsWith("zh") : true);
-  const previewItems = useMemo<ImagePreviewDialogItem[]>(
-    () =>
-      snapshot.entries.map((entry) => ({
-        src: `data:${entry.composite.mime};base64,${entry.composite.dataBase64}`,
-        alt: isZh ? `截图标注 #${entry.index}` : `Annotation #${entry.index}`,
-        filename: `screen-annotation-${entry.index}.${entry.composite.mime.split("/")[1] ?? "png"}`,
-        mediaType: entry.composite.mime,
-      })),
-    [isZh, snapshot.entries],
-  );
-  useEffect(() => {
-    if (
-      previewIndex !== null &&
-      (snapshot.entries.length === 0 || previewIndex >= snapshot.entries.length)
-    ) {
-      setPreviewIndex(null);
+  const { snapshot, onRemove, onClear, attachments, onRemoveAttachment, onPreviewOpenChange } =
+    props;
+  const { intl } = useZCodeIntl();
+  const [previewId, setPreviewId] = useState<string | null>(null);
+  const entries = useMemo<
+    Array<{
+      id: string;
+      src: string | undefined;
+      filename: string;
+      title: string;
+      mime: string;
+      index: number | null;
+      source: "staged" | "attachment";
+      text: string | undefined;
+      isText: boolean;
+    }>
+  >(() => {
+    const next: Array<{
+      id: string;
+      src: string | undefined;
+      filename: string;
+      title: string;
+      mime: string;
+      index: number | null;
+      source: "staged" | "attachment";
+      text: string | undefined;
+      isText: boolean;
+    }> = [];
+    for (const entry of snapshot.entries) {
+      if (entry.kind === "text") {
+        const text = entry.instruction.trim();
+        next.push({
+          id: entry.stageId,
+          src: undefined,
+          filename: text,
+          title: text,
+          mime: "text/plain",
+          index: null,
+          source: "staged",
+          text: text || "…",
+          isText: true,
+        });
+        continue;
+      }
+      const composite = entry.composite;
+      if (!composite) continue;
+      next.push({
+        id: entry.stageId,
+        src: `data:${composite.mime};base64,${composite.dataBase64}`,
+        filename: `screen-annotation-${entry.index}.${composite.mime.split("/")[1] ?? "png"}`,
+        title: intl.formatMessage(
+          { id: "screenInk.staged.annotationTitle" },
+          { index: entry.index },
+        ),
+        mime: composite.mime,
+        index: entry.index,
+        source: "staged",
+        text: undefined,
+        isText: false,
+      });
     }
-  }, [previewIndex, snapshot.entries.length]);
-  if (snapshot.entries.length === 0) return null;
+    for (const item of attachments ?? []) {
+      next.push({
+        id: item.id,
+        src: item.mimeType.startsWith("image/") ? item.objectUrl : undefined,
+        filename: item.filename,
+        title: item.filename,
+        mime: item.mimeType,
+        index: null,
+        source: "attachment",
+        text: undefined,
+        isText: false,
+      });
+    }
+    return next;
+  }, [attachments, intl, snapshot.entries]);
+  const images = entries.filter((entry) => entry.src);
+  const previewIndex = images.findIndex((item) => item.id === previewId);
+  const previewOpen = previewIndex >= 0;
+  useEffect(() => {
+    onPreviewOpenChange?.(previewOpen);
+  }, [onPreviewOpenChange, previewOpen]);
+  if (!entries.length) return null;
 
   return (
     <div
       data-testid="screen-ink-staged-strip"
-      className="flex w-full max-w-full flex-wrap items-center gap-2"
+      data-ink-chrome="true"
+      className="pointer-events-auto w-full max-w-full"
     >
-      {snapshot.entries.map((entry, idx) => (
-        <div
-          key={entry.stageId}
-          data-testid={`screen-ink-staged-item-${entry.index}`}
-          className="group relative size-12 shrink-0 overflow-hidden rounded-lg border border-border bg-surface"
-          title={
-            entry.instruction || (isZh ? `截图标注 #${entry.index}` : `Annotation #${entry.index}`)
-          }
-        >
+      <div className="flex max-h-28 flex-wrap items-center gap-1.5 overflow-y-auto rounded-lg border border-popover-border bg-popover p-1.5">
+        {entries.map((entry) => {
+          const Icon = entry.mime.startsWith("video/") ? Video : FileText;
+          const suffix = entry.index ?? entry.id;
+          const isTextEntry = entry.isText;
+          return (
+            <div
+              key={entry.id}
+              data-testid={`screen-ink-staged-item-${suffix}`}
+              data-entry-kind={isTextEntry ? "text" : entry.src ? "image" : "file"}
+              className={
+                entry.src
+                  ? "relative size-11 shrink-0 overflow-hidden rounded-md border border-border bg-surface"
+                  : isTextEntry
+                    ? "relative flex h-9 max-w-48 min-w-0 items-center gap-1.5 rounded-md border border-border bg-surface pr-6 pl-2 text-ui-xs"
+                    : "relative flex h-9 max-w-44 items-center gap-1.5 rounded-md border border-border bg-surface pr-6 pl-2 text-ui-xs"
+              }
+              title={entry.title}
+            >
+              {entry.src ? (
+                <button
+                  type="button"
+                  data-testid={`screen-ink-staged-preview-${suffix}`}
+                  aria-label={
+                    intl.formatMessage({ id: "chat.attachments.preview.open" }) + `: ${entry.title}`
+                  }
+                  onClick={() => setPreviewId(entry.id)}
+                  className="h-full w-full cursor-zoom-in focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+                >
+                  <img src={entry.src} alt={entry.title} className="h-full w-full object-cover" />
+                </button>
+              ) : (
+                <>
+                  <Icon className="size-3.5 shrink-0 text-foreground-subtle" aria-hidden="true" />
+                  <span className={isTextEntry ? "min-w-0 max-w-36 truncate" : "truncate"}>
+                    {isTextEntry ? entry.text : entry.filename}
+                  </span>
+                </>
+              )}
+              {entry.index !== null ? (
+                <span className="pointer-events-none absolute bottom-0.5 left-0.5 rounded-sm bg-popover px-1 text-ui-xs text-popover-foreground tabular-nums">
+                  #{entry.index}
+                </span>
+              ) : null}
+              <button
+                type="button"
+                data-testid={`screen-ink-staged-remove-${suffix}`}
+                aria-label={
+                  intl.formatMessage({ id: "chat.attachments.remove" }) + `: ${entry.title}`
+                }
+                onClick={(event) => {
+                  event.stopPropagation();
+                  if (entry.source === "staged") void onRemove(entry.id);
+                  else onRemoveAttachment?.(entry.id);
+                }}
+                className="absolute top-0.5 right-0.5 inline-flex size-4 cursor-pointer items-center justify-center rounded-sm bg-popover text-popover-foreground hover:bg-hover"
+              >
+                <X className="size-3" aria-hidden="true" />
+              </button>
+            </div>
+          );
+        })}
+        {onClear && snapshot.entries.length >= 2 ? (
           <button
             type="button"
-            aria-label={
-              isZh ? `预览截图标注 #${entry.index}` : `Preview annotation #${entry.index}`
-            }
-            data-testid={`screen-ink-staged-preview-${entry.index}`}
-            onClick={() => setPreviewIndex(idx)}
-            className="h-full w-full cursor-zoom-in focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
+            data-testid="screen-ink-staged-clear"
+            onClick={() => void onClear()}
+            className="cursor-pointer rounded-md px-1.5 py-0.5 text-ui-xs text-foreground-subtle hover:bg-hover hover:text-foreground"
           >
-            <img
-              src={`data:${entry.composite.mime};base64,${entry.composite.dataBase64}`}
-              alt={isZh ? `截图标注 #${entry.index}` : `Annotation #${entry.index}`}
-              className="h-full w-full object-cover"
-            />
+            {intl.formatMessage({ id: "screenInk.staged.clear" })}
           </button>
-          <span className="pointer-events-none absolute bottom-0.5 left-0.5 rounded-sm bg-popover/90 px-1 text-ui-xs font-medium text-popover-foreground tabular-nums">
-            #{entry.index}
-          </span>
-          <button
-            type="button"
-            aria-label={isZh ? `移除截图标注 #${entry.index}` : `Remove annotation #${entry.index}`}
-            data-testid={`screen-ink-staged-remove-${entry.index}`}
-            onClick={(event) => {
-              event.stopPropagation();
-              void onRemove(entry.stageId);
-            }}
-            className="absolute top-0.5 right-0.5 inline-flex size-4 cursor-pointer items-center justify-center rounded-sm bg-popover/90 text-popover-foreground hover:bg-hover"
-          >
-            <X className="size-3" aria-hidden="true" />
-          </button>
-        </div>
-      ))}
-      {onClear && snapshot.entries.length >= 2 ? (
-        <button
-          type="button"
-          data-testid="screen-ink-staged-clear"
-          onClick={() => void onClear()}
-          className="cursor-pointer rounded-md px-1.5 py-0.5 text-ui-xs text-foreground-subtle transition-colors hover:bg-hover hover:text-foreground"
+        ) : null}
+      </div>
+      {props.videoUnsupported ? (
+        <p
+          role="status"
+          className="mt-1 rounded-md bg-warning-surface px-2 py-1 text-ui-xs text-warning-surface-foreground"
         >
-          {isZh ? "清空" : "Clear"}
-        </button>
+          {intl.formatMessage({ id: "screenInk.attachment.videoModelUnsupported" })}
+        </p>
       ) : null}
-      <ImagePreviewDialog
-        dialogTestId="screen-ink-staged-preview-dialog"
-        imageTestId="screen-ink-staged-preview-image"
-        initialIndex={previewIndex ?? 0}
-        items={previewItems}
-        open={previewIndex !== null}
-        onOpenChange={(open) => {
-          if (!open) setPreviewIndex(null);
-        }}
-      />
+      {previewOpen ? (
+        <ImagePreviewDialog
+          dialogTestId="screen-ink-staged-preview-dialog"
+          imageTestId="screen-ink-staged-preview-image"
+          initialIndex={previewIndex}
+          items={images.map(
+            (item): ImagePreviewDialogItem => ({
+              src: item.src!,
+              alt: item.title,
+              filename: item.filename,
+              mediaType: item.mime,
+            }),
+          )}
+          open={previewOpen}
+          onActiveIndexChange={(index) => setPreviewId(images[index]?.id ?? null)}
+          onOpenChange={(open) => {
+            if (!open) setPreviewId(null);
+          }}
+        />
+      ) : null}
     </div>
   );
 }

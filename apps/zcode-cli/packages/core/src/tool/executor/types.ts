@@ -29,6 +29,7 @@ import type {
   TopicResourcePort,
   PdfDocumentPort,
   PermissionBrokerPort,
+  PermissionBrokerResult,
   SessionEvent,
   SessionId,
   SessionModePort,
@@ -135,7 +136,7 @@ export interface ToolExecutorOptions {
   topicResourcePort?: TopicResourcePort;
   pluginDiscoveryPort?: PluginDiscoveryPort;
   sessionStore?: SessionStorePort;
-  sessionModePort?: SessionModePort;
+  sessionModePort?: ToolExecutorSessionModePort;
   requestDocEdit?: (
     input: import("@zcode/contracts").RequestDocEditInput,
     options?: import("../types.js").RequestDocEditExecutionContext,
@@ -292,6 +293,13 @@ export interface ToolBatchExecuteOptions extends ToolExecuteOptions {
   maxConcurrency?: number;
 }
 
+export interface ToolExecutorSessionModePort extends SessionModePort {
+  captureIntentTaskDocEditDecision?(): (
+    result: PermissionBrokerResult,
+    approved: boolean | undefined,
+  ) => void;
+}
+
 export interface ToolExecutorDeps {
   agentTelemetry?: AgentExecutionTelemetryPort;
   agentTelemetryActorKind?: AgentTelemetryActorKind;
@@ -341,7 +349,7 @@ export interface ToolExecutorDeps {
   topicResourcePort?: TopicResourcePort;
   pluginDiscoveryPort?: PluginDiscoveryPort;
   sessionStore?: SessionStorePort;
-  sessionModePort?: SessionModePort;
+  sessionModePort?: ToolExecutorSessionModePort;
   workflowPort?: WorkflowPort;
   /** workflow run 端口；按工具名查表时 CreateWorkflow 的后台生命周期提供者。 */
   dynamicWorkflowRunPort?: DynamicWorkflowRunPort;

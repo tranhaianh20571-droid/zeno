@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type Ref } from "react";
 import { isRemoteWorkspaceIdentity, ZCODE_AGENT_PROVIDER } from "@zcode/shared";
 import type { GitChangeSourceId, GitRepositorySummary, ZCodeProvider, ZCodeTaskChangeSummary } from "@zcode/shared";
 import type { ConversationSnapshot, V4ConversationFileChangesResult } from "@zcode/shared/zcode-protocol-v4";
@@ -94,8 +94,20 @@ import { useWorkflowPanelAndOpeners } from "@/v4/session-pane/useWorkflowPanelAn
 
 export { composerEditQueueKindMismatch } from "@/v4/session-pane/helpers.js";
 
+export interface SessionPaneExternalComposer {
+  prepareSession(): Promise<string | null>;
+  submit: ReturnType<typeof useComposerEditRouting>["handleSendText"];
+}
+
 export interface SessionPaneProps {
   paneId: string;
+  externalComposer?: {
+    commands: Ref<SessionPaneExternalComposer>;
+    mode: HTMLElement | null;
+    model: HTMLElement | null;
+    stop: HTMLElement | null;
+    onConfigError(message: string): void;
+  };
   sessionId: string | null;
   /** 低基数打开入口，由 pane 宿主提供；缺省仅用于兼容旧调用。 */
   openTrigger?: SessionOpenTrigger;
@@ -203,7 +215,7 @@ export function useSessionPaneLease(sessionId: string | null, layer: object) {
  */
 export function SessionPane(props: SessionPaneProps) {
   const {
-    paneId, sessionId, openTrigger, rootSessionId, readOnly: workspaceReadOnly = false,
+    paneId, externalComposer, sessionId, openTrigger, rootSessionId, readOnly: workspaceReadOnly = false,
     readOnlyReason: workspaceReadOnlyReason, subagentSidePane = false, allowWorkspaceFileRewind = false,
     selectionSideChat = false, activeSelectionSideChatSessionId = null, workspacePath,
     workspaceIdentity, remoteSessionId, isDesktop = false, compactForRemoteControl = false,
@@ -423,7 +435,7 @@ export function SessionPane(props: SessionPaneProps) {
   const turnActions = useSessionTurnActions({ sessionId, workspacePath, workspaceIdentity, snapshotRef, appSlashCommands: selectionSideAndSlash.appSlashCommands, availableSelectionSideSlashCommandNames: selectionSideAndSlash.availableSelectionSideSlashCommandNames, baseWorkspaceServices, captureHighspeedPaneOrigin, conversationTelemetry, dispatchCommand, focusTimelineToLatest: sendFlow.focusTimelineToLatest, intl, modelSelectionView, onOpenSelectionSideChat, onSessionCreated, platform, prepareHighspeedTurnFrom, recommendStartPlan, selectionSideChatKey, viewWorktreeCreation });
   const composerEditRouting = useComposerEditRouting({ sessionId, workspacePath, workspaceIdentity, workspaceKey, remoteSessionId, snapshot, snapshotRef, composerDraftStateRef, composerTextRef, draftConfigRef, keepEditConfigOnExit, restoreRecalledComposerDraft, runtimeReady, attachmentRead, dispatchCommand, createSubmissionFromComposer, focusTimelineToLatest: sendFlow.focusTimelineToLatest, handleEdit: turnActions.handleEdit, onOpenSelectionSideChat, blockingInteractionIdRef: presentation.blockingInteractionIdRef, handleOpenSelectionSideConversationWithPrompt: selectionSideAndSlash.handleOpenSelectionSideConversationWithPrompt, sendComposerText: sendFlow.sendComposerText, directSteerTarget: directSteer.directSteerTarget, handleSendDirectWorkerSteer: directSteer.handleSendDirectWorkerSteer, setComposerEditSubmitRequest, intl });
   sendTextRef.current = composerEditRouting.handleSendText;
-  const modelAndConfig = useSessionModelAndConfig({ sessionId, prewarmSessionId, workspaceKey, workspacePath, workspaceIdentity, provider, appFollowupMode, snapshotSessionId, snapshotFollowupMode, snapshotRevision, snapshotRef, prewarmBindingRef, configCommandBarrier, dispatchCommand, draftConfigRef, activeHighspeedCard: highspeed.activeHighspeedCard, handleDraftSelectModel, handleDraftSelectThought, handleDraftSwitchMode, modelSelectionDisplayView, modelSelectionView, showModelChangeNotice, zcodeSessionService, zcodeTaskService, intl });
+  const modelAndConfig = useSessionModelAndConfig({ sessionId, prewarmSessionId, workspaceKey, workspacePath, workspaceIdentity, provider, appFollowupMode, snapshotSessionId, snapshotFollowupMode, snapshotRevision, snapshotRef, prewarmBindingRef, configCommandBarrier, dispatchCommand, draftConfigRef, activeHighspeedCard: highspeed.activeHighspeedCard, handleDraftSelectModel, handleDraftSelectThought, handleDraftSwitchMode, modelSelectionDisplayView, modelSelectionView, showModelChangeNotice, zcodeSessionService, zcodeTaskService, intl, onConfigError: externalComposer?.onConfigError, waitForDraftSession });
   ensureDraftPrewarmConfigBeforeSendRef.current = modelAndConfig.ensureDraftPrewarmConfigBeforeSend;
   const runtimeControls = useSessionRuntimeControls({ paneRef, sessionId, snapshot, snapshotRef, lease, lifecycleState: state.lifecycle?.state, loadingOlder: state.loadingOlder, subscriptionId: state.subscriptionId, focused, readOnly, allowEscapeStopOutsidePane, blockingInteractionId: presentation.blockingInteractionId, workspacePath, workspaceIdentity, provider, shareActive: share.shareActive, shareHydratedSessionRef: share.shareHydratedSessionRef, conversationTelemetry, createSubmissionFromComposer, dispatchCommand, dispatchSlashCommand, confirmLifecycleRecovery, zcodeTaskService, intl });
   const connecting = sessionId !== null && (snapshot === null || (state.status === "connecting" && !snapshot.runtimeInitialization));
@@ -457,7 +469,14 @@ export function SessionPane(props: SessionPaneProps) {
   const { agents: presentationAgents } = useSubagents(workspacePath, ZCODE_AGENT_PROVIDER, workspaceIdentity);
   const agentPresentationCapabilities = useMemo(() => createAgentPresentationCapabilities(presentationAgents), [presentationAgents]);
 
+  const submitExternal = composerEditRouting.handleSendText;
+  useImperativeHandle(externalComposer?.commands, () => ({
+    prepareSession: async () => sessionId ?? (await waitForDraftSession())?.sessionId ?? null,
+    submit: submitExternal,
+  }), [sessionId, submitExternal, waitForDraftSession]);
+
   return buildSessionPaneView({
+    externalComposer,
     paneId, paneRef, sessionId, effectiveSessionId, rootSessionId, workspacePath, workspaceIdentity,
     workspaceKey, remoteSessionId, isDesktop, compactForRemoteControl, provider, focused, readOnly,
     readOnlyReason, subagentSidePane, selectionSideChat, telemetryVisible, conversationTelemetryForegroundEnabled,

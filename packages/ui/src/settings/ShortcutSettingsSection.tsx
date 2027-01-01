@@ -46,7 +46,7 @@ import { useShortcutRecording } from "@/settings/useShortcutRecording.js";
  * 命令级「+」追加；同命令物理等价重复在录制入口拒绝。
  */
 export function ShortcutSettingsSection({ isDesktop = false }: { isDesktop?: boolean }) {
-  const { intl, locale } = useZCodeIntl();
+  const { intl } = useZCodeIntl();
   const { settings, update } = useSettings();
   const platform = usePlatform();
   const [query, setQuery] = useState("");
@@ -62,7 +62,7 @@ export function ShortcutSettingsSection({ isDesktop = false }: { isDesktop?: boo
     () => ({
       miniWindow: settings?.cuaShortcuts?.miniWindow ?? CUA_SHORTCUT_DEFAULTS.miniWindow,
       screenInk: settings?.cuaShortcuts?.screenInk ?? CUA_SHORTCUT_DEFAULTS.screenInk,
-      inkPalette: settings?.cuaShortcuts?.inkPalette ?? CUA_SHORTCUT_DEFAULTS.inkPalette,
+      inkPalette: resolveCuaPaletteShortcut(settings?.cuaShortcuts?.inkPalette),
       inkClear: settings?.cuaShortcuts?.inkClear ?? CUA_SHORTCUT_DEFAULTS.inkClear,
       voiceCommand: settings?.cuaShortcuts?.voiceCommand ?? CUA_SHORTCUT_DEFAULTS.voiceCommand,
       feedbackBar: settings?.cuaShortcuts?.feedbackBar ?? CUA_SHORTCUT_DEFAULTS.feedbackBar,
@@ -77,10 +77,15 @@ export function ShortcutSettingsSection({ isDesktop = false }: { isDesktop?: boo
   const cuaVoiceCommandTarget = useSettingsSearchTarget(
     "settings.computerUse.voiceCommand.shortcut",
   );
+  const cuaInkClearTarget = useSettingsSearchTarget("settings.computerUse.ink.inkClearShortcut");
+  const cuaInkPaletteTarget = useSettingsSearchTarget(
+    "settings.computerUse.ink.inkPaletteShortcut",
+  );
 
   const hasCuaShortcutOverrides =
     cuaShortcuts.miniWindow !== CUA_SHORTCUT_DEFAULTS.miniWindow ||
     cuaShortcuts.screenInk !== CUA_SHORTCUT_DEFAULTS.screenInk ||
+    cuaShortcuts.inkPalette !== CUA_SHORTCUT_DEFAULTS.inkPalette ||
     cuaShortcuts.inkClear !== CUA_SHORTCUT_DEFAULTS.inkClear ||
     cuaShortcuts.voiceCommand !== CUA_SHORTCUT_DEFAULTS.voiceCommand;
 
@@ -123,12 +128,21 @@ export function ShortcutSettingsSection({ isDesktop = false }: { isDesktop?: boo
             },
             {
               key: "inkClear" as const,
-              label: locale.toLowerCase().startsWith("zh")
-                ? "清空当前画布笔迹"
-                : "Clear canvas ink",
+              label: intl.formatMessage({ id: "settings.computerUse.ink.inkClearShortcut" }),
               scopeLabel: intl.formatMessage({ id: "settings.shortcuts.scopeInkCanvas" }),
               defaultValue: CUA_SHORTCUT_DEFAULTS.inkClear,
               value: cuaShortcuts.inkClear,
+              searchId: "settings.computerUse.ink.inkClearShortcut",
+              target: cuaInkClearTarget,
+            },
+            {
+              key: "inkPalette" as const,
+              label: intl.formatMessage({ id: "settings.computerUse.ink.inkPaletteShortcut" }),
+              scopeLabel: intl.formatMessage({ id: "settings.shortcuts.scopeInkCanvas" }),
+              defaultValue: CUA_SHORTCUT_DEFAULTS.inkPalette,
+              value: cuaShortcuts.inkPalette,
+              searchId: "settings.computerUse.ink.inkPaletteShortcut",
+              target: cuaInkPaletteTarget,
             },
           ].filter((row) => {
             const keyword = query.trim().toLowerCase();
@@ -147,31 +161,42 @@ export function ShortcutSettingsSection({ isDesktop = false }: { isDesktop?: boo
           })
         : [],
     [
+      cuaInkClearTarget,
+      cuaInkPaletteTarget,
       cuaMiniWindowTarget,
       cuaScreenInkTarget,
+      cuaShortcuts.inkClear,
+      cuaShortcuts.inkPalette,
       cuaShortcuts.miniWindow,
       cuaShortcuts.screenInk,
-      cuaShortcuts.inkClear,
       cuaShortcuts.voiceCommand,
       cuaVoiceCommandTarget,
       intl,
       isDesktop,
       keySearch.binding,
-      locale,
       query,
     ],
   );
 
   const inkBuiltinShortcutRows = useMemo(() => {
     if (!isDesktop) return [];
-    const isZh = locale.toLowerCase().startsWith("zh");
     const inkScope = intl.formatMessage({ id: "settings.shortcuts.scopeInkCanvas" });
+    const inkPassScope = intl.formatMessage({ id: "settings.shortcuts.scopeInkCanvasAndPass" });
+    const floatingBarScope = intl.formatMessage({
+      id: "settings.shortcuts.scopeInkFloatingBar",
+    });
     const rows = [
       {
         id: "ink-step-tool",
-        label: isZh ? "切换鼠标 / 画笔 / 文字 / 橡皮" : "Cycle Mouse / Pen / Label / Eraser",
+        label: intl.formatMessage({ id: "settings.shortcuts.inkCycleTool" }),
         keys: ["Ctrl", "← / → / ↑ / ↓"],
-        scopeLabel: isZh ? `${inkScope} / 穿透` : `${inkScope} / pass`,
+        scopeLabel: inkPassScope,
+      },
+      {
+        id: "ink-quick-menu",
+        label: intl.formatMessage({ id: "settings.shortcuts.inkQuickMenu" }),
+        keys: [intl.formatMessage({ id: "settings.shortcuts.keyRightClick" })],
+        scopeLabel: inkScope,
       },
       {
         id: "ink-stage-or-send",
@@ -180,18 +205,22 @@ export function ShortcutSettingsSection({ isDesktop = false }: { isDesktop?: boo
         scopeLabel: inkScope,
       },
       {
+        id: "ink-capture-screen",
+        label: intl.formatMessage({ id: "settings.shortcuts.inkCaptureScreen" }),
+        keys: ["📷"],
+        scopeLabel: floatingBarScope,
+      },
+      {
         id: "ink-undo-redo",
-        label: isZh ? "撤销 / 重做笔迹" : "Undo / Redo ink",
+        label: intl.formatMessage({ id: "settings.shortcuts.inkUndoRedo" }),
         keys: ["Ctrl+Z", "Ctrl+Shift+Z"],
         scopeLabel: inkScope,
       },
       {
         id: "ink-escape",
-        label: isZh
-          ? "双击退出画笔与小浮窗（单击收起调色面板）"
-          : "Double-press Esc to exit ink & mini-window (single closes palette)",
+        label: intl.formatMessage({ id: "settings.shortcuts.inkDoubleEsc" }),
         keys: ["Esc", "Esc"],
-        scopeLabel: isZh ? `${inkScope} / 穿透` : `${inkScope} / pass`,
+        scopeLabel: inkPassScope,
       },
     ];
     const keyword = query.trim().toLowerCase();
@@ -199,7 +228,9 @@ export function ShortcutSettingsSection({ isDesktop = false }: { isDesktop?: boo
     if (keySearch.binding !== null) {
       const target = keySearch.binding.toLowerCase().replaceAll("cmdorctrl", "ctrl");
       return rows.filter((row) =>
-        row.keys.some((k) => k.toLowerCase().replaceAll(" ", "").includes(target.replaceAll(" ", ""))),
+        row.keys.some((k) =>
+          k.toLowerCase().replaceAll(" ", "").includes(target.replaceAll(" ", "")),
+        ),
       );
     }
     return rows.filter(
@@ -207,7 +238,7 @@ export function ShortcutSettingsSection({ isDesktop = false }: { isDesktop?: boo
         row.label.toLowerCase().includes(keyword) ||
         row.keys.some((k) => k.toLowerCase().includes(keyword)),
     );
-  }, [intl, isDesktop, keySearch.binding, locale, query]);
+  }, [intl, isDesktop, keySearch.binding, query]);
 
   const visibleCommands = useMemo(() => {
     const keyword = query.trim().toLowerCase();
@@ -342,9 +373,13 @@ export function ShortcutSettingsSection({ isDesktop = false }: { isDesktop?: boo
       if (
         !nextValue ||
         (key !== "inkPalette" && !isValidCuaGlobalShortcut(nextValue)) ||
-        (key === "inkPalette" && nextValue === CUA_SHORTCUT_DEFAULTS.inkPalette && nextRaw.trim().toUpperCase() !== "B")
+        (key === "inkPalette" &&
+          nextValue === CUA_SHORTCUT_DEFAULTS.inkPalette &&
+          nextRaw.trim().toUpperCase() !== "B")
       ) {
-        setCuaDraftError(intl.formatMessage({ id: "settings.computerUse.advanced.invalidShortcut" }));
+        setCuaDraftError(
+          intl.formatMessage({ id: "settings.computerUse.advanced.invalidShortcut" }),
+        );
         return;
       }
       if (savingRef.current) return;
@@ -393,7 +428,16 @@ export function ShortcutSettingsSection({ isDesktop = false }: { isDesktop?: boo
         setSaveFailed(true);
       }
     }
-  }, [hasAnyResettableOverride, hasCuaShortcutOverrides, isDesktop, overrides, persistBindings, requestConfirmation, intl, update]);
+  }, [
+    hasAnyResettableOverride,
+    hasCuaShortcutOverrides,
+    isDesktop,
+    overrides,
+    persistBindings,
+    requestConfirmation,
+    intl,
+    update,
+  ]);
 
   // 录制态抑制：录制监听注册晚于 useAppKeyboard 的 capture 监听（同阶段先注册先执行），
   // 不抑制的话录制按下的组合会先触发原命令，改键永远不成功。
@@ -493,7 +537,9 @@ export function ShortcutSettingsSection({ isDesktop = false }: { isDesktop?: boo
             onClearAll={() => clearAllBindings(entry.id)}
           />
         ))}
-        {visibleCommands.length === 0 && cuaShortcutRows.length === 0 && inkBuiltinShortcutRows.length === 0 ? (
+        {visibleCommands.length === 0 &&
+        cuaShortcutRows.length === 0 &&
+        inkBuiltinShortcutRows.length === 0 ? (
           <div
             className="border-t border-border px-4 py-8 text-center text-ui-sm text-foreground-subtle"
             data-testid="settings-shortcut-search-empty"
@@ -561,13 +607,18 @@ export function ShortcutSettingsSection({ isDesktop = false }: { isDesktop?: boo
                                 setCuaDraftError(null);
                                 return;
                               }
-                              const recorded = recordCuaShortcutEvent(event, "global");
+                              const recorded = recordCuaShortcutEvent(
+                                event,
+                                row.key === "inkPalette" ? "palette" : "global",
+                              );
                               if (recorded.kind === "binding") {
                                 setCuaDraftValue(recorded.binding);
                                 setCuaDraftError(null);
                               } else if (recorded.kind === "invalid") {
                                 setCuaDraftError(
-                                  intl.formatMessage({ id: "settings.computerUse.advanced.invalidShortcut" }),
+                                  intl.formatMessage({
+                                    id: "settings.computerUse.advanced.invalidShortcut",
+                                  }),
                                 );
                               }
                             }}

@@ -16,6 +16,7 @@ import type {
   ToolEntry,
   ToolRuntimePermissionCapabilityContext,
 } from "../types.js";
+import { isSubagentDispatchToolName } from "../compat.js";
 import { resolveToolApproval } from "./approval-gate.js";
 import { createErrorResult, createPermissionErrorResult } from "./errors.js";
 import { emitPermissionDenied, emitPermissionResolved } from "./events.js";
@@ -112,6 +113,7 @@ function checkStaticToolPermission(
 ) {
   const { context, entry, executionInput } = input;
   const rulePolicy = entry.resolvePermissionRulePolicy?.(executionInput, context);
+  const capability = resolveRuntimePermissionCapability(entry, executionInput, context);
   const decision = deps.permissionService.checkPermission(
     {
       toolName: input.toolName,
@@ -132,11 +134,11 @@ function checkStaticToolPermission(
       runtimeScope: context.runtimeScope,
       bashDialect: context.bashShellSelection?.dialect,
     },
-    resolveRuntimePermissionCapability(entry, executionInput, context),
+    capability,
     input.projectRules,
     rulePolicy,
   );
-  return { decision, rulePolicy };
+  return { decision, rulePolicy, capability };
 }
 
 export async function resolveToolPermission(
@@ -152,6 +154,10 @@ export async function resolveToolPermission(
   preparedContext?: ToolRuntimePermissionCapabilityContext,
 ): Promise<PermissionFlowResult> {
   const context = resolvePermissionFlowContext(deps, mode, preparedContext);
+  const recordWorkerDecision =
+    context.governanceMode === "intent" && isSubagentDispatchToolName(toolCall.name)
+      ? deps.sessionModePort?.captureIntentTaskDocEditDecision?.()
+      : undefined;
   let projectRules: PermissionRuleset | null;
   try {
     projectRules = await loadProjectPermissionRuleset(deps);
@@ -182,7 +188,11 @@ export async function resolveToolPermission(
           }),
         ),
       };
-    const { decision: staticDecision, rulePolicy } = checkStaticToolPermission(deps, {
+    const {
+      decision: staticDecision,
+      rulePolicy,
+      capability,
+    } = checkStaticToolPermission(deps, {
       context,
       entry,
       executionInput,
@@ -337,6 +347,17 @@ export async function resolveToolPermission(
           requestId,
         });
       resolved = { ...outcome.result, resolvedAt: outcome.result.resolvedAt ?? new Date() };
+      // 只有通过确认卡的用户决议影响续期：规则或 Hook 放行不授予文件免弹。
+      if (outcome.source === "broker" && !signal?.aborted) {
+        recordWorkerDecision?.(
+          resolved,
+          transition.kind === "complete" &&
+            transition.result.allowed &&
+            capability.intentSubagentAction === "worker_dispatch"
+            ? true
+            : undefined,
+        );
+      }
       // 计划审阅闸门：用户决议动作（approveContinue/saveOnly/approveImplement）由 broker 结果携带，
       // 以内部入参字段交给 handler；模型入参中的同名字段已在 resolveInput 阶段剔除，防止自报。
       if (

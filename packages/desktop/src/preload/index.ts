@@ -1200,16 +1200,12 @@ contextBridge.exposeInMainWorld("zcode", {
     return () => ipcRenderer.removeListener(PlatformChannels.ScreenInkSendStagedDraft, handler);
   },
   reportDisplayedSession: (input: {
-    surface: "main" | "mini";
+    surface: "main";
     target: import("@zcode/shared").ScreenInkTargetSession | null;
     mainChatOccludedByFullView?: boolean;
   }) => {
     ipcRenderer.send(PlatformChannels.ReportDisplayedSession, input);
   },
-  getMiniWindowInitialTarget: () =>
-    ipcRenderer.invoke(PlatformChannels.GetMiniWindowInitialTarget) as Promise<
-      import("@zcode/shared").ScreenInkTargetSession | null
-    >,
   onScreenInkCuaTaskChanged: (
     callback: (task: import("@zcode/shared").ScreenInkCuaTaskSnapshot | null) => void,
   ) => {
@@ -1277,36 +1273,6 @@ contextBridge.exposeInMainWorld("zcode", {
   hideMiniSkydiveBar: (): Promise<void> => ipcRenderer.invoke(PlatformChannels.HideMiniSkydiveBar),
   stopMiniSkydiveTask: (): Promise<void> =>
     ipcRenderer.invoke(PlatformChannels.StopMiniSkydiveTask),
-  dragMiniWindow: (payload: {
-    phase: "start" | "move" | "end";
-    dx?: number;
-    dy?: number;
-  }): Promise<void> => ipcRenderer.invoke(PlatformChannels.DragMiniWindow, payload),
-  setMiniWindowPinned: (pinned: boolean): Promise<void> =>
-    ipcRenderer.invoke(PlatformChannels.SetMiniWindowPinned, pinned),
-  expandMiniWindowToMain: (
-    options?: import("@zcode/shared").ExpandMiniWindowToMainOptions,
-  ): Promise<void> => ipcRenderer.invoke(PlatformChannels.ExpandMiniWindowToMain, options),
-  onMiniWindowTargetSync: (
-    callback: (target: import("@zcode/shared").ScreenInkTargetSession | null) => void,
-  ): (() => void) => {
-    const handler = (
-      _event: unknown,
-      target: import("@zcode/shared").ScreenInkTargetSession | null,
-    ) => callback(target);
-    ipcRenderer.on(PlatformChannels.MiniWindowTargetSync, handler);
-    return () => ipcRenderer.removeListener(PlatformChannels.MiniWindowTargetSync, handler);
-  },
-  onMiniWindowSelectSession: (
-    callback: (payload: import("@zcode/shared").MiniWindowSelectSessionPayload) => void,
-  ): (() => void) => {
-    const handler = (
-      _event: unknown,
-      payload: import("@zcode/shared").MiniWindowSelectSessionPayload,
-    ) => callback(payload);
-    ipcRenderer.on(PlatformChannels.MiniWindowSelectSession, handler);
-    return () => ipcRenderer.removeListener(PlatformChannels.MiniWindowSelectSession, handler);
-  },
   onFocusTask: (
     callback: (request: import("@zcode/shared").FocusTaskRequest) => void,
   ): (() => void) => {
@@ -1326,11 +1292,29 @@ contextBridge.exposeInMainWorld("zcodeScreenInkOverlay", {
     ipcRenderer.invoke(InternalChannels.ScreenInkRendererReady) as Promise<
       import("@zcode/shared").ScreenInkSessionContext | null
     >,
+  selectTarget: (target: import("@zcode/shared").ScreenInkTargetSession, openSequence: number) => {
+    ipcRenderer.send(PlatformChannels.ReportDisplayedSession, { surface: "ink", target, openSequence });
+  },
   onContext: (callback: (session: import("@zcode/shared").ScreenInkSessionContext) => void) => {
     const handler = (_event: unknown, session: import("@zcode/shared").ScreenInkSessionContext) =>
       callback(session);
     ipcRenderer.on(InternalChannels.ScreenInkContextUpdated, handler);
     return () => ipcRenderer.removeListener(InternalChannels.ScreenInkContextUpdated, handler);
+  },
+  surfaceCommand: (command: import("@zcode/shared").ScreenInkSurfaceCommand, openSequence: number) => {
+    ipcRenderer.send(InternalChannels.ScreenInkSurfaceCommand, { command, openSequence });
+  },
+  onSurface: (callback: (state: import("@zcode/shared").ScreenInkSurfaceState) => void) => {
+    const handler = (_event: unknown, state: import("@zcode/shared").ScreenInkSurfaceState) => callback(state);
+    ipcRenderer.on(InternalChannels.ScreenInkSurfaceChanged, handler);
+    return () => ipcRenderer.removeListener(InternalChannels.ScreenInkSurfaceChanged, handler);
+  },
+  freezeCommand: (command: import("@zcode/shared").ScreenInkFreezeCommand) =>
+    ipcRenderer.invoke(InternalChannels.ScreenInkFreezeCommand, command) as Promise<void>,
+  onFreezeChanged: (callback: (payload: import("@zcode/shared").ScreenInkFreezeEvent) => void) => {
+    const handler = (_event: unknown, payload: import("@zcode/shared").ScreenInkFreezeEvent) => callback(payload);
+    ipcRenderer.on(InternalChannels.ScreenInkFreezeChanged, handler);
+    return () => ipcRenderer.removeListener(InternalChannels.ScreenInkFreezeChanged, handler);
   },
   onMouseModeChanged: (callback: (payload: { active: boolean }) => void) => {
     const handler = (_event: unknown, payload: { active?: unknown }) =>
@@ -1369,8 +1353,8 @@ contextBridge.exposeInMainWorld("zcodeScreenInkOverlay", {
     ipcRenderer.on(InternalChannels.ScreenInkDesktopVoiceCommand, handler);
     return () => ipcRenderer.removeListener(InternalChannels.ScreenInkDesktopVoiceCommand, handler);
   },
-  capturePrimaryScreen: (sessionId: string) =>
-    ipcRenderer.invoke(InternalChannels.ScreenInkCapturePrimaryScreen, sessionId) as Promise<{
+  capturePrimaryScreen: (sessionId: string, silent?: boolean) =>
+    ipcRenderer.invoke(InternalChannels.ScreenInkCapturePrimaryScreen, sessionId, silent) as Promise<{
       ok: boolean;
       dataBase64?: string;
       width?: number;

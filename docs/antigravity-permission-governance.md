@@ -235,9 +235,15 @@ sequenceDiagram
 
 - **常量与关键约束**：
   - 同步交接窗口常量 `EXTERNAL_MCP_APPROVAL_SYNC_HANDOFF_MS = 150_000`（2 分 30 秒，支持测试注入毫秒级值做确定性回归）；
+  - **全链路同步预算与批准后慢启动 `launching` 交接（2027-01-01 补强）**：
+    - 此前 `EXTERNAL_MCP_APPROVAL_SYNC_HANDOFF_MS` 仅约束“等待用户点击审批”阶段，默认批准后的 `execute()` 瞬间完成；但在批量/单条 `zcode_worker_dispatch` 携带 `isolation: "worktree"` 时，若用户在第 100–149 秒点击批准（未触发 `awaiting_user_approval`）或冷建多个 Worktree + 离线依赖安装本身超过剩余窗口，总耗时就会击穿 `agy.exe` 的 `3m0s` 硬超时，表现为前端报 `MCP tool call to server "zcode-host" timed out after 3m0s: context deadline exceeded`，而后台 `execute()` 实际仍在继续创建并拉起全部 Worker（形成假失败与重复派发风险）。
+    - 现约定：`zcode_worker_dispatch`（单条与 `dispatchBatch`）从收到 MCP 请求即记录 `requestStartedAt`，将 `syncBudgetMs`（默认 `EXTERNAL_MCP_APPROVAL_SYNC_HANDOFF_MS = 150_000`，允许通过 `externalApprovalSyncTimeoutMs` 注入测试值）作为**审批等待 + 批准后 `execute()` 的统一同步总预算**；批准后按剩余预算 `remainingMs = Math.max(0, syncBudgetMs - elapsed)` 与 `execute()` 竞态：
+      1. 剩余预算内完成（普通共享目录派发或快速 Warm 复用）→ 原样同步返回 `status: "launched"`（零行为回归）；
+      2. 剩余预算耗尽时 `execute()` 仍在准备 Worktree → 在触达 `agy.exe` 3m0s 死线前主动返回 HTTP 200 `{ status: "launching", message: ... }`（additive 状态值，**零修改 `tools/list` schema 与静态提示前缀**），同时保持 `execute()` 在后台继续完成并接入 `trackResidencyBlockingWork`；各 Worker 启动后正常落 `Agent` part 并在完工时自动唤醒主会话；若后台启动期间出现失败或同步结束，通过 `notifyDeferredExternalApproval` 推送 `<task-notification>` 通知主会话，严禁模型重复派发；
+      3. `acp-turn-executor.ts` 对返回 `status === "launching"` 同样标记 `translator.markInteractionOutput()`，不误触发空白续写重试。
   - **单次续跑文档白名单不跨轮泄漏**：延迟 `zcode_request_doc_edit` 获批后的 `approvedUpsertKeys` 写入 `pendingContinuationDocEditGrants`（绑定 `branchGeneration`）；仅当后续 `background_task` 续跑轮在 `runExternalTurn` 执行完 `clearRuntimeIntentTurnGrants` 后一次性消费并加载进该续跑轮的 `intentApprovedDocPaths`（续跑轮结束/中止/切模式再次清零）；若用户未等续跑而是发起了普通新消息（`inputSource !== "background_task"`），`runExternalTurn` 立即取消所有挂起延迟审批卡并清空未消费的 `pendingContinuationDocEditGrants`；
   - **不跨模式 / 不跨分支 / 不泄漏**：切 `Native ↔ Intent`（`applyRuntimeExecutionState` / `config.ts`）、会话回退（`rewind-message.ts`）与运行时关闭（`agent-runtime.ts` `shuttingDown = true`）均统一调用 `cancelRuntimeDeferredApprovals` 立即取消挂起卡并发出 `PermissionResolved(deny)`；
-  - **不触发空白续写误判**：`acp-turn-executor.ts` 对返回 `status === "awaiting_user_approval"` 的调用同样标记 `translator.markInteractionOutput()`。
+  - **不触发空白续写误判**：`acp-turn-executor.ts` 对返回 `status === "awaiting_user_approval"` 与 `status === "launching"` 的调用同样标记 `translator.markInteractionOutput()`。
 
 ## 交互复用与已知边界
 

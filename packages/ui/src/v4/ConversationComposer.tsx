@@ -2171,28 +2171,31 @@ function ConversationComposerImpl({
             throw new Error("screen_ink_session_unavailable");
           }
           stagedAttachmentRefs = await Promise.all(
-            submittedStagedEntries.map(async (entry) => {
-              const fileName = `screen-annotation-${entry.index}.png`;
-              const uploaded = await uploadAttachmentTransaction(
-                agent as unknown as Parameters<typeof uploadAttachmentTransaction>[0],
-                {
-                  workspacePath,
-                  ...(workspaceIdentity ? { workspaceIdentity } : {}),
-                },
-                {
-                  sessionId: uploadSessionId,
+            submittedStagedEntries
+              .filter((entry) => entry.kind !== "text" && entry.composite)
+              .map(async (entry, index) => {
+                const composite = entry.composite!;
+                const fileName = `screen-annotation-${index + 1}.png`;
+                const uploaded = await uploadAttachmentTransaction(
+                  agent as unknown as Parameters<typeof uploadAttachmentTransaction>[0],
+                  {
+                    workspacePath,
+                    ...(workspaceIdentity ? { workspaceIdentity } : {}),
+                  },
+                  {
+                    sessionId: uploadSessionId,
+                    fileName,
+                    mime: composite.mime,
+                    dataBase64: composite.dataBase64,
+                  },
+                );
+                return {
+                  ref: uploaded.ref,
                   fileName,
-                  mime: entry.composite.mime,
-                  dataBase64: entry.composite.dataBase64,
-                },
-              );
-              return {
-                ref: uploaded.ref,
-                fileName,
-                mime: entry.composite.mime,
-                bytes: Math.floor((entry.composite.dataBase64.length * 3) / 4),
-              } satisfies AttachmentRef;
-            }),
+                  mime: composite.mime,
+                  bytes: Math.floor((composite.dataBase64.length * 3) / 4),
+                } satisfies AttachmentRef;
+              }),
           );
         }
         const combinedAttachmentRefs =

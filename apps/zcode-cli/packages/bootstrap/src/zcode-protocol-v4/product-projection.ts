@@ -489,20 +489,112 @@ type TurnModelTiming = Pick<
   | "decodeOutputTokens"
   | "decodeDurationMs"
 >;
-function isValidDecodeSpeedSample(
+
+export interface DecodeSpeedSample {
+  decodeOutputTokens: number;
+  decodeDurationMs: number;
+}
+
+const MIN_STEP_DECODE_MS = 250;
+const BURST_DECODE_WINDOW_PER_STEP_MS = 500;
+const MAX_PLAUSIBLE_DECODE_TPS = 1000;
+
+/**
+ * 归一化模型计时载荷（实时事件投影与 transcript 冷恢复共用）。
+ * 只保留有限非负的 modelDurationMs、正安全整数 modelStepCount，以及整组每项都是
+ * 有限非负数的 ttftSamplesMs；任一步样本损坏就整组丢弃，避免残缺数组在后续
+ * 按步数校验时被误当成完整步级数据。
+ */
+export function normalizeModelExecutionTiming(
+  timing: unknown,
+): import("@zcode/contracts").ModelExecutionTiming | undefined {
+  if (!timing || typeof timing !== "object" || Array.isArray(timing)) return undefined;
+  const raw = timing as {
+    modelDurationMs?: unknown;
+    modelStepCount?: unknown;
+    ttftSamplesMs?: unknown;
+  };
+  const modelDurationMs =
+    typeof raw.modelDurationMs === "number" &&
+    Number.isFinite(raw.modelDurationMs) &&
+    raw.modelDurationMs >= 0
+      ? raw.modelDurationMs
+      : undefined;
+  const modelStepCount =
+    typeof raw.modelStepCount === "number" &&
+    Number.isSafeInteger(raw.modelStepCount) &&
+    raw.modelStepCount > 0
+      ? raw.modelStepCount
+      : undefined;
+  const ttftSamplesMs =
+    Array.isArray(raw.ttftSamplesMs) &&
+    raw.ttftSamplesMs.length > 0 &&
+    raw.ttftSamplesMs.every(
+      (value) => typeof value === "number" && Number.isFinite(value) && value >= 0,
+    )
+      ? (raw.ttftSamplesMs as number[])
+      : undefined;
+  if (
+    modelDurationMs === undefined &&
+    modelStepCount === undefined &&
+    ttftSamplesMs === undefined
+  ) {
+    return undefined;
+  }
+  return {
+    ...(modelDurationMs !== undefined ? { modelDurationMs } : {}),
+    ...(modelStepCount !== undefined ? { modelStepCount } : {}),
+    ...(ttftSamplesMs !== undefined ? { ttftSamplesMs } : {}),
+  };
+}
+
+/**
+ * 判定一条模型计时能否计入有效解码测速样本，并返回应累加的
+ * decodeOutputTokens / decodeDurationMs。
+ *
+ * 根因：Antigravity 等外部多步执行器会把一整轮多次模型步骤聚合为一条 modelTiming
+ *（modelStepCount > 1）并附带完整的 ttftSamplesMs；旧实现只接受 modelStepCount === 1，
+ * 导致整轮有效解码样本被丢弃，界面长期缺失精确速度或退回不可靠估算。
+ * 修复依据（docs/specs/session-output-tps.md §6）：
+ * - stepCount === 1 保持原单步口径：decodeMs = modelDurationMs - ttftSamplesMs[0]；
+ * - stepCount > 1 仅在 ttftSamplesMs 完整覆盖全部步（长度等于 stepCount 且每项为有限
+ *   非负数）时，按 totalTtftMs = Σ ttftSamplesMs 计算整轮纯解码时长，并按步数缩放
+ *   最小解码窗口与防突吐阈值；
+ * - 缺少完整 ttftSamplesMs 的历史多步汇总继续返回 null，不猜测单步耗时。
+ * 实时投影（ProductProjection.onModelComplete）与冷恢复（transcript-hydration 合成的
+ * ModelComplete 再进入同一投影）共用本函数，保证两条链路产出完全一致。
+ */
+export function resolveDecodeSpeedSample(
   outputTokens: number,
   modelDurationMs: number,
-  ttftMs: number,
-): boolean {
-  const decodeMs = modelDurationMs - ttftMs;
-  return (
-    Number.isFinite(outputTokens) &&
-    outputTokens > 0 &&
-    Number.isFinite(decodeMs) &&
-    ttftMs >= 0 &&
-    decodeMs >= 250 &&
-    !(decodeMs < 500 && (outputTokens * 1000) / decodeMs > 1000)
-  );
+  stepCount: number,
+  ttftSamplesMs: readonly number[] | undefined,
+): DecodeSpeedSample | null {
+  if (
+    !Number.isFinite(outputTokens) ||
+    outputTokens <= 0 ||
+    !Number.isFinite(modelDurationMs) ||
+    !Number.isSafeInteger(stepCount) ||
+    stepCount < 1 ||
+    !Array.isArray(ttftSamplesMs) ||
+    ttftSamplesMs.length !== stepCount ||
+    ttftSamplesMs.some((sample) => !Number.isFinite(sample) || sample < 0)
+  ) {
+    return null;
+  }
+  const totalTtftMs = ttftSamplesMs.reduce((sum, sample) => sum + sample, 0);
+  if (!Number.isFinite(totalTtftMs)) return null;
+  const decodeMs = modelDurationMs - totalTtftMs;
+  if (!Number.isFinite(decodeMs) || decodeMs < MIN_STEP_DECODE_MS * stepCount) return null;
+  // 上游攒包突吐：按步数缩放后的短窗口内隐含速率超过 1000 t/s 时拒绝；
+  // 否则多步合计会绕过单步 500ms 窗口，重新爆出数千 t/s。
+  if (
+    decodeMs < BURST_DECODE_WINDOW_PER_STEP_MS * stepCount &&
+    (outputTokens * 1000) / decodeMs > MAX_PLAUSIBLE_DECODE_TPS
+  ) {
+    return null;
+  }
+  return { decodeOutputTokens: outputTokens, decodeDurationMs: decodeMs };
 }
 
 type TurnExecutionTiming = TurnModelTiming &
@@ -6266,15 +6358,19 @@ export class ProductProjection {
       if (timing) {
         const outputTokens = payload.usage?.outputTokens ?? 0;
         const duration = timing.modelDurationMs ?? 0;
-        const ttft = timing.ttftMs ?? -1;
-        // 一条模型步只计一次；旧快照的多步合计不能用来猜单步解码耗时。
-        const valid =
-          (timing.modelStepCount ?? 1) === 1 &&
-          isValidDecodeSpeedSample(outputTokens, duration, ttft);
+        // 实时投影与冷恢复走同一判定：完整 ttftSamplesMs 覆盖全部模型步时，
+        // 多步整轮（如 Antigravity）也按 Σ ttftSamplesMs 计入精确解码样本；
+        // 缺少完整样本的历史多步汇总继续拒绝，不猜测单步耗时。
+        const decodeSample = resolveDecodeSpeedSample(
+          outputTokens,
+          duration,
+          timing.modelStepCount ?? 1,
+          timing.ttftSamplesMs,
+        );
         this.addTurnModelTiming(turnId, {
           ...timing,
-          decodeOutputTokens: valid ? outputTokens : 0,
-          decodeDurationMs: valid ? duration - ttft : 0,
+          decodeOutputTokens: decodeSample?.decodeOutputTokens ?? 0,
+          decodeDurationMs: decodeSample?.decodeDurationMs ?? 0,
         });
       }
     }
@@ -7063,18 +7159,15 @@ export class ProductProjection {
   private modelTimingFields(
     timing: import("@zcode/contracts").ModelExecutionTiming,
   ): TurnModelTiming {
-    const { modelDurationMs, modelStepCount } = timing;
-    const samples = Array.isArray(timing.ttftSamplesMs)
-      ? timing.ttftSamplesMs.filter((value) => Number.isFinite(value) && value >= 0)
-      : undefined;
+    const normalized = normalizeModelExecutionTiming(timing);
+    if (!normalized) return {};
+    const { modelDurationMs, modelStepCount, ttftSamplesMs } = normalized;
     return {
-      ...(modelDurationMs !== undefined && Number.isFinite(modelDurationMs) && modelDurationMs >= 0
-        ? { modelDurationMs }
+      ...(modelDurationMs !== undefined ? { modelDurationMs } : {}),
+      ...(modelStepCount !== undefined ? { modelStepCount } : {}),
+      ...(ttftSamplesMs?.length
+        ? { ttftMs: ttftSamplesMs[0], ttftSamplesMs: [...ttftSamplesMs] }
         : {}),
-      ...(modelStepCount !== undefined && Number.isSafeInteger(modelStepCount) && modelStepCount > 0
-        ? { modelStepCount }
-        : {}),
-      ...(samples?.length ? { ttftMs: samples[0], ttftSamplesMs: samples } : {}),
     };
   }
 

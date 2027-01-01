@@ -3595,11 +3595,22 @@ const jaJP: Record<string, string> = {
   "settings.shortcuts.desktopOnly": "デスクトップのみ",
   "settings.shortcuts.scopeComposer": "入力欄",
   "settings.shortcuts.scopeGlobal": "グローバル",
-  "settings.shortcuts.cuaGroupTitle": "グローバル・画面ペンショートカット",
+  "settings.shortcuts.cuaGroupTitle": "フローティング画面ペンと会話バーのショートカット",
   "settings.shortcuts.scopeSystemGlobal": "システム",
   "settings.shortcuts.scopeInkCanvas": "ペン内",
   "settings.shortcuts.inkStageOrSend":
-    "1 回押すと入力欄に追加し、2 回続けて押すと送信してマウスモードに戻ります。",
+    "1 回押すと一時保存（注釈は自動で合成され、テキストのみなら画像は送信されません）。2 回続けて押すと一時保存分と添付をまとめて送信し、マウスモードに戻ります。",
+  "settings.shortcuts.inkCycleTool": "マウス / ペン / ラベル / 消しゴムを切り替え",
+  "settings.shortcuts.inkQuickMenu":
+    "右クリックのクイックメニュー（ツール / クイックカラー / 元に戻す / クリア / リアルタイムまたは固定 / 詳細パレット）",
+  "settings.shortcuts.inkCaptureScreen":
+    "現在の画面を必要時にキャプチャして添付バーへ追加（空白キャンバスでも全画面スクリーンショットは自動添付されません）",
+  "settings.shortcuts.inkUndoRedo": "描画を元に戻す / やり直す",
+  "settings.shortcuts.inkDoubleEsc":
+    "Esc を 2 回押してフローティングペンと会話バーを非表示（ウォーム保持し、元の対象セッションを復元）",
+  "settings.shortcuts.keyRightClick": "右クリック",
+  "settings.shortcuts.scopeInkFloatingBar": "フローティングペンバー",
+  "settings.shortcuts.scopeInkCanvasAndPass": "ペン内 / パススルー",
   "settings.shortcuts.resetDefaultAria": "「{command}」のショートカットを既定に戻す",
   "settings.shortcuts.recording": "新しい組み合わせを押してください…",
   "settings.shortcuts.recordingHint":
@@ -6558,6 +6569,8 @@ const jaJP: Record<string, string> = {
   "chat.contextUsage.turnsAndSteps": "{turns} ターン · {steps} ステップ",
   "chat.contextUsage.outputSpeed": "出力速度",
   "chat.contextUsage.averageOutputSpeed": "セッション平均",
+  "chat.contextUsage.averageOutputSpeedShort": "平均",
+  "chat.contextUsage.outputSpeedTooltip": "今回のターン {current} · セッション平均 {average}",
   "chat.contextUsage.title": "コンテキストウィンドウ",
   "chat.contextUsageDescription":
     "プロンプトのテキスト、ツール呼び出し、応答はすべてこのコンテキストウィンドウを共有します。",
@@ -9580,13 +9593,18 @@ const jaJP: Record<string, string> = {
   "settings.computerUse.ink.brushWidth": "既定のブラシ幅",
   "settings.computerUse.ink.legend": "ブラシ凡例の取り決め",
   "settings.computerUse.ink.legendPlaceholder": "任意の取り決め（例：赤＝エラー、青＝変更）",
-  "settings.computerUse.ink.screenInkShortcut": "画面インクのショートカット",
-  "settings.computerUse.ink.inkPaletteShortcut": "インクパレットのショートカット",
-  "settings.computerUse.miniWindow.title": "ミニウィンドウ",
-  "settings.computerUse.miniWindow.enabled": "ミニウィンドウを有効化",
-  "settings.computerUse.miniWindow.enabledDescription":
-    "CUA タスクの状態と修正を表示する、背景でサイズ変更可能なミニウィンドウを表示します。",
-  "settings.computerUse.miniWindow.shortcut": "ミニウィンドウのショートカット",
+  "settings.computerUse.ink.screenInkShortcut": "サイレント固定してフローティングペンを表示切替",
+  "settings.computerUse.ink.screenInkShortcutDescription":
+    "画面をサイレント固定し、フローティングペンを表示 / 非表示にします（既定 Alt+X）。",
+  "settings.computerUse.ink.inkPaletteShortcut": "詳細パレットの表示切替",
+  "settings.computerUse.ink.inkPaletteShortcutDescription":
+    "ペン内で詳細パレットを開閉します（既定 B）。",
+  "settings.computerUse.ink.inkClearShortcut": "現在のキャンバスの描画をクリア",
+  "settings.computerUse.ink.inkClearShortcutDescription":
+    "現在のキャンバスのすべての描画とラベルを消去します（既定 F7）。",
+  "settings.computerUse.miniWindow.shortcut": "フローティング会話を呼び出す / 展開",
+  "settings.computerUse.miniWindow.shortcutDescription":
+    "統合フローティング画面ペンと会話バーを呼び出す / 展開します（既定 Alt+Space）。",
   "settings.computerUse.voice.title": "音声入力サービス",
   "settings.computerUse.voice.provider": "プロバイダー",
   "settings.computerUse.voice.providerOfficial": "公式（ZCode）",
@@ -9611,6 +9629,11 @@ const jaJP: Record<string, string> = {
     "形式が無効です。グローバルは Ctrl/Alt/Shift + キー（または Space）、または F1〜F12、パレットは単一文字キーが使用できます。Esc でキャンセル。",
   "settings.computerUse.advanced.invalidBaseUrl": "http(s) の Base URL を入力してください。",
   "settings.computerUse.advanced.saveFailed": "保存できませんでした：{error}",
+  "screenInk.quickMenu.aria": "画面描画クイックメニュー",
+  "screenInk.tool.mouse": "マウス",
+  "screenInk.action.freeze": "画面を固定",
+  "screenInk.action.live": "ライブキャンバス",
+  "screenInk.action.detailedPalette": "色を細かく調整…",
   "screenInk.toolbar.aria": "画面描画ツールバー",
   "screenInk.tool.pen": "ペン",
   "screenInk.tool.label": "ラベル",
@@ -9619,7 +9642,34 @@ const jaJP: Record<string, string> = {
   "screenInk.action.undo": "元に戻す",
   "screenInk.action.redo": "やり直し",
   "screenInk.action.close": "閉じる",
+  "screenInk.drawer.expand": "会話を展開",
+  "screenInk.drawer.collapse": "会話を折りたたむ",
+  "screenInk.drawer.pin": "常に手前に表示",
+  "screenInk.drawer.unpin": "手前への固定を解除",
+  "screenInk.drawer.openMain": "メインウィンドウで開く",
+  "screenInk.action.captureScreen": "現在の画面をキャプチャ",
+  "screenInk.attachment.videoModelUnsupported":
+    "選択中のモデルは動画入力に対応していません。動画は添付されたままですが、内容はモデルに送信されません。",
   "screenInk.action.send": "送信",
+  "screenInk.action.stage": "ステージに保存（Enter）",
+  "screenInk.action.sendNow": "今すぐ送信（Enter 2 回）",
+  "screenInk.staged.annotationTitle": "注釈 #{index}",
+  "screenInk.staged.clear": "クリア",
+  "screenInk.target.placeholder": "送信先セッションを選択",
+  "screenInk.target.noSessions": "セッションがありません",
+  "screenInk.target.newChat": "新しい会話",
+  "screenInk.target.newChatAction": "新しい会話",
+  "screenInk.target.side": "サイド",
+  "screenInk.target.current": "現在",
+  "screenInk.target.previewLoading": "最新メッセージを読み込み中…",
+  "screenInk.target.previewEmpty": "メッセージはまだありません",
+  "screenInk.target.previewUnavailable": "プレビューを利用できません",
+  "screenInk.target.previewDraft": "未送信の下書き",
+  "screenInk.target.viewAria": "セッション一覧のグループ化",
+  "screenInk.target.viewRecent": "最近更新",
+  "screenInk.target.viewProject": "プロジェクト別",
+  "screenInk.target.viewGroup": "グループ別",
+  "screenInk.target.groupUngrouped": "未分類",
   "screenInk.action.correct": "インク修正",
   "screenInk.correction.hint": "実行中のデスクトップタスクを一時停止してデスクトップ実行に切り替え",
   "screenInk.label.delete": "ラベルを削除",
@@ -9665,7 +9715,7 @@ const jaJP: Record<string, string> = {
   "settings.computerUse.voice.nonStreamingDegradation":
     "先行アクション不可（話し終えてから実行）：HTTP 非ストリーミングは発話終了後にのみ文字起こしします。音声先行アクションには SSE または WebSocket をご利用ください。",
   "settings.computerUse.ink.canvasShortcutsHelp":
-    "キャンバスのショートカット：Ctrl+矢印でマウス/ペン/ラベル/消しゴムを切替、ペンボタン右クリックで色と太さ（4 つのクイックカラー）、Enter または送信ボタンを 1 回押すと入力欄に追加し、2 回続けて押すと送信してマウスモードに戻る（自動消去は設定で切替）、C で全消去、Ctrl+Z / Ctrl+Shift+Z で元に戻す/やり直し、Esc で閉じる。",
+    "統合フローティング画面ペンと会話バー：Alt+X で画面をサイレント固定しフローティングペンを表示切替（デスクトップ操作は開始しません）、Alt+Space でフローティング会話を呼び出す / 展開します。描画 / 固定モードではキャンバスの空白を右クリックするとクイックメニュー（ツール、クイックカラー、元に戻す / クリア、リアルタイム / 固定キャンバス、詳細パレット）が開き、マウスパススルーモードでは中ボタンで同じメニューが開きます。ペン内では Ctrl+矢印でマウス / ペン / ラベル / 消しゴムを切替、Enter を 1 回で一時保存（注釈は自動合成、テキストのみは画像なし）、2 回で一時保存分と添付を送信してマウスモードに復帰、Ctrl+Z / Ctrl+Shift+Z で元に戻す / やり直し、B で詳細パレット開閉、F7 で全消去（B と F7 は変更可能）。下部バーの 📷 ボタンで現在の画面を必要時に添付へ追加し、Esc を 2 回押すと非表示でウォーム保持します。すべてのショートカットは「設定 → キーボードショートカット」でカスタマイズできます。",
   "settings.computerUse.ink.legendExamples":
     "凡例の例：「赤い丸＝変更する領域、青い矢印＝クリックする場所」。空欄にすると凡例行を付加しません。",
   "settings.computerUse.diagnostics.notInstalled": "未インストール",
@@ -9698,7 +9748,7 @@ const jaJP: Record<string, string> = {
   "settings.computerUse.keepAlive.cuaDriverHint":
     "最後の操作からこの時間（0〜10 分、既定 3 分）呼び出しがないと cua-driver を停止してメモリを解放します。0 は即座に回収します。",
   "settings.computerUse.links.screenInkHint":
-    "注釈とスクリーンショットを現在のチャットにだけ送る独立した単一画面ペン（Alt+D）。",
+    "統合フローティング画面ペンと会話バー：Alt+X でサイレント固定してペンを表示切替、Alt+Space でフローティング会話を展開（デスクトップ操作は不要）。",
   "settings.computerUse.links.miniSkydiveHint":
     "インストールと設定を独立管理できる、任意のデスクトップ視覚・音声コンパニオン拡張機能。",
   "settings.computerUse.links.open": "開く",
@@ -9820,11 +9870,16 @@ const jaJP: Record<string, string> = {
   "settings.screenInk.appearanceTitle": "Ink Appearance",
   "settings.screenInk.helpLabel": "Screen Ink help",
   "settings.screenInk.standaloneHint":
-    "Standalone single-screen pen that sends annotations and a screenshot only to the current ZCode chat without starting desktop control.",
+    "統合フローティング画面ペンと会話バー：Alt+X で画面をサイレント固定しフローティングペンを表示切替（デスクトップ操作は開始しません）、Alt+Space でバーの上に Zeno 会話ドロワーを開く / 展開します。描画 / 固定モードでは空白を右クリックでクイックメニュー、マウスパススルーモードでは中ボタンで同じクイックメニューを開きます。バーの 📷 ボタンで現在の画面を必要時に添付へ追加し、空白キャンバスでも全画面スクリーンショットを強制添付しません。上部のドロワーでは返信の閲覧、承認、モデルや推論強度の切替ができます。ショートカットはすべて「設定 → キーボードショートカット」で設定します。",
   "settings.screenInk.legendHint":
     "Optional short legend (up to 500 chars) attached alongside ink annotations.",
   "settings.screenInk.legendPlaceholder": "e.g. Red box marks area to update",
-  "settings.screenInk.shortcutsTitle": "Shortcuts (Pen / Palette)",
+  "settings.screenInk.shortcutsTitle": "ペンのショートカット",
+  "settings.screenInk.shortcutsHint":
+    "フローティングペンと会話バーのショートカットの録画・再割り当て・リセットは「設定 → キーボードショートカット」に統合されています。",
+  "settings.screenInk.openShortcuts": "キーボードショートカットを開く",
+  "settings.screenInk.middleClickToggle":
+    "マウス透過モードで中ボタンから描画クイックメニューを開く",
   "settings.screenInk.autoClearAfterSend": "一時保存または送信後にキャンバスを自動消去",
   "settings.screenInk.autoClearAfterSendHint":
     "有効にすると、一時保存または送信の成功後すぐに描画、注釈、指示テキストを消去し、マウス透過モードに戻ります（Ctrl+Z で元に戻せます）。",
@@ -10029,6 +10084,31 @@ const jaJP: Record<string, string> = {
   "zcodeBrowserTool.elementLabel": "対象要素",
   "zcodeBrowserTool.textLabel": "入力テキスト",
   "zcodeBrowserTool.dialogLabel": "ページダイアログ",
+  "settings.modelProvider.capabilityProbe.title": "機能を検出",
+  "settings.modelProvider.capabilityProbe.run": "検出を開始",
+  "settings.modelProvider.capabilityProbe.running": "検出中…",
+  "settings.modelProvider.capabilityProbe.invalidRequest":
+    "機能検出リクエストが無効です",
+  "settings.modelProvider.capabilityProbe.failed": "検出に失敗しました：{message}",
+  "settings.modelProvider.capabilityProbe.item.image": "画像",
+  "settings.modelProvider.capabilityProbe.item.pdf": "PDF",
+  "settings.modelProvider.capabilityProbe.item.structuredOutput": "構造化出力",
+  "settings.modelProvider.capabilityProbe.item.midConversationSystemMessage":
+    "会話途中のシステム",
+  "settings.modelProvider.capabilityProbe.item.video": "動画",
+  "settings.modelProvider.capabilityProbe.item.nativeWebSearch": "ネイティブ検索",
+  "settings.modelProvider.capabilityProbe.note.optional": "任意",
+  "settings.modelProvider.capabilityProbe.note.usesQuota": "検索枠を消費",
+  "settings.modelProvider.capabilityProbe.affectedCount": "{count} 項目が影響",
+  "settings.modelProvider.capabilityProbe.copy": "コピー",
+  "settings.modelProvider.capabilityProbe.copied": "コピーしました",
+  "settings.modelProvider.capabilityProbe.copyFailed": "コピーに失敗しました",
+  "settings.modelProvider.capabilityProbe.protocolUnsupported":
+    "現在のプロトコルではこの検出はサポートされていません",
+  "settings.modelProvider.capabilityProbe.status.supported": "対応",
+  "settings.modelProvider.capabilityProbe.status.unsupported": "非対応",
+  "settings.modelProvider.capabilityProbe.status.unknown": "不明",
+  "settings.modelProvider.capabilityProbe.latency": "時間：{latency} ms",
 };
 
 export default jaJP;

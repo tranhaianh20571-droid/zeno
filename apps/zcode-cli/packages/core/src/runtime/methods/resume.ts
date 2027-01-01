@@ -28,6 +28,7 @@ import type {
 import { getLatestActiveSessionMessageId, isHiddenReminderMessage } from "../helpers/index.js";
 import type { ResumeSessionOptions, ResumeSessionResult } from "../types.js";
 import type { AgentRuntimeInternal } from "../internal.js";
+import { clearRuntimeIntentApprovalLifecycle } from "../execution-state.js";
 import { restoreDynamicWorkflowActivationOnResume } from "./dynamic-workflow-activation.js";
 import { restoreSessionFeaturesOnResume } from "../session-features/contract.js";
 import { repairPersistedRemoteSessionPaths } from "../helpers/persisted-remote-session-path-repair.js";
@@ -121,8 +122,12 @@ export async function resumeFromStore(
   const rewindCreatedMessageId = session.revert?.createdMessageID;
   const rewindKeptMessageIds = session.revert?.keptMessageIDs;
   const branchCutAfterMessageId = session.revert?.branchCutAfterMessageID;
-  this.branchGeneration = session.revert?.branchGeneration ?? 0;
-  this.runtimeTaskRegistry.setActiveBranchGeneration?.(this.branchGeneration);
+  const branchGeneration = session.revert?.branchGeneration ?? 0;
+  if (this.branchGeneration !== branchGeneration) {
+    this.branchGeneration = branchGeneration;
+    clearRuntimeIntentApprovalLifecycle(this, "Conversation branch changed on resume");
+  }
+  this.runtimeTaskRegistry.setActiveBranchGeneration?.(branchGeneration);
   if (messages.length === 0) {
     this.logger?.warn("Session resume loaded zero persisted messages", {
       ...traceContextToLogContext(traceContext),

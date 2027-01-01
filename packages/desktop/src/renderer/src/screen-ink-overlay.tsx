@@ -17,6 +17,12 @@ import { PlatformProvider } from "../../../../ui/src/hooks/usePlatform.js";
 import { ZCodeIntlProvider } from "../../../../ui/src/i18n/IntlProvider.js";
 import { createDesktopPlatform } from "./desktopPlatform.js";
 import { getPenOverlayBridge, onPenHostPort } from "./screenInkOverlayBridge.js";
+import { StoreProvider } from "../../../../ui/src/store/StoreProvider.js";
+import { TabStoreProvider } from "../../../../ui/src/store/TabStoreProvider.js";
+import { TooltipProvider } from "../../../../ui/src/components/ui/tooltip.js";
+import { ConfirmDialogHost } from "../../../../ui/src/ConfirmDialog.js";
+import { PluginUiFollowUpDialogHost } from "../../../../ui/src/plugin-ui/index.js";
+import { applyTheme } from "../../../../ui/src/useTheme.js";
 import { ScreenInkOverlayWindowApp } from "./ScreenInkOverlayWindowApp.js";
 
 export async function bootstrapScreenInkOverlay(): Promise<void> {
@@ -82,14 +88,22 @@ export async function bootstrapScreenInkOverlay(): Promise<void> {
   const renderTree = () =>
     root.render(
       <PlatformProvider platform={platform}>
-        <ServiceProvider services={servicesBridge.accessor}>
+        <ServiceProvider services={servicesBridge.accessor} composerClientNamespace="screen-ink">
           <ZCodeIntlProvider
             initialLocale={ctx.locale}
             settingService={servicesBridge.current?.settingService}
             broadcastService={servicesBridge.current?.broadcastService}
             resolveSystemLocale={platform.getSystemLocale}
           >
-            <ScreenInkOverlayWindowApp initialContext={ctx} servicesReady={servicesBridge.current} />
+            <StoreProvider broadcastService={servicesBridge.current?.broadcastService}>
+              <TabStoreProvider>
+                <TooltipProvider>
+                  <ScreenInkOverlayWindowApp initialContext={ctx} servicesReady={servicesBridge.current} />
+                  <ConfirmDialogHost />
+                  <PluginUiFollowUpDialogHost />
+                </TooltipProvider>
+              </TabStoreProvider>
+            </StoreProvider>
           </ZCodeIntlProvider>
         </ServiceProvider>
       </PlatformProvider>,
@@ -97,7 +111,10 @@ export async function bootstrapScreenInkOverlay(): Promise<void> {
   renderTree();
   document.body.classList.add("screen-ink-ready");
 
+  let disposeTheme: (() => void) | undefined;
+  window.addEventListener("beforeunload", () => disposeTheme?.(), { once: true });
   const connectPort = (port: MessagePort) => {
+    disposeTheme?.();
     activeConnection?.dispose();
     const nextConnection = createMessagePortServiceConnection(port, {
       deviceSyncStateService: true,
@@ -105,6 +122,11 @@ export async function bootstrapScreenInkOverlay(): Promise<void> {
     activeConnection = nextConnection;
     servicesBridge.set(nextConnection.services);
     registerBaseWorkspaceServices(nextConnection.services);
+    const refreshTheme = () => void nextConnection.services.settingService.get().then((settings) => {
+      if (activeConnection === nextConnection) applyTheme(settings.theme ?? "system");
+    }).catch(() => undefined);
+    refreshTheme();
+    disposeTheme = platform.onSettingsChanged?.(refreshTheme);
     renderTree();
   };
   attachPortHandler = connectPort;

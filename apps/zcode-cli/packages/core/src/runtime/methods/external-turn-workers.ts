@@ -23,6 +23,7 @@ import {
 import { isAntigravityAcpProvider } from "@zcode/shared";
 import type { AgentProfile } from "../../subagent/profile.js";
 import { isBuiltInWorkerAgentProfile } from "../../subagent/profile.js";
+import { EXTERNAL_MCP_APPROVAL_SYNC_HANDOFF_MS } from "../execution-state.js";
 import type { AgentRuntimeInternal } from "../internal.js";
 import { resolveRuntimeSubagentAction } from "../helpers/runtime-tools.js";
 import { truncateUtf8Text } from "../helpers/external-wake-prompt.js";
@@ -37,6 +38,7 @@ import {
   createExternalWorkerToolCallId,
   deferWorkerAction,
   extractWorkerModelRef,
+  launchWithinWorkerDispatchBudget,
   persistLaunchedWorkerToolPart,
   requestWorkerPermission,
   trackedWorkersFor,
@@ -182,6 +184,9 @@ export function createExternalTurnWorkerHost(
     input: ExternalTurnWorkerDispatchInput,
     approvalOptions?: ExternalTurnApprovalOptions,
   ): Promise<ExternalTurnWorkerDispatchResult> => {
+    const requestStartedAt = Date.now();
+    const syncBudgetMs = runtime.config.externalApprovalSyncTimeoutMs ?? EXTERNAL_MCP_APPROVAL_SYNC_HANDOFF_MS;
+    const syncDeadlineAt = requestStartedAt + syncBudgetMs;
     const role = input.role.trim();
     if (runtime.getGovernanceMode() !== "intent") {
       return {
@@ -351,6 +356,8 @@ export function createExternalTurnWorkerHost(
         message: "Worker finished synchronously.",
       };
     };
+    const shouldNotify = (output: ExternalTurnWorkerDispatchResult) =>
+      output.status !== "launched" || output.message !== undefined;
     const approval = await requestWorkerPermission(runtime, {
       toolName: AGENT_TOOL_NAME,
       fallbackEntry: agentToolEntry,
@@ -362,14 +369,9 @@ export function createExternalTurnWorkerHost(
       events: options.events,
       ...(options.abortSignal ? { abortSignal: options.abortSignal } : {}),
       requestSignal: approvalOptions?.signal,
+      syncDeadlineAt,
       onHandoff: options.ensureAssistantMessage,
-      onDeferred: deferWorkerAction(
-        runtime,
-        traceContext,
-        "zcode_worker_dispatch",
-        execute,
-        (output) => output.status !== "launched" || output.message !== undefined,
-      ),
+      onDeferred: deferWorkerAction(runtime, traceContext, "zcode_worker_dispatch", execute, shouldNotify),
       emitEvent,
     });
     if (approval.pending) return { ...approval.pending, role };
@@ -382,7 +384,13 @@ export function createExternalTurnWorkerHost(
           : { message: "User denied the worker dispatch." }),
       };
     }
-    return execute();
+    const output = await launchWithinWorkerDispatchBudget(runtime, options, {
+      toolCallId,
+      syncDeadlineAt,
+      execute,
+      shouldNotify,
+    });
+    return output.status === "launching" ? { ...output, role } : output;
   };
 
   const message = async (

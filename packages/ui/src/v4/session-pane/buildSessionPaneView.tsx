@@ -1,3 +1,18 @@
+import { useState } from "react";
+import { createPortal } from "react-dom";
+import { Square } from "lucide-react";
+import { Button } from "@/components/ui/button.js";
+import { useSessionOutputSpeed } from "@/chat-input-toolbar/sessionOutputSpeed.js";
+import {
+  V4ComposerModeSwitch,
+  V4ComposerModelControls,
+  type V4ComposerToolbarProps,
+} from "@/v4/composer/V4ComposerToolbar.js";
+import {
+  resolveV4ComposerConfigPickerState,
+  type V4ComposerConfigPicker,
+} from "@/v4/composer/configPickerState.js";
+import type { SessionPaneProps } from "@/v4/SessionPane.js";
 import type { MutableRefObject, ReactNode } from "react";
 import type { ModelSelectionView } from "@zcode/services";
 import type { ZCodeProvider } from "@zcode/shared";
@@ -58,6 +73,7 @@ import { buildSharePopoverContent } from "./buildSharePopoverContent.js";
 import { SubagentSidePaneFooter } from "./SubagentSidePaneFooter.js";
 
 export interface BuildSessionPaneViewArgs {
+  externalComposer?: SessionPaneProps["externalComposer"];
   paneId: string;
   paneRef: MutableRefObject<HTMLDivElement | null>;
   sessionId: string | null;
@@ -119,7 +135,9 @@ export interface BuildSessionPaneViewArgs {
   selectionSideActionBlocked: boolean;
   pluginReferenceIconsEnabled: boolean;
   pluginUiRuntimeReady: boolean;
-  pluginUiUploadAttachment: Parameters<typeof buildSessionPaneContent>[0]["pluginUiUploadAttachment"];
+  pluginUiUploadAttachment: Parameters<
+    typeof buildSessionPaneContent
+  >[0]["pluginUiUploadAttachment"];
   agentPresentationCapabilities: ReturnType<typeof createAgentPresentationCapabilities>;
   effectiveDropTargetController: ConversationDropTargetController | null;
   handleDropTargetControllerChange: RegisterConversationDropTarget;
@@ -251,7 +269,9 @@ export function buildSessionPaneView(args: BuildSessionPaneViewArgs): ReactNode 
     handleOpenWorkflowRunDirectoryFromPanel: workflowPanel.handleOpenWorkflowRunDirectoryFromPanel,
   });
 
-  const pendingGuideProjection = args.snapshot ? projectPendingGuideQueue(args.snapshot.queue) : null;
+  const pendingGuideProjection = args.snapshot
+    ? projectPendingGuideQueue(args.snapshot.queue)
+    : null;
   const visibleQueue = pendingGuideProjection?.visibleQueue ?? args.snapshot?.queue;
 
   const { queueNode, composerNode } = buildSessionComposer({
@@ -382,20 +402,21 @@ export function buildSessionPaneView(args: BuildSessionPaneViewArgs): ReactNode 
     sessionId: args.sessionId,
     statusCapsules,
     readOnlyReason: args.readOnlyReason,
-    subagentFooter: args.subagentSidePane && args.sessionId ? (
-      <SubagentSidePaneFooter
-        key={args.sessionId}
-        childSessionId={args.sessionId}
-        rootSessionId={args.rootSessionId}
-        workspaceKey={args.workspaceKey}
-        remoteSessionId={args.remoteSessionId}
-        controlsAvailable={args.remoteAvailable && !args.readOnlyReason}
-        config={observedChild?.config}
-        contextWindow={observedChild?.usage.contextWindow}
-        snapshot={observedChild}
-        modelSelectionDisplayView={args.modelSelectionDisplayView}
-      />
-    ) : null,
+    subagentFooter:
+      args.subagentSidePane && args.sessionId ? (
+        <SubagentSidePaneFooter
+          key={args.sessionId}
+          childSessionId={args.sessionId}
+          rootSessionId={args.rootSessionId}
+          workspaceKey={args.workspaceKey}
+          remoteSessionId={args.remoteSessionId}
+          controlsAvailable={args.remoteAvailable && !args.readOnlyReason}
+          config={observedChild?.config}
+          contextWindow={observedChild?.usage.contextWindow}
+          snapshot={observedChild}
+          modelSelectionDisplayView={args.modelSelectionDisplayView}
+        />
+      ) : null,
     showQuotaBanner,
     quotaBanner: errorBanner.quotaBanner,
     billingDiscount: args.billingDiscount,
@@ -417,7 +438,7 @@ export function buildSessionPaneView(args: BuildSessionPaneViewArgs): ReactNode 
     onOpenCodeViewer: args.onOpenCodeViewer,
     blockingInteractionId: presentation.blockingInteractionId,
     queueNode,
-    composerNode,
+    composerNode: args.externalComposer ? null : composerNode,
     composerEdit: composerEditRouting.composerEdit,
     handleComposerEditConflictOpenChange: composerEditRouting.handleComposerEditConflictOpenChange,
     handleComposerEditConflictConversationOnly:
@@ -429,7 +450,7 @@ export function buildSessionPaneView(args: BuildSessionPaneViewArgs): ReactNode 
     isDesktop: args.isDesktop,
   });
 
-  return buildSessionPaneContent({
+  const content = buildSessionPaneContent({
     paneId: args.paneId,
     paneRef: args.paneRef,
     agentPresentationCapabilities: args.agentPresentationCapabilities,
@@ -523,4 +544,69 @@ export function buildSessionPaneView(args: BuildSessionPaneViewArgs): ReactNode 
     selectionSideActionBlocked: args.selectionSideActionBlocked,
     handleOpenSelectionSideConversation: selectionSideAndSlash.handleOpenSelectionSideConversation,
   });
+  return args.externalComposer ? (
+    <>
+      {content}
+      <ExternalComposerControls args={args} slots={args.externalComposer} />
+    </>
+  ) : (
+    content
+  );
+}
+
+function ExternalComposerControls({
+  args,
+  slots,
+}: {
+  args: BuildSessionPaneViewArgs;
+  slots: NonNullable<BuildSessionPaneViewArgs["externalComposer"]>;
+}) {
+  const [picker, setPicker] = useState<V4ComposerConfigPicker | null>(null);
+  const speed = useSessionOutputSpeed(args.snapshot);
+  const { draftConfigControl, modelAndConfig } = args;
+  const toolbar: V4ComposerToolbarProps = {
+    workspacePath: args.workspacePath,
+    workspaceIdentity: args.workspaceIdentity,
+    draftMode: args.isDraft,
+    draftConfig: draftConfigControl.draftConfig,
+    sessionId: args.sessionId,
+    phase: args.snapshot?.control.phase ?? null,
+    usage: args.snapshot?.usage ?? null,
+    sessionSpeed: speed,
+    modelSelectionView: args.modelSelectionDisplayView,
+    modelSelectionState: draftConfigControl.modelSelectionRead.state,
+    modelSelectionReload: draftConfigControl.modelSelectionRead.reload,
+    modelSelectionRefresh: draftConfigControl.modelSelectionRead.refresh,
+    disabled: args.readOnly || args.connecting || args.draftRuntimeRebuilding,
+    modelSelectionPending: modelAndConfig.modelSelectionPending,
+    activeConfigPicker: picker,
+    onConfigPickerOpenChange: (next, open) =>
+      setPicker((previous) => resolveV4ComposerConfigPickerState(previous, next, open)),
+    onSelectModel: modelAndConfig.handleSelectModel,
+    onSelectThought: modelAndConfig.handleSelectThought,
+    onSwitchMode: modelAndConfig.handleSwitchMode,
+    compactSurface: true,
+  };
+  const stopLabel = args.intl.formatMessage({ id: "chat.stop" });
+  return (
+    <>
+      {slots.mode && createPortal(<V4ComposerModeSwitch {...toolbar} />, slots.mode)}
+      {slots.model && createPortal(<V4ComposerModelControls {...toolbar} />, slots.model)}
+      {slots.stop &&
+        args.snapshot?.control.canStop &&
+        createPortal(
+          <Button
+            size="icon-lg"
+            className="size-8 shrink-0 rounded-lg"
+            data-testid="screen-ink-stop"
+            aria-label={stopLabel}
+            title={stopLabel}
+            onClick={args.runtimeControls.handleStopFromButton}
+          >
+            <Square className="size-3 fill-current" aria-hidden="true" />
+          </Button>,
+          slots.stop,
+        )}
+    </>
+  );
 }

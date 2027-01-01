@@ -620,9 +620,21 @@ describe("runtime request reminders", () => {
       expect(body).toContain("bounded read-only investigation");
       expect(body).toContain("root cause, scope, key changes, and verification plan");
       expect(body).toMatch(
-        /brief summary[^\n]*same turn[^\n]*RequestDocEdit[^\n]*Agent[^\n]*without a tool call/,
+        /new request, a correction, or a small follow-up change[^\n]*without explicitly authorizing execution[^\n]*stop and only give a concise structured recap[^\n]*Markdown table[^\n]*latest changes, affected scope, and final proposal[^\n]*complex UI layouts, state machines, or multi-dimensional trade-offs[^\n]*::visualize or Mermaid[^\n]*wait for explicit user confirmation[^\n]*Do not call RequestDocEdit or dispatch a writable Worker through Agent in that turn/,
+      );
+      expect(body).toMatch(
+        /Once the user explicitly confirms execution[^\n]*before calling RequestDocEdit or dispatching a writable Worker through Agent[^\n]*visible reply in the same turn[^\n]*Markdown table[^\n]*::visualize[^\n]*target files or Worker responsibilities, core changes, and verification plan[^\n]*Then call the tool in that same turn[^\n]*Never open an approval card without the summary[^\n]*without a tool call/,
       );
       expect(body).toContain("standalone .html");
+      expect(body).toMatch(
+        /unchanged task context, plan, and scope[^\n]*workspace upserts[^\n]*automatically approved/,
+      );
+      expect(body).toMatch(
+        /Deletes, outside-workspace paths, symbolic links, and security configuration[^\n]*still require a card/,
+      );
+      expect(body).toContain(
+        "Align with the user first if the task context, plan, or scope changes.",
+      );
       expect(body).toContain("change or remove the deny rule first");
       expect(body).toContain("wait for explicit user confirmation");
       expect(body).toContain("unless the current user message explicitly authorizes proceeding");
@@ -735,7 +747,7 @@ describe("runtime request reminders", () => {
     expect(full).toContain(
       "Prefer a writable Worker through Agent for large or multi-file engineering changes",
     );
-    expect(full).toContain("write only after the batch card approves the target");
+    expect(full).toContain("write only after RequestDocEdit approves the target");
     expect(full).toContain("ask them to switch to Native mode");
     expect(full).not.toContain("switch to Build mode");
     expect(full).not.toContain("switch to Execution mode");
@@ -763,7 +775,7 @@ describe("runtime request reminders", () => {
     expect(sparse).toContain(
       "Prefer a writable Worker through Agent for large or multi-file engineering changes",
     );
-    expect(sparse).toContain("write only after the batch card approves the target");
+    expect(sparse).toContain("write only after RequestDocEdit approves the target");
     expect(sparse).toContain("switch to Native mode");
     expect(sparse).not.toContain("switch to Build mode");
 

@@ -41,10 +41,7 @@ import type {
   WorkspaceRewindResult,
 } from "../types.js";
 import type { AgentRuntimeInternal } from "../internal.js";
-import {
-  cancelRuntimeDeferredApprovals,
-  clearRuntimePendingContinuationDocEditGrants,
-} from "../execution-state.js";
+import { clearRuntimeIntentApprovalLifecycle } from "../execution-state.js";
 import { rebuildContextPrefix } from "./context-refresh.js";
 import { invalidateExternalTurnBindings } from "../helpers/external-turn-bindings.js";
 import { mainTurnCacheHitAggregateFromMessages } from "./turn-model-step-usage.js";
@@ -660,8 +657,7 @@ async function applyConversationRewindPlan(
   }
   const previousBranchGeneration = this.branchGeneration;
   this.branchGeneration = branchGeneration;
-  cancelRuntimeDeferredApprovals(this, "Conversation rewound");
-  clearRuntimePendingContinuationDocEditGrants(this);
+  clearRuntimeIntentApprovalLifecycle(this, "Conversation rewound");
   this.runtimeTaskRegistry.setActiveBranchGeneration?.(branchGeneration);
   // 原来只停止被裁任务，未迁移保留前缀，导致仍在运行的 Worker 完工时被旧分支校验丢弃。
   // 只迁移刚才的活跃代次中未被裁的任务；空前缀不迁移，也不复活更早的分支。

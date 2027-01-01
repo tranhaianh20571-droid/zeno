@@ -374,12 +374,6 @@ export const SETTINGS_SEARCH_ITEMS = [
     visibility: "computerUse",
   },
   {
-    id: "settings.computerUse.miniWindow.enabled",
-    section: "general",
-    description: "settings.computerUse.miniWindow.enabledDescription",
-    visibility: "desktop",
-  },
-  {
     id: "settings.computerUse.ink.brushColor",
     section: "screenInk",
     description: "settings.computerUse.ink.canvasShortcutsHelp",
@@ -392,21 +386,51 @@ export const SETTINGS_SEARCH_ITEMS = [
     visibility: "desktop",
   },
   {
+    id: "settings.screenInk.middleClickToggle",
+    section: "screenInk",
+    description: "settings.screenInk.standaloneHint",
+    visibility: "desktop",
+  },
+  {
+    id: "settings.screenInk.autoClearAfterSend",
+    section: "screenInk",
+    description: "settings.screenInk.autoClearAfterSendHint",
+    visibility: "desktop",
+  },
+  {
+    id: "settings.screenInk.shortcutsTitle",
+    section: "screenInk",
+    description: "settings.screenInk.shortcutsHint",
+    visibility: "desktop",
+  },
+  {
     id: "settings.computerUse.ink.screenInkShortcut",
     section: "shortcuts",
-    description: "settings.computerUse.ink.canvasShortcutsHelp",
+    description: "settings.computerUse.ink.screenInkShortcutDescription",
     visibility: "desktop",
   },
   {
     id: "settings.computerUse.miniWindow.shortcut",
     section: "shortcuts",
-    description: "settings.computerUse.miniWindow.enabledDescription",
+    description: "settings.computerUse.miniWindow.shortcutDescription",
     visibility: "desktop",
   },
   {
     id: "settings.computerUse.voiceCommand.shortcut",
     section: "shortcuts",
     description: "settings.computerUse.voiceCommand.shortcutDescription",
+    visibility: "desktop",
+  },
+  {
+    id: "settings.computerUse.ink.inkClearShortcut",
+    section: "shortcuts",
+    description: "settings.computerUse.ink.inkClearShortcutDescription",
+    visibility: "desktop",
+  },
+  {
+    id: "settings.computerUse.ink.inkPaletteShortcut",
+    section: "shortcuts",
+    description: "settings.computerUse.ink.inkPaletteShortcutDescription",
     visibility: "desktop",
   },
   {

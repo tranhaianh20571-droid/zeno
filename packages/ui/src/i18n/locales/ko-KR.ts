@@ -3499,11 +3499,22 @@ const koKR: Record<string, string> = {
   "settings.shortcuts.desktopOnly": "데스크톱 전용",
   "settings.shortcuts.scopeComposer": "입력창",
   "settings.shortcuts.scopeGlobal": "전역",
-  "settings.shortcuts.cuaGroupTitle": "전역 및 화면 펜 단축키",
+  "settings.shortcuts.cuaGroupTitle": "플로팅 화면 펜 및 대화 바 단축키",
   "settings.shortcuts.scopeSystemGlobal": "시스템",
   "settings.shortcuts.scopeInkCanvas": "펜 내부",
   "settings.shortcuts.inkStageOrSend":
-    "한 번 누르면 입력창에 추가하고, 두 번 누르면 전송한 뒤 마우스 모드로 돌아갑니다.",
+    "한 번 누르면 임시 저장(주석은 자동 합성, 텍스트만 있으면 이미지 전송 없음), 두 번 누르면 임시 저장 내용과 첨부를 모두 전송하고 마우스 모드로 돌아갑니다.",
+  "settings.shortcuts.inkCycleTool": "마우스 / 펜 / 라벨 / 지우개 전환",
+  "settings.shortcuts.inkQuickMenu":
+    "우클릭 빠른 메뉴(도구 / 빠른 색상 / 실행 취소 / 지우기 / 실시간 또는 고정 / 세부 팔레트)",
+  "settings.shortcuts.inkCaptureScreen":
+    "현재 화면을 필요할 때 캡처해 첨부 스트립에 추가(빈 캔버스는 전체 화면 스크린샷을 강제 첨부하지 않음)",
+  "settings.shortcuts.inkUndoRedo": "필기 실행 취소 / 다시 실행",
+  "settings.shortcuts.inkDoubleEsc":
+    "Esc 두 번 눌러 플로팅 펜과 대화 바 숨기기(웜 유지, 원래 대상 세션 복원)",
+  "settings.shortcuts.keyRightClick": "우클릭",
+  "settings.shortcuts.scopeInkFloatingBar": "플로팅 펜 바",
+  "settings.shortcuts.scopeInkCanvasAndPass": "펜 내부 / 통과",
   "settings.shortcuts.resetDefaultAria": "{command} 단축키 기본값 복원",
   "settings.shortcuts.recording": "새 조합을 누르세요…",
   "settings.shortcuts.recordingHint": "Esc로 취소 · Backspace로 초기화 · 충돌 시 새 조합 입력",
@@ -6398,6 +6409,8 @@ const koKR: Record<string, string> = {
   "chat.contextUsage.turnsAndSteps": "{turns}턴 · {steps}단계",
   "chat.contextUsage.outputSpeed": "출력 속도",
   "chat.contextUsage.averageOutputSpeed": "세션 평균 속도",
+  "chat.contextUsage.averageOutputSpeedShort": "평균",
+  "chat.contextUsage.outputSpeedTooltip": "이번 턴 {current} · 세션 평균 속도 {average}",
   "chat.contextUsage.title": "컨텍스트 창",
   "chat.contextUsageDescription":
     "프롬프트 텍스트, 도구 호출, 응답이 모두 이 컨텍스트 창을 공유합니다.",
@@ -9353,13 +9366,18 @@ const koKR: Record<string, string> = {
   "settings.computerUse.ink.brushWidth": "기본 브러시 굵기",
   "settings.computerUse.ink.legend": "브러시 범례 규약",
   "settings.computerUse.ink.legendPlaceholder": "선택 규약, 예: 빨강=오류, 파랑=변경",
-  "settings.computerUse.ink.screenInkShortcut": "화면 잉크 단축키",
-  "settings.computerUse.ink.inkPaletteShortcut": "잉크 팔레트 단축키",
-  "settings.computerUse.miniWindow.title": "미니 창",
-  "settings.computerUse.miniWindow.enabled": "미니 창 사용",
-  "settings.computerUse.miniWindow.enabledDescription":
-    "CUA 작업 상태와 수정을 표시하는 백그라운드 크기 조절 가능한 미니 창을 표시합니다.",
-  "settings.computerUse.miniWindow.shortcut": "미니 창 단축키",
+  "settings.computerUse.ink.screenInkShortcut": "조용히 화면 고정 및 플로팅 펜 표시 전환",
+  "settings.computerUse.ink.screenInkShortcutDescription":
+    "화면을 조용히 고정하고 플로팅 펜을 표시하거나 숨깁니다(기본 Alt+X).",
+  "settings.computerUse.ink.inkPaletteShortcut": "세부 팔레트 전환",
+  "settings.computerUse.ink.inkPaletteShortcutDescription":
+    "펜 내부에서 세부 팔레트를 열거나 닫습니다(기본 B).",
+  "settings.computerUse.ink.inkClearShortcut": "현재 캔버스 필기 지우기",
+  "settings.computerUse.ink.inkClearShortcutDescription":
+    "현재 캔버스의 모든 필기와 라벨을 지웁니다(기본 F7).",
+  "settings.computerUse.miniWindow.shortcut": "플로팅 대화 열기 / 확장",
+  "settings.computerUse.miniWindow.shortcutDescription":
+    "통합 플로팅 화면 펜과 대화 바를 열거나 확장합니다(기본 Alt+Space).",
   "settings.computerUse.voice.title": "음성 입력 서비스",
   "settings.computerUse.voice.provider": "공급자",
   "settings.computerUse.voice.providerOfficial": "공식(ZCode)",
@@ -9384,6 +9402,11 @@ const koKR: Record<string, string> = {
     "잘못된 형식입니다. 전역 단축키는 Ctrl/Alt/Shift + 키(또는 Space) 또는 F1–F12, 팔레트는 단일 글자 키를 사용하세요. Esc로 취소.",
   "settings.computerUse.advanced.invalidBaseUrl": "http(s) Base URL을 입력하세요.",
   "settings.computerUse.advanced.saveFailed": "저장하지 못했습니다: {error}",
+  "screenInk.quickMenu.aria": "화면 주석 빠른 메뉴",
+  "screenInk.tool.mouse": "마우스",
+  "screenInk.action.freeze": "화면 고정",
+  "screenInk.action.live": "실시간 캔버스",
+  "screenInk.action.detailedPalette": "색상 세부 조정…",
   "screenInk.toolbar.aria": "화면 잉크 도구 모음",
   "screenInk.tool.pen": "펜",
   "screenInk.tool.label": "레이블",
@@ -9392,7 +9415,34 @@ const koKR: Record<string, string> = {
   "screenInk.action.undo": "실행 취소",
   "screenInk.action.redo": "다시 실행",
   "screenInk.action.close": "닫기",
+  "screenInk.drawer.expand": "대화 펼치기",
+  "screenInk.drawer.collapse": "대화 접기",
+  "screenInk.drawer.pin": "다른 창 위에 고정",
+  "screenInk.drawer.unpin": "항상 위에 고정 해제",
+  "screenInk.drawer.openMain": "기본 창에서 열기",
+  "screenInk.action.captureScreen": "현재 화면 캡처",
+  "screenInk.attachment.videoModelUnsupported":
+    "선택한 모델은 동영상 입력을 지원하지 않습니다. 동영상은 첨부되지만 콘텐츠는 모델로 전송되지 않습니다.",
   "screenInk.action.send": "보내기",
+  "screenInk.action.stage": "임시 보관(Enter)",
+  "screenInk.action.sendNow": "바로 보내기(Enter 두 번)",
+  "screenInk.staged.annotationTitle": "화면 주석 #{index}",
+  "screenInk.staged.clear": "지우기",
+  "screenInk.target.placeholder": "보낼 세션 선택",
+  "screenInk.target.noSessions": "선택할 세션이 없습니다",
+  "screenInk.target.newChat": "새 대화",
+  "screenInk.target.newChatAction": "새 대화",
+  "screenInk.target.side": "보조",
+  "screenInk.target.current": "현재",
+  "screenInk.target.previewLoading": "최근 메시지를 불러오는 중…",
+  "screenInk.target.previewEmpty": "아직 메시지가 없습니다",
+  "screenInk.target.previewUnavailable": "미리보기를 사용할 수 없습니다",
+  "screenInk.target.previewDraft": "아직 보내지 않은 초안",
+  "screenInk.target.viewAria": "세션 목록 그룹화",
+  "screenInk.target.viewRecent": "최근 업데이트",
+  "screenInk.target.viewProject": "프로젝트별",
+  "screenInk.target.viewGroup": "그룹별",
+  "screenInk.target.groupUngrouped": "그룹 없음",
   "screenInk.action.correct": "잉크 수정",
   "screenInk.correction.hint": "실행 중인 데스크톱 작업을 일시 중지하고 데스크톱 실행으로 전환",
   "screenInk.label.delete": "레이블 삭제",
@@ -9437,7 +9487,7 @@ const koKR: Record<string, string> = {
   "settings.computerUse.voice.nonStreamingDegradation":
     "선행 동작 불가 (말이 끝난 후 실행): HTTP 비스트리밍은 발화가 끝난 후에만 인식합니다. 음성 선행 동작을 쓰려면 SSE 또는 WebSocket을 선택하세요.",
   "settings.computerUse.ink.canvasShortcutsHelp":
-    "캔버스 단축키: Ctrl+방향키로 마우스/펜/라벨/지우개 전환, 펜 버튼 우클릭으로 색상 및 굵기(빠른 색상 4개), Enter나 전송 버튼을 한 번 누르면 입력창에 추가하고, 두 번 누르면 전송 후 마우스 모드로 복귀(자동 지우기는 설정에서 변경), C 모두 지우기, Ctrl+Z / Ctrl+Shift+Z 실행 취소/다시 실행, Esc 닫기.",
+    "통합 플로팅 화면 펜 및 대화 바: Alt+X로 화면을 조용히 고정하고 플로팅 펜을 표시 전환하며(데스크톱 제어를 시작하지 않음), Alt+Space로 플로팅 대화를 열거나 확장합니다. 펜/고정 모드에서 빈 곳을 우클릭하면 빠른 메뉴(도구, 빠른 색상, 실행 취소/지우기, 실시간/고정 캔버스, 세부 팔레트)가 열리고, 마우스 통과 모드에서는 가운데 버튼으로 같은 메뉴를 엽니다. 펜 내부에서 Ctrl+방향키로 마우스/펜/라벨/지우개 전환, Enter 한 번으로 임시 저장(주석 자동 합성, 텍스트만 있으면 이미지 없음), 두 번으로 임시 저장과 첨부 전송 후 마우스 모드 복귀, Ctrl+Z / Ctrl+Shift+Z 실행 취소/다시 실행, B로 세부 팔레트 전환, F7로 모두 지우기(B와 F7 모두 재지정 가능). 하단 바의 📷 버튼으로 현재 화면을 필요할 때 첨부에 추가하며, Esc를 두 번 누르면 숨기고 웜 유지합니다. 모든 단축키는 설정 → 키보드 단축키에서 사용자 지정할 수 있습니다.",
   "settings.computerUse.ink.legendExamples":
     "범례 예시: 「빨간 원 = 수정할 영역, 파란 화살표 = 클릭할 위치」. 비워 두면 범례 줄을 넣지 않습니다.",
   "settings.computerUse.diagnostics.notInstalled": "설치되지 않음",
@@ -9470,7 +9520,7 @@ const koKR: Record<string, string> = {
   "settings.computerUse.keepAlive.cuaDriverHint":
     "마지막 작업 후 이 시간(0~10분, 기본 3분) 동안 호출이 없으면 cua-driver를 종료해 메모리를 해제합니다. 0은 즉시 회수합니다.",
   "settings.computerUse.links.screenInkHint":
-    "현재 채팅에만 주석과 스크린샷을 보내는 독립 단일 화면 펜(Alt+D)입니다.",
+    "통합 플로팅 화면 펜 및 대화 바: Alt+X로 조용히 고정해 펜 표시 전환, Alt+Space로 플로팅 대화 확장(데스크톱 제어 불필요).",
   "settings.computerUse.links.miniSkydiveHint":
     "별도로 설치 및 설정을 관리하는 선택형 데스크톱 시각·음성 도우미 확장 기능입니다.",
   "settings.computerUse.links.open": "이동",
@@ -9588,11 +9638,16 @@ const koKR: Record<string, string> = {
   "settings.screenInk.appearanceTitle": "Ink Appearance",
   "settings.screenInk.helpLabel": "Screen Ink help",
   "settings.screenInk.standaloneHint":
-    "Standalone single-screen pen that sends annotations and a screenshot only to the current ZCode chat without starting desktop control.",
+    "통합 플로팅 화면 펜 및 대화 바: Alt+X로 화면을 조용히 고정하고 플로팅 펜을 표시 전환하며(데스크톱 제어를 시작하지 않음), Alt+Space로 바 위에 Zeno 대화 드로어를 열거나 확장합니다. 펜/고정 모드에서 빈 곳을 우클릭하면 빠른 메뉴, 마우스 통과 모드에서 가운데 버튼으로 같은 빠른 메뉴가 열립니다. 바의 📷 버튼으로 현재 화면을 필요할 때 첨부에 추가하며 빈 캔버스는 전체 화면 스크린샷을 강제 첨부하지 않습니다. 상단 드로어에서 답변 확인, 승인, 모델 및 추론 강도 전환이 가능합니다. 모든 단축키는 설정 → 키보드 단축키에서 설정합니다.",
   "settings.screenInk.legendHint":
     "Optional short legend (up to 500 chars) attached alongside ink annotations.",
   "settings.screenInk.legendPlaceholder": "e.g. Red box marks area to update",
-  "settings.screenInk.shortcutsTitle": "Shortcuts (Pen / Palette)",
+  "settings.screenInk.shortcutsTitle": "펜 단축키",
+  "settings.screenInk.shortcutsHint":
+    "플로팅 펜과 대화 바 단축키의 녹화, 재지정, 초기화는 설정 → 키보드 단축키에서 통합 관리합니다.",
+  "settings.screenInk.openShortcuts": "키보드 단축키 열기",
+  "settings.screenInk.middleClickToggle":
+    "마우스 통과 모드에서 가운데 버튼으로 주석 빠른 메뉴 열기",
   "settings.screenInk.autoClearAfterSend": "임시 저장 또는 전송 후 캔버스 자동 지우기",
   "settings.screenInk.autoClearAfterSendHint":
     "켜면 임시 저장 또는 전송 성공 직후 잉크, 주석, 안내 문구를 지우고 마우스 통과 모드로 돌아갑니다(Ctrl+Z로 실행 취소 가능).",
@@ -9794,6 +9849,31 @@ const koKR: Record<string, string> = {
   "zcodeBrowserTool.elementLabel": "대상 요소",
   "zcodeBrowserTool.textLabel": "입력 텍스트",
   "zcodeBrowserTool.dialogLabel": "페이지 대화 상자",
+  "settings.modelProvider.capabilityProbe.title": "기능 감지",
+  "settings.modelProvider.capabilityProbe.run": "감지 시작",
+  "settings.modelProvider.capabilityProbe.running": "감지 중…",
+  "settings.modelProvider.capabilityProbe.invalidRequest":
+    "기능 감지 요청이 올바르지 않습니다",
+  "settings.modelProvider.capabilityProbe.failed": "감지 실패: {message}",
+  "settings.modelProvider.capabilityProbe.item.image": "이미지",
+  "settings.modelProvider.capabilityProbe.item.pdf": "PDF",
+  "settings.modelProvider.capabilityProbe.item.structuredOutput": "구조화 출력",
+  "settings.modelProvider.capabilityProbe.item.midConversationSystemMessage":
+    "대화 중 시스템",
+  "settings.modelProvider.capabilityProbe.item.video": "동영상",
+  "settings.modelProvider.capabilityProbe.item.nativeWebSearch": "네이티브 검색",
+  "settings.modelProvider.capabilityProbe.note.optional": "선택",
+  "settings.modelProvider.capabilityProbe.note.usesQuota": "검색 할당량 사용",
+  "settings.modelProvider.capabilityProbe.affectedCount": "{count}개 항목 영향",
+  "settings.modelProvider.capabilityProbe.copy": "복사",
+  "settings.modelProvider.capabilityProbe.copied": "복사됨",
+  "settings.modelProvider.capabilityProbe.copyFailed": "복사 실패",
+  "settings.modelProvider.capabilityProbe.protocolUnsupported":
+    "현재 프로토콜에서는 이 검사를 지원하지 않습니다",
+  "settings.modelProvider.capabilityProbe.status.supported": "지원됨",
+  "settings.modelProvider.capabilityProbe.status.unsupported": "지원 안 됨",
+  "settings.modelProvider.capabilityProbe.status.unknown": "알 수 없음",
+  "settings.modelProvider.capabilityProbe.latency": "지연 시간: {latency} ms",
 };
 
 export default koKR;

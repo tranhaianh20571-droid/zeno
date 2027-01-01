@@ -22,6 +22,7 @@ import {
   applyRuntimeExecutionState,
   clearRuntimeIntentWorkerDispatch,
   grantRuntimeIntentWorkerDispatch,
+  isRuntimeIntentTaskDocEditContinuationAuthorized,
   isRuntimeIntentWorkerDispatchAuthorized,
 } from "../src/runtime/execution-state.js";
 import type { AgentRuntimeInternal } from "../src/runtime/internal.js";
@@ -54,7 +55,11 @@ function catalogEntry(
 interface FakeRuntimeOptions {
   governanceMode?: "native" | "intent";
   parentSelection?: ModelSelection;
-  brokerDecision?: (request: PermissionBrokerRequest, index: number) => PermissionBrokerResult;
+  brokerDecision?: (
+    request: PermissionBrokerRequest,
+    index: number,
+  ) => PermissionBrokerResult | Promise<PermissionBrokerResult>;
+  externalApprovalSyncTimeoutMs?: number;
   sessionPermission?: PermissionRuleset;
   launchImpl?: (request: Record<string, unknown>) => Promise<unknown>;
   workerWorktreePort?: boolean;
@@ -95,6 +100,7 @@ function createFakeRuntime(options: FakeRuntimeOptions = {}) {
       governanceMode,
       planEnabled: governanceMode === "intent",
       permissionTimeoutMs: 5_000,
+      externalApprovalSyncTimeoutMs: options.externalApprovalSyncTimeoutMs,
       subagents: { enabled: true },
     },
     permissionService: new PermissionService(),
@@ -176,6 +182,8 @@ function createFakeRuntime(options: FakeRuntimeOptions = {}) {
           getProjectId: () => "proj_test",
         }
       : {}),
+    enqueueRuntimeCommand: vi.fn(),
+    trackResidencyBlockingWork: vi.fn((work: Promise<unknown>) => work),
     logger: { warn: vi.fn(), info: vi.fn(), debug: vi.fn(), error: vi.fn() },
   } as unknown as AgentRuntimeInternal;
 
@@ -200,6 +208,96 @@ function createFakeRuntime(options: FakeRuntimeOptions = {}) {
     events,
   };
 }
+
+describe.each(["single", "batch"] as const)("%s 隔离派发同步预算", (form) => {
+  it.each(["late-approval", "turn-grant", "fast", "failed", "sync-finish"] as const)(
+    "%s：审批与启动共享同一截止时间",
+    async (scenario) => {
+      vi.useFakeTimers();
+      try {
+        const approval = Promise.withResolvers<PermissionBrokerResult>();
+        const finishLaunch = Promise.withResolvers<void>();
+        const { host, runtime, launch, brokerRequests, persistedParts } = createFakeRuntime({
+          externalApprovalSyncTimeoutMs: 100,
+          workerWorktreePort: true,
+          brokerDecision: () => approval.promise,
+          launchImpl: async (request) => {
+            await finishLaunch.promise;
+            const role = String(request.role);
+            if (scenario === "failed" && role === "a") throw new Error("worktree unavailable");
+            if (scenario === "sync-finish" && role === "a") {
+              return { status: "completed", agentId: "agent_a" };
+            }
+            return {
+              status: "async_launched",
+              agentId: `agent_${role}`,
+              description: request.description,
+              prompt: request.prompt,
+              childSessionId: `child_${role}`,
+              outputFile: `/tmp/${role}/output.md`,
+            };
+          },
+        });
+        if (scenario === "turn-grant") grantRuntimeIntentWorkerDispatch(runtime);
+        const controller = new AbortController();
+        const worker = { role: "a", description: "A", prompt: "Do A", isolation: "worktree" } as const;
+        const workerCount = form === "single" ? 1 : 2;
+        const result = form === "single"
+          ? host.dispatch(worker, { signal: controller.signal })
+          : host.dispatchBatch!({ workers: [worker, { ...worker, role: "b" }] }, { signal: controller.signal });
+        let status: string | undefined;
+        void result.then((output) => { status = output.status; });
+        await vi.advanceTimersByTimeAsync(0);
+        expect(brokerRequests).toHaveLength(scenario === "turn-grant" ? 0 : 1);
+        const approvalDelay = scenario === "turn-grant" ? 0 : scenario === "fast" ? 20 : 95;
+        await vi.advanceTimersByTimeAsync(approvalDelay);
+        approval.resolve({ decision: "allow" });
+        await vi.advanceTimersByTimeAsync(0);
+        expect(launch).toHaveBeenCalledTimes(workerCount);
+        expect(persistedParts).toHaveLength(0);
+
+        if (scenario === "fast") {
+          await vi.advanceTimersByTimeAsync(20);
+          finishLaunch.resolve();
+          await expect(result).resolves.toMatchObject({ status: "launched" });
+          expect(persistedParts).toHaveLength(workerCount);
+        } else {
+          await vi.advanceTimersByTimeAsync(99 - approvalDelay);
+          expect(status).toBeUndefined();
+          await vi.advanceTimersByTimeAsync(1);
+          expect(status).toBe("launching");
+          expect(await result).toMatchObject({ message: expect.stringMatching(/do not dispatch/i) });
+          expect(runtime.trackResidencyBlockingWork).toHaveBeenCalledTimes(1);
+          expect(persistedParts).toHaveLength(0);
+          controller.abort(); // MCP 已交接，关闭请求不得取消已批准的启动。
+          finishLaunch.resolve();
+          const [backgroundWork] = vi.mocked(runtime.trackResidencyBlockingWork).mock.calls[0]!;
+          await backgroundWork;
+          const notifies = scenario === "failed" || scenario === "sync-finish";
+          expect(launch).toHaveBeenCalledTimes(workerCount);
+          expect(persistedParts).toHaveLength(workerCount - Number(notifies));
+          if (notifies) {
+            expect(runtime.enqueueRuntimeCommand).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+              text: expect.stringContaining("<task-notification>"),
+            }));
+            if (scenario === "failed") {
+              expect(runtime.enqueueRuntimeCommand).toHaveBeenCalledWith(expect.objectContaining({
+                text: expect.stringContaining("worktree unavailable"),
+              }));
+            }
+          }
+        }
+        if (scenario !== "failed" && scenario !== "sync-finish") {
+          expect(runtime.enqueueRuntimeCommand).not.toHaveBeenCalled();
+        }
+        expect(persistedParts.every((part) => part.tool === "Agent")).toBe(true);
+        expect(vi.getTimerCount()).toBe(0);
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+});
 
 describe("dispatchBatch：全量预检、合并确认卡与并行启动", () => {
   it("Native 模式或空数组 / 缺字段时不弹窗不启动，返回 unavailable / invalid_request", async () => {
@@ -445,7 +543,30 @@ describe("intentWorkerDispatchAuthorized 单轮纯内存授权（Antigravity 外
       model: "native-b/model-b",
     });
     expect(onceOnly.brokerRequests).toHaveLength(2);
+    expect(isRuntimeIntentTaskDocEditContinuationAuthorized(onceOnly.runtime)).toBe(true);
   });
+
+  it.each(["single", "batch"] as const)(
+    "records explicit %s approval and denial for file continuation",
+    async (kind) => {
+      const ctx = createFakeRuntime({
+        brokerDecision: (_request, index) => ({ decision: index === 0 ? "allow" : "deny" }),
+      });
+      const worker = {
+        role: "builder",
+        description: "make change",
+        prompt: "apply patch",
+        model: "native-a/model-a",
+      };
+      const dispatch = () =>
+        kind === "batch" ? ctx.host.dispatchBatch!({ workers: [worker] }) : ctx.host.dispatch(worker);
+      expect(isRuntimeIntentTaskDocEditContinuationAuthorized(ctx.runtime)).toBe(false);
+      expect((await dispatch()).status).toBe("launched");
+      expect(isRuntimeIntentTaskDocEditContinuationAuthorized(ctx.runtime)).toBe(true);
+      expect((await dispatch()).status).toBe("denied");
+      expect(isRuntimeIntentTaskDocEditContinuationAuthorized(ctx.runtime)).toBe(false);
+    },
+  );
 
   it("项目 deny / ask 规则始终优先于本轮派发授权", async () => {
     const denyProject: PermissionRuleset = {

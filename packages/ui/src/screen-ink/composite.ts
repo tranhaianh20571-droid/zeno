@@ -37,10 +37,8 @@ export function computeCompositeSize(
     options.maxLongEdge > 0
       ? options.maxLongEdge
       : SCREEN_INK_COMPOSITE_MAX_LONG_EDGE;
-  const width =
-    Number.isFinite(screen.width) && screen.width > 0 ? screen.width : 1;
-  const height =
-    Number.isFinite(screen.height) && screen.height > 0 ? screen.height : 1;
+  const width = Number.isFinite(screen.width) && screen.width > 0 ? screen.width : 1;
+  const height = Number.isFinite(screen.height) && screen.height > 0 ? screen.height : 1;
   const longEdge = Math.max(width, height);
   if (longEdge <= limit) {
     return { width: Math.round(width), height: Math.round(height), scale: 1 };
@@ -115,8 +113,7 @@ export function drawInkLabel(
   context.stroke();
 
   const badgeX = label.x + layout.paddingX;
-  const badgeY =
-    label.y + layout.paddingY + (layout.contentHeight - layout.badgeHeight) / 2;
+  const badgeY = label.y + layout.paddingY + (layout.contentHeight - layout.badgeHeight) / 2;
   roundedRectPath(
     context,
     badgeX,
@@ -138,20 +135,13 @@ export function drawInkLabel(
   );
 
   const textX = badgeX + layout.badgeWidth + layout.badgeGap;
-  const textTop =
-    label.y +
-    layout.paddingY +
-    (layout.contentHeight - layout.textBlockHeight) / 2;
+  const textTop = label.y + layout.paddingY + (layout.contentHeight - layout.textBlockHeight) / 2;
   context.fillStyle = "#ffffff";
   context.font = `${layout.fontSize}px system-ui, -apple-system, "Segoe UI", sans-serif`;
   context.textAlign = "left";
   context.textBaseline = "middle";
   layout.lines.forEach((line, index) => {
-    context.fillText(
-      line,
-      textX,
-      textTop + index * layout.lineHeight + layout.lineHeight / 2,
-    );
+    context.fillText(line, textX, textTop + index * layout.lineHeight + layout.lineHeight / 2);
   });
 }
 
@@ -238,4 +228,31 @@ export async function renderScreenInkCompositeBlob(
   });
   if (!blob) throw new Error("Failed to encode screen ink composite");
   return { blob, width, height, scale };
+}
+
+type CaptureScreen = () => Promise<{ ok: boolean; dataBase64?: string; error?: string }>;
+
+async function captureScreenBase64(capture: CaptureScreen) {
+  const shot = await capture();
+  if (!shot.ok || !shot.dataBase64) throw new Error(shot.error || "capture_failed");
+  return shot.dataBase64;
+}
+
+/** 合图优先直接使用画布显示的定格帧，只有没有定格帧时才抓取实时底图。 */
+export async function loadScreenInkCompositeBaseImage(
+  frozenSrc: string | undefined,
+  capture: CaptureScreen,
+): Promise<HTMLImageElement> {
+  const image = new Image();
+  image.src = frozenSrc ?? `data:image/png;base64,${await captureScreenBase64(capture)}`;
+  await image.decode();
+  return image;
+}
+
+/** 手动截屏不合成笔迹；独立的 File 让附件不依赖定格帧 Object URL 的生命周期。 */
+export async function captureScreenInkAttachment(frozen: Blob | undefined, capture: CaptureScreen) {
+  const png =
+    frozen ??
+    Uint8Array.from(atob(await captureScreenBase64(capture)), (byte) => byte.charCodeAt(0));
+  return new File([png], "screen-capture.png", { type: "image/png" });
 }

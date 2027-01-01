@@ -4,11 +4,8 @@ import {
   isMainWindowInBackgroundState,
   mergeComposerTextWithScreenInkSegment,
 } from "@zcode/shared";
-import type { ScreenInkSendOverlayEvent } from "./delivery.js";
-import {
-  deliverScreenInkToCurrentChat,
-  deliverStagedScreenInkToCurrentChat,
-} from "./delivery.js";
+import type { ScreenInkDeliveryDeps, ScreenInkSendOverlayEvent } from "./delivery.js";
+import { deliverScreenInkToCurrentChat, deliverStagedScreenInkToCurrentChat } from "./delivery.js";
 
 function makeEvent(overrides: Partial<ScreenInkSendOverlayEvent> = {}): ScreenInkSendOverlayEvent {
   return {
@@ -17,7 +14,8 @@ function makeEvent(overrides: Partial<ScreenInkSendOverlayEvent> = {}): ScreenIn
     target: "current-chat",
     cuaTaskId: null,
     entrySource: "alt-d",
-    payloadText: "<screen_annotation>\n用户屏幕标注（1920×1080）：\n</screen_annotation>\n\n用户指令：\"改颜色\"",
+    payloadText:
+      '<screen_annotation>\n用户屏幕标注（1920×1080）：\n</screen_annotation>\n\n用户指令："改颜色"',
     annotationBlock: "<screen_annotation>\n...</screen_annotation>",
     instruction: "改颜色",
     composite: {
@@ -37,7 +35,7 @@ describe("deliverScreenInkToCurrentChat 纯发送控制器", () => {
     const deps = {
       uploadComposite: vi.fn(async () => ({ ref: "zcode-artifact://s1/art-1", bytes: 5 })),
       createSession: vi.fn(async () => "should-not-be-called"),
-      sendText: vi.fn(async (_input: { sessionId: string; text: string; attachment: { ref: string; fileName: string; mime: string; bytes: number } }) => true),
+      sendText: vi.fn(async (_input: Parameters<ScreenInkDeliveryDeps["sendText"]>[0]) => true),
       revealMiniWindowForBackgroundReply: vi.fn(async () => ({ revealed: false })),
       cuaDriverService: { runSteps: vi.fn() },
       cuaBrainService: { runTask: vi.fn() },
@@ -69,7 +67,7 @@ describe("deliverScreenInkToCurrentChat 纯发送控制器", () => {
     const deps = {
       uploadComposite: vi.fn(async () => ({ ref: "zcode-artifact://s1/a", bytes: 5 })),
       createSession: vi.fn(async () => "new-sess"),
-      sendText: vi.fn(async (_input: { sessionId: string; text: string; attachment: { ref: string; fileName: string; mime: string; bytes: number } }) => true),
+      sendText: vi.fn(async (_input: Parameters<ScreenInkDeliveryDeps["sendText"]>[0]) => true),
       revealMiniWindowForBackgroundReply: reveal,
     };
     const altD = await deliverScreenInkToCurrentChat(
@@ -132,7 +130,7 @@ describe("deliverScreenInkToCurrentChat 纯发送控制器", () => {
       {
         createSession: vi.fn(),
         uploadComposite: vi.fn(async () => ({ ref: "file:///tmp/x.png", bytes: 1 })),
-        sendText: vi.fn(async (_input: { sessionId: string; text: string; attachment: { ref: string; fileName: string; mime: string; bytes: number } }) => true),
+        sendText: vi.fn(async (_input: Parameters<ScreenInkDeliveryDeps["sendText"]>[0]) => true),
       },
     );
     expect(badRef.ok).toBe(false);
@@ -152,22 +150,56 @@ describe("deliverScreenInkToCurrentChat 纯发送控制器", () => {
   });
 
   it("buildStagedScreenInkText、mergeComposerTextWithScreenInkSegment 与多图暂存发送", async () => {
-    expect(isMainWindowInBackgroundState({ visible: true, minimized: false, focused: true })).toBe(false);
-    expect(isMainWindowInBackgroundState({ visible: true, minimized: false, focused: false })).toBe(true);
-    expect(isMainWindowInBackgroundState({ visible: true, minimized: false, focused: false, fullyOccluded: false })).toBe(false);
-    expect(isMainWindowInBackgroundState({ visible: true, minimized: false, focused: false, fullyOccluded: true })).toBe(true);
-    expect(isMainWindowInBackgroundState({ visible: true, minimized: true, focused: true })).toBe(true);
-    expect(isMainWindowInBackgroundState({ visible: false, minimized: false, focused: false })).toBe(true);
+    expect(isMainWindowInBackgroundState({ visible: true, minimized: false, focused: true })).toBe(
+      false,
+    );
+    expect(isMainWindowInBackgroundState({ visible: true, minimized: false, focused: false })).toBe(
+      true,
+    );
+    expect(
+      isMainWindowInBackgroundState({
+        visible: true,
+        minimized: false,
+        focused: false,
+        fullyOccluded: false,
+      }),
+    ).toBe(false);
+    expect(
+      isMainWindowInBackgroundState({
+        visible: true,
+        minimized: false,
+        focused: false,
+        fullyOccluded: true,
+      }),
+    ).toBe(true);
+    expect(isMainWindowInBackgroundState({ visible: true, minimized: true, focused: true })).toBe(
+      true,
+    );
+    expect(
+      isMainWindowInBackgroundState({ visible: false, minimized: false, focused: false }),
+    ).toBe(true);
 
     const seg1 = buildStagedScreenInkText([
-      { index: 1, annotationBlock: "<screen_annotation>A</screen_annotation>", instruction: "第一处" },
+      {
+        index: 1,
+        annotationBlock: "<screen_annotation>A</screen_annotation>",
+        instruction: "第一处",
+      },
     ]);
     expect(seg1).toContain("1 张全屏合成标注图");
     expect(seg1).toContain("--- 截图标注 #1 ---");
 
     const seg2 = buildStagedScreenInkText([
-      { index: 1, annotationBlock: "<screen_annotation>A</screen_annotation>", instruction: "第一处" },
-      { index: 2, annotationBlock: "<screen_annotation>B</screen_annotation>", instruction: "第二处" },
+      {
+        index: 1,
+        annotationBlock: "<screen_annotation>A</screen_annotation>",
+        instruction: "第一处",
+      },
+      {
+        index: 2,
+        annotationBlock: "<screen_annotation>B</screen_annotation>",
+        instruction: "第二处",
+      },
     ]);
     expect(seg2).toContain("2 张全屏合成标注图");
     expect(seg2).toContain("--- 截图标注 #2 ---");
@@ -250,9 +282,164 @@ describe("deliverScreenInkToCurrentChat 纯发送控制器", () => {
       "zcode-artifact://s1/screen-annotation-2.png",
     ]);
     expect(sendText).toHaveBeenCalledTimes(1);
-    expect((sendText.mock.calls[0] as unknown as Array<{ attachments?: Array<{ fileName: string }> }>)[0]?.attachments?.map((a) => a.fileName)).toEqual([
-      "screen-annotation-1.png",
-      "screen-annotation-2.png",
+    expect(
+      (
+        sendText.mock.calls[0] as unknown as Array<{ attachments?: Array<{ fileName: string }> }>
+      )[0]?.attachments?.map((a) => a.fileName),
+    ).toEqual(["screen-annotation-1.png", "screen-annotation-2.png"]);
+  });
+});
+
+describe("画笔浮条正文与已有附件投递", () => {
+  it("跳过空草稿；纯文本和本地附件均不经过合图上传", async () => {
+    const createSession = vi.fn(async () => "created");
+    const uploadComposite = vi.fn();
+    const uploadAttachment = vi.fn<NonNullable<ScreenInkDeliveryDeps["uploadAttachment"]>>(
+      async ({ attachment }) => ({
+        ref: attachment.localPath!,
+        fileName: attachment.filename,
+        mime: attachment.mimeType,
+        bytes: 1,
+      }),
+    );
+    const sendText = vi.fn<ScreenInkDeliveryDeps["sendText"]>(async () => true);
+    const deps = { createSession, uploadComposite, uploadAttachment, sendText };
+    const target = { workspacePath: "/workspace", activeSessionId: "existing" };
+    const draft = {
+      snapshot: { revision: 0, entries: [], formattedText: "" },
+      entrySource: "alt-d" as const,
+    };
+    expect(
+      await deliverStagedScreenInkToCurrentChat({ ...draft, text: " " }, target, deps),
+    ).toMatchObject({ ok: false });
+    expect(sendText).not.toHaveBeenCalled();
+    expect(createSession).not.toHaveBeenCalled();
+    await deliverStagedScreenInkToCurrentChat({ ...draft, text: "纯文本" }, target, deps);
+    expect(sendText).toHaveBeenLastCalledWith(
+      expect.objectContaining({ text: "纯文本", attachments: [] }),
+    );
+    const files = [
+      {
+        id: "video",
+        filename: "clip.mp4",
+        mimeType: "video/mp4",
+        sizeBytes: 1,
+        localPath: "/clip.mp4",
+      },
+      {
+        id: "file",
+        filename: "source.ts",
+        mimeType: "text/plain",
+        sizeBytes: 1,
+        localPath: "/source.ts",
+      },
+    ];
+    await deliverStagedScreenInkToCurrentChat({ ...draft, text: "带附件", files }, target, deps);
+    expect(sendText).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        text: "带附件",
+        attachments: [
+          expect.objectContaining({ ref: "/clip.mp4", mime: "video/mp4" }),
+          expect.objectContaining({ ref: "/source.ts", mime: "text/plain" }),
+        ],
+      }),
+    );
+    expect(uploadComposite).not.toHaveBeenCalled();
+  });
+
+  it("纯文字暂存条目仅做简洁 --- 隔断且不计入图片编号与合图上传", async () => {
+    expect(
+      buildStagedScreenInkText([{ kind: "text", index: 0, instruction: "只补充一句文字说明" }]),
+    ).toBe("只补充一句文字说明");
+    const textOnly = buildStagedScreenInkText([
+      { kind: "text", index: 0, instruction: "第一段" },
+      { kind: "text", index: 0, instruction: "第二段" },
     ]);
+    expect(textOnly).toBe("第一段\n\n---\n\n第二段");
+    expect(textOnly).not.toContain("[Image:");
+    expect(textOnly).not.toContain("<screen_annotation>");
+
+    const mixed = buildStagedScreenInkText([
+      { kind: "text", index: 0, instruction: "先看说明" },
+      {
+        index: 1,
+        annotationBlock: "<screen_annotation>A</screen_annotation>",
+        instruction: "改深色",
+      },
+      { kind: "text", index: 0, instruction: "最后补充" },
+    ]);
+    expect(mixed).toContain("[Image: 1 张全屏合成标注图");
+    expect(mixed).toContain("--- 截图标注 #1 ---");
+    expect(mixed).not.toContain("截图标注 #2");
+    expect(mixed).toContain("先看说明");
+    expect(mixed).toContain("最后补充");
+
+    const uploadComposite = vi.fn(async (input: { fileName?: string }) => ({
+      ref: `zcode-artifact://s1/${input.fileName}`,
+      bytes: 5,
+    }));
+    const sendText = vi.fn<ScreenInkDeliveryDeps["sendText"]>(async () => true);
+    const result = await deliverStagedScreenInkToCurrentChat(
+      {
+        snapshot: {
+          revision: 3,
+          formattedText: mixed,
+          entries: [
+            {
+              kind: "text",
+              stageId: "text-1",
+              commandId: "c-text-1",
+              index: 0,
+              createdAt: 1,
+              entrySource: "alt-d",
+              instruction: "先看说明",
+            },
+            {
+              stageId: "ann-1",
+              commandId: "c-ann-1",
+              index: 1,
+              createdAt: 2,
+              entrySource: "alt-d",
+              annotationBlock: "<screen_annotation>A</screen_annotation>",
+              instruction: "改深色",
+              composite: {
+                dataBase64: "aGVsbG8=",
+                mime: "image/png",
+                width: 1920,
+                height: 1080,
+                screenDip: { width: 1920, height: 1080 },
+              },
+            },
+            {
+              kind: "text",
+              stageId: "text-2",
+              commandId: "c-text-2",
+              index: 0,
+              createdAt: 3,
+              entrySource: "alt-d",
+              instruction: "最后补充",
+            },
+          ],
+        },
+        text: mixed,
+        entrySource: "alt-d",
+      },
+      { workspacePath: "/workspace", activeSessionId: "existing" },
+      { createSession: vi.fn(), uploadComposite, sendText },
+    );
+    expect(result.ok).toBe(true);
+    expect(result.sentStageIds).toEqual(["text-1", "ann-1", "text-2"]);
+    expect(result.artifactRefs).toEqual(["zcode-artifact://s1/screen-annotation-1.png"]);
+    expect(uploadComposite).toHaveBeenCalledTimes(1);
+    expect(uploadComposite.mock.calls[0]![0]).toMatchObject({
+      fileName: "screen-annotation-1.png",
+      dataBase64: "aGVsbG8=",
+    });
+    expect(sendText).toHaveBeenCalledWith(
+      expect.objectContaining({
+        text: mixed,
+        attachments: [expect.objectContaining({ fileName: "screen-annotation-1.png" })],
+      }),
+    );
   });
 });

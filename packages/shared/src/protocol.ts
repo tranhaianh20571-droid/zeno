@@ -456,11 +456,13 @@ export interface AppSettings {
   cuaInkBrushWidth?: number;
   /** 单屏画笔发送成功后是否自动清屏（默认 true）。 */
   cuaInkAutoClearAfterSend?: boolean;
+  cuaInkMiddleClickToggle?: boolean;
   /** 全局快捷键：小浮窗（Alt+Space）/ 单屏画笔（Alt+D）/ 调色小浮窗（B）/ 桌面语音指挥（Alt+Shift+Space）。 */
   cuaShortcuts?: import("./cuaDriver.js").CuaShortcuts;
   /** 后台小浮窗启用开关（默认 true）。 */
   cuaMiniWindowEnabled?: boolean;
   /** 后台小浮窗持久化几何与置顶图钉。 */
+  cuaInkSurfaceGeometry?: { x: number; bottom: number; width: number; drawerHeight: number };
   cuaMiniWindowGeometry?: import("./cuaDriver.js").CuaMiniWindowGeometry;
   /** 可插拔语音输入：官方实时 ASR、OpenAI 兼容端点或本地离线 SenseVoice-Small。 */
   voiceInputProvider?: import("./cuaDriver.js").VoiceInputProvider;

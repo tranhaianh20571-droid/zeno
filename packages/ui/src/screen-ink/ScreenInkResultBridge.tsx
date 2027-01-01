@@ -21,6 +21,7 @@ import { isWorkspaceTab } from "@/store/tabStore.js";
 import { useZCodeSessionStore } from "@/store/zcodeSessionStore.js";
 import { ensureAgentV4ConnectionHandshake } from "../v4/agentV4ConnectionHandshake.js";
 import { createCommandEnvelope } from "../v4/commandFactory.js";
+import { uploadComposerAttachment } from "../v4/composer/attachmentUpload.js";
 import { uploadAttachmentTransaction } from "../v4/attachmentUploadTransaction.js";
 import {
   deliverScreenInkToCurrentChat,
@@ -70,7 +71,11 @@ export function createV4ScreenInkDeliveryDeps(
           payload: { workspaceId },
         }),
       });
-      if (ack.status !== "accepted" || ack.result?.type !== "createSession" || !ack.result.sessionId) {
+      if (
+        ack.status !== "accepted" ||
+        ack.result?.type !== "createSession" ||
+        !ack.result.sessionId
+      ) {
         logger.warn("[screen-ink] createSession rejected", {
           status: ack.status,
           reasonCode: ack.reasonCode ?? null,
@@ -96,6 +101,24 @@ export function createV4ScreenInkDeliveryDeps(
       );
       return { ref: result.ref, bytes: Math.floor((input.dataBase64.length * 3) / 4) };
     },
+    async uploadAttachment(input) {
+      await ensureHandshake();
+      const scope = {
+        workspacePath: input.workspacePath,
+        ...(input.workspaceIdentity ? { workspaceIdentity: input.workspaceIdentity } : {}),
+      };
+      return uploadComposerAttachment(
+        (params, options) =>
+          uploadAttachmentTransaction(
+            agent as unknown as Parameters<typeof uploadAttachmentTransaction>[0],
+            scope,
+            params,
+            options,
+          ),
+        input.sessionId,
+        input.attachment,
+      );
+    },
     async sendText(input) {
       await ensureHandshake();
       const ack = await agent.sendConversationCommandV4({
@@ -106,7 +129,7 @@ export function createV4ScreenInkDeliveryDeps(
           sessionId: input.sessionId,
           payload: {
             text: input.text,
-            attachments: input.attachments ?? [input.attachment],
+            attachments: input.attachments ?? (input.attachment ? [input.attachment] : []),
             ...(input.planEnabled !== undefined ? { planEnabled: input.planEnabled } : {}),
           },
         }),
@@ -196,10 +219,7 @@ export function ScreenInkResultBridge(): null {
             error: result.error,
           });
           toast(
-            intl.formatMessage(
-              { id: "screenInk.error.sendFailed" },
-              { error: result.error ?? "" },
-            ),
+            intl.formatMessage({ id: "screenInk.error.sendFailed" }, { error: result.error ?? "" }),
             { variant: "warning" },
           );
         })
@@ -255,7 +275,9 @@ export function ScreenInkResultBridge(): null {
         .then(async (result) => {
           if (result.ok) {
             if (result.sentStageIds && result.sentStageIds.length > 0) {
-              await platform.clearScreenInkStagedDraft?.(result.sentStageIds).catch(() => undefined);
+              await platform
+                .clearScreenInkStagedDraft?.(result.sentStageIds)
+                .catch(() => undefined);
             }
             logger.info("[screen-ink] delivered staged current-chat payload", {
               sessionId: result.sessionId,
@@ -267,10 +289,7 @@ export function ScreenInkResultBridge(): null {
             error: result.error,
           });
           toast(
-            intl.formatMessage(
-              { id: "screenInk.error.sendFailed" },
-              { error: result.error ?? "" },
-            ),
+            intl.formatMessage({ id: "screenInk.error.sendFailed" }, { error: result.error ?? "" }),
             { variant: "warning" },
           );
         })

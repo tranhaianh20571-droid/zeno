@@ -249,7 +249,7 @@ export interface ExternalTurnApprovalPending {
 }
 
 export interface ExternalTurnWorkerDispatchResult {
-  status: "launched" | "denied" | "unavailable" | "invalid_request" | "awaiting_user_approval";
+  status: "launched" | "launching" | "denied" | "unavailable" | "invalid_request" | "awaiting_user_approval";
   requestId?: string;
   agentId?: string;
   role: string;
@@ -271,7 +271,7 @@ export interface ExternalTurnWorkerBatchDispatchItemResult {
 }
 
 export interface ExternalTurnWorkerBatchDispatchResult {
-  status: "launched" | "denied" | "unavailable" | "invalid_request" | "awaiting_user_approval";
+  status: "launched" | "launching" | "denied" | "unavailable" | "invalid_request" | "awaiting_user_approval";
   requestId?: string;
   workers?: ExternalTurnWorkerBatchDispatchItemResult[];
   message?: string;
@@ -544,6 +544,9 @@ export interface ExternalTurnCompactRequest {
   mode: CollaborationMode;
   planEnabled?: boolean;
   governanceMode?: "native" | "intent";
+  /** 恢复外部会话时与普通轮共用记忆工具门控。 */
+  taskType?: ExternalTurnExecutionRequest["taskType"];
+  memoryPromptMode?: ExternalTurnExecutionRequest["memoryPromptMode"];
   customInstructions?: string;
   abortSignal: AbortSignal;
 }

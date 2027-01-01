@@ -129,6 +129,8 @@ export {
   computeCompositeSize,
   contrastTextColor,
   drawInkLabel,
+  loadScreenInkCompositeBaseImage,
+  captureScreenInkAttachment,
   renderScreenInkComposite,
   renderScreenInkCompositeBlob,
   type CompositeInkBlobResult,
@@ -201,6 +203,9 @@ export {
   SCREEN_INK_READ_COMPOSER_TEXT_EVENT,
   SCREEN_INK_SUBMIT_STAGED_EVENT,
   ScreenInkStagedDraftStrip,
+  ScreenInkAttachmentControls,
+  useScreenInkLocalAttachments,
+  useScreenInkVideoUnsupported,
   getDisplayedMainScreenInkTarget,
   matchesScreenInkTarget,
   readActiveScreenInkComposerText,
@@ -210,3 +215,5 @@ export {
   useScreenInkStagedDraft,
 } from "./ScreenInkStagedDraftStrip.js";
 export { createV4ScreenInkDeliveryDeps } from "./ScreenInkResultBridge.js";
+
+export { useScreenInkFrozenFrame } from "./useScreenInkFrozenFrame.js";

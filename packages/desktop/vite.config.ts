@@ -267,9 +267,7 @@ export default defineConfig(({ command, mode }) => {
         // 多入口：主窗口 + 进程监控 + CUA 权限拖拽浮窗
         input: {
           index: resolve(__dirname, "src/renderer/index.html"),
-          // 后台小浮窗（工单 05 Track H）：独立紧凑 renderer 入口
-          mini: resolve(__dirname, "src/renderer/mini/index.html"),
-          // 单屏画笔（工单 04）：独立轻量入口，避免拉入主窗口 App 整棵依赖树造成数秒冷启延迟
+          // 统一悬浮画笔与对话条：唯一辅助窗口轻量入口，避免拉入主窗口 App 整棵依赖树造成数秒冷启延迟
           "screen-ink": resolve(__dirname, "src/renderer/screen-ink/index.html"),
           miniskydive: resolve(__dirname, "src/renderer/miniskydive/index.html"),
           "resource-manager": resolve(__dirname, "src/renderer/resource-manager.html"),

@@ -32,7 +32,7 @@
 ### 2.1 默认不强制隔离、不设 Worker 并发硬上限
 - **默认运行态不变**：调用 `Agent`（Native `general-purpose` / Intent `worker`）或 `zcode_worker_dispatch` 省略 `isolation` 时，沿用当前共享工作目录并行执行，零额外 Git/磁盘开销。
 - **不设人为并发硬上限**：维持 [intent-worker-separation-and-antigravity-orchestration.md §2.1](intent-worker-separation-and-antigravity-orchestration.md#21-双模式内置子代理严格分离native-vs-intent) 约束，不对普通 Worker 施加 1–4 并发硬限制。
-- **Worktree 磁盘与 I/O 保护**：Host 在同一源仓库内对并发 `git worktree add` / `merge` / `remove` 做串行或低并发 I/O 排队（保护 `.git/worktrees` 锁文件与 Windows 磁盘负载），不把 I/O 排队变成普通共享目录 Worker 的并发上限。
+- **Worktree 磁盘与 I/O 保护（2027-01-01 细化临界区）**：Host 在同一源仓库内仅对真正竞争共享 `.git` 元数据、热槽位池与批次脏基线采样的短操作通过 `enqueueBySource(sourceRoot)` 串行排队（包括：活跃/进行中幂等复用校验、`batchBaselines` 采样与缓存、`warmPool.take` + `resetWorktreeToWarm` 或 `allocateLocation` + `createDetachedWorktree`、以及在释放锁前预登记 `inFlight` 占位与 `isWorktreePinned` 保护）。获得独立 `worktreeRoot` 目录之后，仅操作各自隔离目录的重耗时步骤（`applyDirtyChanges`、`copyIncludedFiles`、`ensureWorkerSlotDependencies` 离线依赖安装、`computeTreeOid` 与 `writeSlotMarker`）**移出 `enqueueBySource` 串行锁并行执行**，避免多路隔离派发把各目录的脏文件拷贝与离线依赖安装串联拉长至数分钟；失败时安全回滚并释放 `inFlight` 占位，不把 I/O 排队变成普通共享目录 Worker 的并发上限。
 
 ### 2.2 按需触发、提示词判断准则与确认展示
 - **显式按需隔离（唯一触发入口，不设全局自动隔离开关）**：

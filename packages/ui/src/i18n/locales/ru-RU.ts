@@ -3568,11 +3568,22 @@ const ruRU: Record<string, string> = {
   "settings.shortcuts.desktopOnly": "Только в приложении",
   "settings.shortcuts.scopeComposer": "Поле ввода",
   "settings.shortcuts.scopeGlobal": "Глобально",
-  "settings.shortcuts.cuaGroupTitle": "Глобальные сочетания и перо",
+  "settings.shortcuts.cuaGroupTitle": "Сочетания плавающей кисти и панели диалога",
   "settings.shortcuts.scopeSystemGlobal": "Система",
   "settings.shortcuts.scopeInkCanvas": "В пере",
   "settings.shortcuts.inkStageOrSend":
-    "Одно нажатие добавляет в черновик. Два — отправляют и возвращают режим мыши.",
+    "Одно нажатие — отложить (пометки собираются автоматически; только текст отправляется без снимка). Два нажатия — отправить всё отложенное и вложения и вернуться в режим мыши.",
+  "settings.shortcuts.inkCycleTool": "Переключить Мышь / Перо / Подпись / Ластик",
+  "settings.shortcuts.inkQuickMenu":
+    "Быстрое меню по правому клику (инструменты / быстрые цвета / отмена / очистка / живой или замороженный холст / подробная палитра)",
+  "settings.shortcuts.inkCaptureScreen":
+    "Захватить текущий экран в ленту вложений по требованию (пустой холст больше не прикрепляет полный снимок экрана)",
+  "settings.shortcuts.inkUndoRedo": "Отменить / Повторить штрихи",
+  "settings.shortcuts.inkDoubleEsc":
+    "Дважды нажмите Esc, чтобы скрыть плавающую кисть и панель диалога (остаётся тёплой и восстанавливает прежний целевой сеанс)",
+  "settings.shortcuts.keyRightClick": "ПКМ",
+  "settings.shortcuts.scopeInkFloatingBar": "Плавающая панель кисти",
+  "settings.shortcuts.scopeInkCanvasAndPass": "В пере / пропуск",
   "settings.shortcuts.resetDefaultAria": "Сбросить сочетание по умолчанию для {command}",
   "settings.shortcuts.recording": "Нажмите новое сочетание…",
   "settings.shortcuts.recordingHint":
@@ -6537,6 +6548,8 @@ const ruRU: Record<string, string> = {
   "chat.contextUsage.turnsAndSteps": "Ходы: {turns} · Шаги: {steps}",
   "chat.contextUsage.outputSpeed": "Скорость вывода",
   "chat.contextUsage.averageOutputSpeed": "Средняя скорость сеанса",
+  "chat.contextUsage.averageOutputSpeedShort": "Сред.",
+  "chat.contextUsage.outputSpeedTooltip": "Этот ход {current} · Средняя скорость сеанса {average}",
   "chat.contextUsage.title": "Контекстные окна",
   "chat.contextUsageDescription":
     "Текст промпта, вызовы инструментов и ответы используют одно контекстное окно.",
@@ -9552,13 +9565,18 @@ const ruRU: Record<string, string> = {
   "settings.computerUse.ink.legend": "Условные обозначения кисти",
   "settings.computerUse.ink.legendPlaceholder":
     "Необязательно, напр. красный = ошибка, синий = изменение",
-  "settings.computerUse.ink.screenInkShortcut": "Сочетание клавиш экранной кисти",
-  "settings.computerUse.ink.inkPaletteShortcut": "Сочетание клавиш палитры",
-  "settings.computerUse.miniWindow.title": "Мини-окно",
-  "settings.computerUse.miniWindow.enabled": "Включить мини-окно",
-  "settings.computerUse.miniWindow.enabledDescription":
-    "Показывает изменяемое по размеру фоновое мини-окно со статусом задач CUA и исправлениями.",
-  "settings.computerUse.miniWindow.shortcut": "Сочетание клавиш мини-окна",
+  "settings.computerUse.ink.screenInkShortcut": "Тихая заморозка и показ/скрытие плавающей кисти",
+  "settings.computerUse.ink.screenInkShortcutDescription":
+    "Тихо замораживает экран и показывает или скрывает плавающую кисть (по умолчанию Alt+X).",
+  "settings.computerUse.ink.inkPaletteShortcut": "Показать/скрыть подробную палитру",
+  "settings.computerUse.ink.inkPaletteShortcutDescription":
+    "Открывает или закрывает подробную палитру в режиме кисти (по умолчанию B).",
+  "settings.computerUse.ink.inkClearShortcut": "Очистить штрихи текущего холста",
+  "settings.computerUse.ink.inkClearShortcutDescription":
+    "Очищает все штрихи и подписи на текущем холсте (по умолчанию F7).",
+  "settings.computerUse.miniWindow.shortcut": "Вызвать / развернуть плавающий диалог",
+  "settings.computerUse.miniWindow.shortcutDescription":
+    "Вызывает или разворачивает единую плавающую панель кисти и диалога (по умолчанию Alt+Space).",
   "settings.computerUse.voice.title": "Сервис голосового ввода",
   "settings.computerUse.voice.provider": "Провайдер",
   "settings.computerUse.voice.providerOfficial": "Официальный (ZCode)",
@@ -9584,6 +9602,11 @@ const ruRU: Record<string, string> = {
     "Неверный формат. Глобальные сочетания: Ctrl/Alt/Shift + клавиша (или Space) или F1–F12; для палитры допускается одна буква. Esc — отмена.",
   "settings.computerUse.advanced.invalidBaseUrl": "Введите Base URL http(s).",
   "settings.computerUse.advanced.saveFailed": "Не удалось сохранить: {error}",
+  "screenInk.quickMenu.aria": "Быстрое меню рисования",
+  "screenInk.tool.mouse": "Мышь",
+  "screenInk.action.freeze": "Зафиксировать экран",
+  "screenInk.action.live": "Живой холст",
+  "screenInk.action.detailedPalette": "Настроить цвета…",
   "screenInk.toolbar.aria": "Панель экранного рисования",
   "screenInk.tool.pen": "Ручка",
   "screenInk.tool.label": "Метка",
@@ -9592,7 +9615,34 @@ const ruRU: Record<string, string> = {
   "screenInk.action.undo": "Отменить",
   "screenInk.action.redo": "Повторить",
   "screenInk.action.close": "Закрыть",
+  "screenInk.drawer.expand": "Развернуть беседу",
+  "screenInk.drawer.collapse": "Свернуть беседу",
+  "screenInk.drawer.pin": "Поверх других окон",
+  "screenInk.drawer.unpin": "Отключить показ поверх окон",
+  "screenInk.drawer.openMain": "Открыть в главном окне",
+  "screenInk.action.captureScreen": "Снять текущий экран",
+  "screenInk.attachment.videoModelUnsupported":
+    "Выбранная модель не поддерживает видео на входе. Видео останется вложением, но его содержимое не будет отправлено модели.",
   "screenInk.action.send": "Отправить",
+  "screenInk.action.stage": "В черновик (Enter)",
+  "screenInk.action.sendNow": "Отправить сейчас (дважды Enter)",
+  "screenInk.staged.annotationTitle": "Пометка #{index}",
+  "screenInk.staged.clear": "Очистить",
+  "screenInk.target.placeholder": "Выберите целевой сеанс",
+  "screenInk.target.noSessions": "Нет доступных сеансов",
+  "screenInk.target.newChat": "Новый диалог",
+  "screenInk.target.newChatAction": "Новый диалог",
+  "screenInk.target.side": "Боковой",
+  "screenInk.target.current": "Текущий",
+  "screenInk.target.previewLoading": "Загрузка последнего сообщения…",
+  "screenInk.target.previewEmpty": "Сообщений пока нет",
+  "screenInk.target.previewUnavailable": "Предпросмотр недоступен",
+  "screenInk.target.previewDraft": "Неотправленный черновик",
+  "screenInk.target.viewAria": "Группировка списка сеансов",
+  "screenInk.target.viewRecent": "Недавние",
+  "screenInk.target.viewProject": "По проекту",
+  "screenInk.target.viewGroup": "По группе",
+  "screenInk.target.groupUngrouped": "Без группы",
   "screenInk.action.correct": "Коррекция рисунком",
   "screenInk.correction.hint":
     "Приостановить текущую задачу на рабочем столе и переключиться на выполнение на рабочем столе",
@@ -9641,7 +9691,7 @@ const ruRU: Record<string, string> = {
   "settings.computerUse.voice.nonStreamingDegradation":
     "Раннее действие недоступно (выполняется после окончания речи): непотоковый HTTP распознаёт речь только после её завершения. Для голосового раннего действия используйте SSE или WebSocket.",
   "settings.computerUse.ink.canvasShortcutsHelp":
-    "Горячие клавиши холста: Ctrl+Стрелки переключают Мышь/Перо/Подпись/Ластик; ПКМ по кнопке Пера открывает цвет и толщину (4 быстрых цвета); Одно нажатие Enter или кнопки «Отправить» добавляет в черновик, два — отправляют и возвращают режим мыши (автоочистка настраивается); C очищает; Ctrl+Z / Ctrl+Shift+Z отмена/повтор; Esc закрывает.",
+    "Единая плавающая панель кисти и диалога: Alt+X тихо замораживает экран и показывает или скрывает плавающую кисть без запуска управления рабочим столом; Alt+Space вызывает или разворачивает плавающий диалог. В режиме рисования/заморозки правый клик по пустому месту открывает быстрое меню (инструменты, быстрые цвета, отмена/очистка, живой или замороженный холст, подробная палитра); в сквозном режиме мыши то же меню открывает средняя кнопка. В кисти Ctrl+Стрелки переключают Мышь/Перо/Подпись/Ластик; Enter один раз — отложить (пометки собираются автоматически; только текст без снимка), дважды — отправить отложенное с вложениями и вернуться в режим мыши; Ctrl+Z / Ctrl+Shift+Z отмена/повтор; B переключает подробную палитру; F7 очищает холст (B и F7 можно переназначить). Кнопка 📷 на нижней панели захватывает текущий экран в вложения по требованию; дважды Esc скрывает панель с сохранением тёплого состояния. Все сочетания настраиваются в Настройки → Сочетания клавиш.",
   "settings.computerUse.ink.legendExamples":
     "Пример легенды: «Красный круг = область изменения, синяя стрелка = куда нажать». Оставьте пустым, чтобы не добавлять строку легенды.",
   "settings.computerUse.diagnostics.notInstalled": "Не установлен",
@@ -9674,7 +9724,7 @@ const ruRU: Record<string, string> = {
   "settings.computerUse.keepAlive.cuaDriverHint":
     "Останавливает процесс cua-driver после стольких минут простоя (0–10, по умолчанию 3); 0 завершает сразу.",
   "settings.computerUse.links.screenInkHint":
-    "Независимое экранное перо (Alt+D), отправляет пометки и снимки только в текущий чат.",
+    "Единая плавающая панель кисти и диалога: Alt+X тихо замораживает и переключает кисть, Alt+Space открывает плавающий диалог без запуска управления рабочим столом.",
   "settings.computerUse.links.miniSkydiveHint":
     "Необязательный отдельный компаньон зрения и голоса с собственной установкой и настройками.",
   "settings.computerUse.links.open": "Открыть",
@@ -9798,11 +9848,16 @@ const ruRU: Record<string, string> = {
   "settings.screenInk.appearanceTitle": "Ink Appearance",
   "settings.screenInk.helpLabel": "Screen Ink help",
   "settings.screenInk.standaloneHint":
-    "Standalone single-screen pen that sends annotations and a screenshot only to the current ZCode chat without starting desktop control.",
+    "Единая плавающая панель кисти и диалога: Alt+X тихо замораживает экран и показывает или скрывает плавающую кисть без запуска управления рабочим столом; Alt+Space открывает или разворачивает выдвижной диалог Zeno над панелью. В режиме рисования/заморозки правый клик по пустому месту открывает быстрое меню; в сквозном режиме мыши то же меню открывает средняя кнопка. Кнопка 📷 на панели захватывает текущий экран в вложения по требованию, а пустой холст больше не прикрепляет полный снимок экрана; в выдвижной панели можно читать ответы, подтверждать запросы и менять модель или глубину рассуждения. Все сочетания настраиваются в Настройки → Сочетания клавиш.",
   "settings.screenInk.legendHint":
     "Optional short legend (up to 500 chars) attached alongside ink annotations.",
   "settings.screenInk.legendPlaceholder": "e.g. Red box marks area to update",
-  "settings.screenInk.shortcutsTitle": "Shortcuts (Pen / Palette)",
+  "settings.screenInk.shortcutsTitle": "Сочетания кисти",
+  "settings.screenInk.shortcutsHint":
+    "Запись, переназначение и сброс всех сочетаний плавающей кисти и диалога выполняются в Настройки → Сочетания клавиш.",
+  "settings.screenInk.openShortcuts": "Открыть сочетания клавиш",
+  "settings.screenInk.middleClickToggle":
+    "Открывать быстрое меню рисования средней кнопкой в режиме мыши",
   "settings.screenInk.autoClearAfterSend": "Очищать холст после сохранения или отправки",
   "settings.screenInk.autoClearAfterSendHint":
     "После успешного сохранения или отправки рисунки, аннотации и текст инструкции сразу очищаются, затем включается сквозной режим мыши (доступен Ctrl+Z).",
@@ -10008,6 +10063,34 @@ const ruRU: Record<string, string> = {
   "zcodeBrowserTool.elementLabel": "Целевой элемент",
   "zcodeBrowserTool.textLabel": "Текст ввода",
   "zcodeBrowserTool.dialogLabel": "Диалог страницы",
+  "settings.modelProvider.capabilityProbe.title": "Проверить",
+  "settings.modelProvider.capabilityProbe.run": "Запустить проверку",
+  "settings.modelProvider.capabilityProbe.running": "Проверка…",
+  "settings.modelProvider.capabilityProbe.invalidRequest":
+    "Недействительный запрос проверки возможностей",
+  "settings.modelProvider.capabilityProbe.failed": "Ошибка проверки: {message}",
+  "settings.modelProvider.capabilityProbe.item.image": "Изображение",
+  "settings.modelProvider.capabilityProbe.item.pdf": "PDF",
+  "settings.modelProvider.capabilityProbe.item.structuredOutput":
+    "Структурированный вывод",
+  "settings.modelProvider.capabilityProbe.item.midConversationSystemMessage":
+    "Системное сообщение в диалоге",
+  "settings.modelProvider.capabilityProbe.item.video": "Видео",
+  "settings.modelProvider.capabilityProbe.item.nativeWebSearch": "Встроенный поиск",
+  "settings.modelProvider.capabilityProbe.note.optional": "необязательно",
+  "settings.modelProvider.capabilityProbe.note.usesQuota": "расходует квоту",
+  "settings.modelProvider.capabilityProbe.affectedCount":
+    "Затронуто элементов: {count}",
+  "settings.modelProvider.capabilityProbe.copy": "Копировать",
+  "settings.modelProvider.capabilityProbe.copied": "Скопировано",
+  "settings.modelProvider.capabilityProbe.copyFailed": "Не удалось скопировать",
+  "settings.modelProvider.capabilityProbe.protocolUnsupported":
+    "Текущий протокол не поддерживает эту проверку",
+  "settings.modelProvider.capabilityProbe.status.supported": "Поддерживается",
+  "settings.modelProvider.capabilityProbe.status.unsupported":
+    "Не поддерживается",
+  "settings.modelProvider.capabilityProbe.status.unknown": "Неизвестно",
+  "settings.modelProvider.capabilityProbe.latency": "Задержка: {latency} мс",
 };
 
 export default ruRU;

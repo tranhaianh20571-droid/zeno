@@ -124,11 +124,9 @@ import {
   CUA_DRIVER_CONTROL_PIPE_ENV,
   CUA_MCP_TOKEN_ENV,
   CUA_MCP_URL_ENV,
-  CUA_SHORTCUT_DEFAULTS,
   cuaToolIdSchema,
   type CuaToolId,
   type CuaToolInstallProgress,
-  type MiniWindowSelectSessionPayload,
 } from "@zcode/shared";
 import { logger, webRemoteControlRelayLogger, flushLocalTtftLogs } from "./logger.js";
 import {
@@ -253,24 +251,8 @@ import {
   setRevealMiniWindowForBackgroundReplyHandler,
   type ScreenInkOverlayController,
 } from "./screenInkOverlay.js";
-import { isWindowsWindowFullyOccluded } from "./windows-occlusion/index.js";
-import {
-  createMiniWindowAttachToHost,
-  createSettingServiceMiniWindowPersistence,
-  createZCodeMiniWindowController,
-  resolveMiniWindowRendererTarget,
-  type MiniWindowGlobalShortcutPort,
-  type MiniWindowRendererTarget,
-  type MiniWindowScreenAdapter,
-  type MiniWindowWindowLike,
-  type ZCodeMiniWindowController,
-} from "./zcodeMiniWindow.js";
-import {
-  createMiniWindowExpandToMainHandler,
-  createMiniWindowRevealHandler,
-  registerMiniWindowIpc,
-  shouldCloseMiniWindowOnMainWindowClosed,
-} from "./zcodeMiniWindowIpc.js";
+import { isWindowsWindowFullyOccluded, readWindowsForegroundWindow, readWindowsMiddleButtonDown, restoreWindowsForegroundWindow } from "./windows-occlusion/index.js";
+import { createOpenScreenInkTargetInMainHandler } from "./screenInkOverlayOperations.js";
 import {
   configureDockMenu,
   createWindow,
@@ -1030,16 +1012,9 @@ const windowsCuaOperationIndicator = createWindowsCuaOperationIndicator({
   getLocale: () => currentApplicationLocale,
   logger,
 });
-// 工单 04 Track F：单屏用户画笔控制器在 getMainApplicationWindows 定义后实例化（避免函数声明引用时序问题）；
+// 统一辅助悬浮窗控制器在 getMainApplicationWindows 定义后实例化（避免函数声明引用时序问题）；
 // 这里先用可空引用供 getApplicationWindowsExcludingCuaIndicator / syncImmediateAppSettings 等早期函数安全访问。
 let screenInkOverlayControllerRef: ScreenInkOverlayController | null = null;
-// 工单 05 Track H：后台小浮窗控制器（同样在 getMainApplicationWindows 定义后实例化）。
-// 小浮窗不拥有独立 Host，仅作为主窗口 Host 的附加 attachment；这里用可空引用供早期函数安全访问。
-let miniWindowControllerRef: ZCodeMiniWindowController | null = null;
-let miniWindowBrowserWindow: BrowserWindow | null = null;
-let miniWindowPendingSelectSession: MiniWindowSelectSessionPayload | null = null;
-let miniWindowRevealTarget: import("@zcode/shared").ScreenInkTargetSession | null = null;
-let miniWindowBoundMainWindowId: number | null = null;
 
 // 常驻 cron scheduler 进程句柄；app ready 后拉起，退出前销毁。
 let cronScheduler: CronSchedulerHandle | null = null;
@@ -2217,11 +2192,8 @@ function syncCloseToTrayOnWindows(value: unknown) {
 function syncImmediateAppSettings(patch: ReturnType<typeof appSettingsPatchSchema.parse>) {
   syncCloseToTrayOnWindows(patch.closeToTrayOnWindows);
 
-  if (patch.cuaShortcuts) {
+  if (patch.cuaShortcuts || typeof patch.cuaInkMiddleClickToggle === "boolean") {
     void screenInkOverlayControllerRef?.refreshShortcut();
-    if (patch.cuaShortcuts.miniWindow) {
-      void applyMiniWindowShortcutSetting(patch.cuaShortcuts.miniWindow);
-    }
   }
 
   // MiniSkydive 只响应独立的 miniSkydive* 键（与 CUA cuaEnabled / cua* 彻底解耦）。
@@ -2372,10 +2344,6 @@ function syncImmediateAppSettings(patch: ReturnType<typeof appSettingsPatchSchem
   }
   if (typeof patch.miniSkydiveEnabled === "boolean" || patch.miniSkydiveShortcuts !== undefined) {
     refreshMiniSkydiveShortcuts();
-  }
-
-  if (typeof patch.cuaMiniWindowEnabled === "boolean") {
-    miniWindowControllerRef?.setEnabled(patch.cuaMiniWindowEnabled);
   }
 
   if (typeof patch.keepAwakeWhileRunning === "boolean") {
@@ -2578,7 +2546,6 @@ async function prepareAppQuit(reason: string, kind: AppShutdownKind = "normal"):
       cuaMcpBridge.dispose(),
       cuaDriverProcessManager.dispose(),
       cuaToolInstaller.dispose(),
-      miniWindowControllerRef?.dispose() ?? Promise.resolve(),
       // 双保险兜底：即使 stop() 在 POST /v1/shutdown 卡住，也直接杀 PID 进程树。
       forceKillMiniSkydiveProcessTreeFallback(),
     ]),
@@ -2597,10 +2564,6 @@ async function prepareAppQuit(reason: string, kind: AppShutdownKind = "normal"):
   const cuaDriverDispose = cuaDriverProcessManager.dispose().catch((error) => {
     logger.warn(`[app-quit] cua-driver dispose failed (${reason}):`, error);
   });
-  const miniWindowDispose =
-    miniWindowControllerRef?.dispose().catch((error) => {
-      logger.warn(`[app-quit] mini window dispose failed (${reason}):`, error);
-    }) ?? Promise.resolve();
   // Bug 根因：资源样本改为 5 分钟窗口后，退出仍直接 stop 会清空未满窗口的数据。
   // 退出时只排空已存在的角色 / Agent 内存窗口，不启动新采样、目录扫描或外部探针。
   stopDesktopResourceTelemetry({ flushPendingWindows: true });
@@ -2634,7 +2597,6 @@ async function prepareAppQuit(reason: string, kind: AppShutdownKind = "normal"):
     localSenseVoiceDispose,
     miniSkydiveDispose,
     cuaDriverDispose,
-    miniWindowDispose,
     preinstalledToolsToDispose?.dispose(),
     // 退出屏障结束后再启动窗口尺寸写入，可能在 app.exit 前留下 setting.json.lock。
     // 尺寸已在 resize 防抖或最大化状态变化时保存，退出屏障不再创建新的尺寸写入。
@@ -3187,8 +3149,7 @@ function getApplicationWindowsExcludingCuaIndicator(): BrowserWindow[] {
       !win.isDestroyed() &&
       !windowsCuaOperationIndicator.ownsWindow(win) &&
       !screenInkOverlayControllerRef?.ownsWindow(win) &&
-      !miniSkydiveFeedbackBar.ownsWindow(win) &&
-      !miniWindowControllerRef?.isWindow(win),
+      !miniSkydiveFeedbackBar.ownsWindow(win),
   );
 }
 
@@ -3200,7 +3161,8 @@ function getMainApplicationWindows(): BrowserWindow[] {
 
 function getDesktopFloatingOverlayVisibility(): DesktopFloatingOverlayVisibility {
   return {
-    miniWindowVisible: miniWindowControllerRef?.getState().visible ?? false,
+    // 历史字段：独立小浮窗已退役并并入唯一辅助悬浮窗（screenInkVisible）；保留恒 false 兼容侧栏互斥协议。
+    miniWindowVisible: false,
     screenInkVisible: screenInkOverlayControllerRef?.isOpen() ?? false,
   };
 }
@@ -3226,6 +3188,7 @@ function broadcastDesktopFloatingOverlayVisibility(): void {
 // 画笔窗口作为主窗口 Host 的第二 attachment 连接（不另起 Host），纯提问 0 调用 CUA 驱动/大脑。
 const screenInkOverlayController = createScreenInkOverlayController({
   platform: process.platform,
+  readMiddleButtonDown: readWindowsMiddleButtonDown,
   logger,
   screen,
   globalShortcut,
@@ -3245,31 +3208,17 @@ const screenInkOverlayController = createScreenInkOverlayController({
   },
   getRendererHtmlPath: () => join(import.meta.dirname, "../renderer/screen-ink/index.html"),
   getMainApplicationWindows: () => getMainApplicationWindows(),
-  getTargetMainWindowId: () => resolveMiniWindowTargetMainWindow()?.webContents.id,
-  getMiniWindowInitialTarget: () => miniWindowRevealTarget,
-  getMainWindowBackgroundState: readMiniWindowMainWindowState,
-  onOpenInBackground: () => {
-    miniWindowControllerRef?.revealForBackgroundScreenInk();
+  getTargetMainWindowId: () => resolveScreenInkTargetMainWindow()?.webContents.id,
+  getMainWindowBackgroundState: readScreenInkMainWindowState,
+  readForegroundWindow: readWindowsForegroundWindow,
+  restoreForegroundWindow: restoreWindowsForegroundWindow,
+  saveGeometry: (geometry) => {
+    void mainSettingService.update({ cuaInkSurfaceGeometry: geometry }).catch((error) => {
+      logger.warn("[screen-ink] save geometry failed", error);
+    });
   },
-  onVisibilityChanged: (visible) => {
-    // 小浮窗仅在后台触发画笔（onOpenInBackground）时唤出；前台 Zeno 内打开画笔不再强弹小浮窗。
-    // 关闭画笔时统一收起小浮窗并复位临时置顶层级。
-    if (!visible) {
-      miniWindowControllerRef?.setElevatedForScreenInk(false);
-      miniWindowControllerRef?.hide();
-    }
-    broadcastDesktopFloatingOverlayVisibility();
-  },
-  getExtraCaptureProtectionWindows: () =>
-    miniWindowBrowserWindow &&
-    !miniWindowBrowserWindow.isDestroyed() &&
-    miniWindowBrowserWindow.isVisible()
-      ? [miniWindowBrowserWindow]
-      : [],
-  getMiniWindow: () =>
-    miniWindowBrowserWindow && !miniWindowBrowserWindow.isDestroyed()
-      ? miniWindowBrowserWindow
-      : null,
+  openInMain: (target) => openScreenInkTargetInMain(target),
+  onVisibilityChanged: broadcastDesktopFloatingOverlayVisibility,
   getWindowHost: (originWebContentsId) => {
     const candidates =
       originWebContentsId !== undefined
@@ -3668,31 +3617,11 @@ function createWindowInstance(startupBootstrap: StartupWindowBootstrap = {}) {
   });
   registerStabilityMainWindow(win);
   const mainWindowWebContentsId = win.webContents.id;
-  // 工单 05 Track H：主窗最小化/隐藏/reload 时 Host 存活，小浮窗保持可用（不 detach、不隐藏）。
-  win.on("minimize", () => miniWindowControllerRef?.notifyMainWindowBackgroundState());
-  win.on("hide", () => miniWindowControllerRef?.notifyMainWindowBackgroundState());
-  win.webContents.on("did-start-loading", () =>
-    miniWindowControllerRef?.notifyMainWindowBackgroundState(),
-  );
-  // 主窗关闭：先关闭小浮窗并 detach 其 Host attachment；仅当绑定的是该主窗或已无其他主窗时。
+  win.on("close", (event) => {
+    if (!event.defaultPrevented) screenInkOverlayControllerRef?.closeForHost(mainWindowWebContentsId);
+  });
   win.once("closed", () => {
     screenInkOverlayControllerRef?.forgetMainWindow(mainWindowWebContentsId);
-    const controller = miniWindowControllerRef;
-    if (!controller) return;
-    const remainingMainWindowIds = getMainApplicationWindows()
-      .filter((candidate) => candidate !== win && !candidate.isDestroyed())
-      .map((candidate) => candidate.webContents.id);
-    if (
-      !shouldCloseMiniWindowOnMainWindowClosed({
-        closedMainWindowId: mainWindowWebContentsId,
-        boundMainWindowId: miniWindowBoundMainWindowId,
-        remainingMainWindowIds,
-      })
-    ) {
-      return;
-    }
-    miniWindowBoundMainWindowId = null;
-    controller.notifyMainWindowClosed();
   });
   // 只为主业务窗口提供应用级恢复；网页 guest 和辅助窗口仍由各自 owner 处理。
   win.webContents.on("render-process-gone", (_event, details) => {
@@ -3824,10 +3753,9 @@ app.on("second-instance", (_event, argv, _workingDirectory, additionalData) => {
   }
 });
 
-// 工单 05 Track H：后台可自由拉伸小浮窗。
-// 架构约束：小浮窗不拥有独立 Host / CLI，只通过 HostMessageTypes.AttachServicePort 作为主窗口
-// Host 的第二个 renderer attachment 共享会话投影；每个主 BrowserWindow 仍只有一个 window-scoped Local Host。
-function resolveMiniWindowTargetMainWindow(): BrowserWindow | null {
+// 统一辅助悬浮窗不拥有独立 Host / CLI，只通过 HostMessageTypes.AttachServicePort 作为主窗口
+// Host 的附加 renderer attachment 共享会话投影；每个主 BrowserWindow 仍只有一个 window-scoped Local Host。
+function resolveScreenInkTargetMainWindow(): BrowserWindow | null {
   const windows = getMainApplicationWindows();
   if (windows.length === 0) return null;
   if (
@@ -3842,8 +3770,8 @@ function resolveMiniWindowTargetMainWindow(): BrowserWindow | null {
   return windows[0] ?? null;
 }
 
-function readMiniWindowMainWindowState() {
-  const win = resolveMiniWindowTargetMainWindow();
+function readScreenInkMainWindowState() {
+  const win = resolveScreenInkTargetMainWindow();
   if (!win || win.isDestroyed()) return null;
   const visible = win.isVisible();
   const minimized = win.isMinimized();
@@ -3855,9 +3783,6 @@ function readMiniWindowMainWindowState() {
   let fullyOccluded: boolean | undefined;
   if (visible && !minimized && !focused) {
     const ignoreHandles: Array<Buffer | undefined> = [];
-    if (miniWindowBrowserWindow && !miniWindowBrowserWindow.isDestroyed()) {
-      ignoreHandles.push(miniWindowBrowserWindow.getNativeWindowHandle?.());
-    }
     fullyOccluded = isWindowsWindowFullyOccluded(win, { ignoreHandles });
   }
   return {
@@ -3868,87 +3793,9 @@ function readMiniWindowMainWindowState() {
   };
 }
 
-async function applyMiniWindowShortcutSetting(accelerator: string): Promise<void> {
-  const controller = miniWindowControllerRef;
-  if (!controller) return;
-  try {
-    const result = await controller.setShortcutAccelerator(accelerator);
-    if (!result.ok && result.conflict) {
-      // 改键冲突：保留仍生效的旧快捷键，并把设置回写为旧值，避免下次启动仍尝试冲突键。
-      logger.warn(
-        `[mini-window] shortcut "${accelerator}" conflicted; kept "${result.accelerator}"`,
-      );
-      const settings = await mainSettingService.get();
-      await mainSettingService.update({
-        cuaShortcuts: {
-          miniWindow: result.accelerator,
-          screenInk: settings.cuaShortcuts?.screenInk ?? CUA_SHORTCUT_DEFAULTS.screenInk,
-          inkPalette: settings.cuaShortcuts?.inkPalette ?? CUA_SHORTCUT_DEFAULTS.inkPalette,
-          voiceCommand: settings.cuaShortcuts?.voiceCommand ?? CUA_SHORTCUT_DEFAULTS.voiceCommand,
-          feedbackBar: settings.cuaShortcuts?.feedbackBar ?? CUA_SHORTCUT_DEFAULTS.feedbackBar,
-        },
-      });
-    }
-  } catch (error) {
-    logger.warn("[mini-window] failed to apply shortcut setting", error);
-  }
-}
-
-const miniWindowScreenAdapter: MiniWindowScreenAdapter = {
-  getAllDisplays: () => screen.getAllDisplays(),
-  getPrimaryDisplay: () => screen.getPrimaryDisplay(),
-  getDisplayNearestPoint: (point) => screen.getDisplayNearestPoint(point),
-  getCursorScreenPoint: () => screen.getCursorScreenPoint(),
-  on: (event, listener) => {
-    (screen as unknown as { on(event: string, listener: () => void): void }).on(event, listener);
-  },
-  removeListener: (event, listener) => {
-    (
-      screen as unknown as {
-        removeListener(event: string, listener: () => void): void;
-      }
-    ).removeListener(event, listener);
-  },
-};
-
-const miniWindowGlobalShortcutAdapter: MiniWindowGlobalShortcutPort = {
-  register: (accelerator, callback) => globalShortcut.register(accelerator, callback),
-  unregister: (accelerator) => globalShortcut.unregister(accelerator),
-  isRegistered: (accelerator) => globalShortcut.isRegistered(accelerator),
-};
-
-function buildMiniWindowRendererTarget(): MiniWindowRendererTarget {
-  const query: Record<string, string> = { windowKind: "mini" };
-  const pending = miniWindowPendingSelectSession;
-  if (pending) {
-    query.sessionId = pending.sessionId;
-    if (pending.workspacePath) query.workspacePath = pending.workspacePath;
-    if (pending.workspaceIdentity) query.workspaceIdentity = pending.workspaceIdentity;
-  }
-  return resolveMiniWindowRendererTarget({
-    rendererDir: join(import.meta.dirname, "../renderer"),
-    devServerUrl: !app.isPackaged ? process.env["ELECTRON_RENDERER_URL"] : undefined,
-    query,
-  });
-}
-
-function sendMiniWindowSelectSession(payload: MiniWindowSelectSessionPayload): void {
-  miniWindowPendingSelectSession = payload;
-  const win = miniWindowBrowserWindow;
-  if (!win || win.isDestroyed()) return; // 窗口尚未创建：创建时经 query 带入
-  if (win.webContents.isLoading()) {
-    // 冷首屏的显式后台回复也须可通过初始查询读取，避免在 React 挂载前丢失切换事件。
-    if (payload.workspacePath)
-      miniWindowRevealTarget = { ...payload, workspacePath: payload.workspacePath };
-    return; // 加载完成后由 did-finish-load 补发
-  }
-  miniWindowPendingSelectSession = null;
-  win.webContents.send(PlatformChannels.MiniWindowSelectSession, payload);
-}
-
-const miniWindowExpandToMainHandler = createMiniWindowExpandToMainHandler({
+const openScreenInkTargetInMain = createOpenScreenInkTargetInMainHandler({
   getMainWindow: () => {
-    const win = resolveMiniWindowTargetMainWindow();
+    const win = resolveScreenInkTargetMainWindow();
     if (!win || win.isDestroyed()) return null;
     return {
       isMinimized: () => win.isMinimized(),
@@ -3962,96 +3809,10 @@ const miniWindowExpandToMainHandler = createMiniWindowExpandToMainHandler({
   logger,
 });
 
-const miniWindowController = createZCodeMiniWindowController({
-  createWindow: (opts) =>
-    new BrowserWindow(
-      opts as unknown as ConstructorParameters<typeof BrowserWindow>[0],
-    ) as unknown as MiniWindowWindowLike,
-  attachToHost: createMiniWindowAttachToHost({
-    createMessageChannel: () => new MessageChannelMain(),
-    getMainHost: () => {
-      const mainWin = resolveMiniWindowTargetMainWindow();
-      if (!mainWin) return null;
-      const child = windowHostProcessMap.get(mainWin.webContents.id);
-      if (!child || listDisposingHostProcesses().includes(child)) return null;
-      const startupPayload = getDatabaseStartupPortPayload(child);
-      if (!startupPayload) return null;
-      miniWindowBoundMainWindowId = mainWin.webContents.id;
-      return { process: child, databaseStartupId: startupPayload.databaseStartupId };
-    },
-    logger,
-  }),
-  screen: miniWindowScreenAdapter,
-  globalShortcut: miniWindowGlobalShortcutAdapter,
-  persistence: createSettingServiceMiniWindowPersistence(mainSettingService),
-  rendererTarget: buildMiniWindowRendererTarget,
-  preloadPath,
-  getMainWindowState: () => readMiniWindowMainWindowState() ?? { visible: false, minimized: false },
-  onExpandToMain: (context) => miniWindowExpandToMainHandler(context),
-  onVisibilityChanged: (visible) => {
-    if (visible) {
-      // 冷启动可能早于 renderer 订阅：保留这次显示时的目标供初始读取，不能在可见期间跟随主窗。
-      const currentMainTarget = screenInkOverlayControllerRef?.getMainTarget() ?? null;
-      const explicit = miniWindowPendingSelectSession;
-      miniWindowRevealTarget = explicit?.workspacePath
-        ? { ...explicit, workspacePath: explicit.workspacePath }
-        : currentMainTarget;
-      const win = miniWindowBrowserWindow;
-      if (win && !win.isDestroyed() && !win.webContents.isLoading()) {
-        win.webContents.send(PlatformChannels.MiniWindowTargetSync, miniWindowRevealTarget);
-      }
-      const mainWindowId = resolveMiniWindowTargetMainWindow()?.webContents.id;
-      if (miniWindowBoundMainWindowId !== null && miniWindowBoundMainWindowId !== mainWindowId) {
-        void miniWindowController.reattachToHost();
-      }
-    }
-    // 从小浮窗主动退出时同步关闭画笔，保持「一起退出」。
-    if (!visible && screenInkOverlayControllerRef?.isOpen()) {
-      void screenInkOverlayControllerRef.close("mini_window_hidden");
-    }
-    broadcastDesktopFloatingOverlayVisibility();
-  },
-  onShortcutConflict: (info) => {
-    logger.warn(
-      `[mini-window] global shortcut "${info.accelerator}" is unavailable; running without it until rebound in settings`,
-    );
-  },
-  onWindowCreated: (win) => {
-    const browserWin = win as unknown as BrowserWindow;
-    miniWindowBrowserWindow = browserWin;
-    browserWin.webContents.on("did-finish-load", () => {
-      if (!browserWin.isDestroyed()) {
-        // Bug 根因：首次 show() 在 loadURL 刚发起时就 postMessage ServicePort，此时 preload 尚未就绪会被丢弃，
-        // 渲染层永久停在 "Connecting to main window session…"；重载后旧 port 也会随页面销毁。
-        // 每次 did-finish-load 后统一 reattachToHost()（先 detach 旧句柄再挂载新 attachment）即可根治。
-        void miniWindowController.reattachToHost();
-        if (screenInkOverlayControllerRef?.isOpen()) {
-          miniWindowController.setElevatedForScreenInk(true);
-        }
-      }
-      const pending = miniWindowPendingSelectSession;
-      if (!pending || browserWin.isDestroyed()) return;
-      miniWindowPendingSelectSession = null;
-      browserWin.webContents.send(PlatformChannels.MiniWindowSelectSession, pending);
-    });
-    browserWin.once("closed", () => {
-      if (miniWindowBrowserWindow === browserWin) {
-        miniWindowBrowserWindow = null;
-        miniWindowRevealTarget = null;
-      }
-    });
-  },
-  logger,
+setRevealMiniWindowForBackgroundReplyHandler(async () => {
+  const result = await screenInkOverlayController.revealConversation();
+  return { revealed: result.opened, ...(result.reason ? { reason: result.reason } : {}) };
 });
-miniWindowControllerRef = miniWindowController;
-setRevealMiniWindowForBackgroundReplyHandler(
-  createMiniWindowRevealHandler({
-    controller: miniWindowController,
-    getMainWindowState: () => readMiniWindowMainWindowState(),
-    onSessionSelected: sendMiniWindowSelectSession,
-    logger,
-  }),
-);
 app.on("will-quit", () => {
   closeLocalSenseVoiceControlBridge();
   unregisterAllMiniSkydiveShortcuts();
@@ -4562,19 +4323,10 @@ app.whenReady().then(async () => {
   await ensureLocalSenseVoiceControlBridgeStarted().catch((error) => {
     logger.warn("[local-sensevoice] failed to start control bridge", error);
   });
-  if (miniWindowControllerRef) {
-    registerMiniWindowIpc({
-      ipcMain: {
-        handle: (channel, listener) =>
-          ipcMain.handle(channel, (event, payload) => listener(event, payload)),
-      },
-      controller: miniWindowControllerRef,
-      isMainWindowWebContents: (webContentsId) =>
-        getMainApplicationWindows().some((win) => win.webContents.id === webContentsId),
-      logger,
-    });
-  }
-  void miniWindowControllerRef?.initialize();
+  ipcMain.handle(PlatformChannels.ToggleMiniWindow, async (event) => {
+    if (!getMainApplicationWindows().some((win) => win.webContents.id === event.sender.id)) return;
+    await screenInkOverlayController.revealConversation();
+  });
   // 让画笔窗口在 CUA 活跃时也把 host 广播中的 cursor-event 接入 Track D overlay 已由 Main 内部 attachment 承担。
   // 同时监听主窗口 Host 的原始 CUA 广播消息（即便画笔未打开，也保持 AI 虚拟光标正常隐藏/显示）。
   for (const child of windowHostProcessMap.values()) {

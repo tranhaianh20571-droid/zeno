@@ -145,10 +145,7 @@ import type {
   McpStartupPolicy,
 } from "./types.js";
 import type { AgentRuntimeExternalApprovalConfig, AgentRuntimeInternal } from "./internal.js";
-import {
-  cancelRuntimeDeferredApprovals,
-  clearRuntimePendingContinuationDocEditGrants,
-} from "./execution-state.js";
+import { clearRuntimeIntentApprovalLifecycle } from "./execution-state.js";
 import { InMemoryRuntimeTaskRegistry, type RuntimeTaskRegistry } from "../runtime-task/registry.js";
 import type { WorkflowBlockedReminderClock } from "../runtime-task/workflow-blocked-reminder.js";
 import type { BackgroundSubagentStallClock } from "../subagent/background-stall.js";
@@ -642,8 +639,7 @@ export class AgentRuntime {
     // teardown terminal event 再唤醒模型，并与随后关闭的 session store 竞态。
     this.shuttingDown = true;
     const runtime = this as unknown as AgentRuntimeInternal;
-    cancelRuntimeDeferredApprovals(runtime, "Session runtime closed");
-    clearRuntimePendingContinuationDocEditGrants(runtime);
+    clearRuntimeIntentApprovalLifecycle(runtime, "Session runtime closed");
     this.shutdownController.abort(new Error("Session runtime closed"));
     this.mcpSession?.close();
     // 同一条理由：会话在关，提醒钟不能再到点唤起一轮。

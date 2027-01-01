@@ -11,7 +11,6 @@ import { ButtonGroup, ButtonGroupText } from "../ui/button-group.js";
 import { cn } from "../lib/utils.js";
 import { cjk } from "@streamdown/cjk";
 import { code } from "@streamdown/code";
-import { createMathPlugin } from "@streamdown/math";
 import { mermaid } from "@streamdown/mermaid";
 import type { EditorInfo, FileStat, OpenInEditorOptions } from "@zcode/shared";
 import type { UIMessage } from "ai";
@@ -92,7 +91,11 @@ import {
   type MarkdownFileLinkLineRange,
 } from "@/lib/markdownFileLink.js";
 import { stripBalancedAssistantPathQuotes } from "@/lib/assistantPathQuotes.js";
-import { normalizeMarkdownCjkBareUrls } from "@/lib/markdownCjkBareUrl.js";
+import {
+  messageMathPlugin,
+  normalizeLatexBracketMath,
+  normalizeMarkdownCjkBareUrls,
+} from "@/lib/markdownCjkBareUrl.js";
 import { getPathLeaf } from "@/lib/path.js";
 import { getWorkspaceFileRelativePath } from "@/workspace-file-tree/model.js";
 import { resolveWorkspaceEditorSelection } from "@/lib/workspaceEditorSelection.js";
@@ -417,10 +420,6 @@ export interface MessageFileLinkTarget {
    */
   lineRanges?: readonly MarkdownFileLinkLineRange[];
 }
-
-// @streamdown/math 默认不解析 `$...$` 行内公式，导致客户消息里块级 `$$...$$`
-// 能渲染而 `$c(\mathbf{r})$` 会原样显示；聊天消息需要兼容常见 Markdown/LaTeX 输出。
-const messageMathPlugin = createMathPlugin({ singleDollarTextMath: true });
 
 function disableSingleTilde(plugin: Pluggable): Pluggable {
   if (!Array.isArray(plugin)) {
@@ -1986,9 +1985,11 @@ export const MessageResponse = memo(
     const targetMarkdown = useMemo(
       () =>
         rewriteMarkdownArtifactImageSources(
-          normalizeMessageSingleDollarMath(
-            normalizeMarkdownCjkBareUrls(
-              normalizeConsecutiveMarkdownImageBlocks(projectedCitationMarkdown),
+          normalizeLatexBracketMath(
+            normalizeMessageSingleDollarMath(
+              normalizeMarkdownCjkBareUrls(
+                normalizeConsecutiveMarkdownImageBlocks(projectedCitationMarkdown),
+              ),
             ),
           ),
         ),

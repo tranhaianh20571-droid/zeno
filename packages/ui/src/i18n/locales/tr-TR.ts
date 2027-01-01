@@ -4018,11 +4018,22 @@ const trTR: Record<string, string> = {
   "settings.shortcuts.desktopOnly": "Yalnızca masaüstünde",
   "settings.shortcuts.scopeComposer": "Mesaj alanı",
   "settings.shortcuts.scopeGlobal": "Genel",
-  "settings.shortcuts.cuaGroupTitle": "Genel ve ekran kalemi kısayolları",
+  "settings.shortcuts.cuaGroupTitle": "Yüzen ekran kalemi ve sohbet çubuğu kısayolları",
   "settings.shortcuts.scopeSystemGlobal": "Sistem",
   "settings.shortcuts.scopeInkCanvas": "Kalemde",
   "settings.shortcuts.inkStageOrSend":
-    "Bir kez basarak taslağa ekleyin. Göndermek ve fare moduna dönmek için iki kez basın.",
+    "Bir kez basarak taslağa ekleyin (notlar otomatik birleştirilir; yalnızca metin varsa ekran görüntüsü gönderilmez). İki kez basarak taslak ve ekleri gönderin ve fare moduna dönün.",
+  "settings.shortcuts.inkCycleTool": "Fare / Kalem / Etiket / Silgi arasında geçiş yap",
+  "settings.shortcuts.inkQuickMenu":
+    "Sağ tık hızlı menüsü (araçlar / hızlı renkler / geri al / temizle / canlı veya dondurulmuş tuval / ayrıntılı palet)",
+  "settings.shortcuts.inkCaptureScreen":
+    "Geçerli ekranı gerektiğinde yakalayıp ek şeridine ekle (boş tuval artık tam ekran görüntüsü eklemez)",
+  "settings.shortcuts.inkUndoRedo": "Çizimi geri al / yinele",
+  "settings.shortcuts.inkDoubleEsc":
+    "Yüzen kalemi ve sohbet çubuğunu gizlemek için Esc tuşuna iki kez basın (sıcak tutulur ve aynı hedef oturumu geri yükler)",
+  "settings.shortcuts.keyRightClick": "Sağ tık",
+  "settings.shortcuts.scopeInkFloatingBar": "Yüzen kalem çubuğu",
+  "settings.shortcuts.scopeInkCanvasAndPass": "Kalemde / geçişte",
   "settings.shortcuts.resetDefaultAria": "{command} için varsayılan kısayolu sıfırla",
   "settings.shortcuts.recording": "Yeni tuş birleşimine basın…",
   "settings.shortcuts.recordingHint":
@@ -7033,6 +7044,8 @@ const trTR: Record<string, string> = {
   "chat.contextUsage.turnsAndSteps": "{turns} tur · {steps} adım",
   "chat.contextUsage.outputSpeed": "Çıktı hızı",
   "chat.contextUsage.averageOutputSpeed": "Oturum ortalaması",
+  "chat.contextUsage.averageOutputSpeedShort": "Ort.",
+  "chat.contextUsage.outputSpeedTooltip": "Bu tur {current} · Oturum ortalaması {average}",
   "chat.contextUsage.title": "Bağlam penceresi",
   "chat.contextUsageDescription":
     "İstem metni, araç çağrıları ve yanıtlar aynı bağlam penceresini kullanır.",
@@ -10069,13 +10082,18 @@ const trTR: Record<string, string> = {
   "settings.computerUse.ink.legend": "Fırça açıklama kuralı",
   "settings.computerUse.ink.legendPlaceholder":
     "İsteğe bağlı kural, ör. kırmızı = hata, mavi = değişiklik",
-  "settings.computerUse.ink.screenInkShortcut": "Ekran mürekkebi kısayolu",
-  "settings.computerUse.ink.inkPaletteShortcut": "Mürekkep paleti kısayolu",
-  "settings.computerUse.miniWindow.title": "Mini pencere",
-  "settings.computerUse.miniWindow.enabled": "Mini pencereyi etkinleştir",
-  "settings.computerUse.miniWindow.enabledDescription":
-    "CUA görev durumu ve düzeltmeleri için arka planda yeniden boyutlandırılabilir mini pencere gösterir.",
-  "settings.computerUse.miniWindow.shortcut": "Mini pencere kısayolu",
+  "settings.computerUse.ink.screenInkShortcut": "Sessizce dondur ve yüzen kalemi göster/gizle",
+  "settings.computerUse.ink.screenInkShortcutDescription":
+    "Ekranı sessizce dondurur ve yüzen kalem katmanını gösterir veya gizler (varsayılan Alt+X).",
+  "settings.computerUse.ink.inkPaletteShortcut": "Ayrıntılı paleti aç/kapat",
+  "settings.computerUse.ink.inkPaletteShortcutDescription":
+    "Kalem içinde ayrıntılı paleti açar veya kapatır (varsayılan B).",
+  "settings.computerUse.ink.inkClearShortcut": "Geçerli tuvaldeki çizimi temizle",
+  "settings.computerUse.ink.inkClearShortcutDescription":
+    "Geçerli tuvaldeki tüm çizim ve etiketleri temizler (varsayılan F7).",
+  "settings.computerUse.miniWindow.shortcut": "Yüzen sohbeti aç / genişlet",
+  "settings.computerUse.miniWindow.shortcutDescription":
+    "Birleşik yüzen ekran kalemi ve sohbet çubuğunu açar veya genişletir (varsayılan Alt+Space).",
   "settings.computerUse.voice.title": "Ses girişi hizmeti",
   "settings.computerUse.voice.provider": "Sağlayıcı",
   "settings.computerUse.voice.providerOfficial": "Resmî (ZCode)",
@@ -10099,6 +10117,11 @@ const trTR: Record<string, string> = {
     "Geçersiz biçim. Genel kısayollar Ctrl/Alt/Shift + tuş (veya Space) veya F1–F12 olmalı; palet için tek harf yeterli. Esc ile iptal.",
   "settings.computerUse.advanced.invalidBaseUrl": "http(s) Base URL girin.",
   "settings.computerUse.advanced.saveFailed": "Kaydedilemedi: {error}",
+  "screenInk.quickMenu.aria": "Ekran çizimi hızlı menüsü",
+  "screenInk.tool.mouse": "Fare",
+  "screenInk.action.freeze": "Ekranı dondur",
+  "screenInk.action.live": "Canlı tuval",
+  "screenInk.action.detailedPalette": "Renkleri ince ayarla…",
   "screenInk.toolbar.aria": "Ekran çizim araç çubuğu",
   "screenInk.tool.pen": "Kalem",
   "screenInk.tool.label": "Etiket",
@@ -10107,7 +10130,34 @@ const trTR: Record<string, string> = {
   "screenInk.action.undo": "Geri al",
   "screenInk.action.redo": "Yinele",
   "screenInk.action.close": "Kapat",
+  "screenInk.drawer.expand": "Sohbeti genişlet",
+  "screenInk.drawer.collapse": "Sohbeti daralt",
+  "screenInk.drawer.pin": "Diğer pencerelerin üstünde tut",
+  "screenInk.drawer.unpin": "Üstte tutmayı bırak",
+  "screenInk.drawer.openMain": "Ana pencerede aç",
+  "screenInk.action.captureScreen": "Geçerli ekranı yakala",
+  "screenInk.attachment.videoModelUnsupported":
+    "Seçili model video girişini desteklemiyor. Video ekli kalır ancak içeriği modele gönderilmez.",
   "screenInk.action.send": "Gönder",
+  "screenInk.action.stage": "Taslağa al (Enter)",
+  "screenInk.action.sendNow": "Şimdi gönder (çift Enter)",
+  "screenInk.staged.annotationTitle": "Ek açıklama #{index}",
+  "screenInk.staged.clear": "Temizle",
+  "screenInk.target.placeholder": "Hedef oturumu seçin",
+  "screenInk.target.noSessions": "Oturum yok",
+  "screenInk.target.newChat": "Yeni sohbet",
+  "screenInk.target.newChatAction": "Yeni sohbet",
+  "screenInk.target.side": "Yan",
+  "screenInk.target.current": "Geçerli",
+  "screenInk.target.previewLoading": "Son mesaj yükleniyor…",
+  "screenInk.target.previewEmpty": "Henüz mesaj yok",
+  "screenInk.target.previewUnavailable": "Önizleme kullanılamıyor",
+  "screenInk.target.previewDraft": "Gönderilmemiş taslak",
+  "screenInk.target.viewAria": "Oturum listesi gruplaması",
+  "screenInk.target.viewRecent": "Son güncellenenler",
+  "screenInk.target.viewProject": "Projeye göre",
+  "screenInk.target.viewGroup": "Gruba göre",
+  "screenInk.target.groupUngrouped": "Grupsuz",
   "screenInk.action.correct": "Mürekkep düzeltme",
   "screenInk.correction.hint": "Çalışan masaüstü görevini duraklat ve masaüstü yürütmeye geç",
   "screenInk.label.delete": "Etiketi sil",
@@ -10154,7 +10204,7 @@ const trTR: Record<string, string> = {
   "settings.computerUse.voice.nonStreamingDegradation":
     "Erken eylem kullanılamıyor (konuşma bitince çalışır): HTTP akışsız mod yalnızca konuşma bittikten sonra metne çevirir. Sesle erken eylem için SSE veya WebSocket kullanın.",
   "settings.computerUse.ink.canvasShortcutsHelp":
-    "Tuval kısayolları: Ctrl+Ok Fare/Kalem/Etiket/Silgi arasında geçer; Kalem düğmesine sağ tık renk ve kalınlığı açar (4 hızlı renk); Enter veya Gönder düğmesine bir kez basarak taslağa ekleyin, iki kez basarak gönderip fare moduna dönün (otomatik temizleme ayarlanabilir); C temizler; Ctrl+Z / Ctrl+Shift+Z geri al/yinele; Esc kapatır.",
+    "Birleşik yüzen ekran kalemi ve sohbet çubuğu: Alt+X ekranı sessizce dondurur ve masaüstü kontrolü başlatmadan yüzen kalemi gösterir/gizler; Alt+Space yüzen sohbeti açar veya genişletir. Çizim/dondurulmuş modda boş bir alana sağ tıklayınca hızlı menü açılır (araçlar, hızlı renkler, geri al/temizle, canlı veya dondurulmuş tuval, ayrıntılı palet); fare geçiş modunda orta düğme aynı menüyü açar. Kalemde Ctrl+Ok Fare/Kalem/Etiket/Silgi arasında geçirir; Enter bir kez taslağa ekler (notlar otomatik birleştirilir; yalnızca metin varsa görüntü yok), iki kez taslak ve ekleri gönderip fare moduna döner; Ctrl+Z / Ctrl+Shift+Z geri al/yinele; B ayrıntılı paleti açar/kapatır; F7 tuvali temizler (hem B hem F7 değiştirilebilir). Alt çubuktaki 📷 düğmesi geçerli ekranı gerektiğinde eklere ekler; Esc iki kez gizler ve sıcak tutar. Tüm kısayolları Ayarlar → Klavye kısayolları içinde özelleştirin.",
   "settings.computerUse.ink.legendExamples":
     "Açıklama örneği: «Kırmızı daire = değiştirilecek alan, mavi ok = tıklanacak yer». Satırı eklememek için boş bırakın.",
   "settings.computerUse.diagnostics.notInstalled": "Yüklü değil",
@@ -10187,7 +10237,7 @@ const trTR: Record<string, string> = {
   "settings.computerUse.keepAlive.cuaDriverHint":
     "Bu kadar dakika boşta kaldığında (0–10, varsayılan 3) cua-driver işlemini durdurur; 0 hemen kapatır.",
   "settings.computerUse.links.screenInkHint":
-    "Açıklamaları ve ekran görüntülerini yalnızca mevcut sohbete gönderen bağımsız ekran kalemi (Alt+D).",
+    "Birleşik yüzen ekran kalemi ve sohbet çubuğu: Alt+X sessizce dondurup kalemi gösterir/gizler, Alt+Space yüzen sohbeti açar; masaüstü kontrolü gerekmez.",
   "settings.computerUse.links.miniSkydiveHint":
     "Bağımsız kurulum ve ayarlara sahip isteğe bağlı masaüstü görüntü ve ses yardımcısı uzantısı.",
   "settings.computerUse.links.open": "Aç",
@@ -10308,11 +10358,15 @@ const trTR: Record<string, string> = {
   "settings.screenInk.appearanceTitle": "Ink Appearance",
   "settings.screenInk.helpLabel": "Screen Ink help",
   "settings.screenInk.standaloneHint":
-    "Standalone single-screen pen that sends annotations and a screenshot only to the current ZCode chat without starting desktop control.",
+    "Birleşik yüzen ekran kalemi ve sohbet çubuğu: Alt+X ekranı sessizce dondurur ve masaüstü kontrolü başlatmadan yüzen kalemi gösterir/gizler; Alt+Space çubuğun üzerinde Zeno sohbet çekmecesini açar veya genişletir. Çizim/dondurulmuş modda boş bir alana sağ tıklayınca hızlı menü açılır; fare geçiş modunda orta düğme aynı menüyü açar. Çubuktaki 📷 düğmesi geçerli ekranı gerektiğinde eklere ekler ve boş tuval artık tam ekran görüntüsü eklemeye zorlamaz; çekmecede yanıtları okuyabilir, istekleri onaylayabilir ve model veya akıl yürütme düzeyini değiştirebilirsiniz. Tüm kısayollar Ayarlar → Klavye kısayolları içinde ayarlanır.",
   "settings.screenInk.legendHint":
     "Optional short legend (up to 500 chars) attached alongside ink annotations.",
   "settings.screenInk.legendPlaceholder": "e.g. Red box marks area to update",
-  "settings.screenInk.shortcutsTitle": "Shortcuts (Pen / Palette)",
+  "settings.screenInk.shortcutsTitle": "Kalem kısayolları",
+  "settings.screenInk.shortcutsHint":
+    "Yüzen kalem ve sohbet çubuğu kısayollarını kaydetme, yeniden atama ve sıfırlama işlemleri Ayarlar → Klavye kısayolları içinde toplanmıştır.",
+  "settings.screenInk.openShortcuts": "Klavye kısayollarını aç",
+  "settings.screenInk.middleClickToggle": "Fare modunda orta düğmeyle çizim hızlı menüsünü aç",
   "settings.screenInk.autoClearAfterSend": "Taslak veya gönderimden sonra tuvali temizle",
   "settings.screenInk.autoClearAfterSendHint":
     "Etkinleştirildiğinde çizimler, açıklamalar ve talimat metni taslak veya gönderim başarılı olduktan hemen sonra temizlenir ve fare geçiş moduna dönülür (Ctrl+Z ile geri alınabilir).",
@@ -10517,6 +10571,32 @@ const trTR: Record<string, string> = {
   "zcodeBrowserTool.elementLabel": "Hedef öğe",
   "zcodeBrowserTool.textLabel": "Giriş metni",
   "zcodeBrowserTool.dialogLabel": "Sayfa iletişim kutusu",
+  "settings.modelProvider.capabilityProbe.title": "Sına",
+  "settings.modelProvider.capabilityProbe.run": "Denemeyi başlat",
+  "settings.modelProvider.capabilityProbe.running": "Deneniyor…",
+  "settings.modelProvider.capabilityProbe.invalidRequest":
+    "Geçersiz yetenek denemesi isteği",
+  "settings.modelProvider.capabilityProbe.failed": "Deneme başarısız: {message}",
+  "settings.modelProvider.capabilityProbe.item.image": "Görsel",
+  "settings.modelProvider.capabilityProbe.item.pdf": "PDF",
+  "settings.modelProvider.capabilityProbe.item.structuredOutput":
+    "Yapılandırılmış çıktı",
+  "settings.modelProvider.capabilityProbe.item.midConversationSystemMessage":
+    "Sohbet içi sistem",
+  "settings.modelProvider.capabilityProbe.item.video": "Video",
+  "settings.modelProvider.capabilityProbe.item.nativeWebSearch": "Yerel arama",
+  "settings.modelProvider.capabilityProbe.note.optional": "isteğe bağlı",
+  "settings.modelProvider.capabilityProbe.note.usesQuota": "kota kullanır",
+  "settings.modelProvider.capabilityProbe.affectedCount": "{count} öğe etkilendi",
+  "settings.modelProvider.capabilityProbe.copy": "Kopyala",
+  "settings.modelProvider.capabilityProbe.copied": "Kopyalandı",
+  "settings.modelProvider.capabilityProbe.copyFailed": "Kopyalama başarısız",
+  "settings.modelProvider.capabilityProbe.protocolUnsupported":
+    "Geçerli protokol bu denetimi desteklemiyor",
+  "settings.modelProvider.capabilityProbe.status.supported": "Destekleniyor",
+  "settings.modelProvider.capabilityProbe.status.unsupported": "Desteklenmiyor",
+  "settings.modelProvider.capabilityProbe.status.unknown": "Bilinmiyor",
+  "settings.modelProvider.capabilityProbe.latency": "Gecikme: {latency} ms",
 };
 
 export default trTR;

@@ -1,11 +1,10 @@
+/* eslint-disable max-lines -- 单屏画笔控制器契约、Host attachment 与冻结/穿透转换共享同一组类型边界，拆分会扩大桌面端模块依赖面。 */
+import type { MessagePortLike, MessagePortPayload } from "@zcode/rpc";
 /**
  * 单屏用户画笔控制器契约与 Host RPC 适配工具（工单 04 Track F）。
  * 单独拆出以遵守 max-lines ≤ 800 工程约束。
  */
-import { ChannelClient, MessagePortProtocol, ProxyChannel } from "@zcode/rpc";
-import type { MessagePortLike, MessagePortPayload } from "@zcode/rpc";
 import type { IpcMain } from "electron";
-import type { IBroadcastService } from "@zcode/services";
 import {
   CUA_SHORTCUT_DEFAULTS,
   InternalChannels,
@@ -20,47 +19,17 @@ import {
   type OpenScreenInkOverlayResult,
   type RevealMiniWindowForBackgroundReplyOptions,
   type RevealMiniWindowForBackgroundReplyResult,
-  type ScreenInkCuaTaskEndedInfo,
-  type ScreenInkCuaTaskSnapshot,
+  type ScreenInkFreezeCommand,
+  type ScreenInkFreezeEvent,
   type ScreenInkOverlayEvent,
   type ScreenInkSessionContext,
+  type ScreenInkSendResultRequest,
   type ScreenInkTargetSession,
 } from "@zcode/shared";
 
 export type RevealMiniWindowForBackgroundReplyHandler = (
   options?: RevealMiniWindowForBackgroundReplyOptions,
 ) => Promise<RevealMiniWindowForBackgroundReplyResult> | RevealMiniWindowForBackgroundReplyResult;
-
-/** 构造发给画笔窗口的任务快照：优先活跃任务进度；无活跃任务时展示最近一次终态结果。 */
-export function buildScreenInkCuaTaskSnapshot(input: {
-  activeTask: { taskId: string; appName: string } | null;
-  activeRaw: {
-    step?: number;
-    maxSteps?: number;
-    softPaused?: boolean;
-    summary?: string;
-  } | null;
-  lastEnded: ScreenInkCuaTaskEndedInfo | null;
-}): ScreenInkCuaTaskSnapshot | null {
-  if (input.activeTask) {
-    return {
-      taskId: input.activeTask.taskId,
-      appName: input.activeTask.appName,
-      ...(input.activeRaw?.step !== undefined ? { step: input.activeRaw.step } : {}),
-      ...(input.activeRaw?.maxSteps !== undefined ? { maxSteps: input.activeRaw.maxSteps } : {}),
-      ...(input.activeRaw?.softPaused !== undefined
-        ? { softPaused: input.activeRaw.softPaused }
-        : {}),
-      ...(input.activeRaw?.summary ? { summary: input.activeRaw.summary } : {}),
-    };
-  }
-  if (!input.lastEnded) return null;
-  return {
-    taskId: input.lastEnded.taskId,
-    appName: input.lastEnded.targetApp?.trim() || "Desktop",
-    ended: input.lastEnded,
-  };
-}
 
 /** Track H 接线入口：未设置时返回 { revealed: false, reason: "mini_window_not_ready" }，绝不抛错。 */
 let revealMiniWindowForBackgroundReplyHandler: RevealMiniWindowForBackgroundReplyHandler | null =
@@ -118,12 +87,14 @@ export interface ScreenInkOverlayWindowLike {
   getBounds?(): { x: number; y: number; width: number; height: number };
   setBounds(bounds: { x: number; y: number; width: number; height: number }): void;
   getNativeWindowHandle?(): Buffer;
+  isContentProtected?(): boolean;
   setContentProtection(enable: boolean): void;
   setOpacity(opacity: number): void;
   setAlwaysOnTop(flag: boolean, level?: string, relativeLevel?: number): void;
   show(): void;
   showInactive(): void;
   focus(): void;
+  blur(): void;
   moveTop(): void;
   hide(): void;
   setIgnoreMouseEvents?(ignore: boolean, options?: { forward?: boolean }): void;
@@ -135,6 +106,7 @@ export interface ScreenInkOverlayWindowLike {
 
 export interface ScreenInkDisplayLike {
   bounds: { x: number; y: number; width: number; height: number };
+  workArea?: ScreenInkChromeRect;
   size?: { width: number; height: number };
   scaleFactor: number;
   id?: number;
@@ -173,6 +145,8 @@ export interface ScreenInkSettingsSnapshot {
   cuaInkBrushWidth?: number;
   cuaInkLegend?: string;
   cuaInkAutoClearAfterSend?: boolean;
+  cuaInkMiddleClickToggle?: boolean;
+  cuaInkSurfaceGeometry?: ScreenInkGeometry;
   cuaShortcuts?: {
     miniWindow: string;
     screenInk: string;
@@ -189,6 +163,11 @@ export interface ScreenInkOverlayControllerOptions {
   logger: ScreenInkOverlayLogger;
   /** 画笔隐藏后空闲销毁时长（ms），缺省 180_000（3 分钟）；测试可注入更短时长。 */
   idleDestroyMs?: number;
+  readMiddleButtonDown?: () => boolean | undefined;
+  readForegroundWindow?: (exclude: Buffer | undefined) => bigint | null;
+  restoreForegroundWindow?: (hwnd: bigint) => void;
+  openInMain?: (target: ScreenInkTargetSession) => void;
+  saveGeometry?: (geometry: ScreenInkGeometry) => void;
   screen: {
     getPrimaryDisplay(): ScreenInkDisplayLike;
     getCursorScreenPoint?: () => { x: number; y: number };
@@ -209,22 +188,15 @@ export interface ScreenInkOverlayControllerOptions {
   getRendererHtmlPath(): string;
   getMainApplicationWindows(): ScreenInkOverlayWindowLike[];
   getTargetMainWindowId?: () => number | undefined;
-  getMiniWindowInitialTarget?: () => ScreenInkTargetSession | null;
-  /** 可选：读取主窗口可见/最小化/聚焦/全遮挡状态（用于判定前后台画笔初始模式与联动小浮屏）。 */
+  /** 可选：读取主窗口可见/最小化/聚焦/全遮挡状态（用于判定前后台画笔初始模式）。 */
   getMainWindowBackgroundState?: () => {
     visible: boolean;
     minimized?: boolean;
     focused?: boolean;
     fullyOccluded?: boolean;
   } | null;
-  /** 可选：主窗处于后台时打开画笔的联动回调（唤出小浮屏并临时提升层级）。 */
-  onOpenInBackground?: (info: { entrySource: "correction-bar" | "alt-d" }) => void;
-  /** 可选：画笔窗口实际可见态切换后通知（关闭/隐藏/销毁时恢复小浮屏层级）。 */
+  /** 可选：画笔窗口实际可见态切换后通知（用于主窗悬浮层可见性广播）。 */
   onVisibilityChanged?: (visible: boolean) => void;
-  /** 可选：抓干净底图时一并短暂保护的窗口（如小浮屏，避免被截入发给模型的图片）。 */
-  getExtraCaptureProtectionWindows?: () => ScreenInkOverlayWindowLike[];
-  /** 可选：获取当前小浮屏窗口（用于暂存草稿同步广播与发送目标路由）。 */
-  getMiniWindow?: () => ScreenInkOverlayWindowLike | null;
   getWindowHost(originWebContentsId?: number): {
     process: ScreenInkHostTarget;
     webContentsId: number;
@@ -243,7 +215,16 @@ export interface TrackedScreenInkSession {
   originWebContentsId?: number;
 }
 
+export interface ScreenInkGeometry {
+  x: number;
+  bottom: number;
+  width: number;
+  drawerHeight: number;
+}
+
 export interface ScreenInkOverlayController {
+  revealConversation(): Promise<OpenScreenInkOverlayResult>;
+  closeForHost(id: number): void;
   open(options?: OpenScreenInkOverlayOptions): Promise<OpenScreenInkOverlayResult>;
   close(reason?: string): Promise<void>;
   cancelFromPlatform(reason?: string): Promise<void>;
@@ -294,34 +275,12 @@ export function wrapMessagePortMain(port: unknown): MessagePortLike {
   };
 }
 
-export function createDefaultBroadcastClient(port: unknown): {
-  broadcast: Pick<IBroadcastService, "onMessage" | "send">;
-  dispose(): void;
-} {
-  const protocol = new MessagePortProtocol(wrapMessagePortMain(port));
-  const client = new ChannelClient(protocol);
-  const broadcast = ProxyChannel.toService<Pick<IBroadcastService, "onMessage" | "send">>(
-    client.getChannel("broadcast"),
-  );
-  return {
-    broadcast,
-    dispose: () => {
-      client.dispose();
-      protocol.disconnect();
-      try {
-        (port as { close?: () => void } | null)?.close?.();
-      } catch {
-        // ignore
-      }
-    },
-  };
-}
-
 export async function resolveScreenInkShortcuts(
   getSettings: () => Promise<ScreenInkSettingsSnapshot>,
-): Promise<{ screenInk: string; voiceCommand: string }> {
+): Promise<{ screenInk: string; drawer: string; voiceCommand: string; middleClick?: boolean }> {
   const fallback = {
-    screenInk: CUA_SHORTCUT_DEFAULTS.screenInk || "Alt+D",
+    screenInk: CUA_SHORTCUT_DEFAULTS.screenInk || "Alt+X",
+    drawer: CUA_SHORTCUT_DEFAULTS.miniWindow,
     voiceCommand: CUA_SHORTCUT_DEFAULTS.voiceCommand || "Alt+Shift+Space",
   };
   try {
@@ -329,6 +288,10 @@ export async function resolveScreenInkShortcuts(
     const rawScreenInk = settings.cuaShortcuts?.screenInk?.trim() || "";
     const rawVoice = settings.cuaShortcuts?.voiceCommand?.trim() || "";
     return {
+      middleClick: settings.cuaInkMiddleClickToggle !== false,
+      drawer: isValidCuaGlobalShortcut(settings.cuaShortcuts?.miniWindow ?? "")
+        ? settings.cuaShortcuts!.miniWindow
+        : fallback.drawer,
       screenInk: isValidCuaGlobalShortcut(rawScreenInk) ? rawScreenInk : fallback.screenInk,
       voiceCommand: isValidCuaGlobalShortcut(rawVoice) ? rawVoice : fallback.voiceCommand,
     };
@@ -509,6 +472,9 @@ export function createScreenInkMousePassThroughManager(input: {
   isShortcutRecordingActive?: () => boolean;
   onStepTool?: (direction: "prev" | "next") => void;
   onDoubleEscape?: () => void;
+  readMiddleButtonDown?: () => boolean | undefined;
+  onCursorSample?: () => void;
+  onMiddleClick?: (point: { x: number; y: number }) => void;
   screen: ScreenInkOverlayControllerOptions["screen"] & {
     getCursorScreenPoint?: () => { x: number; y: number };
   };
@@ -519,6 +485,10 @@ export function createScreenInkMousePassThroughManager(input: {
   let enabled = false;
   let chromeRects: ScreenInkChromeRect[] = [];
   let nativeIgnoreApplied = false;
+  let draggingChrome = false;
+  let middleClickEnabled = true;
+  let middleWasDown: boolean | undefined;
+  let heldForCapture = false;
   let pollTimer: unknown = null;
   let escapeInterceptor: (() => boolean) | null = null;
   let lastEscapeAt = 0;
@@ -570,41 +540,41 @@ export function createScreenInkMousePassThroughManager(input: {
   const pointInRect = (p: { x: number; y: number }, r: ScreenInkChromeRect): boolean =>
     p.x >= r.x && p.x <= r.x + r.width && p.y >= r.y && p.y <= r.y + r.height;
 
-  const syncCursorHit = () => {
-    if (!enabled) return;
+  const syncCursorHit = (sampleButton = false) => {
+    if (!enabled || heldForCapture) return;
     const win = input.getPenWindow();
-    if (!win || win.isDestroyed()) {
+    if (!win || win.isDestroyed() || !win.isVisible()) {
       setEnabled(false);
       return;
     }
-    // bounds 左上角偏移换算为屏幕绝对 DIP 坐标（含工具栏被拖动后的偏移）
-    const bounds = (
-      win as unknown as { getBounds?: () => { x: number; y: number } }
-    ).getBounds?.() ?? { x: 0, y: 0 };
+    const bounds = win.getBounds?.() ?? { x: 0, y: 0 };
     const point = input.screen.getCursorScreenPoint?.();
-    if (!point) {
-      // 无 getCursorScreenPoint 环境下（单测）默认只要非穿透命令即恢复鼠标
-      applyNativeIgnore(enabled);
-      return;
+    const overChrome =
+      point &&
+      chromeRects.some((r) => pointInRect(point, { ...r, x: r.x + bounds.x, y: r.y + bounds.y }));
+    applyNativeIgnore(!overChrome && !draggingChrome);
+    if (sampleButton && input.platform === "win32") input.onCursorSample?.();
+    if (sampleButton && point && input.platform === "win32" && middleClickEnabled) {
+      const down = input.readMiddleButtonDown?.();
+      const pressed = middleWasDown === false && down === true;
+      middleWasDown = down;
+      if (pressed && !overChrome) input.onMiddleClick?.(point);
     }
-    const overChrome = chromeRects.some((r) =>
-      pointInRect(point, { ...r, x: r.x + bounds.x, y: r.y + bounds.y }),
-    );
-    applyNativeIgnore(!overChrome);
   };
 
-  const setEnabled = (next: boolean) => {
-    enabled = next;
+  const setEnabled = (next: boolean, notify = true) => {
+    const win = input.getPenWindow();
+    enabled = next && Boolean(win && !win.isDestroyed() && win.isVisible());
+    middleWasDown = undefined;
+    heldForCapture = false;
     if (pollTimer !== null) {
       clearIntervalImpl(pollTimer);
       pollTimer = null;
     }
-    if (next) {
-      nativeIgnoreApplied = false;
+    if (enabled) {
       syncCursorHit();
       if (input.screen.getCursorScreenPoint) {
-        applyNativeIgnore(true);
-        pollTimer = setIntervalImpl(syncCursorHit, 25);
+        pollTimer = setIntervalImpl(() => syncCursorHit(true), 25);
       }
       escapeInterceptor = () => {
         if (!enabled) return false;
@@ -635,15 +605,14 @@ export function createScreenInkMousePassThroughManager(input: {
         registerOwnedShortcut("Control+Up", () => triggerStep("prev"));
       }
     } else {
-      chromeRects = [];
+      draggingChrome = false;
       lastEscapeAt = 0;
       applyNativeIgnore(false);
       escapeInterceptor = null;
       unregisterOwnedShortcuts();
       input.registerEscapeInterceptor?.(() => false);
     }
-    const win = input.getPenWindow();
-    if (win && !win.isDestroyed()) {
+    if (notify && win && !win.isDestroyed()) {
       try {
         win.webContents.send(InternalChannels.ScreenInkMouseModeChanged, { active: enabled });
       } catch {
@@ -655,6 +624,25 @@ export function createScreenInkMousePassThroughManager(input: {
   return {
     setEnabled,
     isEnabled: () => enabled,
+    setMiddleClickEnabled: (next: boolean) => {
+      if (next === middleClickEnabled) return;
+      middleClickEnabled = next;
+      middleWasDown = undefined;
+    },
+    holdForCapture: (hold: boolean) => {
+      if (heldForCapture === (hold && enabled)) return;
+      heldForCapture = hold && enabled;
+      if (heldForCapture) applyNativeIgnore(true);
+      else syncCursorHit();
+    },
+    setDraggingChrome: (dragging: boolean) => {
+      draggingChrome = dragging;
+      syncCursorHit();
+    },
+    clearChromeRects: () => {
+      chromeRects = [];
+      syncCursorHit();
+    },
     setChromeRects: (rects: ScreenInkChromeRect[]) => {
       chromeRects = rects.filter(
         (r) =>
@@ -681,10 +669,10 @@ export function registerScreenInkPassThroughIpc(
       isDestroyed(): boolean;
       webContents: { id: number };
     }>;
-    getMiniWindow?: () => ScreenInkOverlayWindowLike | null;
     logger: ScreenInkOverlayLogger;
     manager: ReturnType<typeof createScreenInkMousePassThroughManager>;
     onMouseModeSet?: (ignore: boolean) => void;
+    willSetMouseMode?: (ignore: boolean) => boolean;
   },
 ): void {
   ipcMain.handle(PlatformChannels.SetScreenInkMousePassThrough, (event, rawIgnore: unknown) => {
@@ -695,12 +683,9 @@ export function registerScreenInkPassThroughIpc(
     const isMainSender = input
       .getMainApplicationWindows()
       .some((mainWin) => !mainWin.isDestroyed() && mainWin.webContents.id === senderId);
-    const miniWin = input.getMiniWindow?.();
-    const isMiniSender = Boolean(
-      miniWin && !miniWin.isDestroyed() && senderId === miniWin.webContents.id,
-    );
-    if (!isPenSender && !isMainSender && !isMiniSender) return;
+    if (!isPenSender && !isMainSender) return;
     const ignore = rawIgnore === true;
+    if (input.willSetMouseMode?.(ignore) === false) return;
     input.manager.setEnabled(ignore);
     input.onMouseModeSet?.(ignore);
   });
@@ -742,4 +727,141 @@ export function createHandleRevealMiniWindow(
     }
     return { revealed: false, reason: "mini_window_not_ready" };
   };
+}
+
+/** 在途帧只持有到投递；进画笔须等匹配的画布回执，关闭/解冻立即作废。 */
+export function createScreenInkFreezeTransition(input: {
+  getWindow(): ScreenInkOverlayWindowLike | null;
+  onSettled(ok: boolean, enter: boolean, cursor?: { x: number; y: number }): void;
+  capture(): Promise<{ ok: boolean; dataBase64?: string }>;
+  prepareSurface(id: number): Promise<boolean>;
+  holdMouse(hold: boolean): void;
+  logger: ScreenInkOverlayLogger;
+}) {
+  let ready = false;
+  let sequence = 0;
+  let current: {
+    id: number;
+    enter: boolean;
+    cursor?: { x: number; y: number };
+    delivered: boolean;
+    installed: boolean;
+  } | null = null;
+  let queued: Extract<ScreenInkFreezeEvent, { kind: "frame" }> | null = null;
+  const send = (event: ScreenInkFreezeEvent) => {
+    const win = input.getWindow();
+    if (!win) return false;
+    try {
+      win.webContents.send(InternalChannels.ScreenInkFreezeChanged, event);
+      return true;
+    } catch (error) {
+      input.logger.debug?.("[screen-ink] publish freeze event failed", error);
+      return false;
+    }
+  };
+  const deliver = () => {
+    if (!ready || !queued || !current) return;
+    const frame = queued;
+    queued = null;
+    current.delivered = true;
+    if (!send(frame)) clear();
+  };
+  const clear = () => {
+    if (!current) return;
+    const delivered = current.delivered;
+    current = null;
+    queued = null;
+    if (ready && delivered) send({ kind: "clear" });
+    input.holdMouse(false);
+  };
+  const start = async (enter: boolean, cursor?: { x: number; y: number }) => {
+    if (current) return;
+    const id = ++sequence;
+    current = { id, enter, cursor, delivered: false, installed: false };
+    if (enter) input.holdMouse(true);
+    try {
+      const shot = await input.capture();
+      if (current?.id !== id) return;
+      if (!shot.ok || !shot.dataBase64 || !(await input.prepareSurface(id))) {
+        if (current?.id === id) clear();
+        return;
+      }
+      if (current?.id !== id) return;
+      queued = { kind: "frame", id, dataBase64: shot.dataBase64 };
+      deliver();
+    } catch (error) {
+      if (current?.id === id) clear();
+      input.logger.warn?.("[screen-ink] transition to frozen canvas failed", error);
+    }
+  };
+  const acknowledge = (command: Extract<ScreenInkFreezeCommand, { kind: "painted" }>) => {
+    if (!current || current.id !== command.id || current.installed || !current.delivered) return;
+    const { enter, cursor } = current;
+    if (command.ok) current.installed = true;
+    else clear();
+    input.onSettled(command.ok, enter, cursor);
+  };
+  return {
+    start,
+    getId: () => current?.id,
+    isPending: () => current !== null && !current.installed,
+    clear,
+    resetRenderer() {
+      clear();
+      ready = false;
+    },
+    registerIpc(
+      ipcMain: IpcMain,
+      isSender: (event: unknown) => boolean,
+      requestFreeze: () => void,
+    ) {
+      ipcMain.handle(InternalChannels.ScreenInkFreezeCommand, (event, raw: unknown) => {
+        if (!isSender(event) || !raw || typeof raw !== "object") return;
+        const command = raw as ScreenInkFreezeCommand;
+        switch (command.kind) {
+          case "ready":
+            ready = true;
+            deliver();
+            break;
+          case "freeze":
+            requestFreeze();
+            break;
+          case "live":
+            clear();
+            break;
+          case "painted":
+            if (Number.isSafeInteger(command.id) && typeof command.ok === "boolean")
+              acknowledge(command);
+            break;
+        }
+      });
+    },
+  };
+}
+
+/** 校验画笔合图投递 IPC 载荷（纯函数，与 screenInkOverlay.ts 共享）。 */
+export function isValidScreenInkSubmitCompositeRequest(
+  raw: unknown,
+): raw is ScreenInkSendResultRequest {
+  const req = raw as ScreenInkSendResultRequest | null;
+  if (!req || typeof req.sessionId !== "string") return false;
+  if (req.target !== "current-chat" && req.target !== "correct-cua-task") return false;
+  if (req.kind === "text") {
+    // 纯文字暂存请求不携带合图与 `<screen_annotation>`。
+    return typeof req.instruction === "string" || typeof req.payloadText === "string";
+  }
+  return typeof req.dataBase64 === "string";
+}
+
+/** 校验画笔实时帧 IPC 载荷（纯函数，与 screenInkOverlay.ts 共享）。 */
+export function isValidScreenInkLiveFrameRequest(raw: unknown): raw is ScreenInkLiveFrameRequest {
+  const req = raw as ScreenInkLiveFrameRequest | null;
+  return Boolean(
+    req &&
+    typeof req.sessionId === "string" &&
+    typeof req.inkRevision === "number" &&
+    typeof req.dataBase64 === "string" &&
+    typeof req.annotationBlock === "string" &&
+    (req.mime === "image/jpeg" || req.mime === "image/png"),
+  );
 }

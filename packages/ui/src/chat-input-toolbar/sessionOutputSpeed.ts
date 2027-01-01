@@ -24,6 +24,8 @@ export interface SessionOutputSpeed {
 }
 
 const MIN_DURATION_MS = 250;
+const BURST_WINDOW_PER_STEP_MS = 500;
+const MAX_PLAUSIBLE_TPS = 1000;
 const CJK_CHAR_PATTERN = /[\u3400-\u9fff\uf900-\ufaff]/gu;
 type Interval = [start: number, end: number];
 
@@ -192,9 +194,10 @@ export function computeSessionOutputSpeed(
       const ttftMs = stats.ttftSamples.reduce((sum, sample) => sum + sample, 0);
       turnCount += 1;
       stepCount += stats.stepCount;
-      modelDurationMs += stats.modelDurationMs;
-      modelDurationEstimated ||= !stats.exact && stats.modelDurationMs > 0;
-      toolDurationMs += stats.toolDurationMs;
+      // 只用最新有效任务轮的耗时；控制轮不覆盖结果，新任务即使刚开始为 0 也要替换旧值。
+      modelDurationMs = stats.modelDurationMs;
+      modelDurationEstimated = !stats.exact && stats.modelDurationMs > 0;
+      toolDurationMs = stats.toolDurationMs;
       ttftSum += ttftMs;
       ttftCount += stats.ttftSamples.length;
 
@@ -227,14 +230,19 @@ export function computeSessionOutputSpeed(
           ? decodeDuration
           : decodeMs;
       // 旧快照按模型步约束窗口；无首字或短时突吐不能回退为总模型时间。
+      // 突吐窗口与 CLI 的 resolveDecodeSpeedSample 同口径按步数缩放，避免旧多步快照爆表。
+      const modelSteps = Math.max(1, stats.modelSteps);
       const valid = running
         ? tokens >= 4
         : tokens > 0 &&
           (hasDecodeSample
             ? durationMs > 0
             : stats.ttftSamples.length > 0 &&
-              durationMs >= MIN_DURATION_MS * Math.max(1, stats.modelSteps) &&
-              !(durationMs < 500 && (tokens * 1000) / durationMs > 1000));
+              durationMs >= MIN_DURATION_MS * modelSteps &&
+              !(
+                durationMs < BURST_WINDOW_PER_STEP_MS * modelSteps &&
+                (tokens * 1000) / durationMs > MAX_PLAUSIBLE_TPS
+              ));
       if (valid) {
         const estimated = running || (!hasDecodeSample && !stats.exact);
         latest = {

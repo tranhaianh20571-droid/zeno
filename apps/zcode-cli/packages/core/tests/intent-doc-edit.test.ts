@@ -745,7 +745,7 @@ describe("RequestDocEdit end-to-end in AgentRuntime", () => {
       ?.getEvents?.(runtime.sessionId)
       .catch(() => undefined);
     void events;
-    // 轮末清零：下一轮同一文档必须重新走总卡。
+    // 轮末只清精确路径白名单；下一轮仍须申报，但常规修改可以免弹。
     expect(runtime.getIntentApprovedDocPaths?.()).toEqual([]);
   });
 
@@ -774,7 +774,7 @@ describe("RequestDocEdit end-to-end in AgentRuntime", () => {
     expect(runtime.getIntentApprovedDocPaths?.()).toEqual([]);
   });
 
-  it("accumulates approved paths across multiple cards in one turn and clears on mode switch", async () => {
+  it("accumulates approved paths without a second card and keeps continuation across turns", async () => {
     const { workspace } = makeWorkspace("zcode-doc-accumulate-");
     mkdirSync(join(workspace, "docs"), { recursive: true });
     let brokerCalls = 0;
@@ -790,6 +790,8 @@ describe("RequestDocEdit end-to-end in AgentRuntime", () => {
               files: [{ path: "docs/a.md", operation: "upsert", summary: "a" }],
             },
           },
+        ],
+        [
           {
             id: "doc-2",
             name: REQUEST_DOC_EDIT_TOOL_NAME,
@@ -798,6 +800,8 @@ describe("RequestDocEdit end-to-end in AgentRuntime", () => {
               files: [{ path: "docs/b.md", operation: "upsert", summary: "b" }],
             },
           },
+        ],
+        [
           {
             id: "w-a",
             name: "Write",
@@ -816,12 +820,81 @@ describe("RequestDocEdit end-to-end in AgentRuntime", () => {
       },
     });
     await runtime.executeTurn("two batches");
-    expect(brokerCalls).toBe(2);
-    expect(requests).toHaveLength(2);
+    expect(brokerCalls).toBe(1);
+    expect(requests).toHaveLength(1);
     expect(existsSync(join(workspace, "docs", "a.md"))).toBe(true);
     expect(existsSync(join(workspace, "docs", "b.md"))).toBe(true);
     expect(runtime.getIntentApprovedDocPaths?.()).toEqual([]);
+    await runtime.executeTurn("continue the same task");
+    const followUp = await requestDocEditForRuntime(
+      runtime as never,
+      {
+        reason: "finish the task",
+        files: [
+          { path: "docs/c.ts", operation: "upsert", summary: "finish code" },
+          { path: "docs/d.md", operation: "upsert", summary: "finish docs" },
+        ],
+      },
+      { traceContext: createRootTraceContext({ sessionId: runtime.sessionId }) },
+    );
+    expect(followUp).toMatchObject({
+      status: "approved",
+      approvedUpsertPaths: ["docs/c.ts", "docs/d.md"],
+      message: expect.stringContaining("Automatically approved"),
+    });
+    expect(requests).toHaveLength(1);
+    expect(runtime.getIntentApprovedDocPaths()).toEqual([
+      // 修复原因：Windows 的 realpath 键使用反斜杠，跨平台断言必须同时匹配 `/` 与 `\\`。
+      expect.stringMatching(/[\\/]docs[\\/]c[.]ts$/),
+      expect.stringMatching(/[\\/]docs[\\/]d[.]md$/),
+    ]);
+    expect(existsSync(join(workspace, "docs", "c.ts"))).toBe(false);
   });
+
+  it.each([
+    ["delete", "delete-me.md", "delete", { action: "delete" }],
+    ["outside", "../outside.md", "upsert", { outsideWorkspace: true }],
+    ["junction", "alias/linked.md", "upsert", { isSymbolicLink: true }],
+    ["security config", ".mcp.json", "upsert", { isSecurityConfig: true }],
+  ] as const)(
+    "forces a mixed batch card for %s and revokes continuation on denial",
+    async (_risk, path, operation, marker) => {
+      const { workspace } = makeWorkspace("zcode-doc-continuation-risk-");
+      mkdirSync(join(workspace, "target"));
+      symlinkSync(join(workspace, "target"), join(workspace, "alias"), "junction");
+      writeFileSync(join(workspace, "delete-me.md"), "keep");
+      const { runtime, requests } = createHarness({
+        workspace,
+        turns: [],
+        broker: (request) =>
+          request.docEdit?.items.length === 2
+            ? { decision: "allow", approvedDocPaths: [] }
+            : { decision: "allow" },
+      });
+      const traceContext = createRootTraceContext({ sessionId: runtime.sessionId });
+      const request = (...files: Array<{ path: string; operation: "upsert" | "delete" }>) =>
+        requestDocEditForRuntime(
+          runtime as never,
+          {
+            reason: "finish the task",
+            files: files.map((file) => ({ ...file, summary: "test change" })),
+          },
+          { traceContext },
+        );
+      expect(await request({ path: "initial.md", operation: "upsert" })).toMatchObject({
+        status: "approved",
+      });
+      expect(
+        await request({ path: "safe.md", operation: "upsert" }, { path, operation }),
+      ).toMatchObject({ status: "denied", approvedUpsertPaths: [] });
+      expect(requests[1]?.docEdit?.items[1]).toMatchObject(marker);
+      expect(existsSync(join(workspace, "delete-me.md"))).toBe(true);
+      expect(await request({ path: "after-denial.md", operation: "upsert" })).toMatchObject({
+        status: "approved",
+      });
+      expect(requests).toHaveLength(3);
+    },
+  );
 
   it("returns recoverable unavailable in Native mode without prompting", async () => {
     const { workspace } = makeWorkspace("zcode-doc-native-");
@@ -941,63 +1014,41 @@ describe("RequestDocEdit end-to-end in AgentRuntime", () => {
     },
   );
 
-  it("pre-check rejects targets denied by project permission rules with zero prompts", async () => {
+  it("pre-check rejects ordinary upserts denied by project permission rules even during continuation", async () => {
     const { workspace } = makeWorkspace("zcode-doc-project-deny-");
     writeFileSync(join(workspace, "a.md"), "# A\n");
-    const sessionStore = createTestSessionStore();
-    const sessionId = createSessionId(`intent-doc-deny-project-${Date.now()}`);
-    let calls = 0;
-    let brokerCalls = 0;
-    const runtime = createTestAgentRuntime(
-      sessionId,
-      { mode: "yolo", governanceMode: "intent", workingDirectory: workspace },
-      {
-        eventStore: createTestSessionEventStore(),
-        fileSystemPort: createNodeFileSystemAdapter(),
-        sessionStore: sessionStore as never,
-        permissionBroker: {
-          async requestPermission() {
-            brokerCalls += 1;
-            return { decision: "allow" };
-          },
+    const { runtime, requests, sessionStore } = createHarness({
+      workspace,
+      turns: [],
+      broker: () => ({ decision: "allow" }),
+    });
+    await runtime.executeTurn("start task");
+    const sessionId = runtime.sessionId;
+    const traceContext = createRootTraceContext({ sessionId });
+    const request = (path: string) =>
+      requestDocEditForRuntime(
+        runtime as never,
+        {
+          reason: "update",
+          files: [{ path, operation: "upsert", summary: "edit" }],
         },
-        modelFactory: createTestModelFactory({
-          async generateText() {
-            calls += 1;
-            const usage = { inputTokens: 1, outputTokens: 1, totalTokens: 2 };
-            if (calls === 1) {
-              // 在首个模型请求前写入会话级 deny 规则（模拟项目/会话已有规则）。
-              await sessionStore.updateSession({
-                id: sessionId,
-                permission: {
-                  version: 1,
-                  scope: "session",
-                  deny: [{ toolName: "Write", ruleContent: join(workspace, "a.md") }],
-                },
-              });
-              return {
-                finishReason: "tool-calls",
-                text: "",
-                usage,
-                toolCalls: [
-                  {
-                    id: "doc-denied-by-project",
-                    name: REQUEST_DOC_EDIT_TOOL_NAME,
-                    input: {
-                      reason: "update",
-                      files: [{ path: "a.md", operation: "upsert", summary: "edit" }],
-                    },
-                  },
-                ],
-              };
-            }
-            return { finishReason: "stop", text: "done", usage };
-          },
-        }),
+        { traceContext },
+      );
+    expect(await request("seed.md")).toMatchObject({ status: "approved" });
+    await sessionStore.updateSession({
+      id: sessionId,
+      permission: {
+        version: 1,
+        scope: "session",
+        deny: [{ toolName: "Write", ruleContent: join(workspace, "a.md") }],
       },
-    );
-    await runtime.executeTurn("try denied doc");
-    expect(brokerCalls).toBe(0);
+    });
+    expect(await request("a.md")).toMatchObject({
+      status: "rejected",
+      message: expect.stringContaining("project deny rule"),
+    });
+    expect(requests).toHaveLength(1);
+    expect(runtime.getIntentApprovedDocPaths()).toEqual([expect.stringMatching(/seed[.]md$/)]);
     expect(readFileSync(join(workspace, "a.md"), "utf8")).toBe("# A\n");
   });
 

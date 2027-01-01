@@ -252,6 +252,9 @@ async function executeExternalManualCompact(
       mode: this.getMode(),
       planEnabled: this.getPlanEnabled(),
       governanceMode: this.getGovernanceMode(),
+      // 冷恢复会在压缩时冻结宿主工具面，必须带上与普通轮相同的记忆门控输入。
+      taskType: this.config.taskType,
+      memoryPromptMode: this.config.memory?.memoryPromptMode,
       ...(input.customInstructions ? { customInstructions: input.customInstructions } : {}),
       abortSignal: input.abortSignal ?? new AbortController().signal,
     });

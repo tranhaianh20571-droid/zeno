@@ -13,6 +13,7 @@ import type {
 import type { PermissionWorkerDispatchContext } from "@zcode/shared/zcode-protocol-v4";
 import { isBuiltInWorkerAgentProfile } from "../../subagent/profile.js";
 import type { AgentProfile } from "../../subagent/profile.js";
+import { EXTERNAL_MCP_APPROVAL_SYNC_HANDOFF_MS } from "../execution-state.js";
 import type { AgentRuntimeInternal } from "../internal.js";
 import { resolveRuntimeSubagentAction } from "../helpers/runtime-tools.js";
 import { previewSubagentWorkerModel } from "../helpers/subagent-selection.js";
@@ -22,6 +23,7 @@ import {
   createExternalWorkerToolCallId,
   deferWorkerAction,
   extractWorkerModelRef,
+  launchWithinWorkerDispatchBudget,
   persistLaunchedWorkerToolPart,
   requestWorkerPermission,
   trackedWorkersFor,
@@ -107,6 +109,9 @@ export function createExternalWorkerBatchDispatch(
     input: ExternalTurnWorkerBatchDispatchInput,
     approvalOptions?: ExternalTurnApprovalOptions,
   ): Promise<ExternalTurnWorkerBatchDispatchResult> => {
+    const requestStartedAt = Date.now();
+    const syncBudgetMs = runtime.config.externalApprovalSyncTimeoutMs ?? EXTERNAL_MCP_APPROVAL_SYNC_HANDOFF_MS;
+    const syncDeadlineAt = requestStartedAt + syncBudgetMs;
     if (runtime.getGovernanceMode() !== "intent") {
       return {
         status: "unavailable",
@@ -330,6 +335,9 @@ export function createExternalWorkerBatchDispatch(
       return { status: "launched", workers };
     };
 
+    const toolCallId = createExternalWorkerToolCallId();
+    const shouldNotify = (output: ExternalTurnWorkerBatchDispatchResult) =>
+      finishedSynchronously || output.workers?.some((worker) => worker.status === "failed") === true;
     // 只读 Worker 免审批且不进确认卡；混合批量时确认卡只列可写条目，整批保持原子（可写被拒则全部不启动）。
     const writable = prepared.filter((entry) => !entry.readOnly);
     if (writable.length > 0) {
@@ -351,23 +359,16 @@ export function createExternalWorkerBatchDispatch(
           description: `Batch dispatch ${writable.length} workers`,
           workers: writable.map((entry) => entry.agentInput),
         },
-        toolCallId: createExternalWorkerToolCallId(),
+        toolCallId,
         intentSubagentAction: "worker_dispatch",
         workerDispatch: mergedWorkerDispatch,
         traceContext,
         events: options.events,
         ...(options.abortSignal ? { abortSignal: options.abortSignal } : {}),
         requestSignal: approvalOptions?.signal,
+        syncDeadlineAt,
         onHandoff: options.ensureAssistantMessage,
-        onDeferred: deferWorkerAction(
-          runtime,
-          traceContext,
-          "zcode_worker_dispatch",
-          execute,
-          (output) =>
-            finishedSynchronously ||
-            output.workers?.some((worker) => worker.status === "failed") === true,
-        ),
+        onDeferred: deferWorkerAction(runtime, traceContext, "zcode_worker_dispatch", execute, shouldNotify),
         emitEvent,
       });
       if (approval.pending) return approval.pending;
@@ -381,6 +382,11 @@ export function createExternalWorkerBatchDispatch(
     if (options.abortSignal?.aborted || approvalOptions?.signal?.aborted) {
       return { status: "denied", message: "Worker dispatch was cancelled." };
     }
-    return execute();
+    return launchWithinWorkerDispatchBudget(runtime, options, {
+      toolCallId,
+      syncDeadlineAt,
+      execute,
+      shouldNotify,
+    });
   };
 }

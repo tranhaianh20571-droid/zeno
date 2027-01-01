@@ -157,7 +157,6 @@ export function GeneralSectionContent({
   notificationSoundEnabled,
   closeToTrayOnWindows,
   keepAwakeWhileRunning = false,
-  miniWindowEnabled = true,
   mobilePushEnabled = true,
   onMobilePushEnabledChange = async () => {},
   desktopChromiumHardwareAccelerationEnabled = true,
@@ -190,7 +189,6 @@ export function GeneralSectionContent({
   onHttpProxyCaCertPathChange = async () => {},
   onCloseToTrayOnWindowsChange,
   onKeepAwakeWhileRunningChange = async () => {},
-  onMiniWindowEnabledChange = async () => {},
   onDesktopChromiumHardwareAccelerationChange = async () => {},
   onReceivePreviewUpdatesChange,
   onAutoDownloadAndInstallUpdatesChange,
@@ -203,7 +201,6 @@ export function GeneralSectionContent({
   notificationSoundEnabled: boolean;
   closeToTrayOnWindows: boolean;
   keepAwakeWhileRunning?: boolean;
-  miniWindowEnabled?: boolean;
   /** 本机 offline push 上报开关（spec：docs/web-remote-control/mobile-event-push.md 6.4），仅桌面端展示 */
   mobilePushEnabled?: boolean;
   onMobilePushEnabledChange?: (enabled: boolean) => Promise<void>;
@@ -247,7 +244,6 @@ export function GeneralSectionContent({
   onHttpProxyCaCertPathChange?: (caCertPath: string) => Promise<void>;
   onCloseToTrayOnWindowsChange: (enabled: boolean) => Promise<void>;
   onKeepAwakeWhileRunningChange?: (enabled: boolean) => Promise<void>;
-  onMiniWindowEnabledChange?: (enabled: boolean) => Promise<void>;
   onDesktopChromiumHardwareAccelerationChange?: (enabled: boolean) => Promise<void>;
   onReceivePreviewUpdatesChange: (enabled: boolean) => Promise<void>;
   onAutoDownloadAndInstallUpdatesChange: (enabled: boolean) => Promise<void>;
@@ -764,26 +760,6 @@ export function GeneralSectionContent({
                 checked={keepAwakeWhileRunning}
                 onCheckedChange={(checked) => {
                   void onKeepAwakeWhileRunningChange(checked);
-                }}
-              />
-            }
-          />
-        ) : null}
-        {isDesktop ? (
-          <SettingsRow
-            searchId="settings.computerUse.miniWindow.enabled"
-            label={intl.formatMessage({ id: "settings.computerUse.miniWindow.enabled" })}
-            description={intl.formatMessage({
-              id: "settings.computerUse.miniWindow.enabledDescription",
-            })}
-            control={
-              <Switch
-                aria-label={intl.formatMessage({
-                  id: "settings.computerUse.miniWindow.enabled",
-                })}
-                checked={miniWindowEnabled}
-                onCheckedChange={(checked) => {
-                  void onMiniWindowEnabledChange(checked);
                 }}
               />
             }

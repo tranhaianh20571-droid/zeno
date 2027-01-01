@@ -26,15 +26,21 @@ Status: ready-for-agent
 
 ### 2.2 前端 4 项指标口径（`packages/ui/src/chat-input-toolbar/sessionOutputSpeed.ts`）
 
-基于窗口内全部已完成轮（以及最新进行中轮的实时片段）计算以下 4 项核心指标：
+两项耗时取 V4 会话窗口内最新有效的非 `controlOnly` 任务轮（详见[统一悬浮条与单轮计时规格](unified-screen-ink-overlay-and-turn-timing.md) §6）。未完成轮仅在它位于窗口末尾时参与统计；冷恢复与切换会话同样直接从各自的窗口派生，不另存耗时状态。其余指标保持会话窗口口径。
 
-1. **模型用时（`modelDurationMs`）**：累加窗口内各轮纯模型耗时（不含工具执行与审批等待）；无精确字段时退回扣除已知工具段后的 `activeMs` 并标注估算。
-2. **工具用时（`toolDurationMs`）**：累加窗口内全部工具调用执行耗时（若为 0 则显示 `0s` 或简洁隐藏工具占比）。
+1. **模型用时（`modelDurationMs`）**：展示该任务轮的纯模型耗时（不含工具执行与审批等待），无精确值时沿用当前估算规则及估算标记。新任务从 0 重新计时，任务完成后保留最终结果，控制轮不清零。
+2. **工具用时（`toolDurationMs`）**：展示同一任务轮的工具执行时长，并行工具按时间区间并集计；无工具时显示 `0 s`。
 3. **平均首字（`avgTtftMs`）**：对窗口内具备有效首字延迟（`ttftMs > 0`）的模型步 / 轮次取算术平均（如 `1.4s` 或 `620ms`）；同时作为纯吐字耗时扣除依据。
 4. **输出速度（`tps` / `decodeTps`）**：
    - **已完成轮**：纯吐字耗时 `decodeDurationMs = modelDurationMs - deductedTtftMs`（当 `deductedTtftMs > 0 && decodeDurationMs >= 250ms` 时扣除；否则退回 `modelDurationMs`）；会话均速 `Σ outputTokens / (Σ decodeDurationMs / 1000)`；最新轮速度同理。
    - **生成中（实时估算）**：扣除当前轮已累计的已完成/进行中工具执行耗时与首字等待（不再把工具和审批时间计入 `nowMs - firstOutputAt`），文本/思考估算按汉字 `1.5 chars/token`、其余 `4 chars/token` 估算，显示 `~XX t/s` 并附呼吸小圆点。
 5. **辅助元信息**：轻量角标展示 `X 轮 · Y 步`（轮数与模型步数 / 工具调用数），不喧宾夺主。
+
+```text
+V4 会话投影（权威轮头与工具行；实时增量或冷恢复）
+  → 窗口内按行序扫描：旧任务完成 → 跳过控制轮 → 新任务开始即替换耗时
+  → ChatContextUsage（主窗口 / 子代理侧栏 / 悬浮条）
+```
 
 ## 3. UI 呈现（美观简约）
 
@@ -65,8 +71,18 @@ Status: ready-for-agent
    - `startedAt = Date.now()`（以及 `localAttemptStartedAt = performance.now()`）移至 `admitAttempt()` 获得并发槽位**之后**（若在 `admitAttempt` 阶段失败/取消，则使用排队前捕获的 `admitStartedAt` 记录失败耗时），彻底避免多 Worker 排队空等时间混入 `durationMs` 与 `timeToFirstContentMs`。
 3. **实时流式估算计入工具参数（`packages/ui/src/chat-input-toolbar/sessionOutputSpeed.ts`）**：
    - 在 `running` 状态估算 `estimatedTokens` 时，除 `assistantText` 与 `reasoning` 的 `row.text` 外，同步纳入当前轮 `toolCall` 行的流式入参文本（如 `row.inputText` 或可序列化 `row.input` 字符），避免模型写大文件 / 生成长工具 JSON 时分子停滞导致实时 TPS 暴跌。
-4. **4 格卡片主格统一展示「会话均速」，底行精简为仅轮/步（选项 1）**：
-   - `ChatContextUsage` 的 2×2 主统计网格维度全部统一为**整场会话口径**（对齐 DeepSeek Harness）：
-     - 左上 `模型用时`、右上 `工具用时`、左下 `平均首字`、右下 `输出速度`；
-     - 右下「输出速度」优先显示整场会话的真实加权均速 `avgTps`（`Σ decodeOutputTokens / (Σ decodeDurationMs / 1000)`）；仅在尚无任何有效已完成轮（如首轮正在生成中）时，才临时回退展示当前轮 `~XX t/s` 实时估算（附呼吸绿点）；全部已完成轮均为突吐/不可测步且无实时估算时显示 `—`。
-   - 底行精简为**仅显示 `X 轮 · Y 步`**，移除底行重复的「会话均速」副标签，避免两个速度数字互相打架。
+4. **4 格卡片主格与底行布局（2026-12-31 初始版，现由 §6 升级）**：
+   - 底行精简为**仅显示 `X 轮 · Y 步`**，避免在底行重复铺开两套速度文字。
+
+## 6. 三次校准：主显当前/最新轮速度 + 均值副标/Tooltip 与 Antigravity 多步解码样本（2027-01-01 裁决）
+
+参考 DeepSeek Harness (`dsh` `session-stats` 与社区 #14297) 对长会话累计均值“只跌不涨 / 切模型钝化”问题的复盘，并修复 Antigravity 外部多步整轮样本丢失，对 §5 做出以下精确升级：
+
+1. **右下格「输出速度」主显「当前 / 最新轮」，副标与悬停对照「会话均值」**（`packages/ui/src/chat-input-toolbar/contextUsage.tsx`、`sessionOutputSpeed.ts`）：
+   - **生成中（`streaming && tps !== null`）**：主数字实时显示当前轮估算速度 `~XX.X t/s` 并附呼吸绿点（不再被先前已完成轮的 `avgTps` 锁死掩盖）；
+   - **完成后**：主数字优先显示最新有效轮的真实速度 `tps`（`XX.X t/s`）；仅当最新轮本身属于不可测突吐步而无 `tps` 时，优雅回退展示 `avgTps`；均无则展示 `—`；
+   - **会话均值对照**：当存在 `avgTps !== null` 且具有对比意义（`turnCount > 1` 或当前处于 `streaming` 实时估算态）时，在主数字下方以极克制小字显示 `均 XX.X t/s`（`text-ui-2xs text-foreground-subtlest tabular-nums`，10 套语言包补齐该简短标签），同时在悬停 `title` Tooltip 中给出「本轮 / 会话均值」完整数值，确保主窗、子代理侧栏与 400px 窄悬浮条均零溢出。
+2. **Antigravity 多步整轮进入精确解码样本**（`apps/zcode-cli/packages/bootstrap/src/zcode-protocol-v4/product-projection.ts`、`transcript-hydration.ts`）：
+   - 解除对 `modelStepCount > 1` 的一刀切丢弃：当单条汇总 `modelTiming` 携带的 `ttftSamplesMs` 完整覆盖全部 `stepCount` 步（`stepCount >= 1 && ttftSamplesMs.length === stepCount` 且每项均为有限非负数）时，使用 `totalTtftMs = Σ ttftSamplesMs` 计算整轮纯解码时长 `decodeMs = modelDurationMs - totalTtftMs`；
+   - 校验按步数缩放的防突吐条件：`outputTokens > 0 && decodeMs >= 250 * stepCount && !(decodeMs < 500 * stepCount && (outputTokens * 1000) / decodeMs > 1000)`；通过即计入 `decodeOutputTokens` 与 `decodeDurationMs`；
+   - 缺少完整 `ttftSamplesMs`（如历史旧快照多步合计数）的记录仍保持过滤、不猜测单步耗时；实时投影（`product-projection.ts`）与冷恢复（`transcript-hydration.ts`）共用同一判定逻辑确保完全一致。

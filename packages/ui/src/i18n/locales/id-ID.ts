@@ -4004,11 +4004,22 @@ const idID: Record<string, string> = {
   "settings.shortcuts.desktopOnly": "Khusus desktop",
   "settings.shortcuts.scopeComposer": "Kolom pesan",
   "settings.shortcuts.scopeGlobal": "Global",
-  "settings.shortcuts.cuaGroupTitle": "Pintasan global & pena layar",
+  "settings.shortcuts.cuaGroupTitle": "Pintasan pena layar melayang & bilah percakapan",
   "settings.shortcuts.scopeSystemGlobal": "Sistem",
   "settings.shortcuts.scopeInkCanvas": "Di pena",
   "settings.shortcuts.inkStageOrSend":
-    "Tekan sekali untuk menambahkan ke draf. Tekan dua kali untuk mengirim dan kembali ke mode mouse.",
+    "Tekan sekali untuk menahan (anotasi digabung otomatis; teks saja tidak mengirim tangkapan layar). Tekan dua kali untuk mengirim semua yang ditahan beserta lampiran dan kembali ke mode mouse.",
+  "settings.shortcuts.inkCycleTool": "Ganti Mouse / Pena / Label / Penghapus",
+  "settings.shortcuts.inkQuickMenu":
+    "Menu cepat klik kanan (alat / warna cepat / urungkan / bersihkan / kanvas langsung atau beku / palet terperinci)",
+  "settings.shortcuts.inkCaptureScreen":
+    "Tangkap layar saat ini ke strip lampiran sesuai kebutuhan (kanvas kosong tidak lagi memaksa tangkapan layar penuh)",
+  "settings.shortcuts.inkUndoRedo": "Urungkan / Ulangi coretan",
+  "settings.shortcuts.inkDoubleEsc":
+    "Tekan Esc dua kali untuk menyembunyikan pena melayang dan bilah percakapan (tetap hangat dan memulihkan sesi target yang sama)",
+  "settings.shortcuts.keyRightClick": "Klik kanan",
+  "settings.shortcuts.scopeInkFloatingBar": "Bilah pena melayang",
+  "settings.shortcuts.scopeInkCanvasAndPass": "Di pena / tembus",
   "settings.shortcuts.resetDefaultAria": "Atur ulang pintasan default untuk {command}",
   "settings.shortcuts.recording": "Tekan kombinasi tombol baru…",
   "settings.shortcuts.recordingHint":
@@ -7000,6 +7011,8 @@ const idID: Record<string, string> = {
   "chat.contextUsage.turnsAndSteps": "{turns} giliran · {steps} langkah",
   "chat.contextUsage.outputSpeed": "Kecepatan output",
   "chat.contextUsage.averageOutputSpeed": "Rata-rata sesi",
+  "chat.contextUsage.averageOutputSpeedShort": "Rerata",
+  "chat.contextUsage.outputSpeedTooltip": "Giliran ini {current} · Rata-rata sesi {average}",
   "chat.contextUsage.title": "Jendela konteks",
   "chat.contextUsageDescription":
     "Teks prompt, panggilan alat, dan respons menggunakan jendela konteks yang sama.",
@@ -10049,13 +10062,19 @@ const idID: Record<string, string> = {
   "settings.computerUse.ink.brushWidth": "Ketebalan kuas default",
   "settings.computerUse.ink.legend": "Konvensi legenda kuas",
   "settings.computerUse.ink.legendPlaceholder": "Opsional, mis. merah = galat, biru = perubahan",
-  "settings.computerUse.ink.screenInkShortcut": "Pintasan tinta layar",
-  "settings.computerUse.ink.inkPaletteShortcut": "Pintasan palet tinta",
-  "settings.computerUse.miniWindow.title": "Jendela mini",
-  "settings.computerUse.miniWindow.enabled": "Aktifkan jendela mini",
-  "settings.computerUse.miniWindow.enabledDescription":
-    "Menampilkan jendela mini yang dapat diubah ukurannya di latar belakang untuk status dan koreksi tugas CUA.",
-  "settings.computerUse.miniWindow.shortcut": "Pintasan jendela mini",
+  "settings.computerUse.ink.screenInkShortcut":
+    "Bekukan diam-diam dan tampilkan/sembunyikan pena melayang",
+  "settings.computerUse.ink.screenInkShortcutDescription":
+    "Membekukan layar diam-diam dan menampilkan atau menyembunyikan lapisan pena melayang (default Alt+X).",
+  "settings.computerUse.ink.inkPaletteShortcut": "Alihkan palet terperinci",
+  "settings.computerUse.ink.inkPaletteShortcutDescription":
+    "Membuka atau menutup palet terperinci di dalam pena (default B).",
+  "settings.computerUse.ink.inkClearShortcut": "Hapus coretan di kanvas saat ini",
+  "settings.computerUse.ink.inkClearShortcutDescription":
+    "Menghapus semua coretan dan label di kanvas saat ini (default F7).",
+  "settings.computerUse.miniWindow.shortcut": "Buka / perluas percakapan melayang",
+  "settings.computerUse.miniWindow.shortcutDescription":
+    "Membuka atau memperluas bilah pena layar dan percakapan melayang yang terpadu (default Alt+Space).",
   "settings.computerUse.voice.title": "Layanan input suara",
   "settings.computerUse.voice.provider": "Penyedia",
   "settings.computerUse.voice.providerOfficial": "Resmi (ZCode)",
@@ -10081,6 +10100,11 @@ const idID: Record<string, string> = {
     "Format tidak valid. Pintasan global memerlukan Ctrl/Alt/Shift + tombol (atau Space) atau F1–F12; palet dapat berupa satu huruf. Esc untuk batal.",
   "settings.computerUse.advanced.invalidBaseUrl": "Masukkan Base URL http(s).",
   "settings.computerUse.advanced.saveFailed": "Gagal menyimpan: {error}",
+  "screenInk.quickMenu.aria": "Menu cepat anotasi layar",
+  "screenInk.tool.mouse": "Mouse",
+  "screenInk.action.freeze": "Bekukan layar",
+  "screenInk.action.live": "Kanvas langsung",
+  "screenInk.action.detailedPalette": "Sesuaikan warna…",
   "screenInk.toolbar.aria": "Bilah alat coretan layar",
   "screenInk.tool.pen": "Pena",
   "screenInk.tool.label": "Label",
@@ -10089,7 +10113,34 @@ const idID: Record<string, string> = {
   "screenInk.action.undo": "Urungkan",
   "screenInk.action.redo": "Ulangi",
   "screenInk.action.close": "Tutup",
+  "screenInk.drawer.expand": "Perluas percakapan",
+  "screenInk.drawer.collapse": "Ciutkan percakapan",
+  "screenInk.drawer.pin": "Tetap di atas jendela lain",
+  "screenInk.drawer.unpin": "Jangan selalu di atas",
+  "screenInk.drawer.openMain": "Buka di jendela utama",
+  "screenInk.action.captureScreen": "Tangkap layar saat ini",
+  "screenInk.attachment.videoModelUnsupported":
+    "Model yang dipilih tidak mendukung masukan video. Video tetap dilampirkan, tetapi isinya tidak dikirim ke model.",
   "screenInk.action.send": "Kirim",
+  "screenInk.action.stage": "Simpan ke draf (Enter)",
+  "screenInk.action.sendNow": "Kirim sekarang (Enter dua kali)",
+  "screenInk.staged.annotationTitle": "Anotasi #{index}",
+  "screenInk.staged.clear": "Bersihkan",
+  "screenInk.target.placeholder": "Pilih sesi tujuan",
+  "screenInk.target.noSessions": "Tidak ada sesi",
+  "screenInk.target.newChat": "Obrolan baru",
+  "screenInk.target.newChatAction": "Obrolan baru",
+  "screenInk.target.side": "Samping",
+  "screenInk.target.current": "Saat ini",
+  "screenInk.target.previewLoading": "Memuat pesan terakhir…",
+  "screenInk.target.previewEmpty": "Belum ada pesan",
+  "screenInk.target.previewUnavailable": "Pratinjau tidak tersedia",
+  "screenInk.target.previewDraft": "Draf yang belum dikirim",
+  "screenInk.target.viewAria": "Pengelompokan daftar sesi",
+  "screenInk.target.viewRecent": "Terbaru",
+  "screenInk.target.viewProject": "Per proyek",
+  "screenInk.target.viewGroup": "Per grup",
+  "screenInk.target.groupUngrouped": "Tanpa grup",
   "screenInk.action.correct": "Koreksi tinta",
   "screenInk.correction.hint": "Jeda tugas desktop yang berjalan dan beralih ke eksekusi desktop",
   "screenInk.label.delete": "Hapus label",
@@ -10137,7 +10188,7 @@ const idID: Record<string, string> = {
   "settings.computerUse.voice.nonStreamingDegradation":
     "Aksi dini tidak tersedia (dijalankan setelah selesai bicara): mode HTTP non-streaming hanya mentranskripsi setelah suara berakhir. Gunakan SSE atau WebSocket untuk aksi dini suara.",
   "settings.computerUse.ink.canvasShortcutsHelp":
-    "Pintasan kanvas: Ctrl+Panah mengganti Mouse/Pena/Label/Penghapus; klik kanan tombol Pena membuka warna & ketebalan (4 warna cepat); Tekan Enter atau klik Kirim sekali untuk menambahkan ke draf, dua kali untuk mengirim dan kembali ke mode mouse (hapus otomatis dapat diatur); C membersihkan; Ctrl+Z / Ctrl+Shift+Z urungkan/ulangi; Esc menutup.",
+    "Bilah pena layar dan percakapan melayang terpadu: Alt+X membekukan layar diam-diam dan menampilkan/menyembunyikan pena melayang tanpa memulai kontrol desktop; Alt+Space membuka atau memperluas percakapan melayang. Dalam mode gambar/beku, klik kanan area kosong membuka menu cepat (alat, warna cepat, urungkan/bersihkan, kanvas langsung atau beku, palet terperinci); dalam mode tembus mouse, tombol tengah membuka menu yang sama. Di dalam pena, Ctrl+Panah mengganti Mouse/Pena/Label/Penghapus; Enter sekali untuk menahan (anotasi digabung otomatis; teks saja tanpa gambar), dua kali untuk mengirim yang ditahan beserta lampiran dan kembali ke mode mouse; Ctrl+Z / Ctrl+Shift+Z urungkan/ulangi; B mengalihkan palet terperinci; F7 membersihkan kanvas (B dan F7 dapat diubah). Tombol 📷 di bilah bawah menangkap layar saat ini ke lampiran sesuai kebutuhan; Esc dua kali menyembunyikan dan menjaga hangat. Sesuaikan semua pintasan di Pengaturan → Pintasan keyboard.",
   "settings.computerUse.ink.legendExamples":
     'Contoh legenda: "Lingkaran merah = area yang diubah, panah biru = tempat mengklik." Kosongkan untuk menghilangkan baris legenda.',
   "settings.computerUse.diagnostics.notInstalled": "Belum terpasang",
@@ -10170,7 +10221,7 @@ const idID: Record<string, string> = {
   "settings.computerUse.keepAlive.cuaDriverHint":
     "Menghentikan proses cua-driver setelah sekian menit menganggur (0–10, bawaan 3); 0 segera menutupnya.",
   "settings.computerUse.links.screenInkHint":
-    "Pena layar mandiri (Alt+D) yang mengirim anotasi dan tangkapan layar hanya ke obrolan saat ini.",
+    "Bilah pena layar dan percakapan melayang terpadu: Alt+X membekukan diam-diam dan mengalihkan pena, Alt+Space membuka percakapan melayang, tanpa kontrol desktop.",
   "settings.computerUse.links.miniSkydiveHint":
     "Ekstensi pendamping visi & suara desktop opsional dengan instalasi dan pengaturan terpisah.",
   "settings.computerUse.links.open": "Buka",
@@ -10294,11 +10345,16 @@ const idID: Record<string, string> = {
   "settings.screenInk.appearanceTitle": "Ink Appearance",
   "settings.screenInk.helpLabel": "Screen Ink help",
   "settings.screenInk.standaloneHint":
-    "Standalone single-screen pen that sends annotations and a screenshot only to the current ZCode chat without starting desktop control.",
+    "Bilah pena layar dan percakapan melayang terpadu: Alt+X membekukan layar diam-diam dan menampilkan/menyembunyikan pena melayang tanpa memulai kontrol desktop; Alt+Space membuka atau memperluas laci percakapan Zeno di atas bilah. Dalam mode gambar/beku, klik kanan area kosong membuka menu cepat; dalam mode tembus mouse, tombol tengah membuka menu yang sama. Tombol 📷 di bilah menangkap layar saat ini ke lampiran sesuai kebutuhan, dan kanvas kosong tidak lagi memaksa tangkapan layar penuh; laci atas memungkinkan membaca balasan, menyetujui permintaan, dan mengganti model atau tingkat penalaran. Atur semua pintasan di Pengaturan → Pintasan keyboard.",
   "settings.screenInk.legendHint":
     "Optional short legend (up to 500 chars) attached alongside ink annotations.",
   "settings.screenInk.legendPlaceholder": "e.g. Red box marks area to update",
-  "settings.screenInk.shortcutsTitle": "Shortcuts (Pen / Palette)",
+  "settings.screenInk.shortcutsTitle": "Pintasan pena",
+  "settings.screenInk.shortcutsHint":
+    "Rekam, atur ulang, dan reset semua pintasan pena melayang dan percakapan di Pengaturan → Pintasan keyboard.",
+  "settings.screenInk.openShortcuts": "Buka Pintasan keyboard",
+  "settings.screenInk.middleClickToggle":
+    "Buka menu cepat anotasi dengan tombol tengah dalam mode mouse",
   "settings.screenInk.autoClearAfterSend": "Hapus kanvas setelah disimpan sementara atau dikirim",
   "settings.screenInk.autoClearAfterSendHint":
     "Jika aktif, coretan, anotasi, dan teks instruksi langsung dihapus setelah berhasil disimpan sementara atau dikirim, lalu kembali ke mode mouse tembus (tetap dapat dibatalkan dengan Ctrl+Z).",
@@ -10504,6 +10560,32 @@ const idID: Record<string, string> = {
   "zcodeBrowserTool.elementLabel": "Elemen target",
   "zcodeBrowserTool.textLabel": "Teks input",
   "zcodeBrowserTool.dialogLabel": "Dialog halaman",
+  "settings.modelProvider.capabilityProbe.title": "Uji",
+  "settings.modelProvider.capabilityProbe.run": "Mulai uji",
+  "settings.modelProvider.capabilityProbe.running": "Menguji…",
+  "settings.modelProvider.capabilityProbe.invalidRequest":
+    "Permintaan uji kemampuan tidak valid",
+  "settings.modelProvider.capabilityProbe.failed": "Uji gagal: {message}",
+  "settings.modelProvider.capabilityProbe.item.image": "Gambar",
+  "settings.modelProvider.capabilityProbe.item.pdf": "PDF",
+  "settings.modelProvider.capabilityProbe.item.structuredOutput":
+    "Keluaran terstruktur",
+  "settings.modelProvider.capabilityProbe.item.midConversationSystemMessage":
+    "Sistem tengah percakapan",
+  "settings.modelProvider.capabilityProbe.item.video": "Video",
+  "settings.modelProvider.capabilityProbe.item.nativeWebSearch": "Pencarian bawaan",
+  "settings.modelProvider.capabilityProbe.note.optional": "opsional",
+  "settings.modelProvider.capabilityProbe.note.usesQuota": "memakai kuota",
+  "settings.modelProvider.capabilityProbe.affectedCount": "{count} item terdampak",
+  "settings.modelProvider.capabilityProbe.copy": "Salin",
+  "settings.modelProvider.capabilityProbe.copied": "Tersalin",
+  "settings.modelProvider.capabilityProbe.copyFailed": "Gagal menyalin",
+  "settings.modelProvider.capabilityProbe.protocolUnsupported":
+    "Protokol saat ini tidak mendukung pemeriksaan ini",
+  "settings.modelProvider.capabilityProbe.status.supported": "Didukung",
+  "settings.modelProvider.capabilityProbe.status.unsupported": "Tidak didukung",
+  "settings.modelProvider.capabilityProbe.status.unknown": "Tidak diketahui",
+  "settings.modelProvider.capabilityProbe.latency": "Latensi: {latency} ms",
 };
 
 export default idID;

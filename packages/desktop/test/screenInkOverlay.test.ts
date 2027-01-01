@@ -1,6 +1,8 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { MessageChannel, type MessagePort } from "node:worker_threads";
+import { ChannelServer, MessagePortProtocol, ProxyChannel } from "@zcode/rpc";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("electron", () => ({
@@ -12,9 +14,11 @@ vi.mock("electron", () => ({
 }));
 
 import {
+  appSettingsSchema,
   HostMessageTypes,
   InternalChannels,
   PlatformChannels,
+  ServiceChannels,
   type ScreenInkSendResultRequest,
 } from "@zcode/shared";
 import {
@@ -48,6 +52,8 @@ function createFakeWindow(id: number, focused = false): FakeWindow {
     isDestroyed: () => destroyed,
     send: (channel: string, ...args: unknown[]) => {
       sent.push({ channel, args });
+      if (channel === InternalChannels.ScreenInkFreezeChanged)
+        calls.push(`freeze:${(args[0] as { kind: string }).kind}`);
     },
     postMessage: (channel: string, message: unknown, transfer?: unknown[]) => {
       posted.push({ channel, message, transfer });
@@ -68,11 +74,13 @@ function createFakeWindow(id: number, focused = false): FakeWindow {
     isDestroyed: () => destroyed,
     isVisible: () => visible,
     isFocused: () => isFocusedNow,
+    getBounds: () => boundsCalls.at(-1) ?? { x: 0, y: 0, width: 1920, height: 1080 },
     setBounds: (bounds) => {
       boundsCalls.push(bounds);
       calls.push("setBounds");
     },
     getNativeWindowHandle: () => Buffer.alloc(8),
+    setIgnoreMouseEvents: (ignore) => calls.push(`ignore:${ignore}`),
     setContentProtection: (enabled) => {
       calls.push(enabled ? "setContentProtection:true" : "setContentProtection:false");
     },
@@ -89,6 +97,10 @@ function createFakeWindow(id: number, focused = false): FakeWindow {
     focus: () => {
       isFocusedNow = true;
       calls.push("focus");
+    },
+    blur: () => {
+      isFocusedNow = false;
+      calls.push("blur");
     },
     moveTop: () => calls.push("moveTop"),
     hide: () => {
@@ -125,6 +137,15 @@ function createHarness(
     cuaShortcuts: { miniWindow: string; screenInk: string; inkPalette: string };
     shortcutRecording: boolean;
     idleDestroyMs: number;
+    background: boolean;
+    middleClickToggle: boolean;
+    readMiddleButtonDown: () => boolean;
+    getCursorScreenPoint: () => { x: number; y: number };
+    getTaskMeta: (target: {
+      taskId: string;
+      workspacePath: string;
+      workspaceIdentity?: string;
+    }) => Promise<unknown>;
   }> = {},
 ) {
   const tempDir = mkdtempSync(join(tmpdir(), "zcode-screen-ink-test-"));
@@ -141,13 +162,44 @@ function createHarness(
     shortcutHandlers.delete(acc);
   });
   const shortcutIsRegistered = vi.fn((acc: string) => shortcutHandlers.has(acc));
-  const hostTarget = { postMessage: vi.fn(() => true) };
+  const hostChannels = new Map<string, { server: ChannelServer; protocol: MessagePortProtocol }>();
+  const rendererPorts: MessagePort[] = [];
+  const hostTarget = {
+    postMessage: vi.fn((raw: unknown, ports?: unknown[]) => {
+      const message = raw as { type: string; attachmentId: string };
+      if (overrides.getTaskMeta && message.type === HostMessageTypes.AttachServicePort) {
+        const port = ports?.[0] as MessagePort;
+        const protocol = new MessagePortProtocol(
+          port as unknown as ConstructorParameters<typeof MessagePortProtocol>[0],
+        );
+        const server = new ChannelServer(protocol, "screen-ink-test");
+        server.registerChannel(
+          ServiceChannels.ZCodeTask,
+          ProxyChannel.fromService({ getTaskMeta: overrides.getTaskMeta }),
+        );
+        server.registerChannel(
+          ServiceChannels.Broadcast,
+          ProxyChannel.fromService({ onMessage: () => ({ dispose() {} }) }),
+        );
+        hostChannels.set(message.attachmentId, { server, protocol });
+      }
+      if (message.type === HostMessageTypes.DetachServicePort) {
+        const host = hostChannels.get(message.attachmentId);
+        host?.server.dispose();
+        host?.protocol.disconnect();
+        hostChannels.delete(message.attachmentId);
+      }
+      return true;
+    }),
+  };
 
   const options: ScreenInkOverlayControllerOptions = {
     platform: overrides.platform ?? "win32",
     idleDestroyMs: overrides.idleDestroyMs,
+    readMiddleButtonDown: overrides.readMiddleButtonDown,
     logger: {},
     screen: {
+      getCursorScreenPoint: overrides.getCursorScreenPoint,
       getPrimaryDisplay: () => ({
         bounds: { x: 0, y: 0, width: 1920, height: 1080 },
         scaleFactor: 1,
@@ -176,19 +228,40 @@ function createHarness(
       createdWindows.push(w);
       return w;
     },
-    createMessageChannel: () => ({ port1: {}, port2: {} }),
+    createMessageChannel: () => {
+      if (!overrides.getTaskMeta) return { port1: {}, port2: {} };
+      const channel = new MessageChannel();
+      rendererPorts.push(channel.port1);
+      const { port1, port2 } = channel;
+      return {
+        port1: {
+          on: port1.addEventListener.bind(port1),
+          off: port1.removeEventListener.bind(port1),
+          postMessage: port1.postMessage.bind(port1),
+          start: port1.start.bind(port1),
+          close: port1.close.bind(port1),
+        },
+        port2,
+      };
+    },
     getSettings: async () => ({
       cuaEnabled: true,
       cuaInkBrushColor: "#ff3b30",
       cuaInkBrushWidth: 4,
       cuaInkLegend: "红线圈重点",
       cuaShortcuts: overrides.cuaShortcuts,
+      cuaInkMiddleClickToggle: overrides.middleClickToggle,
     }),
     getLocale: () => "zh-CN",
     getPreloadPath: () => "/fake/preload.cjs",
     getRendererDevUrl: () => undefined,
     getRendererHtmlPath: () => "/fake/index.html",
     getMainApplicationWindows: () => [mainWin],
+    getMainWindowBackgroundState: () => ({
+      visible: true,
+      minimized: false,
+      focused: !overrides.background,
+    }),
     getWindowHost: (wcId) =>
       wcId === 1 || wcId === undefined ? { process: hostTarget, webContentsId: 1 } : null,
     getTempDir: () => tempDir,
@@ -217,6 +290,7 @@ function createHarness(
     ipcListeners,
     cleanup: () => {
       controller.dispose();
+      for (const port of rendererPorts) port.close();
       setRevealMiniWindowForBackgroundReplyHandler(null);
       rmSync(tempDir, { recursive: true, force: true });
     },
@@ -250,17 +324,74 @@ describe("screenInkOverlay 独立单屏画笔控制器", () => {
     return h;
   };
 
-  it("打开单主屏透明画布：主屏 bounds、关闭防截屏以供 MiniSkydive 可见、置顶、单实例复用", async () => {
+  it("打开局部悬浮窗：局部 bounds、关闭防截屏、置顶、单实例复用", async () => {
     const h = track(createHarness());
     const result = await h.controller.open({ source: "alt-d" });
     expect(result.opened).toBe(true);
     const pen = h.createdWindows[0]!;
-    expect(pen.boundsCalls[0]).toEqual({ x: 0, y: 0, width: 1920, height: 1080 });
+    expect(pen.boundsCalls[0]).toEqual({ x: 670, y: 952, width: 580, height: 112 });
     expect(pen.calls).toContain("setContentProtection:false");
     expect(pen.calls).toContain("setAlwaysOnTop");
     const second = await h.controller.open({ source: "alt-d" });
     expect(second.sessionId).toBe(result.sessionId);
     expect(h.createdWindows.length).toBe(1);
+  });
+
+  it("Alt+Space 使用一个窗口；悬浮层伸缩、画笔退焦与输入焦点互不干扰", async () => {
+    const h = track(createHarness());
+    const read = vi.fn(() => 42n);
+    const restore = vi.fn(() => expect(h.createdWindows[0]!.isFocused()).toBe(false));
+    h.options.readForegroundWindow = read;
+    h.options.restoreForegroundWindow = restore;
+    await h.controller.refreshShortcut();
+    const toggle = h.shortcutHandlers.get("Alt+Space")!;
+    toggle();
+    await vi.waitFor(() => expect(h.createdWindows).toHaveLength(1));
+    const pen = h.createdWindows[0]!;
+    const sender = { sender: { id: pen.webContents.id } };
+    const ctx = h.ipcHandlers.get(InternalChannels.ScreenInkRendererReady)!(
+      sender,
+    ) as import("@zcode/shared").ScreenInkSessionContext;
+    expect(ctx.surface).toMatchObject({ expanded: true, drawing: false });
+    expect(
+      pen.posted.filter((item) => item.channel === InternalChannels.ScreenInkServicePort),
+    ).toHaveLength(1);
+    const latestSurface = () =>
+      pen.sent.filter((item) => item.channel === InternalChannels.ScreenInkSurfaceChanged).at(-1)
+        ?.args[0];
+    toggle();
+    expect(latestSurface()).toMatchObject({ expanded: false });
+    const command = (command: import("@zcode/shared").ScreenInkSurfaceCommand) =>
+      h.ipcListeners.get(InternalChannels.ScreenInkSurfaceCommand)!(sender, {
+        openSequence: ctx.openSequence,
+        command,
+      });
+    command({ kind: "envelope", height: 480, popup: true, lightbox: false });
+    expect(pen.getBounds?.()).toMatchObject({ width: 640, height: 480 });
+    command({ kind: "envelope", height: 100, lightbox: true });
+    expect(pen.getBounds?.()).toEqual({ x: 0, y: 0, width: 1920, height: 1080 });
+    command({ kind: "envelope", height: 100, lightbox: false });
+    expect(pen.getBounds?.()).toMatchObject({ width: 580, height: 100 });
+    toggle();
+    const mouseMode = h.ipcHandlers.get(PlatformChannels.SetScreenInkMousePassThrough)!;
+    await mouseMode(sender, false);
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(pen.isFocused()).toBe(true);
+    expect(latestSurface()).toMatchObject({ expanded: true, drawing: true });
+    command({ kind: "drag-start", resize: false });
+    command({ kind: "drag", dx: 12, dy: 0 });
+    command({ kind: "drag-end" });
+    expect(latestSurface()).toMatchObject({ drawing: true });
+    await mouseMode(sender, true);
+    expect(latestSurface()).toMatchObject({ expanded: true, drawing: false });
+    expect(pen.getBounds?.()).toMatchObject({ x: 682, width: 580 });
+    expect(restore).toHaveBeenCalledExactlyOnceWith(42n);
+    expect(pen.calls.filter((call) => call === "blur")).toHaveLength(1);
+    pen.focus();
+    await mouseMode(sender, true);
+    expect(pen.isFocused()).toBe(true);
+    expect(restore).toHaveBeenCalledTimes(1);
+    expect(pen.calls.filter((call) => call === "blur")).toHaveLength(1);
   });
 
   it("current-chat 纯发送转发目标主窗口并保留画笔窗口；旧 correct-cua-task 目标被明确拒绝", async () => {
@@ -346,6 +477,16 @@ describe("screenInkOverlay 独立单屏画笔控制器", () => {
       sender: { id: pen.webContents.id },
     }) as { sessionId: string } | null;
     expect(readyCtx).toBeTruthy();
+    expect(pen.isVisible()).toBe(false);
+    const sender = { sender: { id: pen.webContents.id } };
+    const freeze = h.ipcHandlers.get(InternalChannels.ScreenInkFreezeCommand)!;
+    freeze(sender, { kind: "ready" });
+    const frame = pen.sent.find(
+      (event) => event.channel === InternalChannels.ScreenInkFreezeChanged,
+    );
+    expect(frame?.args[0]).toMatchObject({ kind: "frame", dataBase64: expect.any(String) });
+    expect(pen.calls).not.toContain("focus");
+    freeze(sender, { kind: "painted", id: (frame!.args[0] as { id: number }).id, ok: true });
     expect(pen.isVisible()).toBe(true);
     const sessionId = readyCtx!.sessionId;
 
@@ -419,15 +560,20 @@ describe("desktop voice command shortcut decoupling", () => {
 
 describe("mouse pass-through native cursor-poll manager", () => {
   it("toggles native ignore based on cursor position over reported chrome rects and Escape global shortcut", async () => {
-    const { createScreenInkMousePassThroughManager } = await import(
-      "../src/main/screenInkOverlayTypes.js"
-    );
+    const { createScreenInkMousePassThroughManager } =
+      await import("../src/main/screenInkOverlayTypes.js");
     const win = createFakeWindow(77, true);
+    win.showInactive();
     const boundCalls: boolean[] = [];
     (win as unknown as { setIgnoreMouseEvents: (v: boolean) => void }).setIgnoreMouseEvents = (v) =>
       boundCalls.push(v);
-    (win as unknown as { getBounds: () => { x: number; y: number; width: number; height: number } }).getBounds = () => ({
-      x: 0, y: 0, width: 1920, height: 1080,
+    (
+      win as unknown as { getBounds: () => { x: number; y: number; width: number; height: number } }
+    ).getBounds = () => ({
+      x: 0,
+      y: 0,
+      width: 1920,
+      height: 1080,
     });
     let escapeInterceptor: (() => boolean) | null = null;
     const onDoubleEscape = vi.fn();
@@ -442,7 +588,11 @@ describe("mouse pass-through native cursor-poll manager", () => {
       },
       onDoubleEscape,
       screen: {
-        getPrimaryDisplay: () => ({ bounds: { x: 0, y: 0, width: 1920, height: 1080 }, scaleFactor: 1, id: 1 }),
+        getPrimaryDisplay: () => ({
+          bounds: { x: 0, y: 0, width: 1920, height: 1080 },
+          scaleFactor: 1,
+          id: 1,
+        }),
         getCursorScreenPoint: () => cursor,
       },
       logger: {},
@@ -460,7 +610,9 @@ describe("mouse pass-through native cursor-poll manager", () => {
     manager.setEnabled(true);
     expect(manager.isEnabled()).toBe(true);
     expect(typeof escapeInterceptor).toBe("function");
-    expect(win.sent.some((s) => s.channel === InternalChannels.ScreenInkMouseModeChanged)).toBe(true);
+    expect(win.sent.some((s) => s.channel === InternalChannels.ScreenInkMouseModeChanged)).toBe(
+      true,
+    );
     expect(boundCalls.at(-1)).toBe(true);
     cursor = { x: 50, y: 20 };
     timers.forEach((fn) => fn());
@@ -485,16 +637,13 @@ describe("mouse pass-through native cursor-poll manager", () => {
     });
   });
 
-  it("background/occluded open launches mini-window, defaults to mouse mode, registers temp Ctrl+Arrow, and resets cleanly on foreground reopen", async () => {
+  it("前后台打开都进入局部鼠标态，不再唤起独立小浮窗，保留画笔快捷键和暂存兼容投递", async () => {
     const tempDir = mkdtempSync(join(tmpdir(), "zcode-screen-ink-bg-"));
     const mainWin = createFakeWindow(1, false);
     mainWin.show(); // visible=true, focused=false -> occluded background
-    const miniWin = createFakeWindow(2, false);
-    miniWin.show();
     const created: FakeWindow[] = [];
     const handlers = new Map<string, (...args: unknown[]) => unknown>();
     const shortcuts = new Map<string, () => void>();
-    const onOpenInBackground = vi.fn();
     const onVisibilityChanged = vi.fn();
     let mainState = { visible: true, minimized: false, focused: false };
 
@@ -502,7 +651,11 @@ describe("mouse pass-through native cursor-poll manager", () => {
       platform: "win32",
       logger: {},
       screen: {
-        getPrimaryDisplay: () => ({ bounds: { x: 0, y: 0, width: 1920, height: 1080 }, scaleFactor: 1, id: 1 }),
+        getPrimaryDisplay: () => ({
+          bounds: { x: 0, y: 0, width: 1920, height: 1080 },
+          scaleFactor: 1,
+          id: 1,
+        }),
       },
       globalShortcut: {
         register: (acc, cb) => {
@@ -530,10 +683,7 @@ describe("mouse pass-through native cursor-poll manager", () => {
       getRendererHtmlPath: () => "/fake/index.html",
       getMainApplicationWindows: () => [mainWin],
       getMainWindowBackgroundState: () => mainState,
-      onOpenInBackground,
       onVisibilityChanged,
-      getMiniWindow: () => miniWin,
-      getExtraCaptureProtectionWindows: () => [miniWin],
       getWindowHost: () => null,
       getTempDir: () => tempDir,
       delay: async () => undefined,
@@ -550,12 +700,10 @@ describe("mouse pass-through native cursor-poll manager", () => {
       await controller.open({ source: "alt-d" });
       // 冷启动渲染层未就绪前不得提前 show/showInactive，避免启动期鼠标与画笔闪烁
       expect(created[0]!.isVisible()).toBe(false);
-      expect(onOpenInBackground).toHaveBeenCalledTimes(0);
       const penSender = { sender: { id: created[0]!.webContents.id } };
       const initialCtx = handlers.get(InternalChannels.ScreenInkRendererReady)!(penSender) as {
         sessionId: string;
       };
-      expect(onOpenInBackground).toHaveBeenCalledTimes(1);
       expect(created[0]!.calls).toContain("showInactive");
       expect(created[0]!.calls).not.toContain("focus");
       expect(shortcuts.has("Control+Right")).toBe(true);
@@ -568,13 +716,18 @@ describe("mouse pass-through native cursor-poll manager", () => {
       shortcuts.get("Control+Right")!();
       expect(
         created[0]!.sent.some(
-          (s) => s.channel === InternalChannels.ScreenInkStepTool && (s.args[0] as { direction?: string })?.direction === "next",
+          (s) =>
+            s.channel === InternalChannels.ScreenInkStepTool &&
+            (s.args[0] as { direction?: string })?.direction === "next",
         ),
       ).toBe(true);
 
-      // Stage two screenshots and broadcast to both mainWin and miniWin
+      // Stage two screenshots and broadcast to mainWin and the overlay
       const submitHandler = handlers.get(InternalChannels.ScreenInkSubmitComposite)!;
-      const stagePayload = (commandId: string, instruction: string): ScreenInkSendResultRequest => ({
+      const stagePayload = (
+        commandId: string,
+        instruction: string,
+      ): ScreenInkSendResultRequest => ({
         sessionId: initialCtx.sessionId,
         target: "current-chat",
         cuaTaskId: null,
@@ -601,15 +754,21 @@ describe("mouse pass-through native cursor-poll manager", () => {
       };
       expect(snap.entries).toHaveLength(2);
       expect(snap.formattedText).toContain("2 张全屏合成标注图");
-      expect(mainWin.sent.some((s) => s.channel === PlatformChannels.ScreenInkStagedDraftChanged)).toBe(true);
-      expect(miniWin.sent.some((s) => s.channel === PlatformChannels.ScreenInkStagedDraftChanged)).toBe(true);
+      expect(
+        mainWin.sent.some((s) => s.channel === PlatformChannels.ScreenInkStagedDraftChanged),
+      ).toBe(true);
 
-      // Send-staged routes to visible miniWin
+      // Send-staged routes to the main window
       await handlers.get(InternalChannels.ScreenInkSendStagedRequest)!(penSender, {});
-      expect(miniWin.sent.some((s) => s.channel === PlatformChannels.ScreenInkSendStagedDraft)).toBe(true);
+      expect(
+        mainWin.sent.some((s) => s.channel === PlatformChannels.ScreenInkSendStagedDraft),
+      ).toBe(true);
 
       // Targeted clear only removes specified stageId
-      const afterClear = (await handlers.get(PlatformChannels.ClearScreenInkStagedDraft)!(penSender, [snap.entries[0]!.stageId])) as {
+      const afterClear = (await handlers.get(PlatformChannels.ClearScreenInkStagedDraft)!(
+        penSender,
+        [snap.entries[0]!.stageId],
+      )) as {
         entries: Array<{ stageId: string; index: number }>;
       };
       expect(afterClear.entries).toHaveLength(1);
@@ -620,42 +779,32 @@ describe("mouse pass-through native cursor-poll manager", () => {
       expect(shortcuts.has("Escape")).toBe(false);
       expect(onVisibilityChanged).toHaveBeenLastCalledWith(false);
 
-      // Foreground warm reopen resets to pen mode without invoking onOpenInBackground
+      // 前台重开同样保持局部鼠标态，不抢占焦点；投递目标仍为主窗。
       mainState = { visible: true, minimized: false, focused: true };
       await controller.open({ source: "alt-d" });
-      expect(onOpenInBackground).toHaveBeenCalledTimes(1);
-      expect(shortcuts.has("Control+Right")).toBe(false);
+      expect(shortcuts.has("Control+Right")).toBe(true);
       const lastCtx = created[0]!.sent
         .filter((s) => s.channel === InternalChannels.ScreenInkContextUpdated)
         .at(-1)!.args[0] as { initialMousePassThrough?: boolean };
-      expect(lastCtx.initialMousePassThrough).toBe(false);
+      expect(lastCtx.initialMousePassThrough).toBe(true);
 
-      // Even if miniWin is still visible, foreground open routes send-staged back to mainWin
       const prevMainSendCount = mainWin.sent.filter(
-        (s) => s.channel === PlatformChannels.ScreenInkSendStagedDraft,
-      ).length;
-      const prevMiniSendCount = miniWin.sent.filter(
         (s) => s.channel === PlatformChannels.ScreenInkSendStagedDraft,
       ).length;
       await handlers.get(InternalChannels.ScreenInkSendStagedRequest)!(penSender, {});
       expect(
         mainWin.sent.filter((s) => s.channel === PlatformChannels.ScreenInkSendStagedDraft).length,
       ).toBe(prevMainSendCount + 1);
-      expect(
-        miniWin.sent.filter((s) => s.channel === PlatformChannels.ScreenInkSendStagedDraft).length,
-      ).toBe(prevMiniSendCount);
     } finally {
       controller.dispose();
       rmSync(tempDir, { recursive: true, force: true });
     }
   });
 
-  it("所见目标独立上报（主窗与小浮屏分开、支持辅助会话）、初始化返回主窗最后会话、前台打开取消主窗节流并触发 invalidate", async () => {
+  it("初次回退主窗辅助会话，暂存触发主窗 invalidate", async () => {
     const tempDir = mkdtempSync(join(tmpdir(), "zcode-screen-ink-targets-"));
     const mainWin = createFakeWindow(1, true);
     mainWin.show();
-    const miniWin = createFakeWindow(2, false);
-    miniWin.show();
     const throttlingCalls: boolean[] = [];
     let invalidateCount = 0;
     mainWin.webContents.setBackgroundThrottling = (allowed) => {
@@ -673,7 +822,11 @@ describe("mouse pass-through native cursor-poll manager", () => {
       platform: "win32",
       logger: {},
       screen: {
-        getPrimaryDisplay: () => ({ bounds: { x: 0, y: 0, width: 1920, height: 1080 }, scaleFactor: 1, id: 1 }),
+        getPrimaryDisplay: () => ({
+          bounds: { x: 0, y: 0, width: 1920, height: 1080 },
+          scaleFactor: 1,
+          id: 1,
+        }),
       },
       globalShortcut: {
         register: () => true,
@@ -694,7 +847,6 @@ describe("mouse pass-through native cursor-poll manager", () => {
       getRendererHtmlPath: () => "/fake/index.html",
       getMainApplicationWindows: () => [mainWin],
       getMainWindowBackgroundState: () => mainState,
-      getMiniWindow: () => miniWin,
       getWindowHost: () => null,
       getTempDir: () => tempDir,
       delay: async () => undefined,
@@ -711,7 +863,6 @@ describe("mouse pass-through native cursor-poll manager", () => {
       } as unknown as import("electron").IpcMain);
 
       const report = listeners.get(PlatformChannels.ReportDisplayedSession)!;
-      const getMiniInitial = handlers.get(PlatformChannels.GetMiniWindowInitialTarget)!;
 
       // 主窗上报辅助会话
       const mainSideTarget = {
@@ -721,16 +872,10 @@ describe("mouse pass-through native cursor-poll manager", () => {
         isSideChat: true,
         parentSessionId: "main-1",
       };
-      report({ sender: { id: mainWin.webContents.id } }, { surface: "main", target: mainSideTarget });
-      // 小浮屏上报另一会话，不能覆盖主窗目标
-      const miniTarget = {
-        sessionId: "mini-2",
-        workspacePath: "/repo",
-        title: "小浮屏会话",
-      };
-      report({ sender: { id: miniWin.webContents.id } }, { surface: "mini", target: miniTarget });
-
-      expect(getMiniInitial({ sender: { id: miniWin.webContents.id } })).toEqual(mainSideTarget);
+      report(
+        { sender: { id: mainWin.webContents.id } },
+        { surface: "main", target: mainSideTarget },
+      );
 
       // 前台打开画笔：默认目标是主窗辅助会话，且在渲染层就绪后关闭主窗节流
       const fgOpen = await controller.open({ source: "alt-d" });
@@ -738,7 +883,7 @@ describe("mouse pass-through native cursor-poll manager", () => {
       const fgCtx = handlers.get(InternalChannels.ScreenInkRendererReady)!({
         sender: { id: created[0]!.webContents.id },
       }) as { defaultTargetSession?: unknown };
-      expect(throttlingCalls).toEqual([false]);
+      expect(throttlingCalls).toEqual([]);
       expect(fgCtx.defaultTargetSession).toEqual(mainSideTarget);
 
       // 暂存一次截图：主窗触发 invalidate，立即重绘
@@ -768,15 +913,15 @@ describe("mouse pass-through native cursor-poll manager", () => {
 
       // 关闭画笔后恢复主窗节流
       await controller.close("test");
-      expect(throttlingCalls).toEqual([false, true]);
+      expect(throttlingCalls).toEqual([]);
 
-      // 后台打开画笔：默认目标是小浮屏独立会话
+      // 后台打开画笔：默认目标保持主窗辅助会话
       mainState = { visible: true, minimized: true, focused: false };
       await controller.open({ source: "alt-d" });
       const bgCtx = created[0]!.sent
         .filter((s) => s.channel === InternalChannels.ScreenInkContextUpdated)
         .at(-1)!.args[0] as { defaultTargetSession?: unknown };
-      expect(bgCtx.defaultTargetSession).toEqual(miniTarget);
+      expect(bgCtx.defaultTargetSession).toEqual(mainSideTarget);
     } finally {
       controller.dispose();
       rmSync(tempDir, { recursive: true, force: true });
@@ -791,9 +936,22 @@ describe("mouse pass-through native cursor-poll manager", () => {
     mainWin2.show();
     const host1Messages: Array<Record<string, unknown>> = [];
     const host2Messages: Array<Record<string, unknown>> = [];
-    const host1 = { postMessage: vi.fn((msg: unknown) => { host1Messages.push(msg as Record<string, unknown>); return true; }) };
-    const host2 = { postMessage: vi.fn((msg: unknown) => { host2Messages.push(msg as Record<string, unknown>); return true; }) };
-    let activeHost: { process: typeof host1; webContentsId: number } = { process: host1, webContentsId: 1 };
+    const host1 = {
+      postMessage: vi.fn((msg: unknown) => {
+        host1Messages.push(msg as Record<string, unknown>);
+        return true;
+      }),
+    };
+    const host2 = {
+      postMessage: vi.fn((msg: unknown) => {
+        host2Messages.push(msg as Record<string, unknown>);
+        return true;
+      }),
+    };
+    let activeHost: { process: typeof host1; webContentsId: number } = {
+      process: host1,
+      webContentsId: 1,
+    };
     const created: FakeWindow[] = [];
     const handlers = new Map<string, (...args: unknown[]) => unknown>();
 
@@ -801,7 +959,11 @@ describe("mouse pass-through native cursor-poll manager", () => {
       platform: "win32",
       logger: {},
       screen: {
-        getPrimaryDisplay: () => ({ bounds: { x: 0, y: 0, width: 1920, height: 1080 }, scaleFactor: 1, id: 1 }),
+        getPrimaryDisplay: () => ({
+          bounds: { x: 0, y: 0, width: 1920, height: 1080 },
+          scaleFactor: 1,
+          id: 1,
+        }),
       },
       globalShortcut: { register: () => true, unregister: () => {}, isRegistered: () => false },
       desktopCapturer: { getSources: vi.fn(async () => []) },
@@ -833,7 +995,9 @@ describe("mouse pass-through native cursor-poll manager", () => {
 
     try {
       controller.registerIpc({
-        handle: (channel, fn) => { handlers.set(channel, fn as (...args: unknown[]) => unknown); },
+        handle: (channel, fn) => {
+          handlers.set(channel, fn as (...args: unknown[]) => unknown);
+        },
         on: vi.fn(),
       } as unknown as import("electron").IpcMain);
 
@@ -841,13 +1005,19 @@ describe("mouse pass-through native cursor-poll manager", () => {
       await new Promise((r) => setTimeout(r, 0));
       const pen = created[0]!;
       const rendererAttachesBeforeReady = host1Messages.filter(
-        (m) => m.type === HostMessageTypes.AttachServicePort && String(m.attachmentId).startsWith("screen-ink-renderer-"),
+        (m) =>
+          m.type === HostMessageTypes.AttachServicePort &&
+          String(m.attachmentId).startsWith("screen-ink-renderer-"),
       );
       expect(rendererAttachesBeforeReady).toHaveLength(0);
 
-      handlers.get(InternalChannels.ScreenInkRendererReady)!({ sender: { id: pen.webContents.id } });
+      handlers.get(InternalChannels.ScreenInkRendererReady)!({
+        sender: { id: pen.webContents.id },
+      });
       const firstRendererAttaches = host1Messages.filter(
-        (m) => m.type === HostMessageTypes.AttachServicePort && String(m.attachmentId).startsWith("screen-ink-renderer-"),
+        (m) =>
+          m.type === HostMessageTypes.AttachServicePort &&
+          String(m.attachmentId).startsWith("screen-ink-renderer-"),
       );
       expect(firstRendererAttaches).toHaveLength(1);
       const firstRendererId = String(firstRendererAttaches[0]!.attachmentId);
@@ -858,43 +1028,455 @@ describe("mouse pass-through native cursor-poll manager", () => {
         await controller.open({ source: "alt-d" });
       }
       const rendererAttachesAfterReopen = host1Messages.filter(
-        (m) => m.type === HostMessageTypes.AttachServicePort && String(m.attachmentId).startsWith("screen-ink-renderer-"),
+        (m) =>
+          m.type === HostMessageTypes.AttachServicePort &&
+          String(m.attachmentId).startsWith("screen-ink-renderer-"),
       );
       expect(rendererAttachesAfterReopen).toHaveLength(1);
 
-      // 切换 Host：旧 main 与旧 renderer 均须 detach
+      // 主窗切换不改热窗口的 Host；旧宿主关闭先 detach，再由下次唤出绑定新宿主。
       activeHost = { process: host2, webContentsId: 2 };
       await controller.open({ source: "alt-d" });
       await new Promise((r) => setTimeout(r, 0));
+      expect(host2Messages).toHaveLength(0);
+      controller.closeForHost(1);
+      expect(pen.isDestroyed()).toBe(true);
+      await controller.open();
+      handlers.get(InternalChannels.ScreenInkRendererReady)!({
+        sender: { id: created[1]!.webContents.id },
+      });
       const host1Detaches = host1Messages
         .filter((m) => m.type === HostMessageTypes.DetachServicePort)
         .map((m) => String(m.attachmentId));
       expect(host1Detaches).toContain(firstRendererId);
-      expect(host1Detaches.some((id) => id.startsWith("screen-ink-main-"))).toBe(true);
+      expect(host1Detaches).toEqual([firstRendererId]);
 
       const host2RendererAttach = host2Messages.find(
-        (m) => m.type === HostMessageTypes.AttachServicePort && String(m.attachmentId).startsWith("screen-ink-renderer-"),
+        (m) =>
+          m.type === HostMessageTypes.AttachServicePort &&
+          String(m.attachmentId).startsWith("screen-ink-renderer-"),
       );
       expect(host2RendererAttach).toBeDefined();
+      // 唯一辅助悬浮窗只建立 1 条 Host AttachServicePort，不再附加第二个 main attachment。
+      expect(
+        host2Messages.filter((m) => m.type === HostMessageTypes.AttachServicePort),
+      ).toHaveLength(1);
 
       controller.dispose();
       const host2Detaches = host2Messages
         .filter((m) => m.type === HostMessageTypes.DetachServicePort)
         .map((m) => String(m.attachmentId));
-      expect(host2Detaches).toContain(String(host2RendererAttach!.attachmentId));
-      expect(host2Detaches.some((id) => id.startsWith("screen-ink-main-"))).toBe(true);
+      expect(host2Detaches).toEqual([String(host2RendererAttach!.attachmentId)]);
+      expect(host2Messages.some((m) => String(m.attachmentId).startsWith("screen-ink-main-"))).toBe(
+        false,
+      );
     } finally {
       controller.dispose();
       rmSync(tempDir, { recursive: true, force: true });
     }
   });
 
-  it("后台穿透态再按快捷键唤回时退出穿透并注销临时全局键；清空暂存同步重置 stagedTargetSession", async () => {
+  it("纯文字暂存不抓图不占图片编号，按 --- 隔断拼接且与标注图共存", async () => {
+    const h = createHarness();
+    try {
+      await h.controller.open({ source: "alt-d" });
+      const pen = h.createdWindows[0]!;
+      const sender = { sender: { id: pen.webContents.id } };
+      const openRes = await h.controller.open({ source: "alt-d" });
+      const submit = h.ipcHandlers.get(InternalChannels.ScreenInkSubmitComposite)!;
+      const getDraft = h.ipcHandlers.get(PlatformChannels.GetScreenInkStagedDraft)!;
+
+      const firstText = await submit(sender, {
+        sessionId: openRes.sessionId!,
+        kind: "text",
+        target: "current-chat",
+        cuaTaskId: null,
+        payloadText: "第一段纯文字",
+        annotationBlock: "",
+        instruction: "第一段纯文字",
+        source: "alt-d",
+        entrySource: "alt-d",
+        deliveryAction: "stage",
+        commandId: "text-1",
+      });
+      expect(firstText).toMatchObject({ ok: true, status: "staged" });
+      const snapshot1 = (await getDraft(
+        sender,
+      )) as import("@zcode/shared").ScreenInkStagedDraftSnapshot;
+      expect(snapshot1.entries).toHaveLength(1);
+      expect(snapshot1.entries[0]).toMatchObject({
+        kind: "text",
+        index: 0,
+        instruction: "第一段纯文字",
+      });
+      expect(snapshot1.entries[0]!.composite).toBeUndefined();
+      expect(snapshot1.entries[0]!.annotationBlock).toBeUndefined();
+      expect(snapshot1.formattedText).toBe("第一段纯文字");
+      expect(snapshot1.formattedText).not.toContain("[Image:");
+      expect(snapshot1.formattedText).not.toContain("<screen_annotation>");
+
+      await submit(sender, {
+        sessionId: openRes.sessionId!,
+        kind: "text",
+        target: "current-chat",
+        cuaTaskId: null,
+        payloadText: "第二段纯文字",
+        instruction: "第二段纯文字",
+        source: "alt-d",
+        entrySource: "alt-d",
+        deliveryAction: "stage",
+        commandId: "text-2",
+      });
+      const snapshot2 = (await getDraft(
+        sender,
+      )) as import("@zcode/shared").ScreenInkStagedDraftSnapshot;
+      expect(snapshot2.formattedText).toBe("第一段纯文字\n\n---\n\n第二段纯文字");
+      expect(snapshot2.formattedText).not.toContain("[Image:");
+
+      await submit(sender, {
+        ...baseSendRequest(openRes.sessionId!),
+        deliveryAction: "stage",
+        commandId: "annotation-1",
+      });
+      const snapshot3 = (await getDraft(
+        sender,
+      )) as import("@zcode/shared").ScreenInkStagedDraftSnapshot;
+      expect(snapshot3.entries.map((entry) => entry.kind ?? "annotation")).toEqual([
+        "text",
+        "text",
+        "annotation",
+      ]);
+      expect(snapshot3.entries[2]!.index).toBe(1);
+      expect(snapshot3.formattedText).toContain("1 张全屏合成标注图");
+      expect(snapshot3.formattedText).not.toContain("2 张全屏合成标注图");
+      expect(snapshot3.formattedText.indexOf("第一段纯文字")).toBeLessThan(
+        snapshot3.formattedText.indexOf("--- 截图标注 #1 ---"),
+      );
+      expect(h.options.desktopCapturer.getSources).not.toHaveBeenCalled();
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  it("未主动选择目标时重新唤出跟随主窗；仅显式选择才跨隐藏与空闲销毁记忆", async () => {
+    const h = createHarness({ background: true, idleDestroyMs: 20 });
+    try {
+      const firstTarget = { sessionId: "main-first", workspacePath: "/main" };
+      const nextTarget = { sessionId: "main-next", workspacePath: "/other" };
+      const report = h.ipcListeners.get(PlatformChannels.ReportDisplayedSession)!;
+      await h.controller.refreshShortcut();
+      report(
+        { sender: { id: h.mainWin.webContents.id } },
+        { surface: "main", target: firstTarget },
+      );
+      await h.controller.open();
+      const pen = h.createdWindows[0]!;
+      const ready = h.ipcHandlers.get(InternalChannels.ScreenInkRendererReady)!;
+      const sender = { sender: { id: pen.webContents.id } };
+      const firstCtx = ready(sender) as import("@zcode/shared").ScreenInkSessionContext;
+      expect(firstCtx.defaultTargetSession).toEqual(firstTarget);
+      await h.controller.close("hidden");
+      report({ sender: { id: h.mainWin.webContents.id } }, { surface: "main", target: nextTarget });
+      await h.controller.open();
+      const updatedCtx = pen.sent
+        .filter((item) => item.channel === InternalChannels.ScreenInkContextUpdated)
+        .at(-1)!.args[0] as import("@zcode/shared").ScreenInkSessionContext;
+      expect(updatedCtx.defaultTargetSession).toEqual(nextTarget);
+      // 显式选择后即使 Zeno 主窗切会话、隐藏并超时销毁，再次唤出仍回到显式目标。
+      const selected = {
+        sessionId: "explicit",
+        workspacePath: "/main",
+        workspaceIdentity: "remote:explicit",
+      };
+      report(sender, {
+        surface: "ink",
+        target: selected,
+        openSequence: updatedCtx.openSequence,
+      });
+      await h.controller.close("hidden");
+      await vi.waitFor(() => expect(pen.isDestroyed()).toBe(true));
+      report(
+        { sender: { id: h.mainWin.webContents.id } },
+        { surface: "main", target: firstTarget },
+      );
+      await h.controller.open();
+      const freshPen = h.createdWindows[1]!;
+      const freshCtx = ready({
+        sender: { id: freshPen.webContents.id },
+      }) as import("@zcode/shared").ScreenInkSessionContext;
+      expect(freshCtx.defaultTargetSession).toEqual(selected);
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  it("截当前屏复用静默内容保护，且不伪造定格帧或切换模式", async () => {
+    const h = createHarness({ background: true });
+    try {
+      const opened = await h.controller.open();
+      const pen = h.createdWindows[0]!;
+      const capture = h.ipcHandlers.get(InternalChannels.ScreenInkCapturePrimaryScreen)!;
+      const sender = { sender: { id: pen.webContents.id } };
+      h.ipcHandlers.get(InternalChannels.ScreenInkRendererReady)!(sender);
+      pen.calls.length = 0;
+      await expect(capture({ sender: { id: 999 } }, opened.sessionId, true)).resolves.toMatchObject(
+        { ok: false },
+      );
+      expect(h.options.desktopCapturer.getSources).not.toHaveBeenCalled();
+      await expect(capture(sender, opened.sessionId, true)).resolves.toMatchObject({ ok: true });
+      expect(pen.calls).toEqual(["setContentProtection:true", "setContentProtection:false"]);
+      expect(h.options.desktopCapturer.getSources).toHaveBeenCalledTimes(1);
+      await expect(capture(sender, "stale-session", true)).resolves.toMatchObject({ ok: false });
+      expect(h.options.desktopCapturer.getSources).toHaveBeenCalledTimes(1);
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  it("后台穿透态底条画笔先保护并抓屏，再等画布回执后关闭穿透及聚焦；解冻/暂存/关闭清帧", async () => {
+    const h = createHarness({ background: true });
+    const capture = vi.mocked(h.options.desktopCapturer.getSources);
+    try {
+      await h.controller.refreshShortcut();
+      const opened = await h.controller.open();
+      const pen = h.createdWindows[0]!;
+      const sender = { sender: { id: pen.webContents.id } };
+      h.ipcHandlers.get(InternalChannels.ScreenInkRendererReady)!(sender);
+      const command = h.ipcHandlers.get(InternalChannels.ScreenInkFreezeCommand)!;
+      command(sender, { kind: "ready" });
+      const frame = () =>
+        pen.sent
+          .filter(
+            ({ channel, args }) =>
+              channel === InternalChannels.ScreenInkFreezeChanged &&
+              (args[0] as { kind: string }).kind === "frame",
+          )
+          .at(-1)?.args[0] as { id: number } | undefined;
+      pen.calls.length = 0;
+      const sources = await capture({
+        types: ["screen"],
+        thumbnailSize: { width: 1920, height: 1080 },
+      });
+      let finishCapture!: (value: typeof sources) => void;
+      capture.mockImplementationOnce(() => {
+        pen.calls.push("capture");
+        return new Promise((resolve) => {
+          finishCapture = resolve;
+        });
+      });
+      command(sender, { kind: "freeze" });
+      await vi.waitFor(() => expect(pen.calls).toContain("capture"));
+      expect(pen.calls).toEqual(["setContentProtection:true", "capture"]);
+      expect(h.shortcutHandlers.has("Control+Right")).toBe(true);
+      finishCapture(sources);
+      await vi.waitFor(() => expect(frame()).toBeDefined());
+      expect(pen.calls).toEqual([
+        "setContentProtection:true",
+        "capture",
+        "setContentProtection:false",
+        "freeze:frame",
+      ]);
+      command({ sender: { id: 999 } }, { kind: "painted", id: frame()!.id, ok: true });
+      expect(pen.calls).not.toContain("focus");
+      command(sender, { kind: "painted", id: frame()!.id, ok: true });
+      expect(pen.calls.indexOf("ignore:false")).toBeLessThan(pen.calls.indexOf("focus"));
+      expect(h.shortcutHandlers.has("Control+Right")).toBe(false);
+
+      command(sender, { kind: "live" });
+      expect(pen.calls.at(-1)).toBe("freeze:clear");
+      expect(pen.isVisible()).toBe(true);
+      const previousFrame = frame()!.id;
+      command(sender, { kind: "freeze" });
+      await vi.waitFor(() => expect(frame()!.id).not.toBe(previousFrame));
+      command(sender, { kind: "painted", id: frame()!.id, ok: true });
+      await h.ipcHandlers.get(InternalChannels.ScreenInkSubmitComposite)!(sender, {
+        ...baseSendRequest(opened.sessionId!),
+        deliveryAction: "stage",
+      });
+      expect(pen.calls.at(-1)).toBe("freeze:clear");
+      command(sender, { kind: "freeze" });
+      await vi.waitFor(() => expect(pen.calls.at(-1)).toBe("freeze:frame"));
+      h.shortcutHandlers.get("Alt+X")!();
+      command(sender, { kind: "painted", id: frame()!.id, ok: true });
+      expect(pen.calls.slice(-2)).toEqual(["freeze:clear", "hide"]);
+      expect(pen.isVisible()).toBe(false);
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  it("可见鼠标态或画笔态按 Alt+X 都热隐藏，重新唤出保留明确选定的目标", async () => {
+    const getTaskMeta = vi.fn(async () => ({}) as object | null);
+    const h = createHarness({ background: true, idleDestroyMs: 150, getTaskMeta });
+    const firstTarget = { sessionId: "main-old", workspacePath: "/main" };
+    const nextTarget = { sessionId: "main-new", workspacePath: "/other" };
+    const remembered = {
+      sessionId: "chosen",
+      workspacePath: "/main",
+      workspaceIdentity: "remote:test",
+    };
+    const report = h.ipcListeners.get(PlatformChannels.ReportDisplayedSession)!;
+    try {
+      await h.controller.refreshShortcut();
+      report(
+        { sender: { id: h.mainWin.webContents.id } },
+        { surface: "main", target: firstTarget },
+      );
+      await h.controller.open();
+      const pen = h.createdWindows[0]!;
+      const sender = { sender: { id: pen.webContents.id } };
+      const ready = h.ipcHandlers.get(InternalChannels.ScreenInkRendererReady)!;
+      const command = h.ipcHandlers.get(InternalChannels.ScreenInkFreezeCommand)!;
+      const beforeHide = ready(sender) as import("@zcode/shared").ScreenInkSessionContext;
+      expect(beforeHide.defaultTargetSession).toEqual(firstTarget);
+      command(sender, { kind: "ready" });
+      report(sender, { surface: "ink", target: remembered, openSequence: beforeHide.openSequence });
+      const toggle = h.shortcutHandlers.get("Alt+X")!;
+      toggle();
+      expect(pen.isVisible()).toBe(false);
+      expect(pen.isDestroyed()).toBe(false);
+      expect(h.options.desktopCapturer.getSources).not.toHaveBeenCalled();
+      report({ sender: { id: h.mainWin.webContents.id } }, { surface: "main", target: nextTarget });
+      report(sender, { surface: "ink", target: nextTarget, openSequence: beforeHide.openSequence });
+      toggle();
+      await vi.waitFor(() =>
+        expect(
+          pen.sent.some(({ channel }) => channel === InternalChannels.ScreenInkFreezeChanged),
+        ).toBe(true),
+      );
+      const warmContext = pen.sent
+        .filter(({ channel }) => channel === InternalChannels.ScreenInkContextUpdated)
+        .at(-1)?.args[0];
+      expect(warmContext).toMatchObject({ defaultTargetSession: remembered });
+      const frame = pen.sent.find(
+        ({ channel }) => channel === InternalChannels.ScreenInkFreezeChanged,
+      )!.args[0] as { id: number };
+      command(sender, { kind: "painted", id: frame.id, ok: true });
+      expect(pen.isVisible()).toBe(true);
+      toggle();
+      expect(pen.isVisible()).toBe(false);
+      expect(pen.calls.slice(-2)).toEqual(["freeze:clear", "hide"]);
+      expect(h.options.desktopCapturer.getSources).toHaveBeenCalledTimes(1);
+      await vi.waitFor(() => expect(pen.isDestroyed()).toBe(true));
+      toggle();
+      await vi.waitFor(() => expect(h.createdWindows).toHaveLength(2));
+      const fresh = ready({ sender: { id: h.createdWindows[1]!.webContents.id } });
+      expect(fresh).toMatchObject({ defaultTargetSession: remembered });
+      expect(getTaskMeta).not.toHaveBeenCalled(); // 查询经唯一 renderer 端口，而非 Main 第二条连接。
+      const coldPen = h.createdWindows[1]!;
+      const coldSender = { sender: { id: coldPen.webContents.id } };
+      command(coldSender, { kind: "ready" });
+      const coldFrame = coldPen.sent.find(
+        ({ channel }) => channel === InternalChannels.ScreenInkFreezeChanged,
+      )!.args[0] as { id: number };
+      command(coldSender, { kind: "painted", id: coldFrame.id, ok: true });
+      toggle();
+      toggle();
+      await vi.waitFor(() =>
+        expect(
+          coldPen.sent.filter(
+            ({ channel }) => channel === InternalChannels.ScreenInkContextUpdated,
+          ),
+        ).toHaveLength(1),
+      );
+      const reopened = coldPen.sent.find(
+        ({ channel }) => channel === InternalChannels.ScreenInkContextUpdated,
+      )!.args[0] as import("@zcode/shared").ScreenInkSessionContext;
+      h.ipcListeners.get(InternalChannels.ScreenInkSurfaceCommand)!(coldSender, {
+        openSequence: reopened.openSequence,
+        command: { kind: "target-missing", target: remembered },
+      });
+      await vi.waitFor(() =>
+        expect(
+          coldPen.sent.some(
+            ({ channel, args }) =>
+              channel === InternalChannels.ScreenInkContextUpdated &&
+              (args[0] as import("@zcode/shared").ScreenInkSessionContext).defaultTargetSession
+                ?.sessionId === nextTarget.sessionId,
+          ),
+        ).toBe(true),
+      );
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  it("旧设置缺省启用穿透态中键，并保留显式关闭", () => {
+    expect(appSettingsSchema.parse({}).cuaInkMiddleClickToggle).toBe(true);
+    expect(
+      appSettingsSchema.parse({ cuaInkMiddleClickToggle: false }).cuaInkMiddleClickToggle,
+    ).toBe(false);
+  });
+
+  it.each([
+    { platform: "win32", enabled: true },
+    { platform: "win32", enabled: false },
+    { platform: "darwin", enabled: true },
+  ] as const)(
+    "仅 Windows 可见穿透态且开关开启时读取中键：$platform / $enabled",
+    async ({ platform, enabled }) => {
+      vi.useFakeTimers();
+      let down = true;
+      const readMiddleButtonDown = vi.fn(() => down);
+      const h = createHarness({
+        platform,
+        background: true,
+        middleClickToggle: enabled,
+        readMiddleButtonDown,
+        getCursorScreenPoint: () => ({ x: 240, y: 160 }),
+      });
+      try {
+        await h.controller.refreshShortcut();
+        await h.controller.open();
+        const pen = h.createdWindows[0]!;
+        const sender = { sender: { id: pen.webContents.id } };
+        const command = h.ipcHandlers.get(InternalChannels.ScreenInkFreezeCommand)!;
+        await vi.advanceTimersByTimeAsync(100);
+        expect(readMiddleButtonDown).not.toHaveBeenCalled();
+        h.ipcHandlers.get(InternalChannels.ScreenInkRendererReady)!(sender);
+        command(sender, { kind: "ready" });
+        // 已经按住中键进入鼠标态不算上升沿；普通右键也不改变唯一的中键采样。
+        await vi.advanceTimersByTimeAsync(100);
+        expect(pen.calls).not.toContain("freeze:frame");
+        expect(h.shortcutRegister.mock.calls.some(([key]) => /mouse|button|click/i.test(key))).toBe(
+          false,
+        );
+        down = false;
+        await vi.advanceTimersByTimeAsync(25);
+        down = true;
+        await vi.advanceTimersByTimeAsync(100);
+        if (platform !== "win32" || !enabled) {
+          expect(readMiddleButtonDown).not.toHaveBeenCalled();
+          expect(h.options.desktopCapturer.getSources).not.toHaveBeenCalled();
+          return;
+        }
+        expect(h.options.desktopCapturer.getSources).toHaveBeenCalledTimes(1);
+        const frame = pen.sent.find(
+          ({ channel }) => channel === InternalChannels.ScreenInkFreezeChanged,
+        )!.args[0] as { id: number };
+        expect(pen.calls).not.toContain("focus");
+        expect(pen.calls).not.toContain("freeze:menu");
+        command(sender, { kind: "painted", id: frame.id, ok: true });
+        expect(pen.calls.indexOf("focus")).toBeLessThan(pen.calls.indexOf("freeze:menu"));
+        expect(pen.sent.at(-1)?.args[0]).toEqual({ kind: "menu", x: 240, y: 160 });
+        readMiddleButtonDown.mockClear();
+        await vi.advanceTimersByTimeAsync(100);
+        expect(readMiddleButtonDown).not.toHaveBeenCalled();
+        await h.ipcHandlers.get(PlatformChannels.SetScreenInkMousePassThrough)!(sender, true);
+        await h.controller.close();
+        await vi.advanceTimersByTimeAsync(100);
+        expect(readMiddleButtonDown).not.toHaveBeenCalled();
+      } finally {
+        h.cleanup();
+        vi.useRealTimers();
+      }
+    },
+  );
+
+  it("清空暂存同步重置 stagedTargetSession", async () => {
     const tempDir = mkdtempSync(join(tmpdir(), "zcode-screen-ink-fsm-"));
     const mainWin = createFakeWindow(1, false);
     mainWin.show();
-    const miniWin = createFakeWindow(2, false);
-    miniWin.show();
     const created: FakeWindow[] = [];
     const handlers = new Map<string, (...args: unknown[]) => unknown>();
     const shortcuts = new Map<string, () => void>();
@@ -904,11 +1486,20 @@ describe("mouse pass-through native cursor-poll manager", () => {
       platform: "win32",
       logger: {},
       screen: {
-        getPrimaryDisplay: () => ({ bounds: { x: 0, y: 0, width: 1920, height: 1080 }, scaleFactor: 1, id: 1 }),
+        getPrimaryDisplay: () => ({
+          bounds: { x: 0, y: 0, width: 1920, height: 1080 },
+          scaleFactor: 1,
+          id: 1,
+        }),
       },
       globalShortcut: {
-        register: (acc, cb) => { shortcuts.set(acc, cb); return true; },
-        unregister: (acc) => { shortcuts.delete(acc); },
+        register: (acc, cb) => {
+          shortcuts.set(acc, cb);
+          return true;
+        },
+        unregister: (acc) => {
+          shortcuts.delete(acc);
+        },
         isRegistered: (acc) => shortcuts.has(acc),
       },
       desktopCapturer: { getSources: vi.fn(async () => []) },
@@ -928,7 +1519,6 @@ describe("mouse pass-through native cursor-poll manager", () => {
       getRendererHtmlPath: () => "/fake/index.html",
       getMainApplicationWindows: () => [mainWin],
       getMainWindowBackgroundState: () => ({ visible: true, minimized: false, focused: false }),
-      getMiniWindow: () => miniWin,
       getWindowHost: () => null,
       getTempDir: () => tempDir,
       delay: async () => undefined,
@@ -936,7 +1526,9 @@ describe("mouse pass-through native cursor-poll manager", () => {
 
     try {
       controller.registerIpc({
-        handle: (channel, fn) => { handlers.set(channel, fn as (...args: unknown[]) => unknown); },
+        handle: (channel, fn) => {
+          handlers.set(channel, fn as (...args: unknown[]) => unknown);
+        },
         on: vi.fn(),
       } as unknown as import("electron").IpcMain);
       await controller.refreshShortcut();
@@ -955,16 +1547,7 @@ describe("mouse pass-through native cursor-poll manager", () => {
       expect(shortcuts.has("Escape")).toBe(true);
       expect(shortcuts.has("Control+Right")).toBe(true);
 
-      // 后台穿透态再按 Alt+X：直接关闭画笔并注销临时全局键（进入/退出语义统一）。
-      shortcuts.get("Alt+X")!();
-      await vi.waitFor(() => expect(pen.isVisible()).toBe(false));
-      expect(shortcuts.has("Escape")).toBe(false);
-      expect(shortcuts.has("Control+Right")).toBe(false);
-      // 再次按 Alt+X 重新打开以继续验证发送与暂存清空逻辑。
-      await controller.open({ source: "alt-d" });
-      expect(pen.isVisible()).toBe(true);
-
-      // 直接发送在后台打开时路由到可见小浮屏且透传 targetSession
+      // 直接发送在后台打开时路由到主窗且透传 targetSession
       const oldSession = { sessionId: "old-s1", workspacePath: "/old", title: "旧会话" };
       const submitHandler = handlers.get(InternalChannels.ScreenInkSubmitComposite)!;
       await submitHandler(penSender, {
@@ -972,9 +1555,13 @@ describe("mouse pass-through native cursor-poll manager", () => {
         deliveryAction: "send",
         targetSession: oldSession,
       });
-      const miniResult = miniWin.sent.find((s) => s.channel === PlatformChannels.ScreenInkOverlayResult);
-      expect(miniResult).toBeDefined();
-      expect((miniResult!.args[0] as { targetSession?: unknown }).targetSession).toEqual(oldSession);
+      const mainResult = mainWin.sent.find(
+        (s) => s.channel === PlatformChannels.ScreenInkOverlayResult,
+      );
+      expect(mainResult).toBeDefined();
+      expect((mainResult!.args[0] as { targetSession?: unknown }).targetSession).toEqual(
+        oldSession,
+      );
 
       // 暂存清空（全清 & 逐条删空）均须重置 stagedTargetSession，避免新截图误投旧会话
       await submitHandler(penSender, {
@@ -989,7 +1576,9 @@ describe("mouse pass-through native cursor-poll manager", () => {
         deliveryAction: "stage",
         commandId: "stage-new-1",
       });
-      const snapAfterFullClear = (await handlers.get(PlatformChannels.GetScreenInkStagedDraft)!(penSender)) as {
+      const snapAfterFullClear = (await handlers.get(PlatformChannels.GetScreenInkStagedDraft)!(
+        penSender,
+      )) as {
         entries: Array<{ stageId: string }>;
         targetSession?: unknown;
       };
@@ -1002,16 +1591,20 @@ describe("mouse pass-through native cursor-poll manager", () => {
         commandId: "stage-old-2",
         targetSession: oldSession,
       });
-      const allIds = ((await handlers.get(PlatformChannels.GetScreenInkStagedDraft)!(penSender)) as {
-        entries: Array<{ stageId: string }>;
-      }).entries.map((e) => e.stageId);
+      const allIds = (
+        (await handlers.get(PlatformChannels.GetScreenInkStagedDraft)!(penSender)) as {
+          entries: Array<{ stageId: string }>;
+        }
+      ).entries.map((e) => e.stageId);
       await handlers.get(PlatformChannels.ClearScreenInkStagedDraft)!(penSender, allIds);
       await submitHandler(penSender, {
         ...baseSendRequest(openRes.sessionId!),
         deliveryAction: "stage",
         commandId: "stage-new-2",
       });
-      const snapAfterTargetedClear = (await handlers.get(PlatformChannels.GetScreenInkStagedDraft)!(penSender)) as {
+      const snapAfterTargetedClear = (await handlers.get(PlatformChannels.GetScreenInkStagedDraft)!(
+        penSender,
+      )) as {
         targetSession?: unknown;
       };
       expect(snapAfterTargetedClear.targetSession).toBeUndefined();
@@ -1029,10 +1622,12 @@ describe("mouse pass-through native cursor-poll manager", () => {
     }
   });
 
-  it("isRectFullyCoveredByRects accurately distinguishes partial vs full occlusion, and full-view non-chat triggers mini-window", async () => {
+  it("准确判定窗口遮挡，全视图下不创建第二个辅助窗口", async () => {
     const target = { left: 100, top: 100, right: 500, bottom: 400 };
     expect(isRectFullyCoveredByRects(target, [])).toBe(false);
-    expect(isRectFullyCoveredByRects(target, [{ left: 100, top: 100, right: 499, bottom: 400 }])).toBe(false);
+    expect(
+      isRectFullyCoveredByRects(target, [{ left: 100, top: 100, right: 499, bottom: 400 }]),
+    ).toBe(false);
     expect(
       isRectFullyCoveredByRects(target, [
         { left: 0, top: 0, right: 300, bottom: 500 },
@@ -1049,16 +1644,18 @@ describe("mouse pass-through native cursor-poll manager", () => {
     const tempDir = mkdtempSync(join(tmpdir(), "zcode-screen-ink-fullview-"));
     const mainWin = createFakeWindow(1, true);
     mainWin.show();
-    const miniWin = createFakeWindow(2, false);
     const created: FakeWindow[] = [];
     const handlers = new Map<string, (...args: unknown[]) => unknown>();
     const listeners = new Map<string, (...args: unknown[]) => void>();
-    const onOpenInBackground = vi.fn();
     const controller = createScreenInkOverlayController({
       platform: "win32",
       logger: {},
       screen: {
-        getPrimaryDisplay: () => ({ bounds: { x: 0, y: 0, width: 1920, height: 1080 }, scaleFactor: 1, id: 1 }),
+        getPrimaryDisplay: () => ({
+          bounds: { x: 0, y: 0, width: 1920, height: 1080 },
+          scaleFactor: 1,
+          id: 1,
+        }),
       },
       globalShortcut: { register: () => true, unregister: () => {}, isRegistered: () => false },
       desktopCapturer: { getSources: vi.fn(async () => []) },
@@ -1074,17 +1671,24 @@ describe("mouse pass-through native cursor-poll manager", () => {
       getRendererDevUrl: () => undefined,
       getRendererHtmlPath: () => "/fake/index.html",
       getMainApplicationWindows: () => [mainWin],
-      getMainWindowBackgroundState: () => ({ visible: true, minimized: false, focused: true, fullyOccluded: false }),
-      onOpenInBackground,
-      getMiniWindow: () => miniWin,
+      getMainWindowBackgroundState: () => ({
+        visible: true,
+        minimized: false,
+        focused: true,
+        fullyOccluded: false,
+      }),
       getWindowHost: () => null,
       getTempDir: () => tempDir,
       delay: async () => undefined,
     });
     try {
       controller.registerIpc({
-        handle: (channel, fn) => { handlers.set(channel, fn as (...args: unknown[]) => unknown); },
-        on: (channel, fn) => { listeners.set(channel, fn as (...args: unknown[]) => void); },
+        handle: (channel, fn) => {
+          handlers.set(channel, fn as (...args: unknown[]) => unknown);
+        },
+        on: (channel, fn) => {
+          listeners.set(channel, fn as (...args: unknown[]) => void);
+        },
       } as unknown as import("electron").IpcMain);
       const report = listeners.get(PlatformChannels.ReportDisplayedSession)!;
       report(
@@ -1096,8 +1700,11 @@ describe("mouse pass-through native cursor-poll manager", () => {
         },
       );
       await controller.open({ source: "alt-d" });
-      handlers.get(InternalChannels.ScreenInkRendererReady)!({ sender: { id: created[0]!.webContents.id } });
-      expect(onOpenInBackground).toHaveBeenCalledTimes(1);
+      handlers.get(InternalChannels.ScreenInkRendererReady)!({
+        sender: { id: created[0]!.webContents.id },
+      });
+      // 全视图遮挡只驱动后台语义与默认目标，不再创建第二个辅助窗口。
+      expect(created).toHaveLength(1);
     } finally {
       controller.dispose();
       rmSync(tempDir, { recursive: true, force: true });

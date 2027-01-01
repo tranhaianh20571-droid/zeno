@@ -849,12 +849,17 @@ export function InlineEditableProviderCard({
             baseUrlValue.trim() &&
             (apiFormat === "openai-chat-completions" ||
               apiFormat === "openai-responses" ||
-              apiFormat === "anthropic-messages")
+              apiFormat === "anthropic-messages" ||
+              apiFormat === "google-generative-ai")
               ? {
                   apiType: apiFormat,
                   baseUrl: baseUrlValue.trim(),
                   ...(apiKeyValue.trim() ? { apiKey: apiKeyValue.trim() } : {}),
                   providerId: provider.providerId,
+                  ...(provider.config.api?.headers &&
+                  Object.keys(provider.config.api.headers).length > 0
+                    ? { headers: { ...provider.config.api.headers } }
+                    : {}),
                 }
               : undefined
           }

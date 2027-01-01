@@ -50,7 +50,7 @@ import {
   type WorkflowLaunchMeta,
 } from "@zcode/shared/zcode-protocol-v4";
 import { shouldHideInvalidToolCallFromProduct } from "../tool-call-product-visibility.js";
-import { ProductProjection } from "./product-projection.js";
+import { normalizeModelExecutionTiming, ProductProjection } from "./product-projection.js";
 import { HYDRATION_TRACE_ID } from "./projection-state.js";
 
 // Bugfix：防御性兼容未归一化为 Agent 的 Antigravity 原始 invoke_subagent 工具分片。
@@ -1657,16 +1657,19 @@ function collectTurnOutput(options: {
       push,
       turnId,
     );
-    const modelTiming = message.info.metadata?.modelTiming;
-    if (modelTiming && typeof modelTiming === "object" && !Array.isArray(modelTiming)) {
+    const modelTiming = normalizeModelExecutionTiming(message.info.metadata?.modelTiming);
+    if (modelTiming) {
       // 旧消息的 created/completed 可能横跨工具/审批；只能恢复 runtime 落盘的真实模型样本。
+      // 冷恢复与实时投影共用 ProductProjection.onModelComplete 的 resolveDecodeSpeedSample：
+      // 这里只透传归一化后的计时（保留完整 ttftSamplesMs），decodeOutputTokens/decodeDurationMs
+      // 由投影按同一判定计算；历史多步汇总缺完整 ttftSamplesMs 时继续被过滤，不猜测单步耗时。
       push(
         SessionEventType.ModelComplete,
         {
           content: "",
           querySource: "main_turn",
           stopReason: "end_turn",
-          // timingOnly 交给投影走同一套单步过滤，不重复增加会话 usage。
+          // timingOnly 交给投影走同一套解码样本过滤，不重复增加会话 usage。
           usage: { outputTokens: message.info.tokens?.output },
           timingOnly: true,
           modelTiming,

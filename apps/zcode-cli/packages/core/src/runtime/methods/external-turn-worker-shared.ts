@@ -21,6 +21,7 @@ import { loadExternalProjectRules } from "../helpers/external-permission.js";
 import { resolveGenUiOutputDirectory } from "../helpers/gen-ui-output.js";
 import { resolveSubagentChildModelSelection } from "../helpers/subagent-selection.js";
 import {
+  captureRuntimeIntentTaskDocEditDecision,
   getRuntimeExternalApprovalLifetime,
   getRuntimeIntentApprovedDocPaths,
   grantRuntimeIntentWorkerDispatch,
@@ -180,6 +181,7 @@ export async function requestWorkerPermission(
     events: SessionEvent[];
     abortSignal?: AbortSignal;
     requestSignal?: AbortSignal;
+    syncDeadlineAt?: number;
     onHandoff?: () => Promise<unknown>;
     onDeferred?: (
       result: PermissionBrokerResult,
@@ -197,6 +199,10 @@ export async function requestWorkerPermission(
   if (signal.aborted || runtime.shuttingDown) return cancelled;
   const mode = runtime.getMode();
   const governanceMode = runtime.getGovernanceMode();
+  const recordDispatchDecision =
+    governanceMode === "intent" && input.toolName === AGENT_TOOL_NAME
+      ? captureRuntimeIntentTaskDocEditDecision(runtime)
+      : undefined;
   const genUiOutputDirectory = resolveGenUiOutputDirectory(runtime);
   const resolvedEntry = runtime.registry.get(input.toolName) ?? input.fallbackEntry;
   const runtimeCapabilityContext = {
@@ -310,7 +316,16 @@ export async function requestWorkerPermission(
       turnSignal: input.abortSignal,
       requestSignal: input.requestSignal,
       lifetimeSignal,
+      syncDeadlineAt: input.syncDeadlineAt,
       onHandoff: input.onHandoff,
+      // 单条与批量共用同一真实用户决议；延迟批准不能等到 Worker 冷启动后才生效。
+      onDecision: recordDispatchDecision
+        ? (response) =>
+            recordDispatchDecision(
+              response,
+              input.intentSubagentAction === "worker_dispatch" ? true : undefined,
+            )
+        : undefined,
       // Native 的显式 ask 保持同步，不签发只能在 Intent 消费的延迟批准。
       onDeferred: governanceMode === "intent" ? input.onDeferred : undefined,
     });
@@ -330,6 +345,71 @@ export async function requestWorkerPermission(
   } catch (error) {
     return { allowed: false, reason: error instanceof Error ? error.message : String(error) };
   }
+}
+
+export async function launchWithinWorkerDispatchBudget<T extends { status: string }>(
+  runtime: AgentRuntimeInternal,
+  options: ExternalTurnWorkerHostOptions,
+  input: {
+    toolCallId: string;
+    syncDeadlineAt: number;
+    execute: () => Promise<T>;
+    shouldNotify: (output: T) => boolean;
+  },
+): Promise<T | { status: "launching"; message: string }> {
+  const branchGeneration = runtime.branchGeneration;
+  const work = input.execute();
+  const remainingMs = Math.max(0, input.syncDeadlineAt - Date.now());
+  if (remainingMs > 0) {
+    // 审批与冷启动曾分别消耗同步窗口，导致 Worker 已开始准备却撞上 agy.exe 的 MCP 硬超时。
+    // 定时器只结束本次同步等待，不取消 execute 或绑定外部请求的 signal。
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const output = await Promise.race([
+        work,
+        new Promise<undefined>((resolve) => {
+          timer = setTimeout(() => resolve(undefined), remainingMs);
+        }),
+      ]);
+      if (output !== undefined) return output;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  const logFailure = (error: unknown) =>
+    runtime.logger?.warn("Deferred external Worker launch failed", {
+      toolCallId: input.toolCallId,
+      errorMessage: error instanceof Error ? error.message : String(error),
+    });
+  // 交接时先锚定原轮父消息，避免主轮结束后才新建父消息、丢失 Agent part 的归属。
+  const parentReady = options.ensureAssistantMessage().catch(logFailure);
+  const notify = async (output: { status: string }) => {
+    await parentReady;
+    if (runtime.shuttingDown || runtime.branchGeneration !== branchGeneration) return;
+    notifyDeferredExternalApproval(runtime, {
+      taskId: `deferred_zcode_worker_dispatch_${input.toolCallId}`,
+      toolName: "zcode_worker_dispatch",
+      traceContext: options.traceContext,
+      output,
+    });
+  };
+  const continuation = work.then(
+    (output) => input.shouldNotify(output) ? notify(output) : parentReady,
+    (error: unknown) => {
+      const output = {
+        status: "invalid_request",
+        message: error instanceof Error ? error.message : String(error),
+      };
+      return notify(output);
+    },
+  ).catch(logFailure);
+  void runtime.trackResidencyBlockingWork?.(continuation).catch(logFailure);
+  return {
+    status: "launching",
+    message:
+      "Worker dispatch is approved and continues in the background, including isolated worktree preparation where requested. Zeno will notify you automatically of completion or launch failure. Do not dispatch again.",
+  };
 }
 
 export function deferWorkerAction<T extends { status: string }>(

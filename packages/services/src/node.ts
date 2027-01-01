@@ -2065,8 +2065,11 @@ export function createLocalServices(options: {
     networkFetch: claudeMemProxyFetch.fetch,
   });
   // 模型能力按需三态探针（手动触发，零常驻进程，复用统一动态代理 fetch）。
+  // 注入 providerSettingsService 以补齐隐藏 headers，并以客户端 UA 避免部分网关拦截裸 fetch。
   const modelCapabilityProbeService = createModelCapabilityProbeService({
     networkFetch: claudeMemProxyFetch.fetch,
+    providerSettingsService: providerRuntime.providerSettings,
+    defaultHeaders: { "User-Agent": `ZCode/${ZCODE_VERSION}` },
   });
   // antigravityAccountService 在 zcodeAgentService / taskIndexSyncer 之前创建：与下方 hasActiveTurnRef 同理，
   // 用前向引用占位，真正升级替换前调用时（异步）再读取最新活跃 Antigravity 会话轮次。

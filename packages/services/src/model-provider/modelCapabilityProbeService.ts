@@ -1,4 +1,6 @@
+import { randomUUID } from "node:crypto";
 import { crc32, deflateSync } from "node:zlib";
+import { isOpenCodeGoBaseUrl } from "@zcode/provider";
 import {
   modelCapabilityProbeRequestSchema,
   type ModelCapabilityProbeId,
@@ -6,6 +8,7 @@ import {
   type ModelCapabilityProbeRequest,
   type ModelCapabilityProbeResult,
 } from "@zcode/shared";
+import type { IProviderSettingsService } from "./providerFacadeServices.js";
 import {
   IModelCapabilityProbeService,
   type IModelCapabilityProbeService as IModelCapabilityProbeServiceType,
@@ -14,6 +17,9 @@ import {
 export { IModelCapabilityProbeService };
 
 const PROBE_TIMEOUT_MS = 15_000;
+const DEFAULT_PROBE_HEADERS: Readonly<Record<string, string>> = {
+  "User-Agent": "ZCode/capability-probe",
+};
 
 // 构建 16×16 纯红 RGB PNG（~120 字节，零外部文件）。
 function pngChunk(type: string, data: Buffer): Buffer {
@@ -100,6 +106,64 @@ function sanitizeKey(text: string, apiKey: string): string {
   return text.replaceAll(trimmed, "[REDACTED]");
 }
 
+/** 所有错误文案统一先脱敏再截断，既避免 Key 泄露也满足结果 schema 的长度上限。 */
+function sanitizeErrorText(rawText: string, apiKey: string): string {
+  return sanitizeKey(rawText, apiKey).slice(0, 300);
+}
+
+/**
+ * 大小写不敏感合并请求头：后者覆盖前者并移除旧大小写键，
+ * 防止 fetch 同时发出 `Authorization` 与 `authorization` 等重复头。
+ */
+function mergeHeaders(
+  ...sources: ReadonlyArray<Readonly<Record<string, string>> | null | undefined>
+): Record<string, string> {
+  const normalized = new Map<string, { key: string; value: string }>();
+  for (const source of sources) {
+    if (!source) continue;
+    for (const [rawKey, value] of Object.entries(source)) {
+      const key = rawKey.trim();
+      if (!key) continue;
+      const lower = key.toLowerCase();
+      normalized.delete(lower);
+      normalized.set(lower, { key, value });
+    }
+  }
+  const result: Record<string, string> = {};
+  for (const { key, value } of normalized.values()) {
+    result[key] = value;
+  }
+  return result;
+}
+
+function hasHeader(headers: Readonly<Record<string, string>> | undefined, name: string): boolean {
+  if (!headers) return false;
+  const lower = name.toLowerCase();
+  return Object.keys(headers).some((key) => key.trim().toLowerCase() === lower);
+}
+
+async function loadProviderHiddenHeaders(
+  providerSettingsService: Pick<IProviderSettingsService, "getView"> | undefined,
+  providerId: string | undefined,
+): Promise<Record<string, string>> {
+  const id = providerId?.trim();
+  if (!id || !providerSettingsService) return {};
+  try {
+    const view = await providerSettingsService.getView();
+    const headers = view.providers.find((provider) => provider.providerId === id)?.effectiveConfig
+      .api?.headers;
+    if (!headers) return {};
+    const result: Record<string, string> = {};
+    for (const [key, value] of Object.entries(headers)) {
+      if (typeof value === "string") result[key] = value;
+    }
+    return result;
+  } catch {
+    // 读取已落盘的供应商配置失败不能阻塞探测，静默回退到请求入参 headers。
+    return {};
+  }
+}
+
 /**
  * 仅当上游返回明确的协议/参数/媒体拒绝（400/422 且文案指向所测能力）才判 unsupported；
  * 401/403/429/5xx/超时/断网/模糊错误一律返回 unknown，防止临时异常误关用户勾选。
@@ -116,12 +180,16 @@ function classifyProbeFailure(
     return "unknown";
   }
   if (probeId === "image") {
-    return /image|vision|multimodal|content.*type|media_type|not support.*image/i.test(message)
+    return /image|vision|multimodal|content.*type|media_type|inline_?data|mime_?type|not support.*image/i.test(
+      message,
+    )
       ? "unsupported"
       : "unknown";
   }
   if (probeId === "pdf") {
-    return /pdf|document|file|application\/pdf|media_type|content.*type/i.test(message)
+    return /pdf|document|file|application\/pdf|media_type|content.*type|inline_?data|mime_?type/i.test(
+      message,
+    )
       ? "unsupported"
       : "unknown";
   }
@@ -132,7 +200,10 @@ function classifyProbeFailure(
       : "unknown";
   }
   if (probeId === "structuredOutput") {
-    return /response_format|json_schema|structured|schema.*not.*support/i.test(message)
+    // Anthropic 用 output_config，Gemini 用 response_schema/responseMimeType；拒绝这些字段即明确不支持结构化输出。
+    return /response_format|json_schema|structured|schema.*not.*support|output_config|response_schema|responseschema|responsemimetype/i.test(
+      message,
+    )
       ? "unsupported"
       : "unknown";
   }
@@ -142,7 +213,9 @@ function classifyProbeFailure(
       : "unknown";
   }
   if (probeId === "nativeWebSearch") {
-    return /web_search|server_tool|tool.*type.*not.*support|unknown tool/i.test(message)
+    return /web_search|google_search|server_tool|tool.*type.*not.*support|unknown tool/i.test(
+      message,
+    )
       ? "unsupported"
       : "unknown";
   }
@@ -152,19 +225,18 @@ function classifyProbeFailure(
 function buildProbeRequest(
   req: ModelCapabilityProbeRequest,
   probeId: ModelCapabilityProbeId,
+  baseHeaders: Readonly<Record<string, string>>,
 ): { url: string; headers: Record<string, string>; body: Record<string, unknown> } | null {
   const baseUrl = normalizeBaseUrl(req.baseUrl);
   const apiKey = req.apiKey?.trim() ?? "";
-  const extraHeaders = req.headers ?? {};
 
   if (req.apiType === "anthropic-messages") {
     const url = baseUrl.endsWith("/messages") ? baseUrl : `${baseUrl}/messages`;
-    const headers: Record<string, string> = {
-      ...extraHeaders,
+    const headers = mergeHeaders(baseHeaders, {
       "Content-Type": "application/json",
       "anthropic-version": "2023-06-01",
       ...(apiKey ? { "x-api-key": apiKey, Authorization: `Bearer ${apiKey}` } : {}),
-    };
+    });
     if (probeId === "video") return null;
     if (probeId === "image") {
       return {
@@ -257,12 +329,108 @@ function buildProbeRequest(
     return null;
   }
 
+  if (req.apiType === "google-generative-ai") {
+    if (probeId === "midConversationSystemMessage") return null;
+    const url = baseUrl.includes(":generateContent")
+      ? baseUrl
+      : `${baseUrl}/models/${encodeURIComponent(req.modelId)}:generateContent`;
+    const headers = mergeHeaders(baseHeaders, {
+      "Content-Type": "application/json",
+      ...(apiKey ? { "x-goog-api-key": apiKey } : {}),
+    });
+    if (probeId === "image") {
+      return {
+        url,
+        headers,
+        body: {
+          contents: [
+            {
+              role: "user",
+              parts: [
+                { inlineData: { mimeType: "image/png", data: TINY_PNG_BASE64 } },
+                { text: "Reply OK." },
+              ],
+            },
+          ],
+          generationConfig: { maxOutputTokens: 16 },
+        },
+      };
+    }
+    if (probeId === "pdf") {
+      return {
+        url,
+        headers,
+        body: {
+          contents: [
+            {
+              role: "user",
+              parts: [
+                { inlineData: { mimeType: "application/pdf", data: TINY_PDF_BASE64 } },
+                { text: "Reply OK." },
+              ],
+            },
+          ],
+          generationConfig: { maxOutputTokens: 16 },
+        },
+      };
+    }
+    if (probeId === "video") {
+      return {
+        url,
+        headers,
+        body: {
+          contents: [
+            {
+              role: "user",
+              parts: [
+                { inlineData: { mimeType: "video/mp4", data: TINY_MP4_BASE64 } },
+                { text: "Reply OK." },
+              ],
+            },
+          ],
+          generationConfig: { maxOutputTokens: 16 },
+        },
+      };
+    }
+    if (probeId === "structuredOutput") {
+      return {
+        url,
+        headers,
+        body: {
+          contents: [{ role: "user", parts: [{ text: 'Return JSON {"ok": true}' }] }],
+          generationConfig: {
+            maxOutputTokens: 32,
+            responseMimeType: "application/json",
+            responseSchema: {
+              type: "OBJECT",
+              properties: { ok: { type: "BOOLEAN" } },
+              required: ["ok"],
+            },
+          },
+        },
+      };
+    }
+    if (probeId === "nativeWebSearch") {
+      return {
+        url,
+        headers,
+        body: {
+          contents: [
+            { role: "user", parts: [{ text: "Search for openai.com and return 1 word." }] },
+          ],
+          tools: [{ google_search: {} }],
+          generationConfig: { maxOutputTokens: 64 },
+        },
+      };
+    }
+    return null;
+  }
+
   // openai-chat-completions & openai-responses
-  const headers: Record<string, string> = {
-    ...extraHeaders,
+  const headers = mergeHeaders(baseHeaders, {
     "Content-Type": "application/json",
     ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
-  };
+  });
   if (req.apiType === "openai-responses") {
     const url = baseUrl.endsWith("/responses") ? baseUrl : `${baseUrl}/responses`;
     if (probeId === "nativeWebSearch") {
@@ -472,6 +640,27 @@ function isLoopbackUrl(rawUrl: string): boolean {
 export interface CreateModelCapabilityProbeServiceOptions {
   networkFetch?: typeof fetch;
   now?: () => number;
+  /** Host 已落盘的供应商配置视图来源，用于回填 UI 表单未暴露的隐藏 api.headers。 */
+  providerSettingsService?: Pick<IProviderSettingsService, "getView">;
+  /** 服务端默认请求头（含 User-Agent），按请求头优先级语义合并。 */
+  defaultHeaders?: Readonly<Record<string, string>>;
+  /** 生成 OpenCode Go 临时会话标识；默认 probe_<uuid>，测试可注入确定性实现。 */
+  createSessionId?: () => string;
+}
+
+function isMaxCompletionTokensRetry(
+  apiType: ModelCapabilityProbeRequest["apiType"],
+  status: number,
+  body: Record<string, unknown>,
+  errorText: string,
+): boolean {
+  return (
+    apiType === "openai-chat-completions" &&
+    status === 400 &&
+    typeof body.max_tokens === "number" &&
+    /max_completion_tokens/i.test(errorText) &&
+    /max_tokens|unsupported[_ ]parameter/i.test(errorText)
+  );
 }
 
 export function createModelCapabilityProbeService(
@@ -479,6 +668,8 @@ export function createModelCapabilityProbeService(
 ): IModelCapabilityProbeServiceType {
   const fetchImpl: typeof fetch = options.networkFetch ?? ((input, init) => fetch(input, init));
   const now = options.now ?? Date.now;
+  const createSessionId = options.createSessionId ?? (() => `probe_${randomUUID()}`);
+  const defaultHeaders = mergeHeaders(DEFAULT_PROBE_HEADERS, options.defaultHeaders);
 
   return {
     async probe(rawInput, callOptions): Promise<ModelCapabilityProbeResult> {
@@ -488,15 +679,35 @@ export function createModelCapabilityProbeService(
       }
       const req = parsed.data;
       const apiKey = req.apiKey ?? "";
+      const isOpenCodeGo = isOpenCodeGoBaseUrl(req.baseUrl);
+      const hiddenProviderHeaders = await loadProviderHiddenHeaders(
+        options.providerSettingsService,
+        req.providerId,
+      );
+
+      const buildBaseHeaders = (): Record<string, string> =>
+        mergeHeaders(
+          defaultHeaders,
+          // 命中 OpenCode Go 且默认头未显式提供时自动生成临时会话头；
+          // 后续供应商隐藏头与请求入参仍可按优先级覆盖它。
+          isOpenCodeGo && !hasHeader(defaultHeaders, "x-opencode-session")
+            ? { "x-opencode-session": createSessionId() }
+            : undefined,
+          hiddenProviderHeaders,
+          req.headers,
+        );
 
       const items = await Promise.all(
         req.probes.map(async (probeId): Promise<ModelCapabilityProbeItemResult> => {
           const startedAt = now();
-          const built = buildProbeRequest(req, probeId);
+          const built = buildProbeRequest(req, probeId, buildBaseHeaders());
           if (!built) {
+            const protocolUnsupported =
+              (req.apiType === "anthropic-messages" && probeId === "video") ||
+              (req.apiType === "google-generative-ai" && probeId === "midConversationSystemMessage");
             return {
               id: probeId,
-              status: req.apiType === "anthropic-messages" && probeId === "video" ? "unsupported" : "unknown",
+              status: protocolUnsupported ? "unsupported" : "unknown",
               latencyMs: 0,
               detail: "protocol_unsupported",
             };
@@ -509,29 +720,53 @@ export function createModelCapabilityProbeService(
           try {
             // 根因：resolveHostProxyForUrl 不默认放行 127.0.0.1，本机中转探测必须直连 globalThis.fetch。
             const doFetch = isLoopbackUrl(built.url) ? globalThis.fetch : fetchImpl;
-            const response = await doFetch(built.url, {
-              method: "POST",
-              headers: built.headers,
-              body: JSON.stringify(built.body),
-              signal,
-            });
-            const latencyMs = Math.max(0, now() - startedAt);
+            const send = (body: Record<string, unknown>) =>
+              doFetch(built.url, {
+                method: "POST",
+                headers: built.headers,
+                body: JSON.stringify(body),
+                signal,
+              });
+            let response = await send(built.body);
             if (response.ok) {
-              return { id: probeId, status: "supported", latencyMs, statusCode: response.status };
+              return {
+                id: probeId,
+                status: "supported",
+                latencyMs: Math.max(0, now() - startedAt),
+                statusCode: response.status,
+              };
             }
-            const rawText = await response.text().catch(() => "");
-            const cleanText = sanitizeKey(rawText.slice(0, 300), apiKey);
+            let rawText = await response.text().catch(() => "");
+            let cleanText = sanitizeErrorText(rawText, apiKey);
+            if (isMaxCompletionTokensRetry(req.apiType, response.status, built.body, cleanText)) {
+              const retryBody: Record<string, unknown> = {
+                ...built.body,
+                max_completion_tokens: built.body.max_tokens,
+              };
+              delete retryBody.max_tokens;
+              response = await send(retryBody);
+              if (response.ok) {
+                return {
+                  id: probeId,
+                  status: "supported",
+                  latencyMs: Math.max(0, now() - startedAt),
+                  statusCode: response.status,
+                };
+              }
+              rawText = await response.text().catch(() => "");
+              cleanText = sanitizeErrorText(rawText, apiKey);
+            }
             const status = classifyProbeFailure(probeId, response.status, cleanText);
             return {
               id: probeId,
               status,
-              latencyMs,
+              latencyMs: Math.max(0, now() - startedAt),
               statusCode: response.status,
               error: cleanText || `HTTP ${response.status}`,
             };
           } catch (error) {
             const latencyMs = Math.max(0, now() - startedAt);
-            const message = sanitizeKey(
+            const message = sanitizeErrorText(
               error instanceof Error ? error.message : String(error),
               apiKey,
             );

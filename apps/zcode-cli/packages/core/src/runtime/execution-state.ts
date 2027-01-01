@@ -87,8 +87,7 @@ export async function applyRuntimeExecutionState(
     runtime.needsPlanModeExitReminder = next.governanceMode !== "intent";
     // Native ↔ Intent 任意方向切换都清空本轮运行命令授权、本轮 Worker 派发授权与本轮纯文档白名单（纯内存，不跨轮）。
     clearRuntimeIntentTurnGrants(runtime);
-    cancelRuntimeDeferredApprovals(runtime, "Governance mode changed");
-    clearRuntimePendingContinuationDocEditGrants(runtime);
+    clearRuntimeIntentApprovalLifecycle(runtime, "Governance mode changed");
   }
   const trace = cause.traceContext ?? runtime.rootTraceContext;
   await runtime.appendEvent(
@@ -175,6 +174,83 @@ export function grantRuntimeIntentWorkerDispatch(runtime: AgentRuntimeInternal):
   if (runtime.getGovernanceMode() === "intent") {
     runtime.intentWorkerDispatchAuthorized = true;
   }
+}
+
+const NEW_MESSAGE_APPROVAL_CANCELLATION = "Cancelled because the user sent a new message.";
+
+// 仅主 runtime 内存持有任务续期，与轮末清零的精确路径白名单分离。
+const intentTaskDocEditContinuationAuthorized = new WeakMap<
+  AgentRuntimeInternal,
+  { branchGeneration: number }
+>();
+
+function canRuntimeAuthorizeTaskDocEdits(runtime: AgentRuntimeInternal): boolean {
+  return (
+    !runtime.shuttingDown &&
+    runtime.config.taskType !== "subagent_child" &&
+    runtime.getGovernanceMode() === "intent"
+  );
+}
+
+export function isRuntimeIntentTaskDocEditContinuationAuthorized(
+  runtime: AgentRuntimeInternal,
+): boolean {
+  const grant = intentTaskDocEditContinuationAuthorized.get(runtime);
+  return (
+    grant !== undefined &&
+    grant.branchGeneration === runtime.branchGeneration &&
+    canRuntimeAuthorizeTaskDocEdits(runtime)
+  );
+}
+
+function clearRuntimeIntentTaskDocEditContinuation(runtime: AgentRuntimeInternal): void {
+  intentTaskDocEditContinuationAuthorized.delete(runtime);
+}
+
+/** 切模式、回退和关闭使已发的卡、任务续期与本轮全部 Intent 授权均失效；普通轮只撤挂起卡，不收回已批准任务。 */
+export function clearRuntimeIntentApprovalLifecycle(
+  runtime: AgentRuntimeInternal,
+  reason: string,
+): void {
+  // 修复原因：回退与关闭路径只清挂起卡和续期会遗留已批准文档白名单，
+  // 与切模式保持一致，在会话/分支边界同步清空本轮全部授权，避免旧授权跨分支泄漏。
+  clearRuntimeIntentTurnGrants(runtime);
+  clearRuntimeIntentTaskDocEditContinuation(runtime);
+  cancelRuntimeDeferredApprovals(runtime, reason);
+  clearRuntimePendingContinuationDocEditGrants(runtime);
+}
+
+/** 在发卡前绑定分支与审批生命周期，迟到的旧卡回复不能恢复免弹。 */
+export function captureRuntimeIntentTaskDocEditDecision(runtime: AgentRuntimeInternal): (
+  result: PermissionBrokerResult,
+  approved: boolean | undefined,
+) => void {
+  const branchGeneration = runtime.branchGeneration;
+  const lifetime = getRuntimeExternalApprovalLifetime(runtime);
+  const canAuthorize = canRuntimeAuthorizeTaskDocEdits(runtime);
+  return (result, approved) => {
+    if (
+      !canAuthorize ||
+      lifetime.aborted ||
+      runtime.branchGeneration !== branchGeneration ||
+      !canRuntimeAuthorizeTaskDocEdits(runtime)
+    ) {
+      return;
+    }
+    if (result.decision === "deny") {
+      // V4 将新消息撤卡编码成 deny；它不是用户点「拒绝」，不能收回跨轮的任务授权。
+      if (!result.reason?.trim().endsWith(NEW_MESSAGE_APPROVAL_CANCELLATION)) {
+        clearRuntimeIntentTaskDocEditContinuation(runtime);
+      }
+    } else if (result.decision === "allow" || result.decision === "modify") {
+      if (approved === true) {
+        intentTaskDocEditContinuationAuthorized.set(runtime, { branchGeneration });
+      } else if (approved === false) {
+        // 文件总卡批准了空集合，等价于拒绝。
+        clearRuntimeIntentTaskDocEditContinuation(runtime);
+      }
+    }
+  };
 }
 
 export const EXTERNAL_MCP_APPROVAL_SYNC_HANDOFF_MS = 150_000;
@@ -278,8 +354,7 @@ export function readDeferredApprovalDenialFeedback(
   // V4 broker 仅对有手写内容的拒绝标记 preserveReasonFormatting；发新消息的自动拒绝也经过这条通路。
   if (!result.preserveReasonFormatting) return undefined;
   const reason = result.reason?.trim();
-  if (!reason || reason.endsWith("Cancelled because the user sent a new message."))
-    return undefined;
+  if (!reason || reason.endsWith(NEW_MESSAGE_APPROVAL_CANCELLATION)) return undefined;
   return reason;
 }
 
@@ -293,7 +368,9 @@ export async function waitForRuntimeApproval(
     turnSignal?: AbortSignal;
     requestSignal?: AbortSignal;
     lifetimeSignal?: AbortSignal;
+    syncDeadlineAt?: number;
     onHandoff?: () => Promise<unknown>;
+    onDecision?: (result: PermissionBrokerResult) => void;
     onDeferred?: (
       result: PermissionBrokerResult,
       context: RuntimeDeferredApprovalContext,
@@ -350,7 +427,9 @@ export async function waitForRuntimeApproval(
           new Promise<"handoff">((resolve) => {
             timer = setTimeout(
               () => resolve("handoff"),
-              runtime.config.externalApprovalSyncTimeoutMs ?? EXTERNAL_MCP_APPROVAL_SYNC_HANDOFF_MS,
+              input.syncDeadlineAt === undefined
+                ? (runtime.config.externalApprovalSyncTimeoutMs ?? EXTERNAL_MCP_APPROVAL_SYNC_HANDOFF_MS)
+                : Math.max(0, input.syncDeadlineAt - Date.now()),
             );
           }),
         ])
@@ -385,6 +464,7 @@ export async function waitForRuntimeApproval(
             return;
           }
           const { result } = completion;
+          if (context.isCurrent()) input.onDecision?.(result);
           await emitResolved(result.decision, result.reason);
           if (!context.isCurrent()) {
             runtime.logger?.warn("Ignored stale deferred external approval", {
@@ -409,6 +489,7 @@ export async function waitForRuntimeApproval(
     }
     if (settled === "handoff") throw new Error("Invalid approval handoff");
     if (settled.kind === "error") throw settled.error;
+    input.onDecision?.(settled.result);
     resolutionStarted = true;
     await emitResolved(settled.result.decision, settled.result.reason);
     return settled.result;
