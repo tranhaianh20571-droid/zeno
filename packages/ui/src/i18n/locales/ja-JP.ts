@@ -9636,6 +9636,8 @@ const jaJP: Record<string, string> = {
   "screenInk.action.detailedPalette": "色を細かく調整…",
   "screenInk.toolbar.aria": "画面描画ツールバー",
   "screenInk.tool.pen": "ペン",
+  "screenInk.mode.switchToPen": "ペンに切り替え",
+  "screenInk.mode.switchToMouse": "マウスに切り替え",
   "screenInk.tool.label": "ラベル",
   "screenInk.tool.eraser": "消しゴム",
   "screenInk.action.clear": "消去",

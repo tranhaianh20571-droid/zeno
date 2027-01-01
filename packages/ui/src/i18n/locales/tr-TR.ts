@@ -10124,6 +10124,8 @@ const trTR: Record<string, string> = {
   "screenInk.action.detailedPalette": "Renkleri ince ayarla…",
   "screenInk.toolbar.aria": "Ekran çizim araç çubuğu",
   "screenInk.tool.pen": "Kalem",
+  "screenInk.mode.switchToPen": "Kaleme geç",
+  "screenInk.mode.switchToMouse": "Fareye geç",
   "screenInk.tool.label": "Etiket",
   "screenInk.tool.eraser": "Silgi",
   "screenInk.action.clear": "Temizle",

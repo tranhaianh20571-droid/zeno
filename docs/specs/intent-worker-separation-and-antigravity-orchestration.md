@@ -181,7 +181,20 @@
   - `PermissionService` / `decision-helpers.ts` 在项目显式 `deny` / `ask` 与 `disallowedTools` 判定之后，对 `worker_resume_ok` 直接返回 `allow`（`ruleId: "mode.intent.workerResumeApproved"`），不再弹出确认卡（同时不写入 `intentWorkerDispatchAuthorized`，不放宽新建派发闸门）；
   - 新建可写 Worker 派发（`Agent` / `zcode_worker_dispatch`）与对未知/未登记目标的调用仍按既有 `worker_dispatch` 确认或正常失败路径处理，绝不放宽新派发把关。
 - **静态提示词与工具描述同步**（保持 `tools/list` 工具名与参数 schema 零变化；Antigravity `session/resume` 继续逐字节复用持久化 `systemPromptAppendOverride`）：
-  - `runtime-reminders.ts`、`system-prompt-append.ts` 与 `zcode_worker_message` / `SendMessage` 描述明确：对已获批 Worker 执行不涉及产品/方案/范围决策改变的续跑、返工或补测，直接发送续跑消息免重复确认；凡涉及产品/方案/范围决策改变，必须先在对话中与用户对齐，不得借续跑绕过用户决策。
+  - `runtime-reminders.ts`、`system-prompt-append.ts` 与 `zcode_worker_message` / `SendMessage` 描述明确：对已获批 Worker 执行不涉及产品/方案/范围决策改变的续跑、返工或补测，直接发送续跑消息免重复确认；凡涉及重大决策/范围变更或执行中无法达成原要求，必须先在对话中与用户对齐，不得借续跑绕过用户决策。
+
+#### 2.7 双引擎多 Worker 主动并行拆分、Worker 冲突上抛与提示词去重契约（2027-01-01 体检收口）
+
+- **主动并行拆分引导（Native + Antigravity ACP 双引擎对称，零改 `tools/list` schema）**：
+  - 原生 `runtime-reminders.ts`、`tool/handlers/agent.ts`（仅 Intent 投影分支，移除与 Intent 分层冲突的 `Do it yourself` 旧句）与 Antigravity `system-prompt-append.ts` 同步增加紧凑英文引导：
+    - 当任务可清晰切分为 2 个及以上职责独立、文件边界明确的轨道（例如 Desktop/UI vs CLI、前端 vs 后端、互不重叠的子模块）时，主动在**同一轮内并行派发多路 Worker**（Native 同轮多次 `Agent`；Antigravity 通过单次 `zcode_worker_dispatch({ workers: [...] })` 合并单卡审批并并行启动），避免将无关工作全部堆进单个串行 Worker；
+    - 隔离选择：文件范围严格互斥时默认省略 `isolation`（共享工作区直接复用已安装依赖，避免冷建 worktree）；可能触碰共享文件/类型/入口或需独立构建测试时主动传 `isolation: 'worktree'`；
+    - 正向出口：极小改动或高度耦合在同一状态机/文件簇的任务保留单个 Worker（或定点文档批改），避免制造无谓合并冲突。
+- **Worker 遇冲突/无法完成原要求主动上抛红线（`subagent/worker.ts`）**：
+  - 在 `buildWorkerSystemPrompt` 的 `## Worker collaboration and safety` 明确补充：遇到普通编译/测试报错应自行诊断修复；但若遇到**需求矛盾、字段/协议冲突或平台硬限制导致无法在不降级原功能或改契约的前提下完成任务**，严禁私自降级或随意改写既定契约，应暂停冲突部分、把精确冲突点与备选方案如实回报给主代理（若存在完全不冲突的独立部分可继续完成并分清报告）。
+- **跨段重复去重与旧兼容文案对齐**：
+  - 按「工具参数细则归 Tool Description 唯一所有、系统提示词只留高层决策边界」原则精简 `system-prompt-append.ts` 中与 `zcode_worker_dispatch` / `zcode_browser_*` / `cua_driver` 重复的大段参数复述（不改动 `zcode-host` 工具 `inputSchema`）；
+  - 清理 `worker.ts` 与 `buildSubagentCommonNotes()` 重复的绝对路径/禁写报告/禁用 emoji 条款（保持全部既有契约测试与行为不变），并顺手同步未注册旧兼容导出 `tool/handlers/cua.ts` 与 `antigravity/zcode-host-cua-tools.ts` 中残留的 `standalone screen pen (Alt+D)` 描述。
 
 ---
 

@@ -166,6 +166,7 @@ describe("Native / Intent 内置子代理互斥与列表", () => {
       const nativeTask = resolveTask({ governanceMode: "native" }).inputSchema;
       expect(native.description).toContain("If omitted, the general-purpose agent is used");
       expect(native.description).not.toContain("If omitted, the worker agent is used");
+      expect(native.description).toContain("Do it yourself instead of spawning a subagent");
       expect(native.inputSchema).toHaveProperty(
         "properties.subagent_type.description",
         expect.stringContaining("Omit to use the default 'general-purpose' agent"),
@@ -195,6 +196,23 @@ describe("Native / Intent 内置子代理互斥与列表", () => {
       const intentTask = resolveTask({ governanceMode: "intent" }).inputSchema;
       expect(intent.description).toContain("If omitted, the worker agent is used");
       expect(intent.description).toContain("general-purpose' is only available in Native mode");
+      // P1-1：Intent 投影移除与意图层冲突的 Do it yourself 旧句，改为并行拆分/定点文件/强耦合单 Worker 分流。
+      expect(intent.description).not.toContain("Do it yourself instead of spawning a subagent");
+      expect(intent.description).toContain("Split independent tracks proactively");
+      expect(intent.description).toContain("two or more independent tracks with clear file boundaries");
+      expect(intent.description).toContain("launch multiple Workers in parallel in the same turn with multiple Agent calls");
+      expect(intent.description).toContain(
+        "Omit `isolation` when file scopes are strictly disjoint so Workers share the workspace and its installed dependencies",
+      );
+      expect(intent.description).toContain(
+        "pass `isolation: 'worktree'` when Workers may touch shared files, types, or entrypoints or need independent builds and tests",
+      );
+      expect(intent.description).toContain(
+        "one or two targeted files go through RequestDocEdit",
+      );
+      expect(intent.description).toContain(
+        "tightly coupled work in one state machine or file cluster stays with a single Worker to avoid needless merge conflicts",
+      );
       const baseProperties = AgentInputJsonSchema.properties as Record<string, object>;
       // Intent 的字段、描述和键顺序除原有 subagent_type 投影外，应与基础 schema 逐字节相同。
       expect(JSON.stringify(intent.inputSchema)).toBe(
@@ -770,6 +788,17 @@ describe("worker system prompt 组装", () => {
     expect(prompt).toContain("所有视觉断言通过且报告中附上实测命令结果。");
     expect(prompt).not.toContain("EnterPlanMode");
     expect(prompt).not.toContain("ExitPlanMode");
+    // P1-3：普通报错自行修复，但需求/字段协议冲突或平台硬限制导致必须降级时主动上抛。
+    expect(prompt).toContain(
+      "Fix ordinary compile or test failures yourself, but if requirements conflict, fields or protocols clash, or a platform limit makes the task impossible without downgrading the original behavior or changing an agreed contract, do not quietly downgrade or rewrite the contract.",
+    );
+    expect(prompt).toContain(
+      "Pause the conflicting part and report the exact conflict and options to the coordinator; finish any independent, non-conflicting parts and report them separately.",
+    );
+    // P2-2：worker.ts 不再重复公共 Notes 的绝对路径、禁写报告与禁 emoji 条款。
+    expect(prompt).not.toContain("always absolute, never relative");
+    expect(prompt).not.toContain("Do NOT write report/summary/findings/analysis .md files");
+    expect(prompt).not.toContain("Avoid using emojis");
   });
 
   it("缺省身份与 midConversationSystem=false 分支：无 role 用通用首句，无验收标准不输出空标题，Harness 与送达通道一致", () => {

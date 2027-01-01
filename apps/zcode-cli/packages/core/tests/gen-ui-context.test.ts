@@ -85,6 +85,12 @@ describe("Desktop visual guidance", () => {
     }
     expect(buildDesktopVisualGuidance(false)).not.toContain("standalone pages");
   });
+
+  it("aligns the Antigravity Gen UI writer tool name with write_file / write_to_file", () => {
+    const guidance = buildDesktopVisualGuidance(true);
+    expect(guidance).toContain("write_file / write_to_file (Antigravity)");
+    expect(guidance).not.toContain("Write (native) or write_to_file (Antigravity)");
+  });
 });
 
 describe("Gen UI context is input metadata", () => {

@@ -357,6 +357,7 @@ export function buildSessionPaneView(args: BuildSessionPaneViewArgs): ReactNode 
     selectionSideChat: args.selectionSideChat,
     appSlashCommands: selectionSideAndSlash.appSlashCommands,
     handleDropTargetControllerChange: args.handleDropTargetControllerChange,
+    queueStandalone: Boolean(args.externalComposer),
   });
 
   const sharePopoverContent = buildSharePopoverContent({
@@ -439,6 +440,7 @@ export function buildSessionPaneView(args: BuildSessionPaneViewArgs): ReactNode 
     blockingInteractionId: presentation.blockingInteractionId,
     queueNode,
     composerNode: args.externalComposer ? null : composerNode,
+    hasExternalComposer: Boolean(args.externalComposer),
     composerEdit: composerEditRouting.composerEdit,
     handleComposerEditConflictOpenChange: composerEditRouting.handleComposerEditConflictOpenChange,
     handleComposerEditConflictConversationOnly:

@@ -556,11 +556,21 @@ export interface ScreenInkSurfaceState {
   pinned: boolean;
   capsule: { x: number; bottom: number; width: number };
   drawerHeight: number;
+  /** Main 每次表面形态变化递增；Renderer 据此重置命中矩形去重缓存并强制重报最新 chromeRects。 */
+  revision?: number;
 }
 
 export type ScreenInkSurfaceCommand =
   | { kind: "toggle-drawer" | "toggle-pin" | "open-main" }
-  | { kind: "envelope"; height: number; lightbox: boolean; popup?: boolean }
+  | {
+      kind: "envelope";
+      /** 兼容旧协议：总包络高度；新布局由 Main 使用 capsuleHeight 独立计算。 */
+      height?: number;
+      /** 收起胶囊自身高度（不含抽屉），供 Main 一步计算局部窗最终尺寸。 */
+      capsuleHeight?: number;
+      lightbox: boolean;
+      popup?: boolean;
+    }
   | { kind: "target-missing"; target: ScreenInkTargetSession }
   | { kind: "drag-start"; resize: boolean }
   | { kind: "drag"; dx: number; dy: number }

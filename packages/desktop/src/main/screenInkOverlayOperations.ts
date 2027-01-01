@@ -45,6 +45,8 @@ export interface ScreenInkOperationHandlersContext {
   isWindowAlive(
     win: ScreenInkOverlayWindowLike | null | undefined,
   ): win is ScreenInkOverlayWindowLike;
+  /** MiniSkydive 未启用时画笔窗常驻内容保护，抓屏无需再 false↔true 切换（零 DWM 重建闪屏）。 */
+  isContentProtectionPinned?: () => boolean;
   stageComposite?: (
     request: ScreenInkSendResultRequest,
   ) => Promise<ScreenInkOperationResult> | ScreenInkOperationResult;
@@ -145,7 +147,12 @@ export function createScreenInkOperationHandlers(ctx: ScreenInkOperationHandlers
     const pixelWidth = Math.max(1, Math.round(display.bounds.width * scaleFactor));
     const pixelHeight = Math.max(1, Math.round(display.bounds.height * scaleFactor));
 
-    const protectSelf = ctx.isWindowAlive(win) && (!silent || win.isVisible());
+    // 根因：MiniSkydive 未启用时窗口创建即常驻 setContentProtection(true)，
+    // 若抓屏仍执行 true→抓图→false 会触发 Windows DWM 表面重建闪屏并白白等待 35ms。
+    // 修复依据：已常驻内容保护时直接抓原屏，不再切换保护状态；仅 MiniSkydive 开启时按需切换。
+    const contentProtectionPinned = ctx.isContentProtectionPinned?.() === true;
+    const protectSelf =
+      !contentProtectionPinned && ctx.isWindowAlive(win) && (!silent || win.isVisible());
     // 静默定格没有 hide/show 兜底：后者会改变焦点，使待标注的瞬时菜单消失。
     const hideSelf = protectSelf && typeof win.setContentProtection !== "function";
     if (silent && hideSelf) return { ok: false, error: "content_protection_unavailable" };
@@ -893,7 +900,7 @@ export function createScreenInkPlacement(screen: ScreenInkOverlayControllerOptio
     defaultGeometry,
     layout({
       geometry,
-      envelopeHeight,
+      capsuleHeight,
       lightbox,
       expanded,
       drawing,
@@ -901,7 +908,7 @@ export function createScreenInkPlacement(screen: ScreenInkOverlayControllerOptio
       popup,
     }: {
       geometry?: ScreenInkGeometry;
-      envelopeHeight: number;
+      capsuleHeight: number;
       lightbox: boolean;
       expanded: boolean;
       drawing: boolean;
@@ -913,9 +920,20 @@ export function createScreenInkPlacement(screen: ScreenInkOverlayControllerOptio
       const width = clamp(g.width, Math.min(320, area.width), area.width);
       const x = clamp(g.x, area.x, area.x + area.width - width);
       const drawerHeight = clamp(g.drawerHeight, 180, area.height - 120);
-      const height = clamp(envelopeHeight, 88, area.height);
+      // 根因：旧布局用 Renderer 上报的总包络高度（展开时含抽屉高度）作为窗口高度，
+      // 收起/展开与画笔→鼠标切换必须等多次测量回弹，且分数 DPI 下 getBounds±1px 触发缩窗循环。
+      // 修复依据：Main 独立持有收起态胶囊高度 capsuleHeight 与展开抽屉高度，
+      // 在 !drawing && !lightbox 时一步计算最终局部窗尺寸，popup 安全区按 560 抬底。
+      const baseHeight = expanded ? capsuleHeight + drawerHeight + 6 : capsuleHeight;
+      const height = clamp(popup ? Math.max(baseHeight, 560) : baseHeight, 88, area.height);
       const bottom = clamp(g.bottom, area.y + height, area.y + area.height);
-      const safeWidth = popup ? Math.min(area.width, Math.max(width, 640)) : width;
+      // 根因：抽屉已展开且当前宽度已足够容纳上下文/会话/模型弹层（>= 560）时，popup 仍把 safeWidth
+      // 从 580 强制拉到 640，打开/关闭弹层会让局部窗左右来回抖动。
+      // 修复依据：仅收起态（胶囊较窄）或窄窗（width < 560）才按 640 扩宽弹层安全区防裁剪；
+      // 展开态宽度足够时保持原宽，不无谓横向扩窗。
+      const popupSafeWidth =
+        expanded && width >= 560 ? width : Math.min(area.width, Math.max(width, 640));
+      const safeWidth = popup ? popupSafeWidth : width;
       const safeX = Math.min(x, area.x + area.width - safeWidth);
       const bounds =
         drawing || lightbox

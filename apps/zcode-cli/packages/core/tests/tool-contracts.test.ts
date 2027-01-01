@@ -994,6 +994,19 @@ describe("tool contract declarations", () => {
     expect(exitPlanDescription).toContain("workspace");
     expect(exitPlanDescription).not.toContain("experiments directory");
     expect(exitPlanDescription).toContain("session Gen UI directory");
+    // P0-1：Intent 权限说明对齐统一文件总卡、续期免重弹、SendMessage 续接与统一 YOLO 策略。
+    expect(exitPlanDescription).toContain("Both Native and Intent use the YOLO execution policy");
+    expect(exitPlanDescription).toContain("RequestDocEdit's unified batch card");
+    expect(exitPlanDescription).toContain("routine workspace upserts are auto-approved without another card");
+    expect(exitPlanDescription).toContain(
+      "deletes, outside-workspace paths, symbolic links, and security configuration changes still require a card",
+    );
+    expect(exitPlanDescription).toContain("SendMessage without another card");
+    expect(exitPlanDescription).not.toContain("first non-read-only command");
+    expect(exitPlanDescription).not.toContain(
+      "each writable Worker dispatch or resume asks for confirmation",
+    );
+    expect(exitPlanDescription).not.toContain(".md, .mdx, .txt, .mmd, .mermaid");
 
     const askDescription = byName.get("AskUserQuestion")?.description ?? "";
     expect(askDescription).toContain("blocked on a decision");

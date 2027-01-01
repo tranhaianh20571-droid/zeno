@@ -1,9 +1,21 @@
+/* eslint-disable max-lines -- 目标会话选择器与新建会话的项目控制面板共享同一组项目/会话查询与免裁剪弹层状态，拆分会打散共享缓存所有权。 */
 import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from "react";
 import { createPortal } from "react-dom";
-import { ChevronUp, Clock3, FolderIcon, LayersIcon, MessageSquare, Plus } from "lucide-react";
+import {
+  CheckIcon,
+  ChevronUp,
+  Clock3,
+  FolderIcon,
+  FolderPlus,
+  LayersIcon,
+  MessageSquare,
+  Plus,
+  SearchIcon,
+} from "lucide-react";
 import type { IServiceAccessor } from "@zcode/services";
 import type { ScreenInkTargetSession } from "@zcode/shared";
 import { cn } from "../../../../ui/src/components/lib/utils.js";
+import { useOptionalPlatform } from "../../../../ui/src/hooks/usePlatform.js";
 import { useZCodeIntl } from "../../../../ui/src/i18n/IntlProvider.js";
 import { taskGroupTitleMessageId } from "../../../../ui/src/project-sidebar/grouped-view.js";
 import {
@@ -42,6 +54,7 @@ export function ScreenInkTargetPicker(props: {
   readonly isZh?: boolean;
 }): JSX.Element {
   const { servicesReady, value, defaultTarget, onChange } = props;
+  const platform = useOptionalPlatform();
   const { intl, locale } = useZCodeIntl();
   const isZh = locale.toLowerCase().startsWith("zh");
   const t = useCallback(
@@ -49,6 +62,10 @@ export function ScreenInkTargetPicker(props: {
     [intl],
   );
   const [open, setOpen] = useState(false);
+  const [projectPanelOpen, setProjectPanelOpen] = useState(false);
+  const [projectQuery, setProjectQuery] = useState("");
+  const [projectBusy, setProjectBusy] = useState(false);
+  const [projectError, setProjectError] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<PickerViewMode>("recent");
   const [sessions, setSessions] = useState<ScreenInkTargetPickerOption[]>([]);
   const [projects, setProjects] = useState<ScreenInkProjectOption[]>([]);
@@ -201,8 +218,9 @@ export function ScreenInkTargetPicker(props: {
     }
   }, [resolveGroupTitle, servicesReady]);
 
+  const anyMenuOpen = open || projectPanelOpen;
   useEffect(() => {
-    if (!open) {
+    if (!anyMenuOpen) {
       clearPreviewTimer();
       setHoveredState(null);
       return;
@@ -212,12 +230,13 @@ export function ScreenInkTargetPicker(props: {
       if (wrapperRef.current && !wrapperRef.current.contains(event.target as Node)) {
         clearPreviewTimer();
         setOpen(false);
+        setProjectPanelOpen(false);
         setHoveredState(null);
       }
     };
     window.addEventListener("pointerdown", handleOutside, true);
     return () => window.removeEventListener("pointerdown", handleOutside, true);
-  }, [clearPreviewTimer, open, refreshSessions]);
+  }, [anyMenuOpen, clearPreviewTimer, refreshSessions]);
 
   const loadPreview = useCallback(
     (target: ScreenInkTargetSession) => {
@@ -367,6 +386,161 @@ export function ScreenInkTargetPicker(props: {
     ? active.title?.trim() ||
       (active.sessionId ? active.sessionId.slice(0, 14) : t("screenInk.target.newChat"))
     : t("screenInk.target.placeholder");
+  const draftTarget = active && active.sessionId === null ? active : null;
+  const isDraftTarget = draftTarget !== null;
+  const wasDraftTargetRef = useRef(isDraftTarget);
+  useEffect(() => {
+    // 首条消息晋升正式 sessionId 后自动收起项目面板并锁定归属项目。
+    if (wasDraftTargetRef.current && !isDraftTarget) setProjectPanelOpen(false);
+    wasDraftTargetRef.current = isDraftTarget;
+  }, [isDraftTarget]);
+  const selectedProject = draftTarget
+    ? (draftTarget.projectId
+        ? projects.find((project) => project.id === draftTarget.projectId)
+        : undefined) ??
+      projects.find((project) => project.workspacePath === draftTarget.workspacePath)
+    : undefined;
+  const workOutsideChecked = Boolean(draftTarget && !draftTarget.projectId && !selectedProject);
+  const draftProjectLabel =
+    selectedProject?.name ??
+    (draftTarget
+      ? extractScreenInkFolderName(draftTarget.workspacePath) || t("chat.empty.selectProject")
+      : "");
+  const filteredProjects = useMemo(() => {
+    const query = projectQuery.trim().toLowerCase();
+    if (!query) return projects;
+    return projects.filter(
+      (project) =>
+        project.name.toLowerCase().includes(query) ||
+        (project.workspacePath ?? "").toLowerCase().includes(query),
+    );
+  }, [projectQuery, projects]);
+
+  const enterDraftTarget = useCallback(
+    (input: { workspacePath: string; workspaceIdentity?: string; projectId?: string }) => {
+      if (!input.workspacePath) return;
+      onChange({
+        sessionId: null,
+        workspacePath: input.workspacePath,
+        ...(input.workspaceIdentity ? { workspaceIdentity: input.workspaceIdentity } : {}),
+        ...(input.projectId ? { projectId: input.projectId } : {}),
+        title: t("screenInk.target.newChat"),
+      });
+    },
+    [onChange, t],
+  );
+
+  const handlePickProject = useCallback(
+    async (project: ScreenInkProjectOption) => {
+      if (projectBusy) return;
+      setProjectError(null);
+      setProjectBusy(true);
+      try {
+        let workspacePath = project.workspacePath ?? "";
+        let workspaceIdentity: string | undefined;
+        let projectId: string | undefined = project.id;
+        if (servicesReady?.projectService) {
+          try {
+            const directories = await servicesReady.projectService.prepareSession({
+              projectId: project.id,
+            });
+            workspacePath = directories.workspacePath || workspacePath;
+            workspaceIdentity = directories.workspaceIdentity ?? undefined;
+            projectId = directories.projectId ?? projectId;
+          } catch {
+            // 保留项目主目录作为草稿工作区
+          }
+        }
+        if (!workspacePath) return;
+        enterDraftTarget({ workspacePath, workspaceIdentity, projectId });
+        setProjectPanelOpen(false);
+        setProjectQuery("");
+      } finally {
+        setProjectBusy(false);
+      }
+    },
+    [enterDraftTarget, projectBusy, servicesReady?.projectService],
+  );
+
+  const handlePickProjectFolder = useCallback(async () => {
+    if (projectBusy || !platform) return;
+    setProjectError(null);
+    setProjectBusy(true);
+    try {
+      const selectedPath = await platform.selectDirectory();
+      if (!selectedPath) return;
+      let workspacePath = selectedPath;
+      let workspaceIdentity: string | undefined;
+      let projectId: string | undefined;
+      const projectService = servicesReady?.projectService;
+      if (projectService) {
+        const saved = await projectService.saveProject({
+          roots: [selectedPath],
+          primaryRoot: selectedPath,
+          reuseExistingRoot: true,
+        });
+        projectId = saved.id;
+        try {
+          const directories = await projectService.prepareSession({ projectId: saved.id });
+          workspacePath = directories.workspacePath || workspacePath;
+          workspaceIdentity = directories.workspaceIdentity ?? undefined;
+          projectId = directories.projectId ?? projectId;
+        } catch {
+          // 项目目录已保存，直接以选中目录作为草稿工作区
+        }
+      }
+      enterDraftTarget({ workspacePath, workspaceIdentity, projectId });
+      setProjectPanelOpen(false);
+      setProjectQuery("");
+      void refreshSessions();
+    } catch (error) {
+      setProjectError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setProjectBusy(false);
+    }
+  }, [enterDraftTarget, platform, projectBusy, refreshSessions, servicesReady?.projectService]);
+
+  const handleWorkOutsideProject = useCallback(async () => {
+    if (projectBusy) return;
+    setProjectError(null);
+    setProjectBusy(true);
+    try {
+      let workspacePath = "";
+      let workspaceIdentity: string | undefined;
+      if (servicesReady?.projectService) {
+        try {
+          const directories = await servicesReady.projectService.prepareSession({});
+          workspacePath = directories.workspacePath || "";
+          workspaceIdentity = directories.workspaceIdentity ?? undefined;
+        } catch {
+          // fallback 到当前草稿/默认工作区
+        }
+      }
+      if (!workspacePath) {
+        workspacePath =
+          draftTarget?.workspacePath ?? defaultTarget?.workspacePath ?? active?.workspacePath ?? "";
+        workspaceIdentity =
+          defaultTarget?.workspaceIdentity ?? active?.workspaceIdentity ?? workspaceIdentity;
+      }
+      if (!workspacePath) return;
+      enterDraftTarget({ workspacePath, workspaceIdentity });
+      setProjectPanelOpen(false);
+      setProjectQuery("");
+    } catch (error) {
+      setProjectError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setProjectBusy(false);
+    }
+  }, [
+    active?.workspaceIdentity,
+    active?.workspacePath,
+    defaultTarget?.workspaceIdentity,
+    defaultTarget?.workspacePath,
+    draftTarget?.workspacePath,
+    enterDraftTarget,
+    projectBusy,
+    servicesReady?.projectService,
+  ]);
 
   const handleCreateNewChat = useCallback(async () => {
     if (creating) return;
@@ -409,6 +583,10 @@ export function ScreenInkTargetPicker(props: {
       clearPreviewTimer();
       setHoveredState(null);
       setOpen(false);
+      // 点击 + 新建会话后立即展示「控制项目的面板」，发出首条消息前可随时切换项目。
+      setProjectQuery("");
+      setProjectError(null);
+      setProjectPanelOpen(true);
     } finally {
       setCreating(false);
     }
@@ -476,15 +654,16 @@ export function ScreenInkTargetPicker(props: {
         data-testid="screen-ink-target-picker-trigger"
         title={t("screenInk.target.placeholder")}
         aria-label={t("screenInk.target.placeholder")}
-        onClick={() =>
+        onClick={() => {
+          setProjectPanelOpen(false);
           setOpen((prev) => {
             if (prev) {
               clearPreviewTimer();
               setHoveredState(null);
             }
             return !prev;
-          })
-        }
+          });
+        }}
         className="inline-flex h-8 max-w-32 min-w-0 shrink cursor-pointer items-center gap-1 rounded-lg border border-border/80 bg-surface px-1.5 text-ui-sm text-foreground transition-colors hover:bg-hover @sm:max-w-44 @sm:px-2"
       >
         <MessageSquare className="size-3.5 shrink-0 text-foreground-subtle" aria-hidden="true" />
@@ -502,6 +681,145 @@ export function ScreenInkTargetPicker(props: {
           aria-hidden="true"
         />
       </button>
+      {draftTarget ? (
+        <button
+          type="button"
+          data-testid="screen-ink-project-panel-trigger"
+          title={t("chat.empty.workspaceMenu")}
+          aria-label={t("chat.empty.workspaceMenu")}
+          aria-expanded={projectPanelOpen}
+          onClick={() => {
+            setOpen(false);
+            clearPreviewTimer();
+            setHoveredState(null);
+            setProjectError(null);
+            setProjectPanelOpen((prev) => !prev);
+          }}
+          className="ml-0.5 inline-flex h-8 max-w-24 min-w-0 shrink cursor-pointer items-center gap-1 rounded-lg border border-border/80 bg-surface px-1.5 text-ui-sm text-foreground transition-colors hover:bg-hover @sm:max-w-32 @sm:px-2"
+        >
+          <FolderIcon className="size-3.5 shrink-0 text-foreground-subtle" aria-hidden="true" />
+          <span className="hidden min-w-0 flex-1 truncate text-left @sm:inline">
+            {draftProjectLabel}
+          </span>
+          <ChevronUp
+            className={cn(
+              "size-3 shrink-0 text-foreground-subtle transition-transform",
+              !projectPanelOpen && "rotate-180",
+            )}
+            aria-hidden="true"
+          />
+        </button>
+      ) : null}
+
+      {projectPanelOpen && draftTarget ? (
+        <div
+          data-ink-popup="true"
+          role="menu"
+          data-testid="screen-ink-project-panel"
+          data-ink-chrome="true"
+          className="absolute bottom-full left-0 z-50 mb-2 flex w-80 max-w-[calc(100vw-2.5rem)] flex-col rounded-lg border border-popover-border bg-menu p-0 text-popover-foreground shadow-lg"
+          onPointerDown={(event) => event.stopPropagation()}
+        >
+          <div data-slot="command-input-wrapper" className="shrink-0 border-b border-border p-1">
+            <div className="flex h-8 items-center gap-1.5 rounded-md px-2 focus-within:border-input-border-focused">
+              <input
+                data-slot="command-input"
+                type="text"
+                value={projectQuery}
+                placeholder={t("chat.empty.workspaceSearchPlaceholder")}
+                aria-label={t("chat.empty.workspaceSearchPlaceholder")}
+                data-testid="screen-ink-project-search"
+                onChange={(event) => setProjectQuery(event.target.value)}
+                className="min-w-0 flex-1 bg-transparent text-ui-base/relaxed text-foreground outline-none placeholder:text-foreground-subtlest"
+              />
+              <SearchIcon className="size-4 shrink-0 text-foreground-subtlest" aria-hidden="true" />
+            </div>
+          </div>
+          <div className="flex min-h-0 flex-col p-1">
+            {projectError ? (
+              <div role="alert" className="px-2 py-1.5 text-ui-sm text-destructive">
+                {projectError}
+              </div>
+            ) : null}
+            <div className="min-h-0 max-h-60 overflow-y-auto">
+              {filteredProjects.length === 0 ? (
+                <div className="px-2 py-2 text-ui-base text-foreground-subtlest">
+                  {t("chat.empty.workspaceSearchEmpty")}
+                </div>
+              ) : (
+                filteredProjects.map((project) => {
+                  const selected =
+                    selectedProject?.id === project.id || draftTarget.projectId === project.id;
+                  return (
+                    <button
+                      key={project.id}
+                      type="button"
+                      role="menuitemradio"
+                      aria-checked={selected}
+                      data-testid={`screen-ink-project-option-${project.id}`}
+                      disabled={projectBusy}
+                      onClick={() => void handlePickProject(project)}
+                      className={cn(
+                        "flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-ui-base transition-colors hover:bg-menu-hover disabled:opacity-50",
+                        selected && "bg-accent text-foreground",
+                      )}
+                    >
+                      <FolderIcon
+                        className="size-4 shrink-0 text-foreground-subtle"
+                        aria-hidden="true"
+                      />
+                      <span className="min-w-0 flex-1 truncate" title={project.workspacePath}>
+                        {project.name}
+                      </span>
+                      {selected ? (
+                        <CheckIcon className="size-4 shrink-0 text-primary" aria-hidden="true" />
+                      ) : null}
+                    </button>
+                  );
+                })
+              )}
+            </div>
+            <div className="shrink-0 border-t border-border pt-1">
+              <button
+                type="button"
+                role="menuitem"
+                data-testid="screen-ink-project-open-folder"
+                disabled={projectBusy || !platform}
+                onClick={() => void handlePickProjectFolder()}
+                className="flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-ui-base transition-colors hover:bg-menu-hover disabled:opacity-50"
+              >
+                <FolderPlus className="size-4 shrink-0 text-foreground-subtle" aria-hidden="true" />
+                <span className="min-w-0 flex-1 truncate">
+                  {`${t("project.create")} / ${t("workspace.openFolder")}`}
+                </span>
+              </button>
+              <button
+                type="button"
+                role="menuitemradio"
+                aria-checked={workOutsideChecked}
+                data-testid="screen-ink-project-work-outside"
+                disabled={projectBusy}
+                onClick={() => void handleWorkOutsideProject()}
+                className={cn(
+                  "flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-ui-base transition-colors hover:bg-menu-hover disabled:opacity-50",
+                  workOutsideChecked && "bg-accent text-foreground",
+                )}
+              >
+                <MessageSquare
+                  className="size-4 shrink-0 text-foreground-subtle"
+                  aria-hidden="true"
+                />
+                <span className="min-w-0 flex-1 truncate">
+                  {t("chat.empty.workOutsideProject")}
+                </span>
+                {workOutsideChecked ? (
+                  <CheckIcon className="size-4 shrink-0 text-primary" aria-hidden="true" />
+                ) : null}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
 
       {open ? (
         <div
@@ -612,6 +930,7 @@ export function ScreenInkTargetPicker(props: {
                       clearPreviewTimer();
                       setHoveredState(null);
                       setOpen(false);
+                      setProjectPanelOpen(false);
                     }}
                     className={cn(
                       "flex w-full cursor-pointer items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-ui-sm transition-colors hover:bg-menu-hover",

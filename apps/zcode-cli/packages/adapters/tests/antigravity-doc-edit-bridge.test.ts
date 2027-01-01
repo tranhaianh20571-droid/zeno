@@ -392,19 +392,26 @@ describe("Intent system-prompt-append documents the batch approval card", () => 
       governanceMode: "intent",
     });
     expect(intentAppend).toContain(ZCODE_REQUEST_DOC_EDIT_TOOL);
-    expect(intentAppend).toMatch(
-      /unchanged task context, plan, and scope[^\n]*workspace upserts[^\n]*automatically approved/,
+    expect(intentAppend).toContain(
+      "once the user has approved a file batch or a writable Worker dispatch in this Intent session, follow-up regular workspace upserts within the approved task are automatically approved without another card, including routine detail additions, small patches, test fixes, and ticket status updates",
     );
     expect(intentAppend).toMatch(
       /Deletes, outside-workspace paths, symbolic links, and security configuration[^\n]*still require a card/,
     );
     expect(intentAppend).toContain(
-      "Align with the user first if the task context, plan, or scope changes.",
+      "Align with the user first only for a new task, a major decision, architecture, or scope change, or when the original request can no longer be met as asked.",
     );
     expect(intentAppend).toContain("Never probe-fail writes");
     expect(intentAppend).toContain("ExitPlanMode is not available");
     expect(intentAppend).toContain("Accepting Worker output");
     expect(intentAppend).toContain("zcode_worker_worktree");
+    expect(intentAppend).toContain(
+      "If a Worker reports a field/protocol conflict, platform limit, or that the original request cannot be met without downgrading behavior, pause and align with the user before continuing.",
+    );
+    expect(intentAppend).toContain("2+ independent tracks with clear file boundaries");
+    expect(intentAppend).toContain(
+      "dispatch them together with a single zcode_worker_dispatch({ workers: [...] }) call",
+    );
     const metaNew = buildAntigravitySessionMeta(
       { agentCapabilities: { _meta: { antigravity: { systemPrompt: { append: true } } } } },
       intentAppend,

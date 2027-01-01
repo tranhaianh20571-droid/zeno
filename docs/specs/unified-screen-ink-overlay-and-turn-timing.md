@@ -169,6 +169,40 @@ stateDiagram-v2
   - **快捷键设置页（全量统一且均可配置）**：在「设置 → 键盘快捷键」统一纳管并支持录制修改/重置/搜索全部悬浮画笔与对话条快捷键——将原小浮窗快捷键更新为「唤出 / 展开悬浮对话（默认 `Alt+Space`）」、画笔快捷键更新为「静默定格并显隐悬浮画笔（默认 `Alt+X`）」、桌面语音指挥（默认 `Alt+Shift+Space`）、清空当前画布笔迹（`cuaShortcuts.inkClear`）、**以及精细调色面板开关（`cuaShortcuts.inkPalette`，默认 `B`）**；移除已不适用的旧独立小浮窗文案，更新内置画笔快捷键只读说明（含右键快捷选单、按需发图、双击 `Esc` 隐藏热保活）；
   - **多语言与架构边界**：全量同步 10 套语言包词条，并按 **expand–contract（先扩展统一悬浮窗与迁移设置/入口，再收缩移除旧独立小浮窗窗口与废弃代码）** 分票实施，确保每张票合入后全仓类型、Lint、架构与受影响工程测试全部通过。
 
+### 8. v4.8.1 真机交互稳定性、双向零闪烁、清晰实底、项目控制面板与全功能接线补强（2027-01-01）
+
+针对 v4.8.0 真机实测暴露的局部窗点穿、展开/切换闪烁、抽屉低对比黑字、模式图标反直觉、新建会话缺项目选择面板以及抽屉交互断点，本节补充并锁定以下强制行为：
+
+- **4 态窗口与穿透解耦（根治点穿与 1px DPI 抖动）**：
+  - 将 `mousePassThroughManager` 的「窗口点击穿透（`hitTestPassThrough`）」与「鼠标态后台守护（窗外中键采样、前窗 HWND 采样、双击 `Esc` 隐藏）」解耦：
+    - **普通局部窗（`!drawing && !lightbox && !popup`：收起胶囊 / 展开抽屉）**：锁定 `setIgnoreMouseEvents(false)`，胶囊与抽屉本体 100% 永远可点、零 25ms 命中盲区；后台轻量轮询**继续保留**，仅在光标位于局部窗口边界之外时采样 Windows 中键触发静默定格并持续记录 `lastExternalForeground`，同时保留双击 `Esc` 隐藏。
+    - **局部弹层安全区（`popup === true`）**：窗口向上扩展透明安全区防裁剪时，仅对窗口内空白透明区域启用 `chromeRects` 穿透。
+  - `syncSurface()` **绝不再因 `setBounds` 调用 `clearChromeRects()`**；以 Main 自身维护的 `lastAppliedBounds` 比较是否需要调用 `setBounds`，杜绝 Windows 分数 DPI 下 `getBounds()` ±1px 舍入导致的反复缩窗/清零死循环；`ScreenInkSurfaceChanged` 携带递增版本或在 surface 变化时驱动 Renderer 刷新 `lastRegions` 强制重报。
+  - `OVERLAY_POPUP_SELECTOR` 补齐 `[data-slot="popover-content"]`、`[data-slot="select-content"]`；`MutationObserver` 增补 `data-ink-chrome` 属性监听，并跳过处于 `inert` 的隐藏抽屉子树内部变更（避免后台流式输出造成无谓测量空转）。
+  - 附件居中灯箱（`lightbox`）退出缩回局部窗走同一不清空 `chromeRects` 的 `syncSurface()` 路径。
+- **悬浮横栏移开鼠标零闪烁（`compactSurface` 上下文圆圈点击开关与缩窗去抖，2027-01-01 补强）**：
+  - 悬浮横栏（`compactSurface === true`）中的上下文小圆圈 `<ChatContextUsage>`（`◯`）底层 `<Context>` 默认 `HoverCard openDelay={0} closeDelay={0}` 会导致鼠标移出横栏扫过 `◯` 时瞬间触发 `580×88 ↔ 640×560` 扩缩窗与半截卡片闪烁；在 `compactSurface === true` 下将 `◯` 改为**点击展开 / 点击或外部点击、`Esc` 关闭**（不响应悬停自动打开），彻底消除移开鼠标误触闪屏，且点击查看时完整展示统计卡片不被截断；**主大窗（`compactSurface !== true`）保持原有悬停秒开体验完全不变**。
+  - `useScreenInkSurfaceEnvelope`（`screenInkOverlayBridge.ts`）在 `popup` 从 `true` 降回 `false` 时增加短去抖（`120ms`）后再通知 Main 缩窗，避免弹层切换或关闭过渡瞬间窗口反复弹跳；`createScreenInkPlacement`（`screenInkOverlayOperations.ts`）在抽屉已展开且当前宽度已足够容纳浮层时避免无谓将 `580` 强制扩宽到 `640` 造成横向抖动。
+- **清晰实底外观与主窗同源主题**：
+  - 抽屉 `<section>` 改为 **100% 不透明实底 `bg-background` + 显式 `text-foreground` + 清晰边框与阴影**，消除底层高对比文字透出与深色主题下 Markdown 正文继承纯黑色 `#000000` 缺陷；胶囊提升为实底/高不透明度 **`bg-popover` + `text-popover-foreground`**，窗口根容器补上 `text-foreground`。
+  - 移除 `screen-ink-overlay.tsx` 误读 `settingService.get().theme ?? "system"` 覆盖主题的逻辑，画笔窗口主题严格由与主窗同源的 `StoreProvider`（`localStorage("zcode-theme")` + `broadcastService`）唯一驱动。
+- **画笔 ↔ 鼠标双向零闪烁与展开一步到位**：
+  - **消除 DWM 表面重建闪屏**：当 MiniSkydive 未启用时，画笔窗口创建即**常驻 `setContentProtection(true)`**，抓原屏与 📷 截屏均不再在 `false ↔ true` 间反复切换（零 35ms 等待、零 Windows DWM 表面重建闪屏）；仅当用户开启 MiniSkydive 时保留原有按需切换兼容。
+  - **独立记录 `capsuleHeight`、去掉抽屉高度过渡动画**：Main 单独追踪收起态胶囊高度（不被抽屉高度污染），展开/收起及画笔→鼠标回到展开态时直接按 `expanded ? capsuleHeight + drawerHeight + 6 : capsuleHeight` **单次 `setBounds` 一步到位**，移除抽屉外层 `transition-[height]`，消灭 150ms 10 连 `setBounds` 卡顿。
+  - **方向 A（隐藏 / 鼠标 → 进入画笔）**：隐藏态按 `Alt+X` 抓完原屏后保持隐藏，先 `setBounds(全屏)` 并同时下发全屏 `surface` 与 `frame`，Renderer 等 **`img.decode()` + 双 `requestAnimationFrame`** 确认全屏 1:1 像素提交到 GPU 帧缓冲后再回执 `painted`，Main 随后一次性 `show()` + `focus()`；可见态点 `✎` 或窗外中键时同步扩全屏并配对全屏 `surface + frame`，杜绝定格图压进小窗变形和胶囊瞬移左下角；已可见/已置顶窗口不重复调冗余 `show()` / `setAlwaysOnTop()`。
+  - **方向 B（画笔 → 切回鼠标）**：先通知清除定格图并同步落位局部 `surface`，再单次 `setBounds(最终局部窗)` + `blur()` + 归还 `priorForeground`（确保滚轮立即生效），已可见窗口不再冗余调 `showInactive()`；Main 以 `drawing` 作为唯一模式事实源，`freeze.start(!drawing)` 直接以 `!drawing` 判定，且 `SetScreenInkMousePassThrough` 被拒时立即回发权威 `ScreenInkMouseModeChanged` 强制对齐 Renderer。
+- **模式按钮直观化与常驻抽屉切换**：
+  - 画笔切换按钮改为**固定显示画笔图标 `✎`**：画笔态高亮主色（`bg-primary/15 text-primary`），鼠标态中性默认，Tooltip 明确标示当前模式与点击动作，不再反直觉在画笔态显示鼠标图标。
+  - `^` / `v` 展开收起按钮在画笔态与鼠标态**始终显示**；画笔态点击 `^` 自动解冻退出画笔并一步展开抽屉（与 `Alt+Space` 行为一致）。
+  - **上方会话抽屉右上角 `×` 仅收起上方抽屉**：点击抽屉顶栏右上角 `×` 只收起上方抽屉、保留下方胶囊常驻（`aria-label` / `title` 对齐「收起会话抽屉」）；下方胶囊右下角 `×` 保持关闭整个悬浮条（热保活隐藏）。
+- **新建会话「控制项目的面板」**：
+  - 点击 `+` 新建会话（以及处于草稿态 `sessionId === null` 发出首条消息前），提供与主窗口 `ProjectComposerMenu` 同风格的**项目控制面板**：支持搜索项目、切换本地已有项目（带 `✓` 当前项勾选）、创建/打开项目文件夹、以及「不在项目中工作」（调用 `projectService.prepareSession({})` 走默认无项目目录）；发出首条消息生成正式 `sessionId` 后锁定归属项目。
+- **抽屉完整可用的 V4 排队队列、消息编辑/回退与链接打通**：
+  - `buildSessionBottomDock` 在 `externalComposer` 模式下，队列非空时直接在抽屉底部渲染主窗同源 `<ConversationQueuePanel>`（紧贴胶囊上方），**拖拽排序、`↑ 立即` 插队、删除、恢复、编辑 `✎` 全部真实可用**；
+  - 运行态下当输入区/附件区有可发内容（`canSend === true`）时，**同时显示 `■` 停止按钮与 `↑` 发送（排队）按钮**，鼠标点 `↑` 与连按两次 `Enter` 均可顺畅连续排队；
+  - 通过 `externalComposer` 补齐编辑/回填闭环：点击排队项 `✎`、历史用户消息「编辑」或「回退」、以及草稿推荐卡片插字时，均能把正文回填进胶囊输入框并聚焦，编辑态在胶囊上方展示「正在编辑排队消息 / 历史消息 · 取消」条，按 `Enter` 或点 `↑` 走 `commitEdit` 保存提交，点取消或按 `Esc` 释放编辑锁并恢复原草稿；
+  - 抽屉内 `<SessionPane>` 补齐 `onOpenBrowserUrl`（外部浏览器打开）、`onOpenFileLink`（系统关联打开），以及紧凑抽屉无法承载侧栏的「子代理详情 / 代码查看器」入口点击自动回主窗打开当前会话（`open-main`），确保所有可见可点元素均有真实闭环。
+
 ## Testing Decisions
 
 好测试只验证对用户与调用方可见的**外部行为契约**（输入事件、窗口状态迁移、协议下发、渲染可见结果与持久状态），不耦合内部私有 helper 或 DOM 实现细节。遵循本仓库已退役 App 业务单测的策略，**不新增独立 App 业务单测**，全部复用以下 **3 个现有最高层测试 Seams**：

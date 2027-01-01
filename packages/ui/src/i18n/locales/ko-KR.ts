@@ -9409,6 +9409,8 @@ const koKR: Record<string, string> = {
   "screenInk.action.detailedPalette": "색상 세부 조정…",
   "screenInk.toolbar.aria": "화면 잉크 도구 모음",
   "screenInk.tool.pen": "펜",
+  "screenInk.mode.switchToPen": "펜으로 전환",
+  "screenInk.mode.switchToMouse": "마우스로 전환",
   "screenInk.tool.label": "레이블",
   "screenInk.tool.eraser": "지우개",
   "screenInk.action.clear": "지우기",

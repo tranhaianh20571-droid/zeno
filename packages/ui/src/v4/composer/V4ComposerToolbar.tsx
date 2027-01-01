@@ -1314,6 +1314,7 @@ function V4ComposerModelControlsImpl({
           showUnavailableUsage={compactSurface}
           startPlanBalance={contextStartPlanBalance}
           selectedProvider={displayProvider}
+          triggerMode={compactSurface ? "click" : "hover"}
           intl={intl}
           locale={locale}
           onSendCompressionCommand={onSendCompressionCommand}

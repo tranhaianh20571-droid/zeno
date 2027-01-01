@@ -21,6 +21,8 @@ import {
   ContextTrigger,
 } from "@/components/ai-elements/context.js";
 import { cn } from "@/components/lib/utils.js";
+import { Button } from "@/components/ui/button.js";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover.js";
 import { Progress } from "@/components/ui/progress.js";
 import { useOptionalTabStore } from "@/store/TabStoreProvider.js";
 import { isSettingsTab } from "@/store/tabStore.js";
@@ -345,11 +347,59 @@ function SessionStats({
   );
 }
 
+// 点击模式（悬浮横栏）改用 Popover，不再挂载 ai-elements 的 HoverCard 触发器；
+// ContextIcon 未从 ai-elements/context 导出，这里保持同一套圆环 SVG 规格。
+function ContextUsageRingIcon({
+  usedTokens,
+  maxTokens,
+}: {
+  usedTokens: number;
+  maxTokens: number;
+}) {
+  const radius = 10;
+  const circumference = 2 * Math.PI * radius;
+  const usedPercent = maxTokens > 0 ? Math.min(Math.max(usedTokens / maxTokens, 0), 1) : 0;
+  const dashOffset = circumference * (1 - usedPercent);
+  return (
+    <svg
+      aria-hidden="true"
+      className="size-3.5"
+      focusable="false"
+      style={{ color: "currentcolor" }}
+      viewBox="0 0 24 24"
+    >
+      <circle
+        cx={12}
+        cy={12}
+        fill="none"
+        opacity="0.25"
+        r={radius}
+        stroke="currentColor"
+        strokeWidth={4}
+      />
+      <circle
+        cx={12}
+        cy={12}
+        fill="none"
+        opacity="0.7"
+        r={radius}
+        stroke="currentColor"
+        strokeDasharray={`${circumference} ${circumference}`}
+        strokeDashoffset={dashOffset}
+        strokeLinecap="round"
+        strokeWidth={4}
+        style={{ transform: "rotate(-90deg)", transformOrigin: "center" }}
+      />
+    </svg>
+  );
+}
+
 export function ChatContextUsage({
   codingPlanUsageRemaining,
   startPlanBalance,
   taskUsage,
   showUnavailableUsage = false,
+  triggerMode = "hover",
   intl,
   locale,
 }: {
@@ -365,6 +415,8 @@ export function ChatContextUsage({
   selectedProvider?: ZCodeProvider;
   /** 观察侧栏始终保留圆环；无容量事实时展示未报告，而非伪造 0%。 */
   showUnavailableUsage?: boolean;
+  /** 触发器交互：默认 "hover" 保持主大窗秒开；"click" 仅供悬浮横栏点击开关，避免移开鼠标扫过触发扩缩窗闪屏。 */
+  triggerMode?: "hover" | "click";
   intl: ReturnType<typeof useZCodeIntl>["intl"];
   locale: string;
   onSendCompressionCommand?: (command: string) => void;
@@ -970,6 +1022,183 @@ export function ChatContextUsage({
         }));
   const contextUsedTokens = renderableTaskUsage?.used ?? 0;
   const contextMaxTokens = renderableTaskUsage?.size ?? 1;
+  const contextTriggerClassName = cn(
+    "text-foreground-subtle",
+    opportunityTriggerTone === "available" && "text-success",
+    opportunityTriggerTone === "urgent" && "bg-warning/10 text-warning",
+  );
+  const contextTooltipTitle =
+    triggerTooltipKind === "reset-status" && resetTooltipPhase ? (
+      <CodingPlanQuotaResetStatusContent
+        status={resetTooltipPhase}
+        resetType={activeResetType ?? "FIVE_HOUR"}
+      />
+    ) : opportunityReminder ? (
+      <ContextQuotaResetOpportunityReminderContent
+        count={opportunityReminder.count}
+        intl={intl}
+        onDismiss={dismissOpportunityReminder}
+        phase={opportunityReminder.phase}
+        remainingSeconds={opportunityReminder.remainingSeconds}
+      />
+    ) : null;
+  const contextTooltipClassName =
+    triggerTooltipKind === "reset-status" ? undefined : "bg-background py-0.5 pr-0.5";
+  // 点击模式与 hover 模式共享同一份面板内容，仅外层浮层（Popover / HoverCard）不同。
+  const contextPanelBody = (
+    <ContextContentBody className="space-y-3 [@media(max-width:300px)]:px-2 [@media(max-width:300px)]:break-words">
+      {/* Bugfix: 默认 ai-elements Header 会硬编码标题并把摘要拆到独立头部。
+          工具栏上下文 hover 只需要一块紧凑信息面板，摘要和明细统一放在 body 里。 */}
+      {renderableTaskUsage && compactTokenUsageLabel ? (
+        <div className="space-y-2">
+          <div className="mb-3 flex min-w-0 items-center gap-3 [@media(max-width:300px)]:flex-wrap [@media(max-width:300px)]:gap-1">
+            <span className="text-ui-base font-medium text-foreground min-[301px]:shrink-0">
+              {intl.formatMessage({ id: "chat.contextUsage.title" })}
+            </span>
+            <span className="ml-auto shrink-0 text-right font-mono text-ui-sm text-foreground-subtle">
+              {compactTokenUsageLabel}
+            </span>
+          </div>
+          <Progress
+            className="h-2 bg-surface"
+            indicatorClassName="min-w-2"
+            segments={progressSegments}
+            value={usagePercent * PERCENT_MAX}
+          />
+        </div>
+      ) : null}
+      {showUnavailableUsage && !renderableTaskUsage ? (
+        <div>
+          <div className="text-ui-base font-medium">
+            {intl.formatMessage({ id: "chat.contextUsage.title" })}
+          </div>
+          <div className="text-ui-sm text-foreground-subtle">
+            {intl.formatMessage({ id: "chat.subagentSidePane.usageUnavailable" })}
+          </div>
+        </div>
+      ) : null}
+      {usageDetails && (breakdownSegments.length > 0 || cacheHitRateLabel || usageDetails.speed) ? (
+        <>
+          {breakdownSegments.length > 0 ? (
+            <div
+              aria-label={intl.formatMessage({
+                id: "chat.contextUsage.breakdown",
+              })}
+              className="space-y-1.5"
+            >
+              <div className="grid gap-1.5">
+                {breakdownSegments.map((segment, index) => (
+                  <div className="flex min-w-0 items-center gap-2 text-ui-sm" key={segment.source}>
+                    <span
+                      aria-hidden="true"
+                      className="size-2 shrink-0 rounded-sm border border-border"
+                      style={getBreakdownToneStyle(index)}
+                    />
+                    <span className="min-w-0 truncate text-foreground-subtle">
+                      {intl.formatMessage({
+                        id: BREAKDOWN_SOURCE_LABEL_ID[segment.source],
+                      })}
+                    </span>
+                    {/* Bugfix: breakdown 行只展示占比，分项 token 数会和顶部总量口径混在一起造成误读。 */}
+                    <span className="ml-auto min-w-10 shrink-0 text-right font-mono text-ui-sm tabular-nums text-foreground">
+                      {percentageFormatter.format(segment.percent)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : null}
+          {cacheHitRateLabel ? (
+            <div
+              className={cn(
+                "flex items-center justify-between gap-3 text-ui-sm",
+                breakdownSegments.length > 0 && "border-t border-border pt-3",
+              )}
+            >
+              <span className="text-foreground-subtle">
+                {intl.formatMessage({
+                  id: "chat.contextUsage.cacheHitRate",
+                })}
+              </span>
+              <span className="font-mono text-ui-sm text-foreground">{cacheHitRateLabel}</span>
+            </div>
+          ) : null}
+          {usageDetails.speed ? (
+            <SessionStats speed={usageDetails.speed} intl={intl} locale={locale} />
+          ) : null}
+        </>
+      ) : null}
+      {codingPlanUsageRemainingWithClose && hasCodingPlanUsageRemaining ? (
+        <ChatCodingPlanUsageRemainingPanel
+          autoCelebrateArm={armedAutoConfetti}
+          config={codingPlanUsageRemainingWithClose}
+          intl={intl}
+          locale={locale}
+          quotaResetDialogOpen={quotaResetDialogOpen}
+          separated={Boolean(renderableTaskUsage && compactTokenUsageLabel)}
+          onAutoCelebrated={handleAutoResetCelebrated}
+          onQuotaResetDialogOpenChange={handleQuotaResetDialogOpenChange}
+        />
+      ) : null}
+      {startPlanBalanceWithClose && hasStartPlanBalance ? (
+        <ChatStartPlanBalancePanel
+          config={startPlanBalanceWithClose}
+          intl={intl}
+          locale={locale}
+          separated={Boolean(
+            (renderableTaskUsage && compactTokenUsageLabel) || hasCodingPlanUsageRemaining,
+          )}
+        />
+      ) : null}
+    </ContextContentBody>
+  );
+
+  // Bug 根因：悬浮横栏（compactSurface === true）里的上下文小圆圈 ◯ 底层是 openDelay/closeDelay 均为 0 的 HoverCard，
+  // 鼠标移出横栏扫过触发器会瞬间打开统计卡片，主进程随之把局部窗 580×88 ↔ 640×560 反复扩缩造成闪屏。
+  // 修复依据：点击模式改用受控 Popover，悬停/扫过绝不打开，点击触发器切换开关、点击外部或按 Esc 关闭；
+  // 主大窗与侧栏继续沿用默认 hover 模式的原有 HoverCard 秒开交互。
+  if (triggerMode === "click") {
+    return (
+      <Popover open={contextOpen} onOpenChange={handleContextOpenChange}>
+        <ControlHintTooltip
+          className={contextTooltipClassName}
+          open={resetStatusTooltipOpen}
+          side="top"
+          standalone
+          triggerRef={contextUsageTriggerRef}
+          title={contextTooltipTitle}
+        >
+          {/* Bugfix：span 承载 ControlHintTooltip 的 asChild 锚点，PopoverTrigger 只在内部按钮上挂载
+              ref 与点击切换，避免 TooltipTrigger 与 PopoverTrigger 在同一 DOM 节点叠加 ref / 事件。 */}
+          <span className="inline-flex shrink-0">
+            <PopoverTrigger asChild>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-md"
+                aria-label={triggerLabel}
+                className={contextTriggerClassName}
+                data-chat-toolbar-popover-trigger="true"
+                data-testid={TID_CHAT_CONTEXT_USAGE_TRIGGER}
+              >
+                <ContextUsageRingIcon usedTokens={contextUsedTokens} maxTokens={contextMaxTokens} />
+              </Button>
+            </PopoverTrigger>
+          </span>
+        </ControlHintTooltip>
+        <PopoverContent
+          align="center"
+          className="!w-80 max-w-[min(calc(100vw-1rem),var(--radix-popover-content-available-width))] max-h-[var(--radix-popover-content-available-height)] !overflow-y-auto gap-0 rounded-xl border-border bg-tooltip p-0 text-tooltip-foreground shadow-md text-ui-base/relaxed"
+          collisionPadding={8}
+          data-ink-popup="true"
+          side="top"
+          sideOffset={2}
+        >
+          {contextPanelBody}
+        </PopoverContent>
+      </Popover>
+    );
+  }
 
   return (
     <Context
@@ -979,29 +1208,12 @@ export function ChatContextUsage({
       onOpenChange={handleContextOpenChange}
     >
       <ControlHintTooltip
-        className={
-          triggerTooltipKind === "reset-status" ? undefined : "bg-background py-0.5 pr-0.5"
-        }
+        className={contextTooltipClassName}
         open={resetStatusTooltipOpen}
         side="top"
         standalone
         triggerRef={contextUsageTriggerRef}
-        title={
-          triggerTooltipKind === "reset-status" && resetTooltipPhase ? (
-            <CodingPlanQuotaResetStatusContent
-              status={resetTooltipPhase}
-              resetType={activeResetType ?? "FIVE_HOUR"}
-            />
-          ) : opportunityReminder ? (
-            <ContextQuotaResetOpportunityReminderContent
-              count={opportunityReminder.count}
-              intl={intl}
-              onDismiss={dismissOpportunityReminder}
-              phase={opportunityReminder.phase}
-              remainingSeconds={opportunityReminder.remainingSeconds}
-            />
-          ) : null
-        }
+        title={contextTooltipTitle}
       >
         {/* Bugfix：span 承载 ControlHintTooltip 的 asChild 锚点，内部 ContextTrigger 仍作为
             HoverCard 触发器，避免两个 Radix 浮层在同一 DOM 上叠加 ref。手动核销的
@@ -1009,11 +1221,7 @@ export function ChatContextUsage({
         <span className="inline-flex shrink-0">
           <ContextTrigger
             aria-label={triggerLabel}
-            className={cn(
-              "text-foreground-subtle",
-              opportunityTriggerTone === "available" && "text-success",
-              opportunityTriggerTone === "urgent" && "bg-warning/10 text-warning",
-            )}
+            className={contextTriggerClassName}
             data-chat-toolbar-popover-trigger="true"
             data-testid={TID_CHAT_CONTEXT_USAGE_TRIGGER}
             onClick={showUnavailableUsage ? () => handleContextOpenChange(true) : undefined}
@@ -1041,115 +1249,7 @@ export function ChatContextUsage({
         side="top"
         sideOffset={2}
       >
-        <ContextContentBody className="space-y-3 [@media(max-width:300px)]:px-2 [@media(max-width:300px)]:break-words">
-          {/* Bugfix: 默认 ai-elements Header 会硬编码标题并把摘要拆到独立头部。
-          工具栏上下文 hover 只需要一块紧凑信息面板，摘要和明细统一放在 body 里。 */}
-          {renderableTaskUsage && compactTokenUsageLabel ? (
-            <div className="space-y-2">
-              <div className="mb-3 flex min-w-0 items-center gap-3 [@media(max-width:300px)]:flex-wrap [@media(max-width:300px)]:gap-1">
-                <span className="text-ui-base font-medium text-foreground min-[301px]:shrink-0">
-                  {intl.formatMessage({ id: "chat.contextUsage.title" })}
-                </span>
-                <span className="ml-auto shrink-0 text-right font-mono text-ui-sm text-foreground-subtle">
-                  {compactTokenUsageLabel}
-                </span>
-              </div>
-              <Progress
-                className="h-2 bg-surface"
-                indicatorClassName="min-w-2"
-                segments={progressSegments}
-                value={usagePercent * PERCENT_MAX}
-              />
-            </div>
-          ) : null}
-          {showUnavailableUsage && !renderableTaskUsage ? (
-            <div>
-              <div className="text-ui-base font-medium">
-                {intl.formatMessage({ id: "chat.contextUsage.title" })}
-              </div>
-              <div className="text-ui-sm text-foreground-subtle">
-                {intl.formatMessage({ id: "chat.subagentSidePane.usageUnavailable" })}
-              </div>
-            </div>
-          ) : null}
-          {usageDetails &&
-          (breakdownSegments.length > 0 || cacheHitRateLabel || usageDetails.speed) ? (
-            <>
-              {breakdownSegments.length > 0 ? (
-                <div
-                  aria-label={intl.formatMessage({
-                    id: "chat.contextUsage.breakdown",
-                  })}
-                  className="space-y-1.5"
-                >
-                  <div className="grid gap-1.5">
-                    {breakdownSegments.map((segment, index) => (
-                      <div
-                        className="flex min-w-0 items-center gap-2 text-ui-sm"
-                        key={segment.source}
-                      >
-                        <span
-                          aria-hidden="true"
-                          className="size-2 shrink-0 rounded-sm border border-border"
-                          style={getBreakdownToneStyle(index)}
-                        />
-                        <span className="min-w-0 truncate text-foreground-subtle">
-                          {intl.formatMessage({
-                            id: BREAKDOWN_SOURCE_LABEL_ID[segment.source],
-                          })}
-                        </span>
-                        {/* Bugfix: breakdown 行只展示占比，分项 token 数会和顶部总量口径混在一起造成误读。 */}
-                        <span className="ml-auto min-w-10 shrink-0 text-right font-mono text-ui-sm tabular-nums text-foreground">
-                          {percentageFormatter.format(segment.percent)}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              ) : null}
-              {cacheHitRateLabel ? (
-                <div
-                  className={cn(
-                    "flex items-center justify-between gap-3 text-ui-sm",
-                    breakdownSegments.length > 0 && "border-t border-border pt-3",
-                  )}
-                >
-                  <span className="text-foreground-subtle">
-                    {intl.formatMessage({
-                      id: "chat.contextUsage.cacheHitRate",
-                    })}
-                  </span>
-                  <span className="font-mono text-ui-sm text-foreground">{cacheHitRateLabel}</span>
-                </div>
-              ) : null}
-              {usageDetails.speed ? (
-                <SessionStats speed={usageDetails.speed} intl={intl} locale={locale} />
-              ) : null}
-            </>
-          ) : null}
-          {codingPlanUsageRemainingWithClose && hasCodingPlanUsageRemaining ? (
-            <ChatCodingPlanUsageRemainingPanel
-              autoCelebrateArm={armedAutoConfetti}
-              config={codingPlanUsageRemainingWithClose}
-              intl={intl}
-              locale={locale}
-              quotaResetDialogOpen={quotaResetDialogOpen}
-              separated={Boolean(renderableTaskUsage && compactTokenUsageLabel)}
-              onAutoCelebrated={handleAutoResetCelebrated}
-              onQuotaResetDialogOpenChange={handleQuotaResetDialogOpenChange}
-            />
-          ) : null}
-          {startPlanBalanceWithClose && hasStartPlanBalance ? (
-            <ChatStartPlanBalancePanel
-              config={startPlanBalanceWithClose}
-              intl={intl}
-              locale={locale}
-              separated={Boolean(
-                (renderableTaskUsage && compactTokenUsageLabel) || hasCodingPlanUsageRemaining,
-              )}
-            />
-          ) : null}
-        </ContextContentBody>
+        {contextPanelBody}
       </ContextContent>
     </Context>
   );

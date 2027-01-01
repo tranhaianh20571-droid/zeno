@@ -619,27 +619,66 @@ describe("runtime request reminders", () => {
     for (const body of [firstBody, sparse]) {
       expect(body).toContain("bounded read-only investigation");
       expect(body).toContain("root cause, scope, key changes, and verification plan");
-      expect(body).toMatch(
-        /new request, a correction, or a small follow-up change[^\n]*without explicitly authorizing execution[^\n]*stop and only give a concise structured recap[^\n]*Markdown table[^\n]*latest changes, affected scope, and final proposal[^\n]*complex UI layouts, state machines, or multi-dimensional trade-offs[^\n]*::visualize or Mermaid[^\n]*wait for explicit user confirmation[^\n]*Do not call RequestDocEdit or dispatch a writable Worker through Agent in that turn/,
+      expect(body).toContain(
+        "For a new independent task or a major decision, architecture, or scope change, wait for explicit user confirmation",
       );
-      expect(body).toMatch(
-        /Once the user explicitly confirms execution[^\n]*before calling RequestDocEdit or dispatching a writable Worker through Agent[^\n]*visible reply in the same turn[^\n]*Markdown table[^\n]*::visualize[^\n]*target files or Worker responsibilities, core changes, and verification plan[^\n]*Then call the tool in that same turn[^\n]*Never open an approval card without the summary[^\n]*without a tool call/,
+      expect(body).toContain(
+        "Once the user has approved execution for the current task in this session, keep moving smoothly through routine detail additions, small patches, technical rework, and ticket status updates",
+      );
+      expect(body).toContain("Stop and align with the user in only two cases");
+      expect(body).toContain("never quietly lower the spec or let a Worker bypass an unresolved conflict");
+      expect(body).toContain("Markdown tables for comparisons, checklists, and impact lists");
+      expect(body).toContain(
+        "Mermaid diagrams for architecture, dependencies, call chains, state machines, sequences, and topology",
+      );
+      expect(body).toContain(
+        "::visualize for interaction walkthroughs, UI previews, and multi-dimensional trade-offs",
+      );
+      expect(body).toContain("concise bullets for simple conclusions");
+      expect(body).toContain(
+        "Once the user explicitly confirms execution, first write a visible reply in the same turn",
+      );
+      expect(body).toContain(
+        "covering target files or Worker responsibilities, core changes, and verification plan, then call the tool in that same turn",
+      );
+      expect(body).toContain("Never open an approval card without the summary");
+      expect(body).toContain(
+        "never claim an approval card is ready or a Worker was dispatched without a tool call",
       );
       expect(body).toContain("standalone .html");
-      expect(body).toMatch(
-        /unchanged task context, plan, and scope[^\n]*workspace upserts[^\n]*automatically approved/,
+      expect(body).toContain(
+        "once the user has approved a file batch or a writable Worker dispatch in this Intent session, follow-up regular workspace upserts within the approved task are automatically approved without another card",
       );
       expect(body).toMatch(
         /Deletes, outside-workspace paths, symbolic links, and security configuration[^\n]*still require a card/,
       );
       expect(body).toContain(
-        "Align with the user first if the task context, plan, or scope changes.",
+        "Align with the user first only for a new task, a major decision, architecture, or scope change, or when the original request can no longer be met as asked.",
       );
       expect(body).toContain("change or remove the deny rule first");
       expect(body).toContain("wait for explicit user confirmation");
       expect(body).toContain("unless the current user message explicitly authorizes proceeding");
       expect(body).toContain("role, task summary, and prompt");
       expect(body).toContain("final report and command summaries in the same language");
+      expect(body).not.toContain("zcode_worker_message");
+      expect(body).not.toContain("zcode_request_doc_edit");
+      expect(body).not.toContain("Prefer a Markdown table");
+      expect(body).not.toContain("Use an easy-to-scan Markdown table");
+      expect(body).not.toContain("If the user raises a new request, a correction, or a small follow-up change");
+      expect(body).toContain("Split independent work across Workers proactively");
+      expect(body).toContain("two or more independent tracks with clear file boundaries");
+      expect(body).toContain(
+        "dispatch multiple Workers in parallel in the same turn with multiple Agent calls",
+      );
+      expect(body).toContain(
+        "Omit isolation when file scopes are strictly disjoint so Workers share the workspace and its installed dependencies",
+      );
+      expect(body).toContain(
+        "pass isolation: 'worktree' when Workers may touch shared files, types, or entrypoints or need independent builds and tests",
+      );
+      expect(body).toContain(
+        "Keep tiny edits, targeted doc batches, or tightly coupled work in one state machine or file cluster on a single Worker to avoid needless merge conflicts",
+      );
     }
 
     const nextFull = buildRuntimeModeReminderBody(
@@ -999,5 +1038,71 @@ describe("runtime request reminders", () => {
     expect(full).not.toContain("Two-step review");
     expect(full).not.toContain("Single-stage review");
     expect(full).not.toContain("## Plan Workflow");
+  });
+
+  it("keeps Native Intent reminders free of ghost Antigravity tool names and names SendMessage for Worker rework", () => {
+    const genUi = "/data/.zcode/gen-ui/s1";
+    const full = buildRuntimeModeReminderBody([], "plan", true, undefined, {
+      governanceMode: "intent",
+      genUiOutputDirectory: genUi,
+    })!;
+    expect(full).toContain("send rework via SendMessage when below bar");
+    expect(full).not.toContain("zcode_worker_message");
+    expect(full).not.toContain("zcode_request_doc_edit");
+    expect(full).toContain(
+      "If a Worker reports a field/protocol conflict, platform limit, or that the original request cannot be met without downgrading behavior, pause and align with the user before continuing.",
+    );
+  });
+
+  it("emits Gen UI approval guidance once per Intent reminder when the Gen UI directory is known", () => {
+    const genUi = "/data/.zcode/gen-ui/s1";
+    const fullWithGenUi = buildRuntimeModeReminderBody([], "plan", true, undefined, {
+      governanceMode: "intent",
+      genUiOutputDirectory: genUi,
+    })!;
+    expect(fullWithGenUi).toContain(genUi);
+    expect(fullWithGenUi.split("\n").filter((line) => line.includes("Gen UI output directory"))).toHaveLength(1);
+    expect(fullWithGenUi).toContain(
+      "Session Gen UI output directory: /data/.zcode/gen-ui/s1. Writes, edits, and deletes inside it are allowed without approval.",
+    );
+
+    const fullWithoutGenUi = buildRuntimeModeReminderBody([], "plan", true, undefined, {
+      governanceMode: "intent",
+    })!;
+    expect(
+      fullWithoutGenUi.split("\n").filter((line) => line.includes("Gen UI output directory")),
+    ).toEqual([
+      "- Writes, edits, and deletes inside the session Gen UI output directory need no approval.",
+    ]);
+
+    const sparseEntries: RuntimeMessageEntry[] = [
+      {
+        message: { role: "user", content: "old full intent reminder" },
+        metadata: { source: "runtime_mode" },
+      },
+      ...Array.from(
+        { length: RUNTIME_MODE_REMINDER_CONFIG.TURNS_BETWEEN_ATTACHMENTS },
+        (_, index) => ({
+          message: { role: "user" as const, content: `follow up ${index}` },
+          metadata: realUserRuntimeMetadata(),
+        }),
+      ),
+      { message: { role: "assistant", content: "answer" } },
+    ];
+    const sparseWithGenUi = buildRuntimeModeReminderBody(sparseEntries, "plan", true, undefined, {
+      governanceMode: "intent",
+      genUiOutputDirectory: genUi,
+    })!;
+    expect(sparseWithGenUi.match(/Gen UI output directory/gu)).toHaveLength(1);
+    expect(sparseWithGenUi).toContain(
+      `Session Gen UI output directory: ${genUi}; writes, edits, and deletes inside it need no approval.`,
+    );
+    const sparseWithoutGenUi = buildRuntimeModeReminderBody(sparseEntries, "plan", true, undefined, {
+      governanceMode: "intent",
+    })!;
+    expect(sparseWithoutGenUi.match(/Gen UI output directory/gu)).toHaveLength(1);
+    expect(sparseWithoutGenUi).toContain(
+      "Writes, edits, and deletes inside the session Gen UI output directory need no approval.",
+    );
   });
 });

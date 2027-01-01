@@ -82,6 +82,8 @@ export interface UseComposerEditRoutingOptions {
   ) => Promise<ConversationComposerSendResult>;
   setComposerEditSubmitRequest: Dispatch<SetStateAction<number>>;
   intl: SessionPaneIntl;
+  /** 外部 composer（悬浮胶囊）时，把回退回填正文同步送进外部输入框。 */
+  onExternalRefillText?: (text: string) => void;
 }
 
 export function useComposerEditRouting({
@@ -111,6 +113,7 @@ export function useComposerEditRouting({
   handleSendDirectWorkerSteer,
   setComposerEditSubmitRequest,
   intl,
+  onExternalRefillText,
 }: UseComposerEditRoutingOptions) {
   const readComposerDraftConfig = useMemo(
     () => createDraftConfigReader(draftConfigRef),
@@ -141,6 +144,7 @@ export function useComposerEditRouting({
     readAttachment: runtimeReady ? attachmentRead : undefined,
     dispatchCommand: dispatchComposerEditCommand,
     intl,
+    onExternalRefill: onExternalRefillText,
   });
   const composerEditInvalidReasonRef = useRef(composerEdit.invalidReason);
   composerEditInvalidReasonRef.current = composerEdit.invalidReason;

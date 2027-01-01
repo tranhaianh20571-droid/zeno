@@ -10253,6 +10253,8 @@ const esES: Record<string, string> = {
   "screenInk.action.detailedPalette": "Ajustar colores…",
   "screenInk.toolbar.aria": "Barra de dibujo en pantalla",
   "screenInk.tool.pen": "Lápiz",
+  "screenInk.mode.switchToPen": "Cambiar a lápiz",
+  "screenInk.mode.switchToMouse": "Cambiar a ratón",
   "screenInk.tool.label": "Etiqueta",
   "screenInk.tool.eraser": "Borrador",
   "screenInk.action.clear": "Limpiar",

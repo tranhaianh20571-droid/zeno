@@ -10107,6 +10107,8 @@ const idID: Record<string, string> = {
   "screenInk.action.detailedPalette": "Sesuaikan warna…",
   "screenInk.toolbar.aria": "Bilah alat coretan layar",
   "screenInk.tool.pen": "Pena",
+  "screenInk.mode.switchToPen": "Beralih ke pena",
+  "screenInk.mode.switchToMouse": "Beralih ke mouse",
   "screenInk.tool.label": "Label",
   "screenInk.tool.eraser": "Penghapus",
   "screenInk.action.clear": "Bersihkan",

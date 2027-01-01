@@ -140,6 +140,8 @@ export interface ScreenInkOverlayLogger {
 
 export interface ScreenInkSettingsSnapshot {
   cuaEnabled?: boolean;
+  /** MiniSkydive 开关：未启用时画笔窗口常驻 setContentProtection(true)，避免抓屏时反复切换触发 DWM 重建闪屏。 */
+  miniSkydiveEnabled?: boolean;
   cuaInkBrushColor?: string;
   cuaInkQuickColors?: string[];
   cuaInkBrushWidth?: number;
@@ -483,8 +485,12 @@ export function createScreenInkMousePassThroughManager(input: {
   clearIntervalFn?: (handle: unknown) => void;
 }) {
   let enabled = false;
+  // 点击穿透与鼠标态后台守护解耦：普通局部窗 hitTestPassThrough=false 锁定可点，
+  // 仅 popup 透明安全区按 chromeRects 穿透窗内空白，后台仍采样窗外中键/前窗 HWND/双击 Esc。
+  let hitTestPassThrough = false;
   let chromeRects: ScreenInkChromeRect[] = [];
-  let nativeIgnoreApplied = false;
+  // 首次同步也显式下发原生状态，确保普通局部窗启动即锁定 setIgnoreMouseEvents(false)。
+  let nativeIgnoreApplied: boolean | null = null;
   let draggingChrome = false;
   let middleClickEnabled = true;
   let middleWasDown: boolean | undefined;
@@ -540,6 +546,17 @@ export function createScreenInkMousePassThroughManager(input: {
   const pointInRect = (p: { x: number; y: number }, r: ScreenInkChromeRect): boolean =>
     p.x >= r.x && p.x <= r.x + r.width && p.y >= r.y && p.y <= r.y + r.height;
 
+  const pointInWindow = (
+    p: { x: number; y: number },
+    bounds: { x: number; y: number; width?: number; height?: number },
+  ): boolean =>
+    typeof bounds.width === "number" &&
+    typeof bounds.height === "number" &&
+    p.x >= bounds.x &&
+    p.x <= bounds.x + bounds.width &&
+    p.y >= bounds.y &&
+    p.y <= bounds.y + bounds.height;
+
   const syncCursorHit = (sampleButton = false) => {
     if (!enabled || heldForCapture) return;
     const win = input.getPenWindow();
@@ -547,18 +564,28 @@ export function createScreenInkMousePassThroughManager(input: {
       setEnabled(false);
       return;
     }
-    const bounds = win.getBounds?.() ?? { x: 0, y: 0 };
+    const bounds = win.getBounds?.() ?? { x: 0, y: 0, width: 0, height: 0 };
     const point = input.screen.getCursorScreenPoint?.();
-    const overChrome =
-      point &&
-      chromeRects.some((r) => pointInRect(point, { ...r, x: r.x + bounds.x, y: r.y + bounds.y }));
-    applyNativeIgnore(!overChrome && !draggingChrome);
-    if (sampleButton && input.platform === "win32") input.onCursorSample?.();
-    if (sampleButton && point && input.platform === "win32" && middleClickEnabled) {
-      const down = input.readMiddleButtonDown?.();
-      const pressed = middleWasDown === false && down === true;
-      middleWasDown = down;
-      if (pressed && !overChrome) input.onMiddleClick?.(point);
+    if (hitTestPassThrough) {
+      const overChrome =
+        point &&
+        chromeRects.some(
+          (r) => pointInRect(point, { ...r, x: r.x + bounds.x, y: r.y + bounds.y }),
+        );
+      applyNativeIgnore(!overChrome && !draggingChrome);
+    } else {
+      // 普通局部窗（胶囊/抽屉）常驻可点：绝不因光标瞬间离开命中矩形而把窗口切成穿透。
+      applyNativeIgnore(false);
+    }
+    if (sampleButton && input.platform === "win32") {
+      const insideWindow = point ? pointInWindow(point, bounds) : false;
+      if (point && !insideWindow) input.onCursorSample?.();
+      if (point && middleClickEnabled) {
+        const down = input.readMiddleButtonDown?.();
+        const pressed = middleWasDown === false && down === true;
+        middleWasDown = down;
+        if (pressed && !insideWindow) input.onMiddleClick?.(point);
+      }
     }
   };
 
@@ -629,9 +656,17 @@ export function createScreenInkMousePassThroughManager(input: {
       middleClickEnabled = next;
       middleWasDown = undefined;
     },
+    setHitTestPassThrough: (active: boolean) => {
+      if (hitTestPassThrough === active) return;
+      hitTestPassThrough = active;
+      if (!hitTestPassThrough) draggingChrome = false;
+      syncCursorHit();
+    },
+    isHitTestPassThrough: () => hitTestPassThrough,
     holdForCapture: (hold: boolean) => {
       if (heldForCapture === (hold && enabled)) return;
       heldForCapture = hold && enabled;
+      // 抓屏与等待 painted 期间临时穿透免误点；painted 后由 setEnabled(false)/syncCursorHit 恢复。
       if (heldForCapture) applyNativeIgnore(true);
       else syncCursorHit();
     },
@@ -657,6 +692,9 @@ export function createScreenInkMousePassThroughManager(input: {
     },
     dispose: () => {
       setEnabled(false);
+      hitTestPassThrough = false;
+      draggingChrome = false;
+      chromeRects = [];
     },
   };
 }
@@ -673,6 +711,8 @@ export function registerScreenInkPassThroughIpc(
     manager: ReturnType<typeof createScreenInkMousePassThroughManager>;
     onMouseModeSet?: (ignore: boolean) => void;
     willSetMouseMode?: (ignore: boolean) => boolean;
+    /** 拒绝模式切换时回发的权威鼠标态（true=鼠标态，false=画笔态），用于纠正 Renderer 乐观切换。 */
+    getAuthoritativeMouseMode?: () => boolean;
   },
 ): void {
   ipcMain.handle(PlatformChannels.SetScreenInkMousePassThrough, (event, rawIgnore: unknown) => {
@@ -685,7 +725,18 @@ export function registerScreenInkPassThroughIpc(
       .some((mainWin) => !mainWin.isDestroyed() && mainWin.webContents.id === senderId);
     if (!isPenSender && !isMainSender) return;
     const ignore = rawIgnore === true;
-    if (input.willSetMouseMode?.(ignore) === false) return;
+    if (input.willSetMouseMode?.(ignore) === false) {
+      // 根因：Renderer 乐观切换工具态后若被 Main 拒绝且无回执，会出现画笔/鼠标状态劈叉；
+      // 修复：立即回发 Main 权威模式事件，强制 Renderer 回到 !drawing 对应的真实状态。
+      try {
+        win.webContents.send(InternalChannels.ScreenInkMouseModeChanged, {
+          active: input.getAuthoritativeMouseMode?.() ?? input.manager.isEnabled(),
+        });
+      } catch {
+        // ignore
+      }
+      return;
+    }
     input.manager.setEnabled(ignore);
     input.onMouseModeSet?.(ignore);
   });

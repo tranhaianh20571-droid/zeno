@@ -298,12 +298,65 @@ describe("Intent system-prompt-append 内建文件工具与 toolSummary 规则�
       "Under YOLO, the main agent can run diagnostics, checks and acceptance reruns without a default command prompt.",
     );
     expect(intent).not.toContain("three choices: allow only that one command");
-    expect(intent).toMatch(
-      /new request, a correction, or a small follow-up change[^\n]*without explicitly authorizing execution[^\n]*stop and only give a concise structured recap[^\n]*Markdown table[^\n]*latest changes, affected scope, and final proposal[^\n]*complex UI layouts, state machines, or multi-dimensional trade-offs[^\n]*::visualize or Mermaid[^\n]*wait for explicit user confirmation[^\n]*Do not call `zcode_request_doc_edit` or dispatch a writable Worker through `zcode_worker_dispatch` in that turn/,
+    expect(intent).toContain(
+      "Wait for explicit user confirmation on a new independent task or a major decision, architecture, or scope change",
     );
-    expect(intent).toMatch(
-      /Once the user explicitly confirms execution[^\n]*before calling `zcode_request_doc_edit` or dispatching a writable Worker through `zcode_worker_dispatch`[^\n]*visible reply in the same turn[^\n]*Markdown table[^\n]*::visualize[^\n]*target files or Worker responsibilities, core changes, and verification plan[^\n]*Then call the tool in that same turn[^\n]*Never open an approval card without the summary[^\n]*without a tool call/,
+    expect(intent).toContain(
+      "unless the user's current message explicitly authorizes executing the agreed plan directly",
     );
+    expect(intent).toContain(
+      "Once the user has approved execution for the current task in this session, keep moving smoothly through routine detail additions, small patches, technical rework, and ticket status updates",
+    );
+    expect(intent).toContain("Stop and align with the user in only two cases");
+    expect(intent).toContain(
+      "never quietly lower the spec or let a Worker bypass an unresolved conflict",
+    );
+    expect(intent).toContain("Markdown tables for comparisons, checklists, and impact lists");
+    expect(intent).toContain(
+      "Mermaid diagrams for architecture, dependencies, call chains, state machines, sequences, and topology",
+    );
+    expect(intent).toContain(
+      "::visualize for interaction walkthroughs, UI previews, and multi-dimensional trade-offs",
+    );
+    expect(intent).toContain("concise bullets for simple conclusions");
+    expect(intent).toContain(
+      "Once the user explicitly confirms execution, first write a visible reply in the same turn before calling `zcode_request_doc_edit` or dispatching a writable Worker through `zcode_worker_dispatch`",
+    );
+    expect(intent).toContain(
+      "Never open an approval card without the summary, and never claim an approval card is ready or a Worker was dispatched without a tool call.",
+    );
+    expect(intent).toContain("2+ independent tracks with clear file boundaries");
+    expect(intent).toContain(
+      "dispatch them together with a single zcode_worker_dispatch({ workers: [...] }) call",
+    );
+    expect(intent).toContain(
+      "Omit isolation when file scopes are strictly disjoint so Workers share the workspace and its installed dependencies",
+    );
+    expect(intent).toContain(
+      "pass isolation: 'worktree' when Workers may touch shared files, types, or entrypoints, need independent builds/tests",
+    );
+    expect(intent).toContain(
+      "tightly coupled work in one state machine or file cluster on a single Worker to avoid needless merge conflicts",
+    );
+    expect(intent).not.toContain("new request, a correction, or a small follow-up change");
+    expect(intent).not.toContain("Prefer a Markdown table");
+    expect(intent).not.toContain("Use an easy-to-scan Markdown table");
+    // P2-2：不再在系统提示词逐字复述 zcode_worker_dispatch 的 110 词 worktree 参数细节。
+    expect(intent).not.toContain(
+      "Worktree isolation criteria (built-in writable Worker in Intent mode only)",
+    );
+    expect(intent).not.toContain("without touching git stash or the staging area");
+    // Host identity 不再重复罗列浏览器/电脑工具名，只保留能力边界与契约指引。
+    const hostIdentity = intent.slice(
+      intent.indexOf("## Host identity"),
+      intent.indexOf("## Zeno host conventions"),
+    );
+    expect(hostIdentity).not.toContain("zcode_browser_open");
+    expect(hostIdentity).not.toContain("zcode_browser_ax");
+    expect(hostIdentity).toContain(
+      'Computer Use is provided by the `cua_driver` MCP server tools (default background with per-step `delivery_mode: "foreground"` fallback',
+    );
+    expect(hostIdentity).toContain("Browser control contract under Zeno host conventions below");
     expect(native).not.toContain("Never open an approval card without the summary");
     expect(intent).toContain("standalone .html");
     expect(intent).toContain("change or remove the deny rule first");

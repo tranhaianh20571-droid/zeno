@@ -36,7 +36,7 @@ const CUA_APPS_DESCRIPTION = [
 
 const CUA_OVERLAY_DESCRIPTION = [
   "Show a read-only, click-through on-screen annotation (circle, pen stroke, label, caption, or clear).",
-  "Use only for pointing or annotating; it sends no keyboard or mouse input. For freehand drawing or asking about the screen, use the standalone screen pen (Alt+D), which does not start desktop control.",
+  "Use only for pointing or annotating; it sends no keyboard or mouse input. For screen annotation, freehand drawing, or asking about the screen, use the unified floating screen ink & conversation bar, which does not start desktop control.",
 ].join("\n");
 
 const CUA_TASK_DESCRIPTION = [

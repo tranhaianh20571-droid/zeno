@@ -45,6 +45,8 @@ export interface BuildSessionBottomDockArgs {
   blockingInteractionId: string | null;
   queueNode: ReactNode;
   composerNode: ReactNode;
+  /** 外部 composer（悬浮抽屉）模式：队列非空时直接挂在抽屉底部，不依赖阻塞交互。 */
+  hasExternalComposer?: boolean;
   composerEdit: ReturnType<typeof useComposerEditMode>;
   handleComposerEditConflictOpenChange: (open: boolean) => void;
   handleComposerEditConflictConversationOnly: () => void;
@@ -85,6 +87,7 @@ export function buildSessionBottomDock(args: BuildSessionBottomDockArgs): ReactN
     blockingInteractionId,
     queueNode,
     composerNode,
+    hasExternalComposer,
     composerEdit,
     handleComposerEditConflictOpenChange,
     handleComposerEditConflictConversationOnly,
@@ -166,8 +169,17 @@ export function buildSessionBottomDock(args: BuildSessionBottomDockArgs): ReactN
       ) : null}
       {/* 挂起交互期间队列独立展示在弹窗与可见输入框之间；队列是已接纳输入，必须仍可管理。
           独立展示时抵消队列衔接输入框的负边距，不改变原命令或数据归属。 */}
-      {blockingInteractionId && queueNode ? <div className="pb-7">{queueNode}</div> : null}
+      {!hasExternalComposer && blockingInteractionId && queueNode ? (
+        <div className="pb-7">{queueNode}</div>
+      ) : null}
       {composerNode}
+      {/* 外部 composer（悬浮抽屉）没有内部输入框承载 queueContent：队列非空即直接挂在抽屉底部。
+          拖拽排序、立即发送、删除、恢复、编辑均由同源 ConversationQueuePanel 原生提供。 */}
+      {hasExternalComposer && queueNode ? (
+        <div data-testid="screen-ink-drawer-queue" className="min-w-0 px-2 pb-2">
+          {queueNode}
+        </div>
+      ) : null}
       {composerEdit.editSession?.conflictPreview ? (
         <ConversationFileRewindDialog
           variant="editConflict"

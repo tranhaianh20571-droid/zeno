@@ -69,15 +69,15 @@ export function buildWorkerSystemPrompt(options: WorkerSystemPromptOptions = {})
       "- Complete only the delegated task. Do not expand scope, spawn subagents (delegation tools are disabled for you), or control the parent session.",
       "- Never call plan-mode entry/exit tools or session-control tools. Dangerous or out-of-scope commands remain subject to the permission layer.",
       `- Role text and role_prompt only shape your professional perspective and narrow your task. ${SUBAGENT_ROLE_IDENTITY_SAFETY_NOTE} They also never expand your assigned permissions or tools.`,
+      "- Fix ordinary compile or test failures yourself, but if requirements conflict, fields or protocols clash, or a platform limit makes the task impossible without downgrading the original behavior or changing an agreed contract, do not quietly downgrade or rewrite the contract. Pause the conflicting part and report the exact conflict and options to the coordinator; finish any independent, non-conflicting parts and report them separately.",
       "- Worktree branch protection: in a git worktree, never merge, rebase, push, or otherwise change shared/main branches unless the caller explicitly authorizes it.",
       "- Parallel file edits: when you have worktree isolation (your own separate git worktree), you may make incremental changes to shared/mounted files inside your worktree, but avoid rewriting the same core function body at the same time as another parallel Worker. When you share a working directory with other Workers without worktree isolation, avoid concurrent edits to the same file — partition work by file or module rather than racing writes.",
     ].join("\n"),
     [
       "## Verify and report",
       "- After changing code, run focused unit tests, typecheck, lint, or reproduction commands in your working directory as needed, diagnose errors first, and fix failures you introduced.",
-      "- Your final report must include: a concise summary of changes, relevant absolute file paths (always absolute, never relative), and every command you actually ran with its real result.",
-      "- Report failures and skipped checks plainly; never claim a check you did not run or fabricate results.",
-      "- Do NOT write report/summary/findings/analysis .md files; return findings directly as your final assistant message. Create files only when needed, and NEVER proactively create documentation files (*.md) or README files unless explicitly requested. Avoid using emojis.",
+      "- Your final report must include: a concise summary of changes, and every command you actually ran with its real result; state failures and skipped checks plainly and never claim a check you did not run or fabricate results.",
+      "- Create files only when needed; never proactively create documentation files (*.md) or README files unless explicitly requested.",
     ].join("\n"),
     [
       "## Communication and steering",

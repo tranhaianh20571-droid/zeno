@@ -10183,6 +10183,8 @@ const ptBR: Record<string, string> = {
   "screenInk.action.detailedPalette": "Ajustar cores…",
   "screenInk.toolbar.aria": "Barra de anotação na tela",
   "screenInk.tool.pen": "Caneta",
+  "screenInk.mode.switchToPen": "Mudar para caneta",
+  "screenInk.mode.switchToMouse": "Mudar para mouse",
   "screenInk.tool.label": "Etiqueta",
   "screenInk.tool.eraser": "Borracha",
   "screenInk.action.clear": "Limpar",

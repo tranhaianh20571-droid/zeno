@@ -310,6 +310,8 @@ export function useComposerEditMode(params: {
   ) => ReturnType<ConversationTransport["attachmentRead"]>;
   dispatchCommand: DispatchCommand;
   intl: { formatMessage: (descriptor: { id: string }) => string };
+  /** 外部 composer（悬浮胶囊）回退/回填时同步把正文送入外部输入框。 */
+  onExternalRefill?: (text: string) => void;
 }): ComposerEditMode {
   const {
     sessionId,
@@ -326,6 +328,7 @@ export function useComposerEditMode(params: {
     readAttachment,
     dispatchCommand,
     intl,
+    onExternalRefill,
   } = params;
   const { editorId, confirmed: editorIdentityConfirmed } = useEditorIdentity();
   const sessionKey = sessionId ? composerEditSessionKey(workspaceKey, sessionId) : null;
@@ -392,6 +395,7 @@ export function useComposerEditMode(params: {
         scopeId,
         inputKind: content.inputKind,
         loadedText: visibleText,
+        loadedAttachments: content.attachments,
         lockConfirmed: false,
         ...extra,
       });
@@ -507,9 +511,12 @@ export function useComposerEditMode(params: {
       // 先准备普通草稿再切回，避免 Composer 恢复到旧正文或编辑态的工具栏配置。
       if (sessionKey && editing) useComposerEditStore.getState().end(sessionKey);
       setRefillFocusRequest((request) => request + 1);
+      // 外部 composer（悬浮胶囊）没有内部输入框，直接回填胶囊指令栏。
+      onExternalRefill?.(text);
     },
     [
       busyGuard,
+      onExternalRefill,
       releaseCurrentQueueLock,
       restoreRecalledComposerDraft,
       seedComposerScope,

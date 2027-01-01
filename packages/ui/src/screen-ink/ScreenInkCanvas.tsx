@@ -12,7 +12,7 @@ import {
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
 } from "react";
-import { ArrowDownToLine, ArrowUp, AudioLines, GripVertical, Mouse, Pencil, X } from "lucide-react";
+import { ArrowDownToLine, ArrowUp, AudioLines, GripVertical, Pencil, X } from "lucide-react";
 import { Button } from "../components/ui/button.js";
 import {
   CUA_SHORTCUT_DEFAULTS,
@@ -104,11 +104,14 @@ export interface ScreenInkCanvasLabels extends InkPaletteLabels, InkContextMenuL
   inputPlaceholder: string;
   deleteLabel: string;
   send: string;
+  save: string;
   stage: string;
   sendNow: string;
   close: string;
   instructionPlaceholder: string;
   toolbarAriaLabel: string;
+  switchToPen: string;
+  switchToMouse: string;
 }
 
 export type ScreenInkCanvasLabelsInput = InkPaletteLabelsInput &
@@ -118,6 +121,7 @@ export type ScreenInkCanvasLabelsInput = InkPaletteLabelsInput &
       | "inputPlaceholder"
       | "deleteLabel"
       | "send"
+      | "save"
       | "stage"
       | "sendNow"
       | "close"
@@ -128,6 +132,8 @@ export type ScreenInkCanvasLabelsInput = InkPaletteLabelsInput &
       | "freeze"
       | "live"
       | "detailedPalette"
+      | "switchToPen"
+      | "switchToMouse"
     >
   >;
 
@@ -136,6 +142,7 @@ export const DEFAULT_SCREEN_INK_CANVAS_LABELS: ScreenInkCanvasLabels = {
   inputPlaceholder: "输入旁注，回车固定",
   deleteLabel: "删除标签",
   send: "发送",
+  save: "保存",
   stage: "放到暂存（Enter）",
   sendNow: "直接发送（双击 Enter）",
   close: "关闭画笔",
@@ -146,6 +153,8 @@ export const DEFAULT_SCREEN_INK_CANVAS_LABELS: ScreenInkCanvasLabels = {
   freeze: "定格画面",
   live: "实时画布",
   detailedPalette: "精细调色…",
+  switchToPen: "切换到画笔",
+  switchToMouse: "切换到鼠标",
 };
 
 export function resolveScreenInkCanvasLabels(
@@ -162,12 +171,15 @@ export function resolveScreenInkCanvasLabels(
     inputPlaceholder: labels?.inputPlaceholder ?? DEFAULT_SCREEN_INK_CANVAS_LABELS.inputPlaceholder,
     deleteLabel: labels?.deleteLabel ?? DEFAULT_SCREEN_INK_CANVAS_LABELS.deleteLabel,
     send: labels?.send ?? DEFAULT_SCREEN_INK_CANVAS_LABELS.send,
+    save: labels?.save ?? DEFAULT_SCREEN_INK_CANVAS_LABELS.save,
     stage: labels?.stage ?? DEFAULT_SCREEN_INK_CANVAS_LABELS.stage,
     sendNow: labels?.sendNow ?? DEFAULT_SCREEN_INK_CANVAS_LABELS.sendNow,
     close: labels?.close ?? DEFAULT_SCREEN_INK_CANVAS_LABELS.close,
     instructionPlaceholder:
       labels?.instructionPlaceholder ?? DEFAULT_SCREEN_INK_CANVAS_LABELS.instructionPlaceholder,
     toolbarAriaLabel: labels?.toolbarAriaLabel ?? DEFAULT_SCREEN_INK_CANVAS_LABELS.toolbarAriaLabel,
+    switchToPen: labels?.switchToPen ?? DEFAULT_SCREEN_INK_CANVAS_LABELS.switchToPen,
+    switchToMouse: labels?.switchToMouse ?? DEFAULT_SCREEN_INK_CANVAS_LABELS.switchToMouse,
   };
 }
 
@@ -273,6 +285,16 @@ export interface ScreenInkCanvasProps {
   onDocumentChange?: (document: InkDocument) => void;
   /** 外部写入发送栏指令（如画笔内语音转写结果）；nonce 变化时覆盖一次指令草稿 */
   externalInstruction?: { text: string; nonce: number } | null;
+  /** 指令输入框内容变化回调（供宿主保存编辑前原草稿）。 */
+  onInstructionChange?: (text: string) => void;
+  /** 递增序号请求聚焦指令输入框（外部编辑/回退/插字回填后调用）。 */
+  focusInstructionRequest?: number;
+  /** 外部编辑态（排队消息/历史消息编辑）：Enter 与 ↑ 直接提交编辑，Esc 取消。 */
+  externalEdit?: {
+    active: boolean;
+    onSubmit: (text: string) => boolean | Promise<boolean>;
+    onCancel: () => void;
+  } | null;
   /** 底部发送栏附加插槽（例如语音麦克风按钮，会随 chromeHidden 一并隐藏） */
   footerExtra?: React.ReactNode;
   unifiedFooter?: {
@@ -471,6 +493,9 @@ export function ScreenInkCanvas({
   onClose,
   onDocumentChange,
   externalInstruction,
+  onInstructionChange,
+  focusInstructionRequest,
+  externalEdit,
   footerExtra,
   unifiedFooter,
   footerLeading,
@@ -522,9 +547,34 @@ export function ScreenInkCanvas({
   const [instruction, setInstruction] = useState("");
   const instructionRef = useRef(instruction);
   instructionRef.current = instruction;
+  const instructionInputRef = useRef<HTMLInputElement | null>(null);
+  const lastFocusInstructionRequestRef = useRef(0);
+  const updateInstruction = useCallback(
+    (next: string) => {
+      instructionRef.current = next;
+      setInstruction(next);
+      onInstructionChange?.(next);
+    },
+    [onInstructionChange],
+  );
   useEffect(() => {
-    if (externalInstruction) setInstruction(externalInstruction.text);
-  }, [externalInstruction]);
+    if (externalInstruction) updateInstruction(externalInstruction.text);
+  }, [externalInstruction, updateInstruction]);
+  useEffect(() => {
+    if (!focusInstructionRequest || focusInstructionRequest <= lastFocusInstructionRequestRef.current) {
+      return;
+    }
+    lastFocusInstructionRequestRef.current = focusInstructionRequest;
+    const input = instructionInputRef.current;
+    if (!input) return;
+    input.focus();
+    try {
+      const end = input.value.length;
+      input.setSelectionRange(end, end);
+    } catch {
+      // 非文本输入状态忽略选区设置
+    }
+  }, [focusInstructionRequest]);
   const [draftStroke, setDraftStroke] = useState<InkStroke | null>(null);
   const [pendingLabel, setPendingLabel] = useState<PendingLabel | null>(null);
   const [editingLabelId, setEditingLabelId] = useState<string | null>(null);
@@ -1480,8 +1530,7 @@ export function ScreenInkCanvas({
     // 仅在开启「发送后自动清屏」时清空墨迹与指令（clearInk 保留 Ctrl+Z 撤销栈）。
     if (autoClearOnSendRef.current) {
       setDoc((previous) => clearInk(previous));
-      setInstruction("");
-      instructionRef.current = "";
+      updateInstruction("");
       // 修订号保持单调递增：清屏后继续落笔不会与刚暂存条目的修订号碰撞，避免误判为已暂存。
       const nextRevision = inkRevisionRef.current + 1;
       setInkRevision(nextRevision);
@@ -1492,7 +1541,7 @@ export function ScreenInkCanvas({
       (document.activeElement as HTMLElement).blur();
     }
     setPassThrough(true);
-  }, [onAutoClear, setPassThrough]);
+  }, [onAutoClear, setPassThrough, updateInstruction]);
 
   const submitLegacySend = useCallback(
     (payload: ScreenInkSendPayload) => {
@@ -1559,8 +1608,7 @@ export function ScreenInkCanvas({
             inkRevisionRef.current = clearedRevision;
           }
           if (instructionRef.current === payload.instruction) {
-            setInstruction("");
-            instructionRef.current = "";
+            updateInstruction("");
           }
           onAutoClear?.();
         }
@@ -1593,6 +1641,7 @@ export function ScreenInkCanvas({
     onStage,
     openSequence,
     scheduleStagePassThrough,
+    updateInstruction,
   ]);
 
   const startTextStage = useCallback((): Promise<boolean> | null => {
@@ -1616,8 +1665,7 @@ export function ScreenInkCanvas({
         setPalette(closePalette);
         if (autoClearOnSendRef.current) {
           if (instructionRef.current === text) {
-            setInstruction("");
-            instructionRef.current = "";
+            updateInstruction("");
           }
           onAutoClear?.();
         }
@@ -1639,7 +1687,14 @@ export function ScreenInkCanvas({
       task,
     };
     return task;
-  }, [buildTextStagePayload, dismissQuickMenu, onAutoClear, onStage, openSequence]);
+  }, [
+    buildTextStagePayload,
+    dismissQuickMenu,
+    onAutoClear,
+    onStage,
+    openSequence,
+    updateInstruction,
+  ]);
 
   const sendAll = useCallback(() => {
     if (inFlightSendRef.current || attachmentPreviewOpen) return;
@@ -1712,8 +1767,30 @@ export function ScreenInkCanvas({
     submitLegacySend,
   ]);
 
+  const submitExternalEdit = useCallback(() => {
+    if (!externalEdit?.active || inFlightSendRef.current || attachmentPreviewOpen) return;
+    clearStagePassThroughTimer();
+    inFlightSendRef.current = true;
+    void Promise.resolve(externalEdit.onSubmit(instructionRef.current))
+      .then((ok) => {
+        if (!ok) return;
+        updateInstruction("");
+        recentStageRef.current = null;
+        emptyEnterAtRef.current = 0;
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        inFlightSendRef.current = false;
+      });
+  }, [attachmentPreviewOpen, clearStagePassThroughTimer, externalEdit, updateInstruction]);
+
   const handleEnterPress = useCallback(() => {
     if (inFlightSendRef.current || attachmentPreviewOpen) return;
+    // 外部编辑态（排队项/历史消息）下 Enter 直接保存提交，不走画笔单按暂存/双击发送。
+    if (externalEdit?.active) {
+      submitExternalEdit();
+      return;
+    }
     const now = Date.now();
     const hasInk = hasInkContent();
     const hasText = instructionRef.current.trim().length > 0;
@@ -1747,12 +1824,14 @@ export function ScreenInkCanvas({
   }, [
     attachmentPreviewOpen,
     buildCurrentSendPayload,
+    externalEdit,
     hasInkContent,
     onRequestSendStaged,
     onStage,
     sendAll,
     startAnnotationStage,
     startTextStage,
+    submitExternalEdit,
     submitLegacySend,
     submitLegacyStaged,
   ]);
@@ -1784,6 +1863,10 @@ export function ScreenInkCanvas({
 
   const handleSendButton = useCallback(() => {
     if (inFlightSendRef.current || attachmentPreviewOpen) return;
+    if (externalEdit?.active) {
+      submitExternalEdit();
+      return;
+    }
     if (onStage) {
       sendAll();
       return;
@@ -1796,10 +1879,12 @@ export function ScreenInkCanvas({
   }, [
     attachmentPreviewOpen,
     buildCurrentSendPayload,
+    externalEdit,
     hasInkContent,
     onRequestSendStaged,
     onStage,
     sendAll,
+    submitExternalEdit,
     submitLegacySend,
     submitLegacyStaged,
   ]);
@@ -1807,6 +1892,11 @@ export function ScreenInkCanvas({
   const lastEscAtRef = useRef(0);
   const clearKeyMatch = useMemo(() => resolveCuaClearKeyMatch(clearShortcut), [clearShortcut]);
   const handleEscapePress = useCallback(() => {
+    if (externalEdit?.active) {
+      lastEscAtRef.current = 0;
+      externalEdit.onCancel();
+      return;
+    }
     if (quickMenu) {
       lastEscAtRef.current = 0;
       dismissQuickMenu();
@@ -1830,7 +1920,7 @@ export function ScreenInkCanvas({
       return;
     }
     lastEscAtRef.current = now;
-  }, [chooseTool, dismissAndClose, dismissQuickMenu, quickMenu]);
+  }, [chooseTool, dismissAndClose, dismissQuickMenu, externalEdit, quickMenu]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -1950,6 +2040,38 @@ export function ScreenInkCanvas({
     attachmentPreviewOpen,
   ]);
 
+  const frozenFrameIdRef = useRef<number | null>(null);
+  frozenFrameIdRef.current = frozenFrame?.id ?? null;
+  const frozenFramePaintSeqRef = useRef(0);
+  // 根因：仅等 <img> load 回调就回报 painted，全屏冻结帧纹理尚未提交到 Chromium GPU 合成器，
+  // 窗口 show()/focus() 后仍可能先闪出透明/旧画面一帧；jsdom 无 rAF/decode 时退化为定时器避免挂死。
+  // 修复依据：img.decode() 成功 + 双 requestAnimationFrame 后再回报 painted，确保像素已进入下一合成帧。
+  const handleFrozenFrameLoad = useCallback(
+    (image: HTMLImageElement, frameId: number) => {
+      const seq = ++frozenFramePaintSeqRef.current;
+      void (async () => {
+        try {
+          if (typeof image.decode === "function") {
+            await image.decode().catch(() => undefined);
+          }
+        } catch {
+          // decode 失败不阻塞 painted，由 onError 路径兜底
+        }
+        await new Promise<void>((resolve) => {
+          const scheduleFrame: (callback: FrameRequestCallback) => number =
+            typeof requestAnimationFrame === "function"
+              ? (callback) => requestAnimationFrame(callback)
+              : (callback) =>
+                  window.setTimeout(() => callback(Date.now()), 16) as unknown as number;
+          scheduleFrame(() => scheduleFrame(() => resolve()));
+        });
+        if (frozenFramePaintSeqRef.current !== seq || frozenFrameIdRef.current !== frameId) return;
+        onFrozenFrameReady?.(frameId, true);
+      })();
+    },
+    [onFrozenFrameReady],
+  );
+
   const hasDraftInk =
     doc.items.length > 0 ||
     Boolean(pendingLabel?.text.trim()) ||
@@ -1957,23 +2079,31 @@ export function ScreenInkCanvas({
   const hasDraftText = instruction.trim().length > 0;
   const canStage = hasDraftInk || hasDraftText;
   const canSend = canStage || hasExternalContent;
-  const sendButtonLabel = labels.sendNow || labels.send;
+  const sendButtonLabel = externalEdit?.active
+    ? labels.save || labels.send
+    : labels.sendNow || labels.send;
+  const penControlLabel = mousePassThrough ? labels.switchToPen : labels.switchToMouse;
   const penControl = !showTopToolbar ? (
     <Button
       type="button"
       variant="ghost"
       size="icon"
-      className={usesNativeFooter ? "size-7 shrink-0 rounded-lg" : "size-8 shrink-0 rounded-lg"}
-      aria-label={mousePassThrough ? labels.pen : labels.mouse}
-      title={mousePassThrough ? labels.pen : labels.mouse}
-      aria-pressed={mousePassThrough}
+      className={cn(
+        usesNativeFooter ? "size-7 shrink-0 rounded-lg" : "size-8 shrink-0 rounded-lg",
+        // 固定显示画笔图标：画笔态高亮主色激活态，鼠标态中性默认，直观表达当前是否处于画笔模式。
+        !mousePassThrough && "bg-primary/15 text-primary hover:bg-primary/20",
+      )}
+      aria-label={penControlLabel}
+      title={penControlLabel}
+      aria-pressed={!mousePassThrough}
+      data-state={mousePassThrough ? "mouse" : "pen"}
       data-testid="screen-ink-mouse-pass-through"
       onClick={() => {
         if (mousePassThrough && onFreezeChange) onFreezeChange(true);
         else chooseTool(mousePassThrough ? "pen" : "mouse");
       }}
     >
-      {mousePassThrough ? <Pencil size={16} /> : <Mouse size={16} />}
+      <Pencil size={16} aria-hidden="true" />
     </Button>
   ) : null;
   const cursor = mousePassThrough
@@ -2007,7 +2137,7 @@ export function ScreenInkCanvas({
           data-testid="screen-ink-frozen-frame"
           className="pointer-events-none absolute inset-0 h-full w-full select-none"
           src={frozenFrame.src}
-          onLoad={() => onFrozenFrameReady?.(frozenFrame.id, true)}
+          onLoad={(event) => handleFrozenFrameLoad(event.currentTarget, frozenFrame.id)}
           onError={() => onFrozenFrameReady?.(frozenFrame.id, false)}
         />
       ) : null}
@@ -2217,8 +2347,8 @@ export function ScreenInkCanvas({
               data-testid="screen-ink-instruction-bar"
               className={
                 unifiedFooter
-                  ? "relative @container @container/composer w-full min-w-0 rounded-xl border border-popover-border bg-popover/90 px-2 py-1 text-popover-foreground shadow-md backdrop-blur-xl focus-within:border-input-border-focused"
-                  : "relative flex h-full min-h-[48px] w-full items-center gap-1.5 rounded-xl border border-popover-border bg-popover/90 px-2 text-popover-foreground shadow-xl backdrop-blur-xl transition-[border-color,box-shadow] focus-within:border-primary/50 focus-within:ring-2 focus-within:ring-primary/15"
+                  ? "relative @container @container/composer w-full min-w-0 rounded-xl border border-popover-border bg-popover px-2 py-1 text-popover-foreground shadow-md focus-within:border-input-border-focused"
+                  : "relative flex h-full min-h-[48px] w-full items-center gap-1.5 rounded-xl border border-popover-border bg-popover px-2 text-popover-foreground shadow-xl transition-[border-color,box-shadow] focus-within:border-primary/50 focus-within:ring-2 focus-within:ring-primary/15"
               }
               onPaste={(event) => {
                 if (!onAddFiles || !event.clipboardData.files.length) return;
@@ -2260,8 +2390,9 @@ export function ScreenInkCanvas({
                   placeholder={labels.instructionPlaceholder}
                   aria-label={labels.instructionPlaceholder}
                   data-testid="screen-ink-instruction"
+                  ref={instructionInputRef}
                   className="h-9 min-w-0 flex-1 bg-transparent px-2 text-ui-base text-foreground outline-none placeholder:text-foreground-subtlest"
-                  onChange={(event) => setInstruction(event.target.value)}
+                  onChange={(event) => updateInstruction(event.target.value)}
                   onKeyDown={(event) => {
                     event.stopPropagation();
                     if (
@@ -2295,7 +2426,7 @@ export function ScreenInkCanvas({
                     aria-label={labels.stage}
                     title={labels.stage}
                     data-testid="screen-ink-stage"
-                    disabled={!canStage}
+                    disabled={!canStage || externalEdit?.active === true}
                     className="size-8 shrink-0 rounded-lg"
                     onClick={handleStageButton}
                   >
@@ -2310,8 +2441,15 @@ export function ScreenInkCanvas({
                     aria-label={sendButtonLabel}
                     title={sendButtonLabel}
                     data-testid="screen-ink-send"
+                    data-running-empty-hidden={
+                      !canSend ? "true" : undefined
+                    }
                     disabled={!canSend}
-                    className="size-8 shrink-0 rounded-lg group-has-[[data-ink-stop]>button]/send:hidden"
+                    className={cn(
+                      "size-8 shrink-0 rounded-lg",
+                      // 运行中无内容才隐藏 ↑ 突出 ■ 停止；有可发送内容时同时保留 ■ 与 ↑（排队）。
+                      !canSend && "group-has-[[data-ink-stop]>button]/send:hidden",
+                    )}
                     onClick={handleSendButton}
                   >
                     <ArrowUp className="size-4" aria-hidden="true" />

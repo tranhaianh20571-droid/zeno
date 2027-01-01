@@ -139,6 +139,7 @@ function createHarness(
     idleDestroyMs: number;
     background: boolean;
     middleClickToggle: boolean;
+    miniSkydiveEnabled: boolean;
     readMiddleButtonDown: () => boolean;
     getCursorScreenPoint: () => { x: number; y: number };
     getTaskMeta: (target: {
@@ -251,6 +252,9 @@ function createHarness(
       cuaInkLegend: "红线圈重点",
       cuaShortcuts: overrides.cuaShortcuts,
       cuaInkMiddleClickToggle: overrides.middleClickToggle,
+      ...(overrides.miniSkydiveEnabled !== undefined
+        ? { miniSkydiveEnabled: overrides.miniSkydiveEnabled }
+        : {}),
     }),
     getLocale: () => "zh-CN",
     getPreloadPath: () => "/fake/preload.cjs",
@@ -325,12 +329,14 @@ describe("screenInkOverlay 独立单屏画笔控制器", () => {
   };
 
   it("打开局部悬浮窗：局部 bounds、关闭防截屏、置顶、单实例复用", async () => {
-    const h = track(createHarness());
+    const h = createHarness();
     const result = await h.controller.open({ source: "alt-d" });
     expect(result.opened).toBe(true);
     const pen = h.createdWindows[0]!;
     expect(pen.boundsCalls[0]).toEqual({ x: 670, y: 952, width: 580, height: 112 });
-    expect(pen.calls).toContain("setContentProtection:false");
+    // MiniSkydive 未启用时画笔窗口创建即常驻内容保护，抓屏不再反复切换。
+    expect(pen.calls).toContain("setContentProtection:true");
+    expect(pen.calls).not.toContain("setContentProtection:false");
     expect(pen.calls).toContain("setAlwaysOnTop");
     const second = await h.controller.open({ source: "alt-d" });
     expect(second.sessionId).toBe(result.sessionId);
@@ -338,7 +344,7 @@ describe("screenInkOverlay 独立单屏画笔控制器", () => {
   });
 
   it("Alt+Space 使用一个窗口；悬浮层伸缩、画笔退焦与输入焦点互不干扰", async () => {
-    const h = track(createHarness());
+    const h = createHarness();
     const read = vi.fn(() => 42n);
     const restore = vi.fn(() => expect(h.createdWindows[0]!.isFocused()).toBe(false));
     h.options.readForegroundWindow = read;
@@ -366,12 +372,12 @@ describe("screenInkOverlay 独立单屏画笔控制器", () => {
         openSequence: ctx.openSequence,
         command,
       });
-    command({ kind: "envelope", height: 480, popup: true, lightbox: false });
-    expect(pen.getBounds?.()).toMatchObject({ width: 640, height: 480 });
-    command({ kind: "envelope", height: 100, lightbox: true });
+    command({ kind: "envelope", capsuleHeight: 112, popup: true, lightbox: false });
+    expect(pen.getBounds?.()).toMatchObject({ width: 640, height: 560 });
+    command({ kind: "envelope", capsuleHeight: 112, lightbox: true });
     expect(pen.getBounds?.()).toEqual({ x: 0, y: 0, width: 1920, height: 1080 });
-    command({ kind: "envelope", height: 100, lightbox: false });
-    expect(pen.getBounds?.()).toMatchObject({ width: 580, height: 100 });
+    command({ kind: "envelope", capsuleHeight: 112, lightbox: false });
+    expect(pen.getBounds?.()).toMatchObject({ width: 580, height: 112 });
     toggle();
     const mouseMode = h.ipcHandlers.get(PlatformChannels.SetScreenInkMousePassThrough)!;
     await mouseMode(sender, false);
@@ -395,7 +401,7 @@ describe("screenInkOverlay 独立单屏画笔控制器", () => {
   });
 
   it("current-chat 纯发送转发目标主窗口并保留画笔窗口；旧 correct-cua-task 目标被明确拒绝", async () => {
-    const h = track(createHarness());
+    const h = createHarness();
     const openRes = await h.controller.open({ source: "alt-d" });
     const pen = h.createdWindows[0]!;
     const submit = h.ipcHandlers.get(InternalChannels.ScreenInkSubmitComposite)!;
@@ -419,7 +425,7 @@ describe("screenInkOverlay 独立单屏画笔控制器", () => {
   });
 
   it("非画笔窗口的 sender 调内部抓图/提交 IPC 被拒绝", async () => {
-    const h = track(createHarness());
+    const h = createHarness();
     const openRes = await h.controller.open({ source: "alt-d" });
     const capture = h.ipcHandlers.get(InternalChannels.ScreenInkCapturePrimaryScreen)!;
     const submit = h.ipcHandlers.get(InternalChannels.ScreenInkSubmitComposite)!;
@@ -434,11 +440,27 @@ describe("screenInkOverlay 独立单屏画笔控制器", () => {
     });
   });
 
-  it("抓图方案 1A：支持 setContentProtection 时短暂切换 true→抓图→false 且不 hide/opacity；不支持时兜底 hide", async () => {
-    const wda = track(createHarness());
+  it("抓图方案 1A：MiniSkydive 未启用时常驻 setContentProtection(true) 零切换；启用时短暂切换；不支持时兜底 hide", async () => {
+    const pinned = track(createHarness());
+    const openPinned = await pinned.controller.open({ source: "alt-d" });
+    const capturePinned = pinned.ipcHandlers.get(InternalChannels.ScreenInkCapturePrimaryScreen)!;
+    const winPinned = pinned.createdWindows[0]!;
+    expect(winPinned.calls).toContain("setContentProtection:true");
+    expect(winPinned.calls).not.toContain("setContentProtection:false");
+    winPinned.calls.length = 0;
+    const shotPinned = (await capturePinned(
+      { sender: { id: winPinned.webContents.id } },
+      openPinned.sessionId,
+    )) as { ok: boolean };
+    expect(shotPinned.ok).toBe(true);
+    // 常驻内容保护下抓原屏不再 true↔false 切换，也不触发 hide/opacity。
+    expect(winPinned.calls).toEqual([]);
+
+    const wda = track(createHarness({ miniSkydiveEnabled: true }));
     const openWda = await wda.controller.open({ source: "alt-d" });
     const captureHandler = wda.ipcHandlers.get(InternalChannels.ScreenInkCapturePrimaryScreen)!;
     const winWda = wda.createdWindows[0]!;
+    expect(winWda.calls).toContain("setContentProtection:false");
     winWda.calls.length = 0;
     const shotWda = (await captureHandler(
       { sender: { id: winWda.webContents.id } },
@@ -449,7 +471,7 @@ describe("screenInkOverlay 独立单屏画笔控制器", () => {
     expect(winWda.calls).not.toContain("hide");
     expect(winWda.calls).not.toContain("setOpacity");
 
-    const noWda = track(createHarness());
+    const noWda = track(createHarness({ miniSkydiveEnabled: true }));
     const openNoWda = await noWda.controller.open({ source: "alt-d" });
     const capNoWda = noWda.ipcHandlers.get(InternalChannels.ScreenInkCapturePrimaryScreen)!;
     const winNoWda = noWda.createdWindows[0]!;
@@ -512,7 +534,7 @@ describe("screenInkOverlay 独立单屏画笔控制器", () => {
   });
 
   it("ownsWindow 被排除在普通主窗口列表外；后台回复 reveal 在主窗前台时不弹、未接线时安全降级", async () => {
-    const h = track(createHarness());
+    const h = createHarness();
     await h.controller.open({ source: "alt-d" });
     const pen = h.createdWindows[0]!;
     expect(h.controller.ownsWindow(pen)).toBe(true);
@@ -607,6 +629,7 @@ describe("mouse pass-through native cursor-poll manager", () => {
     });
 
     manager.setChromeRects([{ x: 10, y: 10, width: 200, height: 44 }]);
+    manager.setHitTestPassThrough(true);
     manager.setEnabled(true);
     expect(manager.isEnabled()).toBe(true);
     expect(typeof escapeInterceptor).toBe("function");
@@ -1224,7 +1247,8 @@ describe("mouse pass-through native cursor-poll manager", () => {
       );
       expect(h.options.desktopCapturer.getSources).not.toHaveBeenCalled();
       await expect(capture(sender, opened.sessionId, true)).resolves.toMatchObject({ ok: true });
-      expect(pen.calls).toEqual(["setContentProtection:true", "setContentProtection:false"]);
+      // 常驻 setContentProtection(true)：截当前屏不再做 false↔true 切换。
+      expect(pen.calls).toEqual([]);
       expect(h.options.desktopCapturer.getSources).toHaveBeenCalledTimes(1);
       await expect(capture(sender, "stale-session", true)).resolves.toMatchObject({ ok: false });
       expect(h.options.desktopCapturer.getSources).toHaveBeenCalledTimes(1);
@@ -1266,16 +1290,13 @@ describe("mouse pass-through native cursor-poll manager", () => {
       });
       command(sender, { kind: "freeze" });
       await vi.waitFor(() => expect(pen.calls).toContain("capture"));
-      expect(pen.calls).toEqual(["setContentProtection:true", "capture"]);
+      // 常驻内容保护：抓屏不切换 setContentProtection；抓拍期间临时穿透免误点。
+      expect(pen.calls).toEqual(["ignore:true", "capture"]);
       expect(h.shortcutHandlers.has("Control+Right")).toBe(true);
       finishCapture(sources);
       await vi.waitFor(() => expect(frame()).toBeDefined());
-      expect(pen.calls).toEqual([
-        "setContentProtection:true",
-        "capture",
-        "setContentProtection:false",
-        "freeze:frame",
-      ]);
+      expect(pen.calls).toEqual(["ignore:true", "capture", "setBounds", "freeze:frame"]);
+      expect(pen.boundsCalls.at(-1)).toEqual({ x: 0, y: 0, width: 1920, height: 1080 });
       command({ sender: { id: 999 } }, { kind: "painted", id: frame()!.id, ok: true });
       expect(pen.calls).not.toContain("focus");
       command(sender, { kind: "painted", id: frame()!.id, ok: true });
@@ -1708,6 +1729,309 @@ describe("mouse pass-through native cursor-poll manager", () => {
     } finally {
       controller.dispose();
       rmSync(tempDir, { recursive: true, force: true });
+    }
+  });
+
+  it("普通局部窗锁定 setIgnoreMouseEvents(false)：轮询与窗外光标不切穿透，窗外中键与双击 Esc 保留", async () => {
+    vi.useFakeTimers();
+    let cursor = { x: 100, y: 100 };
+    const down = vi.fn(() => false);
+    const h = createHarness({
+      background: true,
+      middleClickToggle: true,
+      getCursorScreenPoint: () => cursor,
+      readMiddleButtonDown: down,
+    });
+    try {
+      await h.controller.refreshShortcut();
+      await h.controller.open();
+      const pen = h.createdWindows[0]!;
+      const sender = { sender: { id: pen.webContents.id } };
+      const freeze = h.ipcHandlers.get(InternalChannels.ScreenInkFreezeCommand)!;
+      h.ipcHandlers.get(InternalChannels.ScreenInkRendererReady)!(sender);
+      freeze(sender, { kind: "ready" });
+      await vi.advanceTimersByTimeAsync(120);
+      // 光标在窗口外也不会把局部窗切成穿透。
+      expect(pen.calls.filter((call) => call === "ignore:true")).toHaveLength(0);
+      expect(pen.calls.filter((call) => call === "ignore:false").at(-1)).toBe("ignore:false");
+      // 窗外中键上升沿仍可静默定格并持续采样前窗 HWND。
+      down.mockReturnValue(true);
+      await vi.advanceTimersByTimeAsync(50);
+      await vi.waitFor(() => expect(h.options.desktopCapturer.getSources).toHaveBeenCalledTimes(1));
+      // 双击 Esc 仍可隐藏热保活窗口。
+      const escape = h.shortcutHandlers.get("Escape")!;
+      escape();
+      escape();
+      expect(pen.isVisible()).toBe(false);
+    } finally {
+      h.cleanup();
+      vi.useRealTimers();
+    }
+  });
+
+  it("局部弹层安全区按 chromeRects 穿透：setBounds 不清 chromeRects，lastAppliedBounds 抵消极小 DPI 舍入抖动", async () => {
+    vi.useFakeTimers();
+    let cursor = { x: 700, y: 530 };
+    const h = createHarness({ getCursorScreenPoint: () => cursor });
+    try {
+      await h.controller.open({ source: "alt-d" });
+      const pen = h.createdWindows[0]!;
+      const sender = { sender: { id: pen.webContents.id } };
+      const ready = h.ipcHandlers.get(InternalChannels.ScreenInkRendererReady)!(
+        sender,
+      ) as import("@zcode/shared").ScreenInkSessionContext;
+      const sequence = ready.openSequence!;
+      const surfaceCommand = (command: import("@zcode/shared").ScreenInkSurfaceCommand) =>
+        h.ipcListeners.get(InternalChannels.ScreenInkSurfaceCommand)!(sender, {
+          openSequence: sequence,
+          command,
+        });
+      const reportRegions = h.ipcHandlers.get(PlatformChannels.SetScreenInkMouseChromeRegions)!;
+      const lastIgnore = () =>
+        pen.calls.filter((call) => call === "ignore:true" || call === "ignore:false").at(-1);
+
+      surfaceCommand({ kind: "envelope", capsuleHeight: 112, popup: true, lightbox: false });
+      expect(pen.boundsCalls.at(-1)).toEqual({ x: 670, y: 504, width: 640, height: 560 });
+      expect(lastIgnore()).toBe("ignore:true"); // 透明安全区默认穿透
+      reportRegions(sender, { rects: [{ x: 10, y: 10, width: 100, height: 40 }] });
+      expect(lastIgnore()).toBe("ignore:false"); // 光标位于 chromeRects 内恢复可点
+
+      surfaceCommand({ kind: "drag-start", resize: false });
+      surfaceCommand({ kind: "drag", dx: 20, dy: 0 });
+      surfaceCommand({ kind: "drag-end" });
+      expect(pen.boundsCalls.at(-1)).toEqual({ x: 690, y: 504, width: 640, height: 560 });
+      // setBounds 移动窗口后不得清空 chromeRects：光标仍在新窗口 chrome 命中区内。
+      cursor = { x: 700, y: 530 };
+      expect(lastIgnore()).toBe("ignore:false");
+
+      // 模拟 Windows 分数 DPI 下 getBounds 返回 ±1px 舍入值，Main 仍不应重复 setBounds。
+      const boundsCount = pen.boundsCalls.length;
+      pen.getBounds = () => ({ x: 691, y: 505, width: 641, height: 561 });
+      surfaceCommand({ kind: "envelope", capsuleHeight: 112, popup: true, lightbox: false });
+      expect(pen.boundsCalls.length).toBe(boundsCount);
+
+      // 退出弹层回到普通局部窗：hitTestPassThrough 关闭，窗口保持可点。
+      surfaceCommand({ kind: "envelope", capsuleHeight: 112, popup: false, lightbox: false });
+      cursor = { x: 200, y: 200 };
+      await vi.advanceTimersByTimeAsync(60);
+      expect(lastIgnore()).toBe("ignore:false");
+    } finally {
+      h.cleanup();
+      vi.useRealTimers();
+    }
+  });
+
+  it("展开抽屉且宽度足够时 popup 不无谓横向扩宽；收起态与窄窗仍保留 640 安全区", async () => {
+    const h = createHarness();
+    try {
+      await h.controller.open({ source: "alt-d" });
+      const pen = h.createdWindows[0]!;
+      const sender = { sender: { id: pen.webContents.id } };
+      const ready = h.ipcHandlers.get(InternalChannels.ScreenInkRendererReady)!(
+        sender,
+      ) as import("@zcode/shared").ScreenInkSessionContext;
+      const sequence = ready.openSequence!;
+      const surfaceCommand = (command: import("@zcode/shared").ScreenInkSurfaceCommand) =>
+        h.ipcListeners.get(InternalChannels.ScreenInkSurfaceCommand)!(sender, {
+          openSequence: sequence,
+          command,
+        });
+
+      // 收起态胶囊默认宽 580：popup 打开仍按 640×560 扩出安全区防裁剪。
+      surfaceCommand({ kind: "envelope", capsuleHeight: 112, popup: true, lightbox: false });
+      expect(pen.boundsCalls.at(-1)).toEqual({ x: 670, y: 504, width: 640, height: 560 });
+      surfaceCommand({ kind: "envelope", capsuleHeight: 112, popup: false, lightbox: false });
+      expect(pen.boundsCalls.at(-1)).toEqual({ x: 670, y: 952, width: 580, height: 112 });
+
+      // 展开抽屉（默认宽 580 >= 560）：popup 只把高度抬到 560，不再把宽度从 580 拉到 640。
+      surfaceCommand({ kind: "toggle-drawer" });
+      expect(pen.boundsCalls.at(-1)).toEqual({ x: 670, y: 526, width: 580, height: 538 });
+      surfaceCommand({ kind: "envelope", capsuleHeight: 112, popup: true, lightbox: false });
+      expect(pen.boundsCalls.at(-1)).toEqual({ x: 670, y: 504, width: 580, height: 560 });
+      surfaceCommand({ kind: "envelope", capsuleHeight: 112, popup: false, lightbox: false });
+      expect(pen.boundsCalls.at(-1)).toEqual({ x: 670, y: 526, width: 580, height: 538 });
+
+      // 展开态但窗口被拖窄到 420（< 560）：popup 仍按 640 扩宽防裁剪，关闭后还原窄窗宽度。
+      surfaceCommand({ kind: "drag-start", resize: true });
+      surfaceCommand({ kind: "drag", dx: -160, dy: 0 });
+      surfaceCommand({ kind: "drag-end" });
+      expect(pen.boundsCalls.at(-1)).toEqual({ x: 670, y: 526, width: 420, height: 538 });
+      surfaceCommand({ kind: "envelope", capsuleHeight: 112, popup: true, lightbox: false });
+      expect(pen.boundsCalls.at(-1)).toEqual({ x: 670, y: 504, width: 640, height: 560 });
+      surfaceCommand({ kind: "envelope", capsuleHeight: 112, popup: false, lightbox: false });
+      expect(pen.boundsCalls.at(-1)).toEqual({ x: 670, y: 526, width: 420, height: 538 });
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  it("Main 独立维护 capsuleHeight：展开/收起与画笔→鼠标回到展开态均一步单次 setBounds，不重复 showInactive/setAlwaysOnTop", async () => {
+    const h = createHarness();
+    try {
+      await h.controller.open({ source: "alt-d" });
+      const pen = h.createdWindows[0]!;
+      const sender = { sender: { id: pen.webContents.id } };
+      const ready = h.ipcHandlers.get(InternalChannels.ScreenInkRendererReady)!(
+        sender,
+      ) as import("@zcode/shared").ScreenInkSessionContext;
+      const sequence = ready.openSequence!;
+      const surfaceCommand = (command: import("@zcode/shared").ScreenInkSurfaceCommand) =>
+        h.ipcListeners.get(InternalChannels.ScreenInkSurfaceCommand)!(sender, {
+          openSequence: sequence,
+          command,
+        });
+      const mouseMode = h.ipcHandlers.get(PlatformChannels.SetScreenInkMousePassThrough)!;
+
+      // 收起态胶囊高度独立上报（不含抽屉高度）：收起窗口直接按胶囊高度布局。
+      surfaceCommand({ kind: "envelope", capsuleHeight: 90, popup: false, lightbox: false });
+      expect(pen.boundsCalls.at(-1)).toEqual({ x: 670, y: 974, width: 580, height: 90 });
+      // 展开一步到位 capsuleHeight + drawerHeight(420) + 6，且只调用一次 setBounds。
+      const boundsBeforeExpand = pen.boundsCalls.length;
+      surfaceCommand({ kind: "toggle-drawer" });
+      expect(pen.boundsCalls.length).toBe(boundsBeforeExpand + 1);
+      expect(pen.boundsCalls.at(-1)).toEqual({ x: 670, y: 548, width: 580, height: 516 });
+
+      // 进入画笔全屏；切回鼠标时若仍展开，一步回到最终展开局部窗。
+      await mouseMode(sender, false);
+      expect(pen.boundsCalls.at(-1)).toEqual({ x: 0, y: 0, width: 1920, height: 1080 });
+      const boundsBeforeExit = pen.boundsCalls.length;
+      const showInactiveBefore = pen.calls.filter((call) => call === "showInactive").length;
+      const alwaysOnTopBefore = pen.calls.filter((call) => call === "setAlwaysOnTop").length;
+      await mouseMode(sender, true);
+      expect(pen.boundsCalls.length).toBe(boundsBeforeExit + 1);
+      expect(pen.boundsCalls.at(-1)).toEqual({ x: 670, y: 548, width: 580, height: 516 });
+      // 已可见窗口不重复 showInactive；置顶状态未变不重复 setAlwaysOnTop。
+      expect(pen.calls.filter((call) => call === "showInactive").length).toBe(showInactiveBefore);
+      expect(pen.calls.filter((call) => call === "setAlwaysOnTop").length).toBe(alwaysOnTopBefore);
+
+      // 画笔态点击 ^ 自动解冻并一步展开抽屉，不重复 syncSurface。
+      await mouseMode(sender, false);
+      expect(pen.boundsCalls.at(-1)).toEqual({ x: 0, y: 0, width: 1920, height: 1080 });
+      const boundsBeforeToggle = pen.boundsCalls.length;
+      surfaceCommand({ kind: "toggle-drawer" });
+      expect(pen.boundsCalls.length).toBe(boundsBeforeToggle + 1);
+      expect(pen.boundsCalls.at(-1)).toEqual({ x: 670, y: 548, width: 580, height: 516 });
+      expect(pen.isFocused()).toBe(false);
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  it("隐藏态 Alt+X：抓完先设全屏 bounds 与 drawing surface 并保持隐藏，painted 后单次 show+focus", async () => {
+    const h = createHarness({
+      cuaShortcuts: { miniWindow: "Alt+Space", screenInk: "Alt+X", inkPalette: "B" },
+    });
+    try {
+      await h.controller.refreshShortcut();
+      h.shortcutHandlers.get("Alt+X")!();
+      await vi.waitFor(() => expect(h.createdWindows).toHaveLength(1));
+      const pen = h.createdWindows[0]!;
+      const sender = { sender: { id: pen.webContents.id } };
+      await vi.waitFor(() =>
+        expect(pen.boundsCalls.at(-1)).toEqual({ x: 0, y: 0, width: 1920, height: 1080 }),
+      );
+      const ready = h.ipcHandlers.get(InternalChannels.ScreenInkRendererReady)!(
+        sender,
+      ) as import("@zcode/shared").ScreenInkSessionContext;
+      expect(ready.surface).toMatchObject({ drawing: true, expanded: false });
+      expect(pen.isVisible()).toBe(false);
+      const freeze = h.ipcHandlers.get(InternalChannels.ScreenInkFreezeCommand)!;
+      freeze(sender, { kind: "ready" });
+      const frame = pen.sent.find(
+        (sent) =>
+          sent.channel === InternalChannels.ScreenInkFreezeChanged &&
+          (sent.args[0] as { kind: string }).kind === "frame",
+      );
+      expect(frame).toBeDefined();
+      expect(pen.isVisible()).toBe(false);
+      expect(pen.calls).not.toContain("show");
+      expect(pen.calls).not.toContain("focus");
+      expect(pen.boundsCalls.at(-1)).toEqual({ x: 0, y: 0, width: 1920, height: 1080 });
+      freeze(sender, {
+        kind: "painted",
+        id: (frame!.args[0] as { id: number }).id,
+        ok: true,
+      });
+      expect(pen.isVisible()).toBe(true);
+      expect(pen.calls.filter((call) => call === "show")).toHaveLength(1);
+      expect(pen.calls.filter((call) => call === "focus")).toHaveLength(1);
+      expect(pen.calls.filter((call) => call === "setAlwaysOnTop")).toHaveLength(1);
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  it("可见鼠标态进入画笔先同步扩全屏并下发 surface+frame，painted 后单次 focus 且不重复置顶/展示", async () => {
+    const h = createHarness();
+    try {
+      await h.controller.open({ source: "alt-d" });
+      const pen = h.createdWindows[0]!;
+      const sender = { sender: { id: pen.webContents.id } };
+      h.ipcHandlers.get(InternalChannels.ScreenInkRendererReady)!(sender);
+      const freeze = h.ipcHandlers.get(InternalChannels.ScreenInkFreezeCommand)!;
+      freeze(sender, { kind: "ready" });
+      const showInactiveBefore = pen.calls.filter((call) => call === "showInactive").length;
+      const alwaysOnTopBefore = pen.calls.filter((call) => call === "setAlwaysOnTop").length;
+      const callsBeforeFreeze = pen.calls.length;
+      freeze(sender, { kind: "freeze" });
+      await vi.waitFor(() =>
+        expect(
+          pen.sent.some(
+            (sent) =>
+              sent.channel === InternalChannels.ScreenInkFreezeChanged &&
+              (sent.args[0] as { kind: string }).kind === "frame",
+          ),
+        ).toBe(true),
+      );
+      expect(pen.boundsCalls.at(-1)).toEqual({ x: 0, y: 0, width: 1920, height: 1080 });
+      const surfaceIndex = pen.sent.findIndex(
+        (sent) =>
+          sent.channel === InternalChannels.ScreenInkSurfaceChanged &&
+          (sent.args[0] as { drawing?: boolean }).drawing === true,
+      );
+      const frameIndex = pen.sent.findIndex(
+        (sent) =>
+          sent.channel === InternalChannels.ScreenInkFreezeChanged &&
+          (sent.args[0] as { kind: string }).kind === "frame",
+      );
+      expect(surfaceIndex).toBeGreaterThanOrEqual(0);
+      expect(surfaceIndex).toBeLessThan(frameIndex);
+      // painted 前不聚焦、不重复 showInactive/setAlwaysOnTop。
+      expect(pen.calls.slice(callsBeforeFreeze)).not.toContain("focus");
+      expect(pen.calls.filter((call) => call === "showInactive").length).toBe(showInactiveBefore);
+      expect(pen.calls.filter((call) => call === "setAlwaysOnTop").length).toBe(alwaysOnTopBefore);
+      const frame = pen.sent[frameIndex]!.args[0] as { id: number };
+      freeze(sender, { kind: "painted", id: frame.id, ok: true });
+      expect(pen.isFocused()).toBe(true);
+      expect(pen.calls.filter((call) => call === "focus")).toHaveLength(1);
+      expect(pen.calls.filter((call) => call === "showInactive").length).toBe(showInactiveBefore);
+      expect(pen.calls.filter((call) => call === "setAlwaysOnTop").length).toBe(alwaysOnTopBefore);
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  it("SetScreenInkMousePassThrough 被拒时回发权威 ScreenInkMouseModeChanged 纠偏", async () => {
+    const h = createHarness();
+    try {
+      await h.controller.open({ source: "alt-d" });
+      const pen = h.createdWindows[0]!;
+      const sender = { sender: { id: pen.webContents.id } };
+      const ready = h.ipcHandlers.get(InternalChannels.ScreenInkRendererReady)!(
+        sender,
+      ) as import("@zcode/shared").ScreenInkSessionContext;
+      h.ipcListeners.get(InternalChannels.ScreenInkSurfaceCommand)!(sender, {
+        openSequence: ready.openSequence,
+        command: { kind: "envelope", capsuleHeight: 112, lightbox: true, popup: false },
+      });
+      pen.sent.length = 0;
+      await h.ipcHandlers.get(PlatformChannels.SetScreenInkMousePassThrough)!(sender, false);
+      const modeEvents = pen.sent.filter(
+        (sent) => sent.channel === InternalChannels.ScreenInkMouseModeChanged,
+      );
+      expect(modeEvents.at(-1)?.args[0]).toEqual({ active: true });
+    } finally {
+      h.cleanup();
     }
   });
 });

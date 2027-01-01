@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type Ref } from "react";
 import { isRemoteWorkspaceIdentity, ZCODE_AGENT_PROVIDER } from "@zcode/shared";
 import type { GitChangeSourceId, GitRepositorySummary, ZCodeProvider, ZCodeTaskChangeSummary } from "@zcode/shared";
-import type { ConversationSnapshot, V4ConversationFileChangesResult } from "@zcode/shared/zcode-protocol-v4";
+import type { AttachmentRef, ConversationSnapshot, V4ConversationFileChangesResult } from "@zcode/shared/zcode-protocol-v4";
 import { useSessionRuntimeRestart } from "@/app-shell/useWorkspaceSessionReload.js";
 import { useCodingPlanBillingDiscountFromService } from "@/CodingPlanBillingDiscount.js";
 import type { MessageFileLinkTarget } from "@/components/ai-elements/message.js";
-import { composerEditSessionKey, useComposerEditStore } from "@/composer-edit-mode/index.js";
+import { composerEditSessionKey, getComposerEditSession, useComposerEditStore } from "@/composer-edit-mode/index.js";
 import { ConversationSharePreflightStatus } from "@/conversation-share-interaction/ConversationSharePreflightStatus.js";
 import { useConfirmDialog } from "@/hooks/useConfirmDialog.js";
 import { useDynamicWorkflowAvailability } from "@/hooks/useDynamicWorkflowAvailability.js";
@@ -94,9 +94,27 @@ import { useWorkflowPanelAndOpeners } from "@/v4/session-pane/useWorkflowPanelAn
 
 export { composerEditQueueKindMismatch } from "@/v4/session-pane/helpers.js";
 
+export interface SessionPaneExternalEditState {
+  kind: "queueItem" | "userQuery";
+  /** 载入编辑态时的原文（已剥离上下文块）。 */
+  text: string;
+  /** 原文附件；外部胶囊保存时原样带回避免丢附件。 */
+  attachments: readonly AttachmentRef[];
+  invalidReason: string | null;
+  scopeId: string;
+  focusRequest: number;
+}
+
+export interface SessionPaneExternalRefillRequest {
+  text: string;
+  source: "recall" | "insert";
+}
+
 export interface SessionPaneExternalComposer {
   prepareSession(): Promise<string | null>;
   submit: ReturnType<typeof useComposerEditRouting>["handleSendText"];
+  /** 取消当前编辑态并释放队列编辑锁（恢复外部 composer 原草稿由宿主负责）。 */
+  cancelEdit?: () => void;
 }
 
 export interface SessionPaneProps {
@@ -107,6 +125,10 @@ export interface SessionPaneProps {
     model: HTMLElement | null;
     stop: HTMLElement | null;
     onConfigError(message: string): void;
+    /** 外部 composer 编辑态变化（排队消息/历史消息编辑）通知宿主渲染状态条并回填输入框。 */
+    onEditStateChange?: (state: SessionPaneExternalEditState | null) => void;
+    /** 历史消息回退或草稿推荐卡片插字时，把正文同步回填外部输入框。 */
+    onRefillText?: (request: SessionPaneExternalRefillRequest) => void;
   };
   sessionId: string | null;
   /** 低基数打开入口，由 pane 宿主提供；缺省仅用于兼容旧调用。 */
@@ -354,6 +376,17 @@ export function SessionPane(props: SessionPaneProps) {
   const handleExternalTextInsertApplied = useCallback((requestId: number) => {
     useZCodeSessionStore.getState().clearComposerTextInsertRequest(workspacePath, requestId, workspaceIdentity);
   }, [workspaceIdentity, workspacePath]);
+  const externalOnRefillText = externalComposer?.onRefillText;
+  const handleExternalRefillText = useCallback((text: string) => {
+    externalOnRefillText?.({ text, source: "recall" });
+  }, [externalOnRefillText]);
+  // 外部 composer（悬浮胶囊）没有内部 ConversationComposer 消费插字请求，
+  // 草稿推荐卡片插字需同步回填胶囊输入框并清除请求，避免点击后无反应。
+  useEffect(() => {
+    if (!externalOnRefillText || !composerTextInsertRequest) return;
+    externalOnRefillText({ text: composerTextInsertRequest.text, source: "insert" });
+    handleExternalTextInsertApplied(composerTextInsertRequest.requestId);
+  }, [composerTextInsertRequest, externalOnRefillText, handleExternalTextInsertApplied]);
   const configCommandBarrier = useMemo(() => createConfigCommandBarrier(), [workspaceKey, sessionId]);
   const presentation = useSessionPresentationState({ sessionId, workspacePath, workspaceIdentity, focused, snapshot, snapshotRef });
   const selectionSideChatKey = sessionId ? buildSelectionSideChatKey(workspaceKey, sessionId) : null;
@@ -433,7 +466,7 @@ export function SessionPane(props: SessionPaneProps) {
   const handleComposerDraftStateChange = useCallback((draftState: { hasContent: boolean; busy: boolean }) => { composerDraftStateRef.current = draftState; }, []);
   const handleComposerTextChange = useCallback((text: string) => { composerTextRef.current = text; }, []);
   const turnActions = useSessionTurnActions({ sessionId, workspacePath, workspaceIdentity, snapshotRef, appSlashCommands: selectionSideAndSlash.appSlashCommands, availableSelectionSideSlashCommandNames: selectionSideAndSlash.availableSelectionSideSlashCommandNames, baseWorkspaceServices, captureHighspeedPaneOrigin, conversationTelemetry, dispatchCommand, focusTimelineToLatest: sendFlow.focusTimelineToLatest, intl, modelSelectionView, onOpenSelectionSideChat, onSessionCreated, platform, prepareHighspeedTurnFrom, recommendStartPlan, selectionSideChatKey, viewWorktreeCreation });
-  const composerEditRouting = useComposerEditRouting({ sessionId, workspacePath, workspaceIdentity, workspaceKey, remoteSessionId, snapshot, snapshotRef, composerDraftStateRef, composerTextRef, draftConfigRef, keepEditConfigOnExit, restoreRecalledComposerDraft, runtimeReady, attachmentRead, dispatchCommand, createSubmissionFromComposer, focusTimelineToLatest: sendFlow.focusTimelineToLatest, handleEdit: turnActions.handleEdit, onOpenSelectionSideChat, blockingInteractionIdRef: presentation.blockingInteractionIdRef, handleOpenSelectionSideConversationWithPrompt: selectionSideAndSlash.handleOpenSelectionSideConversationWithPrompt, sendComposerText: sendFlow.sendComposerText, directSteerTarget: directSteer.directSteerTarget, handleSendDirectWorkerSteer: directSteer.handleSendDirectWorkerSteer, setComposerEditSubmitRequest, intl });
+  const composerEditRouting = useComposerEditRouting({ sessionId, workspacePath, workspaceIdentity, workspaceKey, remoteSessionId, snapshot, snapshotRef, composerDraftStateRef, composerTextRef, draftConfigRef, keepEditConfigOnExit, restoreRecalledComposerDraft, runtimeReady, attachmentRead, dispatchCommand, createSubmissionFromComposer, focusTimelineToLatest: sendFlow.focusTimelineToLatest, handleEdit: turnActions.handleEdit, onOpenSelectionSideChat, blockingInteractionIdRef: presentation.blockingInteractionIdRef, handleOpenSelectionSideConversationWithPrompt: selectionSideAndSlash.handleOpenSelectionSideConversationWithPrompt, sendComposerText: sendFlow.sendComposerText, directSteerTarget: directSteer.directSteerTarget, handleSendDirectWorkerSteer: directSteer.handleSendDirectWorkerSteer, setComposerEditSubmitRequest, intl, onExternalRefillText: handleExternalRefillText });
   sendTextRef.current = composerEditRouting.handleSendText;
   const modelAndConfig = useSessionModelAndConfig({ sessionId, prewarmSessionId, workspaceKey, workspacePath, workspaceIdentity, provider, appFollowupMode, snapshotSessionId, snapshotFollowupMode, snapshotRevision, snapshotRef, prewarmBindingRef, configCommandBarrier, dispatchCommand, draftConfigRef, activeHighspeedCard: highspeed.activeHighspeedCard, handleDraftSelectModel, handleDraftSelectThought, handleDraftSwitchMode, modelSelectionDisplayView, modelSelectionView, showModelChangeNotice, zcodeSessionService, zcodeTaskService, intl, onConfigError: externalComposer?.onConfigError, waitForDraftSession });
   ensureDraftPrewarmConfigBeforeSendRef.current = modelAndConfig.ensureDraftPrewarmConfigBeforeSend;
@@ -469,11 +502,52 @@ export function SessionPane(props: SessionPaneProps) {
   const { agents: presentationAgents } = useSubagents(workspacePath, ZCODE_AGENT_PROVIDER, workspaceIdentity);
   const agentPresentationCapabilities = useMemo(() => createAgentPresentationCapabilities(presentationAgents), [presentationAgents]);
 
-  const submitExternal = composerEditRouting.handleSendText;
-  useImperativeHandle(externalComposer?.commands, () => ({
-    prepareSession: async () => sessionId ?? (await waitForDraftSession())?.sessionId ?? null,
-    submit: submitExternal,
-  }), [sessionId, submitExternal, waitForDraftSession]);
+  const submitExternalBase = composerEditRouting.handleSendText;
+  const settleExternalEdit = composerEditRouting.handleComposerSubmissionSettled;
+  const submitExternal = useCallback<
+    ReturnType<typeof useComposerEditRouting>["handleSendText"]
+  >(
+    async (text, options) => {
+      const editSession = sessionId
+        ? getComposerEditSession(composerEditSessionKey(workspaceKey, sessionId))
+        : undefined;
+      const result = await submitExternalBase(text, options);
+      // 外部 composer 没有内部 ConversationComposer 订阅提交结算，需在此显式结束编辑态并退出 edit scope。
+      if (result === "sent" && editSession) {
+        settleExternalEdit(editSession.scopeId);
+      }
+      return result;
+    },
+    [sessionId, settleExternalEdit, submitExternalBase, workspaceKey],
+  );
+  const cancelExternalEdit = composerEditRouting.composerEdit.cancelEdit;
+  useImperativeHandle(
+    externalComposer?.commands,
+    () => ({
+      prepareSession: async () => sessionId ?? (await waitForDraftSession())?.sessionId ?? null,
+      submit: submitExternal,
+      cancelEdit: cancelExternalEdit,
+    }),
+    [cancelExternalEdit, sessionId, submitExternal, waitForDraftSession],
+  );
+  const externalOnEditStateChange = externalComposer?.onEditStateChange;
+  const externalEditSession = composerEditRouting.composerEdit.editSession;
+  const externalEditInvalidReason = composerEditRouting.composerEdit.invalidReason;
+  useEffect(() => {
+    if (!externalOnEditStateChange) return;
+    if (!externalEditSession) {
+      externalOnEditStateChange(null);
+      return;
+    }
+    externalOnEditStateChange({
+      kind: externalEditSession.target.kind,
+      text: externalEditSession.loadedText,
+      attachments: externalEditSession.loadedAttachments ?? [],
+      invalidReason: externalEditInvalidReason,
+      scopeId: externalEditSession.scopeId,
+      focusRequest: externalEditSession.focusRequest,
+    });
+  }, [externalEditInvalidReason, externalEditSession, externalOnEditStateChange]);
 
   return buildSessionPaneView({
     externalComposer,

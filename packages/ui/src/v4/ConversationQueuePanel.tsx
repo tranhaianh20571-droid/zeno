@@ -58,6 +58,8 @@ export interface ConversationQueuePanelProps {
   onMoveItem?: (queueItemId: string, beforeQueueItemId: string | null) => void;
   /** 暂停队列恢复：CLI setAutoDrain(true)，idle 立即消费、busy 仅武装。 */
   onResume?: () => Promise<void> | void;
+  /** 外部 composer（悬浮抽屉）直接挂载：去掉衔接内部输入框的负边距，贴合抽屉底部。 */
+  standalone?: boolean;
 }
 
 type QueueItem = QueueState["items"][number];
@@ -396,6 +398,7 @@ function ConversationQueuePanelImpl({
   onSendNow,
   onMoveItem,
   onResume,
+  standalone = false,
 }: ConversationQueuePanelProps) {
   const { intl } = useZCodeIntl();
   const [resumePending, setResumePending] = useState(false);
@@ -441,9 +444,10 @@ function ConversationQueuePanelImpl({
       data-testid={TID_V4_QUEUE}
       data-queue-count={queue.items.length}
       data-queue-auto-drain={queue.autoDrain ? "true" : "false"}
+      data-queue-standalone={standalone ? "true" : undefined}
       className={cn(
-        "relative z-0 w-full overflow-hidden rounded-t-2xl border-[0.5px] border-border bg-surface p-1 backdrop-blur-md",
-        "-mb-7 pb-7",
+        "relative z-0 w-full overflow-hidden border-[0.5px] border-border bg-surface p-1 backdrop-blur-md",
+        standalone ? "rounded-xl" : "-mb-7 rounded-t-2xl pb-7",
       )}
     >
       {!queue.autoDrain ? (

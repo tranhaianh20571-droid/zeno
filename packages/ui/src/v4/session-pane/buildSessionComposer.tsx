@@ -127,6 +127,8 @@ export interface BuildSessionComposerArgs {
   selectionSideChat: boolean;
   appSlashCommands: AppSlashCommand[] | undefined;
   handleDropTargetControllerChange: RegisterConversationDropTarget;
+  /** 外部 composer 模式：队列直接挂在抽屉底部，不带衔接内部 Composer 的负边距。 */
+  queueStandalone?: boolean;
 }
 
 export function buildSessionComposer(args: BuildSessionComposerArgs): {
@@ -216,6 +218,7 @@ export function buildSessionComposer(args: BuildSessionComposerArgs): {
     selectionSideChat,
     appSlashCommands,
     handleDropTargetControllerChange,
+    queueStandalone,
   } = args;
 
   const queueNode =
@@ -223,6 +226,7 @@ export function buildSessionComposer(args: BuildSessionComposerArgs): {
       <ConversationQueuePanel
         key="conversation-queue"
         queue={visibleQueue}
+        standalone={queueStandalone === true}
         onDeleteItem={handleDeleteQueueItem}
         onEditItem={composerEdit.beginQueueItemEdit}
         pendingEditQueueItemId={composerEdit.pendingLockQueueItemId}

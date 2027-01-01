@@ -1,7 +1,10 @@
 // composer-edit-mode 契约（docs/ui/composer-edit-mode.md）：编辑态的目标、失效原因与 edit scope 规则。
 // 编辑最后一条消息与排队消息都复用底部 composer：编辑内容放在独立的 edit scope，原草稿留在原
 // scope 不动，所以取消、提交成功或失效后只需切回原 scope 就能完整恢复，无需另存快照。
-import type { V4ConversationFileRewindPreviewResult } from "@zcode/shared/zcode-protocol-v4";
+import type {
+  AttachmentRef,
+  V4ConversationFileRewindPreviewResult,
+} from "@zcode/shared/zcode-protocol-v4";
 
 /** edit scope 的草稿只留在内存：编辑内容不写 localStorage，刷新后只恢复原草稿。 */
 export const COMPOSER_EDIT_SCOPE_MARKER = "::composer-edit:";
@@ -32,6 +35,8 @@ export interface ComposerEditSession {
   inputKind: "sendText" | "sendGoalCommand";
   /** 载入编辑态时的正文；与当前正文比较判断是否有未保存改动。 */
   loadedText: string;
+  /** 载入编辑态时的原始附件；外部 composer（悬浮胶囊）保存时原样带回，避免编辑正文丢失附件。 */
+  loadedAttachments?: readonly AttachmentRef[];
   /** 投影已显示本编辑器的锁；之前锁缺失只是 delta 未到，不能判为被解除。 */
   lockConfirmed: boolean;
   /** 目标轮能否回退文件；状态条据此禁用选项并提示原因。 */

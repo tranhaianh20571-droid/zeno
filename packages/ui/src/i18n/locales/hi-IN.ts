@@ -9745,6 +9745,8 @@ const hiIN: Record<string, string> = {
   "screenInk.action.detailedPalette": "रंग समायोजित करें…",
   "screenInk.toolbar.aria": "स्क्रीन इंक टूलबार",
   "screenInk.tool.pen": "पेन",
+  "screenInk.mode.switchToPen": "पेन पर स्विच करें",
+  "screenInk.mode.switchToMouse": "माउस पर स्विच करें",
   "screenInk.tool.label": "लेबल",
   "screenInk.tool.eraser": "इरेज़र",
   "screenInk.action.clear": "साफ़ करें",

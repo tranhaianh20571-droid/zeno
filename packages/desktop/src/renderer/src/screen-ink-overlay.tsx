@@ -22,7 +22,6 @@ import { TabStoreProvider } from "../../../../ui/src/store/TabStoreProvider.js";
 import { TooltipProvider } from "../../../../ui/src/components/ui/tooltip.js";
 import { ConfirmDialogHost } from "../../../../ui/src/ConfirmDialog.js";
 import { PluginUiFollowUpDialogHost } from "../../../../ui/src/plugin-ui/index.js";
-import { applyTheme } from "../../../../ui/src/useTheme.js";
 import { ScreenInkOverlayWindowApp } from "./ScreenInkOverlayWindowApp.js";
 
 export async function bootstrapScreenInkOverlay(): Promise<void> {
@@ -111,10 +110,7 @@ export async function bootstrapScreenInkOverlay(): Promise<void> {
   renderTree();
   document.body.classList.add("screen-ink-ready");
 
-  let disposeTheme: (() => void) | undefined;
-  window.addEventListener("beforeunload", () => disposeTheme?.(), { once: true });
   const connectPort = (port: MessagePort) => {
-    disposeTheme?.();
     activeConnection?.dispose();
     const nextConnection = createMessagePortServiceConnection(port, {
       deviceSyncStateService: true,
@@ -122,11 +118,8 @@ export async function bootstrapScreenInkOverlay(): Promise<void> {
     activeConnection = nextConnection;
     servicesBridge.set(nextConnection.services);
     registerBaseWorkspaceServices(nextConnection.services);
-    const refreshTheme = () => void nextConnection.services.settingService.get().then((settings) => {
-      if (activeConnection === nextConnection) applyTheme(settings.theme ?? "system");
-    }).catch(() => undefined);
-    refreshTheme();
-    disposeTheme = platform.onSettingsChanged?.(refreshTheme);
+    // 主题由 StoreProvider(localStorage("zcode-theme") + broadcastService) 与主窗同源同步；
+    // 不再误读 setting.json 不存在的 settings.theme 覆盖主题。
     renderTree();
   };
   attachPortHandler = connectPort;

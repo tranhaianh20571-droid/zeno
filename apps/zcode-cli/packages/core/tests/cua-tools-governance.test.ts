@@ -95,6 +95,13 @@ describe("原生 CUA 旧壳工具退役", () => {
       expect(EXPLORE_AGENT_ALLOWED_TOOLS).toContain(name);
     }
   });
+
+  it("旧兼容 CuaOverlay 描述对齐统一悬浮画笔对话条，不含已退役的 standalone screen pen", () => {
+    expect(cuaOverlayToolEntry.metadata.description).toContain(
+      "unified floating screen ink & conversation bar",
+    );
+    expect(cuaOverlayToolEntry.metadata.description).not.toContain("standalone screen pen");
+  });
 });
 
 describe("原生 CUA 3 工具执行与 cuaEnabled 门控", () => {

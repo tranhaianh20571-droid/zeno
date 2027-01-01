@@ -10162,6 +10162,8 @@ const enUS: Record<string, string> = {
   "screenInk.action.detailedPalette": "Fine-tune colors…",
   "screenInk.toolbar.aria": "Screen ink toolbar",
   "screenInk.tool.pen": "Pen",
+  "screenInk.mode.switchToPen": "Switch to pen",
+  "screenInk.mode.switchToMouse": "Switch to mouse",
   "screenInk.tool.label": "Label",
   "screenInk.tool.eraser": "Eraser",
   "screenInk.action.clear": "Clear",

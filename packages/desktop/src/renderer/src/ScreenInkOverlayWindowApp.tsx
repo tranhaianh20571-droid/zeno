@@ -10,6 +10,7 @@ import {
   ChevronUp,
   ExternalLink,
   GripVertical,
+  Pencil,
   Pin,
   PinOff,
   X,
@@ -28,6 +29,8 @@ import { Button } from "../../../../ui/src/components/ui/button.js";
 import {
   SessionPane,
   type SessionPaneExternalComposer,
+  type SessionPaneExternalEditState,
+  type SessionPaneExternalRefillRequest,
 } from "../../../../ui/src/v4/SessionPane.js";
 import { V4ConversationProvider } from "../../../../ui/src/v4/V4ConversationContext.js";
 import { CodingPlanUpgradeDialogProvider } from "../../../../ui/src/settings/CodingPlanUpgradeDialogProvider.js";
@@ -123,6 +126,13 @@ export function ScreenInkOverlayWindowApp(props: {
     text: string;
     nonce: number;
   } | null>(null);
+  const instructionNonceRef = useRef(0);
+  const [focusInstructionRequest, setFocusInstructionRequest] = useState(0);
+  const instructionTextRef = useRef("");
+  const preEditDraftRef = useRef("");
+  const [externalEditState, setExternalEditState] =
+    useState<SessionPaneExternalEditState | null>(null);
+  const externalEditStateRef = useRef<SessionPaneExternalEditState | null>(null);
   const [voiceCaption, setVoiceCaption] = useState<string | null>(null);
   const [selectedTarget, setSelectedTarget] = useState<ScreenInkTargetSession | null>(
     initialContext.defaultTargetSession ?? null,
@@ -187,6 +197,88 @@ export function ScreenInkOverlayWindowApp(props: {
     }, 2400);
   }, []);
 
+  const pushInstruction = useCallback((text: string, focus = true) => {
+    instructionNonceRef.current += 1;
+    setExternalInstruction({ text, nonce: instructionNonceRef.current });
+    if (focus) setFocusInstructionRequest((value) => value + 1);
+  }, []);
+
+  const handleInstructionChange = useCallback((text: string) => {
+    instructionTextRef.current = text;
+  }, []);
+
+  const handleEditStateChange = useCallback(
+    (next: SessionPaneExternalEditState | null) => {
+      const previous = externalEditStateRef.current;
+      if (next) {
+        if (!previous || previous.scopeId !== next.scopeId) {
+          // 进入编辑态：保存胶囊原草稿，回填待编辑原文并聚焦输入框。
+          if (!previous) preEditDraftRef.current = instructionTextRef.current;
+          pushInstruction(next.text);
+        } else if (next.focusRequest !== previous.focusRequest) {
+          setFocusInstructionRequest((value) => value + 1);
+        }
+      } else if (previous) {
+        preEditDraftRef.current = "";
+      }
+      externalEditStateRef.current = next;
+      setExternalEditState(next);
+    },
+    [pushInstruction],
+  );
+
+  const handleCancelEdit = useCallback(() => {
+    const previous = externalEditStateRef.current;
+    externalComposer.current?.cancelEdit?.();
+    if (!previous) return;
+    // 取消编辑：立即释放后端编辑锁并恢复进入编辑前的胶囊草稿。
+    const draft = preEditDraftRef.current;
+    preEditDraftRef.current = "";
+    pushInstruction(draft);
+  }, [pushInstruction]);
+
+  const handleExternalRefillText = useCallback(
+    (request: SessionPaneExternalRefillRequest) => {
+      if (request.source === "recall") preEditDraftRef.current = "";
+      pushInstruction(request.text);
+    },
+    [pushInstruction],
+  );
+
+  const handleExternalEditSubmit = useCallback(
+    async (text: string): Promise<boolean> => {
+      const editState = externalEditStateRef.current;
+      const composer = externalComposer.current;
+      if (!editState || !composer || sendingRef.current) return false;
+      sendingRef.current = true;
+      setSending(true);
+      setErrorMessage(null);
+      try {
+        // 编辑态提交统一走 composerEditRouting.handleSendText（内部 commitEdit/editQueueItem），
+        // 带回原文附件避免编辑正文时丢失附件；成功由 SessionPane 结算并退出编辑态。
+        const result = await composer.submit(text, {
+          attachments: [...editState.attachments],
+        });
+        if (result !== "sent") return false;
+        preEditDraftRef.current = "";
+        return true;
+      } catch (error) {
+        logger.warn("[screen-ink] edit submit failed", error);
+        setErrorMessage(
+          intl.formatMessage(
+            { id: "screenInk.error.sendFailed" },
+            { error: error instanceof Error ? error.message : String(error) },
+          ),
+        );
+        return false;
+      } finally {
+        sendingRef.current = false;
+        setSending(false);
+      }
+    },
+    [intl],
+  );
+
   useEffect(() => {
     return () => {
       if (noticeTimerRef.current !== null) {
@@ -226,6 +318,7 @@ export function ScreenInkOverlayWindowApp(props: {
     platform?.setScreenInkMouseChromeRegions,
     ctx.openSequence,
     attachmentPreviewOpen,
+    surface?.revision,
   );
 
   const defaultTarget = ctx.defaultTargetSession;
@@ -312,8 +405,11 @@ export function ScreenInkOverlayWindowApp(props: {
       inputPlaceholder: intl.formatMessage({ id: "screenInk.label.inputPlaceholder" }),
       deleteLabel: intl.formatMessage({ id: "screenInk.label.delete" }),
       send: intl.formatMessage({ id: "screenInk.action.send" }),
+      save: intl.formatMessage({ id: "common.save" }),
       stage: intl.formatMessage({ id: "screenInk.action.stage" }),
       sendNow: intl.formatMessage({ id: "screenInk.action.sendNow" }),
+      switchToPen: intl.formatMessage({ id: "screenInk.mode.switchToPen" }),
+      switchToMouse: intl.formatMessage({ id: "screenInk.mode.switchToMouse" }),
       instructionPlaceholder: intl.formatMessage({
         id: "screenInk.input.instructionPlaceholder",
       }),
@@ -324,6 +420,29 @@ export function ScreenInkOverlayWindowApp(props: {
   const handleClose = useCallback(() => {
     void bridge?.requestClose({ sessionId: sessionIdRef.current, reason: "user_close" });
   }, [bridge]);
+
+  const openMainFromOverlay = useCallback(() => {
+    surfaceCommand({ kind: "open-main" });
+  }, [surfaceCommand]);
+
+  const handleOpenBrowserUrl = useCallback(
+    (url: string) => {
+      platform?.openExternal?.(url);
+    },
+    [platform],
+  );
+
+  const handleOpenFileLink = useCallback(
+    (target: { path: string }) => {
+      if (!platform) return;
+      // 走公开平台能力：优先用系统默认应用打开本地文件，缺失时回退文件管理器打开。
+      const result = platform.openExternalFile
+        ? platform.openExternalFile(target.path)
+        : platform.openInFileManager(target.path);
+      void result.catch((error) => logger.warn("[screen-ink] open file link failed", error));
+    },
+    [platform],
+  );
 
   const showSentNotice = useCallback(() => {
     if (ctx.settings.cuaInkAutoClearAfterSend !== false) setVoiceCaption(null);
@@ -589,21 +708,66 @@ export function ScreenInkOverlayWindowApp(props: {
   });
   const openMainLabel = intl.formatMessage({ id: "screenInk.drawer.openMain" });
   const captureLabel = intl.formatMessage({ id: "screenInk.action.captureScreen" });
-  const status =
-    errorMessage || sending || statusNotice ? (
-      <div
-        role={errorMessage ? "alert" : "status"}
-        className="mb-1 max-w-full break-words rounded-lg border border-popover-border bg-popover px-3 py-1 text-ui-sm text-popover-foreground"
-        data-testid="screen-ink-status-banner"
+  const externalEdit = useMemo(
+    () =>
+      externalEditState
+        ? {
+            active: true,
+            onSubmit: handleExternalEditSubmit,
+            onCancel: handleCancelEdit,
+          }
+        : null,
+    [externalEditState, handleCancelEdit, handleExternalEditSubmit],
+  );
+  const editBanner = externalEditState ? (
+    <div
+      role="status"
+      data-testid="screen-ink-edit-banner"
+      data-ink-chrome="true"
+      data-edit-target-kind={externalEditState.kind}
+      className="pointer-events-auto mb-1 flex max-w-full min-w-0 items-center gap-2 rounded-lg border border-popover-border bg-popover px-3 py-1 text-ui-sm text-popover-foreground shadow-md"
+    >
+      <Pencil className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
+      <span className="min-w-0 flex-1 truncate">
+        {intl.formatMessage({
+          id: externalEditState.invalidReason
+            ? `chat.composerEdit.invalid.${externalEditState.invalidReason}`
+            : externalEditState.kind === "queueItem"
+              ? "chat.composerEdit.editingQueueItem"
+              : "chat.composerEdit.editingUserQuery",
+        })}
+      </span>
+      <Button
+        type="button"
+        variant="ghost"
+        size="xs"
+        data-testid="screen-ink-edit-cancel"
+        onClick={handleCancelEdit}
       >
-        {sending
-          ? intl.formatMessage({ id: "screenInk.status.sending" })
-          : (errorMessage ?? statusNotice)}
-      </div>
+        {intl.formatMessage({ id: "common.cancel" })}
+      </Button>
+    </div>
+  ) : null;
+  const status =
+    editBanner || errorMessage || sending || statusNotice ? (
+      <>
+        {editBanner}
+        {errorMessage || sending || statusNotice ? (
+          <div
+            role={errorMessage ? "alert" : "status"}
+            className="mb-1 max-w-full break-words rounded-lg border border-popover-border bg-popover px-3 py-1 text-ui-sm text-popover-foreground"
+            data-testid="screen-ink-status-banner"
+          >
+            {sending
+              ? intl.formatMessage({ id: "screenInk.status.sending" })
+              : (errorMessage ?? statusNotice)}
+          </div>
+        ) : null}
+      </>
     ) : null;
   return (
     <div
-      className="relative h-screen w-screen overflow-hidden bg-transparent"
+      className="relative h-screen w-screen overflow-hidden bg-transparent text-foreground"
       style={{ background: "transparent" }}
       onPointerDownCapture={(event) => {
         if (event.button !== 0 || strokeNotifiedForPressRef.current) return;
@@ -646,6 +810,9 @@ export function ScreenInkOverlayWindowApp(props: {
         openSequence={ctx.openSequence}
         labels={labels}
         externalInstruction={externalInstruction}
+        onInstructionChange={handleInstructionChange}
+        focusInstructionRequest={focusInstructionRequest}
+        externalEdit={externalEdit}
         onStage={handleStage}
         onRequestSendStaged={handleRequestSendStaged}
         hasExternalContent={snapshot.entries.length > 0 || attachments.length > 0}
@@ -692,7 +859,7 @@ export function ScreenInkOverlayWindowApp(props: {
               disabled={sending}
               autoRecordActive={false}
               onTranscript={(text) => {
-                setExternalInstruction((prev) => ({ text, nonce: (prev?.nonce ?? 0) + 1 }));
+                pushInstruction(text, false);
                 setVoiceCaption(text.trim() ? text.trim() : null);
               }}
               onError={(message) => setErrorMessage(message)}
@@ -726,24 +893,23 @@ export function ScreenInkOverlayWindowApp(props: {
                   className="group/toolbar flex min-w-0 items-center gap-1 [&_.composer-model-trigger]:max-w-32"
                   ref={setModelSlot}
                 />
-                {!surface.drawing && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-md"
-                    className="size-7 shrink-0 rounded-lg"
-                    title={drawerLabel}
-                    aria-label={drawerLabel}
-                    aria-expanded={drawerVisible}
-                    onClick={() => surfaceCommand({ kind: "toggle-drawer" })}
-                  >
-                    {drawerVisible ? (
-                      <ChevronDown className="size-4" />
-                    ) : (
-                      <ChevronUp className="size-4" />
-                    )}
-                  </Button>
-                )}
+                {/* 展开/收起按钮在画笔态与鼠标态始终显示；画笔态点击即解冻并一步展开抽屉。 */}
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-md"
+                  className="size-7 shrink-0 rounded-lg"
+                  title={drawerLabel}
+                  aria-label={drawerLabel}
+                  aria-expanded={drawerVisible}
+                  onClick={() => surfaceCommand({ kind: "toggle-drawer" })}
+                >
+                  {drawerVisible ? (
+                    <ChevronDown className="size-4" />
+                  ) : (
+                    <ChevronUp className="size-4" />
+                  )}
+                </Button>
                 <Button
                   type="button"
                   variant="ghost"
@@ -760,7 +926,7 @@ export function ScreenInkOverlayWindowApp(props: {
             drawer: (
               <div
                 data-ink-drawer="true"
-                className="overflow-clip transition-[height,opacity] duration-150 ease-out motion-reduce:transition-none"
+                className="overflow-clip"
                 style={{
                   height: drawerVisible ? surface.drawerHeight + 6 : 0,
                   opacity: drawerVisible ? 1 : 0,
@@ -770,7 +936,7 @@ export function ScreenInkOverlayWindowApp(props: {
                   data-ink-chrome={drawerVisible || undefined}
                   inert={!drawerVisible}
                   aria-hidden={!drawerVisible}
-                  className="relative flex min-w-0 flex-col rounded-xl border border-popover-border bg-popover/95"
+                  className="relative flex min-w-0 flex-col rounded-xl border border-popover-border bg-background text-foreground shadow-2xl"
                   style={{ height: surface.drawerHeight }}
                 >
                   <div
@@ -814,9 +980,12 @@ export function ScreenInkOverlayWindowApp(props: {
                       variant="ghost"
                       size="icon-md"
                       className="size-7 rounded-lg"
-                      aria-label={labels.close}
-                      title={labels.close}
-                      onClick={handleClose}
+                      aria-label={drawerLabel}
+                      title={drawerLabel}
+                      onClick={() => {
+                        // 抽屉顶栏 × 仅收起上方抽屉，下方胶囊保持常驻；下方胶囊 × 才关闭整个悬浮条。
+                        if (drawerVisible) surfaceCommand({ kind: "toggle-drawer" });
+                      }}
                     >
                       <X className="size-4" />
                     </Button>
@@ -839,12 +1008,29 @@ export function ScreenInkOverlayWindowApp(props: {
                             focused={drawerVisible}
                             telemetryVisible={drawerVisible}
                             onSessionCreated={promoteTarget}
+                            onOpenBrowserUrl={handleOpenBrowserUrl}
+                            onOpenFileLink={handleOpenFileLink}
+                            onOpenCodeViewer={openMainFromOverlay}
+                            onOpenSubagentSession={openMainFromOverlay}
+                            onOpenSubagentDirectory={openMainFromOverlay}
+                            onOpenWorkflowRun={openMainFromOverlay}
+                            onOpenWorkflowRunDirectory={openMainFromOverlay}
+                            onOpenWorkflowArtifact={openMainFromOverlay}
+                            onOpenWorkflowActorSession={openMainFromOverlay}
+                            onOpenWorkflowWorkspace={openMainFromOverlay}
+                            onOpenPlanDetail={openMainFromOverlay}
+                            onOpenBackgroundBash={openMainFromOverlay}
+                            onOpenAttachmentPreview={openMainFromOverlay}
+                            onOpenSelectionSideChat={openMainFromOverlay}
+                            onOpenAutomationsMain={openMainFromOverlay}
                             externalComposer={{
                               commands: externalComposer,
                               mode: modeSlot,
                               model: modelSlot,
                               stop: stopSlot,
                               onConfigError: setErrorMessage,
+                              onEditStateChange: handleEditStateChange,
+                              onRefillText: handleExternalRefillText,
                             }}
                           />
                         </CodingPlanUpgradeDialogProvider>

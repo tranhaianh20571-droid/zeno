@@ -111,6 +111,13 @@ describe("zcode-host CUA retirement and cua_driver HTTP MCP mount", () => {
     expect(host.task).not.toHaveBeenCalled();
   });
 
+  it("旧兼容 ZCODE_CUA_OVERLAY 描述对齐统一悬浮画笔对话条，不含 standalone screen pen", () => {
+    const tools = buildZcodeHostCuaTools({} as ZcodeHostRuntimeContext);
+    const overlay = tools.find((tool) => tool.name === "zcode_cua_overlay");
+    expect(overlay?.description).toContain("unified floating screen ink & conversation bar");
+    expect(overlay?.description).not.toContain("standalone screen pen");
+  });
+
   it("buildAntigravitySessionParams 静态挂载合法 loopback cua_driver HTTP MCP，防外部同名覆盖并加入 eagerMcpServers", async () => {
     const params = await buildAntigravitySessionParams({
       hookMcpServers: [

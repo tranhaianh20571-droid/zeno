@@ -9609,6 +9609,8 @@ const ruRU: Record<string, string> = {
   "screenInk.action.detailedPalette": "Настроить цвета…",
   "screenInk.toolbar.aria": "Панель экранного рисования",
   "screenInk.tool.pen": "Ручка",
+  "screenInk.mode.switchToPen": "Переключить на перо",
+  "screenInk.mode.switchToMouse": "Переключить на мышь",
   "screenInk.tool.label": "Метка",
   "screenInk.tool.eraser": "Ластик",
   "screenInk.action.clear": "Очистить",

@@ -14,7 +14,8 @@ import {
   useScreenInkVideoUnsupported,
 } from "./ScreenInkStagedDraftStrip.js";
 import { PlatformProvider } from "../hooks/usePlatform.js";
-import { ZCodeIntlProvider } from "../i18n/IntlProvider.js";
+import { useZCodeIntl, ZCodeIntlProvider } from "../i18n/IntlProvider.js";
+import { ChatContextUsage } from "../chat-input-toolbar/contextUsage.js";
 
 (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -660,6 +661,28 @@ describe("ScreenInkCanvas 目标胶囊与画布快捷键集成（工单 04 §2.5
         decode = async () => undefined;
       },
     );
+    const originalDecodeDescriptor = Object.getOwnPropertyDescriptor(
+      HTMLImageElement.prototype,
+      "decode",
+    );
+    let resolveDecode: (() => void) | null = null;
+    const decodeSpy = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveDecode = resolve;
+        }),
+    );
+    Object.defineProperty(HTMLImageElement.prototype, "decode", {
+      configurable: true,
+      writable: true,
+      value: decodeSpy,
+    });
+    const originalRaf = globalThis.requestAnimationFrame;
+    const rafQueue: FrameRequestCallback[] = [];
+    globalThis.requestAnimationFrame = ((callback: FrameRequestCallback) => {
+      rafQueue.push(callback);
+      return rafQueue.length;
+    }) as typeof requestAnimationFrame;
     function Fixture() {
       const state = useScreenInkFrozenFrame(bridge);
       return (
@@ -687,7 +710,21 @@ describe("ScreenInkCanvas 目标胶囊与画布快捷键集成（工单 04 §2.5
       expect(frame()?.classList.contains("pointer-events-none")).toBe(true);
       expect(bridge.freezeCommand).not.toHaveBeenCalledWith({ kind: "painted", id: 1, ok: true });
       act(() => frame()!.dispatchEvent(new Event("load")));
-      expect(bridge.freezeCommand).toHaveBeenCalledWith({ kind: "painted", id: 1, ok: true });
+      expect(decodeSpy).toHaveBeenCalledTimes(1);
+      expect(bridge.freezeCommand).not.toHaveBeenCalledWith({ kind: "painted", id: 1, ok: true });
+      await act(async () => {
+        resolveDecode?.();
+      });
+      await vi.waitFor(() => expect(rafQueue.length).toBe(1));
+      expect(bridge.freezeCommand).not.toHaveBeenCalledWith({ kind: "painted", id: 1, ok: true });
+      // 双 rAF 提交后才回报 painted：第一帧仍不回报，第二帧才回报。
+      act(() => rafQueue.shift()?.(16));
+      await vi.waitFor(() => expect(rafQueue.length).toBe(1));
+      expect(bridge.freezeCommand).not.toHaveBeenCalledWith({ kind: "painted", id: 1, ok: true });
+      act(() => rafQueue.shift()?.(32));
+      await vi.waitFor(() =>
+        expect(bridge.freezeCommand).toHaveBeenCalledWith({ kind: "painted", id: 1, ok: true }),
+      );
       drawStroke(container.querySelector('[data-testid="screen-ink-canvas"]')!, [30, 30], [70, 70]);
       await act(async () => pressKey("Enter"));
       expect(submit).toHaveBeenCalledWith("blob:first");
@@ -708,6 +745,12 @@ describe("ScreenInkCanvas 目标胶囊与画布快捷键集成（工单 04 §2.5
       expect(revoke.mock.calls).toEqual([["blob:first"], ["blob:second"]]);
     } finally {
       vi.unstubAllGlobals();
+      globalThis.requestAnimationFrame = originalRaf;
+      if (originalDecodeDescriptor) {
+        Object.defineProperty(HTMLImageElement.prototype, "decode", originalDecodeDescriptor);
+      } else {
+        delete (HTMLImageElement.prototype as { decode?: unknown }).decode;
+      }
     }
   });
 
@@ -930,6 +973,9 @@ describe("ScreenInkCanvas 目标胶囊与画布快捷键集成（工单 04 §2.5
     const bar = container.querySelector<HTMLElement>('[data-testid="screen-ink-instruction-bar"]')!;
     expect(bar.className).toContain("@container/composer");
     expect(bar.className).toContain("rounded-xl");
+    expect(bar.className).toContain("bg-popover");
+    expect(bar.className).toContain("text-popover-foreground");
+    expect(bar.className).not.toContain("bg-popover/90");
     expect(container.querySelector('[data-testid="unified-drag-handle"]')).not.toBeNull();
     expect(
       container.querySelector('[data-testid="screen-ink-stage"]')?.getAttribute("aria-label"),
@@ -946,6 +992,155 @@ describe("ScreenInkCanvas 目标胶囊与画布快捷键集成（工单 04 §2.5
     expect(container.querySelector('[data-testid="unified-leading"]')).not.toBeNull();
     expect(container.querySelector('[data-testid="unified-trailing"]')).not.toBeNull();
     expect(container.querySelector('[data-testid="unified-drawer"]')).not.toBeNull();
+  });
+
+  it("画笔模式按钮固定显示 ✎ 图标：画笔态主色高亮、鼠标态中性，aria-pressed 与提示明确状态", async () => {
+    await act(async () =>
+      root.render(
+        <ScreenInkCanvas
+          screen={{ width: 800, height: 600 }}
+          entrySource="alt-d"
+          initialMousePassThrough
+          openSequence={1}
+        />,
+      ),
+    );
+    const mouseModeButton = container.querySelector<HTMLButtonElement>(
+      '[data-testid="screen-ink-mouse-pass-through"]',
+    )!;
+    expect(mouseModeButton).not.toBeNull();
+    expect(mouseModeButton.getAttribute("data-state")).toBe("mouse");
+    expect(mouseModeButton.getAttribute("aria-pressed")).toBe("false");
+    expect(mouseModeButton.getAttribute("aria-label")).toBe("切换到画笔");
+    expect(mouseModeButton.getAttribute("title")).toBe("切换到画笔");
+    expect(mouseModeButton.className).not.toContain("bg-primary/15");
+    expect(mouseModeButton.querySelector("svg")).not.toBeNull();
+
+    await act(async () =>
+      root.render(
+        <ScreenInkCanvas
+          screen={{ width: 800, height: 600 }}
+          entrySource="alt-d"
+          initialMousePassThrough={false}
+          openSequence={2}
+        />,
+      ),
+    );
+    const penModeButton = container.querySelector<HTMLButtonElement>(
+      '[data-testid="screen-ink-mouse-pass-through"]',
+    )!;
+    expect(penModeButton.getAttribute("data-state")).toBe("pen");
+    expect(penModeButton.getAttribute("aria-pressed")).toBe("true");
+    expect(penModeButton.getAttribute("aria-label")).toBe("切换到鼠标");
+    expect(penModeButton.className).toContain("bg-primary/15");
+    expect(penModeButton.className).toContain("text-primary");
+    expect(penModeButton.querySelector("svg")).not.toBeNull();
+  });
+
+  it("运行态有可发送内容时同时显示 ■ 停止与 ↑ 发送（排队）按钮，无内容时隐藏 ↑ 突出停止", async () => {
+    const onStage = vi.fn(async () => true);
+    const onRequestSendStaged = vi.fn(async () => true);
+    const renderWithStop = () =>
+      root.render(
+        <ScreenInkCanvas
+          screen={{ width: 800, height: 600 }}
+          entrySource="alt-d"
+          onStage={onStage}
+          onRequestSendStaged={onRequestSendStaged}
+          unifiedFooter={{
+            frame: { x: 0, bottom: 0, width: 560 },
+            dragHandle: <span data-testid="unified-drag-handle" />,
+            status: null,
+            stop: (
+              <div data-ink-stop>
+                <button type="button" data-testid="screen-ink-stop">
+                  停止
+                </button>
+              </div>
+            ),
+            controlLeading: null,
+            controlTrailing: null,
+            drawer: null,
+          }}
+        />,
+      );
+    await act(async () => renderWithStop());
+    const sendButton = () =>
+      container.querySelector<HTMLButtonElement>('[data-testid="screen-ink-send"]')!;
+    // 运行中且无内容：↑ 隐藏并禁用，仅突出 ■ 停止。
+    expect(container.querySelector('[data-testid="screen-ink-stop"]')).not.toBeNull();
+    expect(sendButton().disabled).toBe(true);
+    expect(sendButton().className).toContain("group-has-[[data-ink-stop]>button]/send:hidden");
+
+    const input = container.querySelector<HTMLInputElement>(
+      '[data-testid="screen-ink-instruction"]',
+    )!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+        input,
+        "排队内容",
+      );
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    // 运行中有内容：■ 停止与 ↑ 发送（排队）同时可用。
+    expect(container.querySelector('[data-testid="screen-ink-stop"]')).not.toBeNull();
+    expect(sendButton().disabled).toBe(false);
+    expect(sendButton().className).not.toContain("group-has-[[data-ink-stop]>button]/send:hidden");
+    await act(async () => sendButton().click());
+    expect(onStage).toHaveBeenCalledTimes(1);
+    expect(onRequestSendStaged).toHaveBeenCalledTimes(1);
+  });
+
+  it("外部编辑态：Enter 与 ↑ 直接提交编辑而非暂存，Esc 取消编辑，暂存按钮禁用", async () => {
+    const onStage = vi.fn(async () => true);
+    const onSubmit = vi.fn(async () => true);
+    const onCancel = vi.fn();
+    await act(async () =>
+      root.render(
+        <ScreenInkCanvas
+          screen={{ width: 800, height: 600 }}
+          entrySource="alt-d"
+          onStage={onStage}
+          externalEdit={{ active: true, onSubmit, onCancel }}
+        />,
+      ),
+    );
+    const input = container.querySelector<HTMLInputElement>(
+      '[data-testid="screen-ink-instruction"]',
+    )!;
+    const setInputValue = async (value: string) => {
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+          input,
+          value,
+        );
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    };
+    await setInputValue("编辑保存内容");
+    await act(async () =>
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })),
+    );
+    expect(onSubmit).toHaveBeenCalledWith("编辑保存内容");
+    expect(onStage).not.toHaveBeenCalled();
+    expect(input.value).toBe("");
+
+    await setInputValue("再次编辑");
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>('[data-testid="screen-ink-send"]')!.click(),
+    );
+    expect(onSubmit).toHaveBeenCalledWith("再次编辑");
+    expect(onSubmit).toHaveBeenCalledTimes(2);
+    expect(onStage).not.toHaveBeenCalled();
+    expect(input.value).toBe("");
+    expect(
+      container.querySelector('[data-testid="screen-ink-stage"]')?.getAttribute("disabled"),
+    ).not.toBeNull();
+
+    await act(async () =>
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })),
+    );
+    expect(onCancel).toHaveBeenCalledTimes(1);
   });
 
   it("纯文字暂存条目在缩略条显示紧凑文字摘要胶囊并支持单项移除", async () => {
@@ -1738,5 +1933,148 @@ describe("ScreenInkCanvas 透明窗指针捕获容错与旁注气泡拖动/拉�
         .querySelector('[data-testid="screen-ink-staged-preview-image"]')
         ?.getAttribute("src"),
     ).toBe("data:image/png;base64,aGVsbG8=");
+  });
+});
+
+describe("ChatContextUsage 悬浮横栏点击开关与主大窗悬停兼容", () => {
+  const taskUsage = {
+    used: 5000,
+    size: 10000,
+    cache: { hitRate: 0.42 },
+    breakdown: [{ source: "messages" as const, chars: 120 }],
+    speed: {
+      modelDurationMs: 1200,
+      modelDurationEstimated: false,
+      toolDurationMs: 300,
+      avgTtftMs: 250,
+      turnCount: 1,
+      stepCount: 1,
+      tps: 10,
+      estimated: false,
+      streaming: false,
+      avgTps: 9,
+      avgTpsEstimated: false,
+      outputTokens: 100,
+      durationMs: 1000,
+    },
+  };
+
+  it("click 模式悬停不打开、点击打开完整卡片并可再次点击/外部点击/Esc 关闭；默认 hover 模式保持悬停打开", async () => {
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+    );
+    const accessRefresh = vi.fn(async () => undefined);
+    function Harness({ triggerMode }: { triggerMode: "hover" | "click" }) {
+      const { intl, locale } = useZCodeIntl();
+      return (
+        <ChatContextUsage
+          taskUsage={taskUsage}
+          startPlanBalance={{ loading: false, snapshot: null, onAccess: accessRefresh }}
+          intl={intl}
+          locale={locale}
+          triggerMode={triggerMode}
+        />
+      );
+    }
+    const renderUsage = async (triggerMode: "hover" | "click") => {
+      await act(async () =>
+        root.render(
+          <ZCodeIntlProvider initialLocale="zh-CN">
+            <Harness triggerMode={triggerMode} />
+          </ZCodeIntlProvider>,
+        ),
+      );
+    };
+    const trigger = () =>
+      container.querySelector<HTMLButtonElement>('[data-testid="chat-context-usage-trigger"]')!;
+    const popoverContent = () =>
+      document.body.querySelector<HTMLElement>('[data-slot="popover-content"]');
+    const hoverCardContent = () =>
+      document.body.querySelector<HTMLElement>('[data-slot="hover-card-content"]');
+    const flush = async () => {
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+    };
+    const clickTrigger = async () => {
+      await act(async () => {
+        trigger().click();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+    };
+    try {
+      // click 模式（悬浮横栏）：悬停/扫过触发器绝不打开统计卡片。
+      await renderUsage("click");
+      expect(trigger()).not.toBeNull();
+      act(() => {
+        trigger().dispatchEvent(
+          new PointerEvent("pointerover", { bubbles: true, pointerType: "mouse" }),
+        );
+        trigger().dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+      });
+      await flush();
+      expect(popoverContent()).toBeNull();
+      expect(hoverCardContent()).toBeNull();
+
+      // 点击打开完整统计卡片并沿用打开时刷新语义。
+      await clickTrigger();
+      const card = popoverContent();
+      expect(card).not.toBeNull();
+      expect(card?.getAttribute("data-ink-popup")).toBe("true");
+      expect(card?.className).toContain("w-80");
+      expect(card?.textContent).toContain("上下文容量");
+      expect(card?.textContent).toContain("平均缓存命中率");
+      expect(card?.textContent).toContain("模型用时");
+      expect(card?.textContent).toContain("工具用时");
+      expect(accessRefresh).toHaveBeenCalledTimes(1);
+
+      // 再次点击触发器关闭。
+      await clickTrigger();
+      expect(popoverContent()).toBeNull();
+
+      // 点击卡片外部关闭。
+      await clickTrigger();
+      expect(popoverContent()).not.toBeNull();
+      await act(async () => {
+        document.body.dispatchEvent(
+          new PointerEvent("pointerdown", { bubbles: true, pointerType: "mouse" }),
+        );
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+      expect(popoverContent()).toBeNull();
+
+      // Esc 关闭。
+      await clickTrigger();
+      expect(popoverContent()).not.toBeNull();
+      await act(async () => {
+        document.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+        );
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+      expect(popoverContent()).toBeNull();
+
+      // 默认 hover 模式（主大窗）：仍挂载 HoverCard，悬停即打开。
+      await renderUsage("hover");
+      expect(popoverContent()).toBeNull();
+      act(() => {
+        trigger().dispatchEvent(
+          new PointerEvent("pointerover", { bubbles: true, pointerType: "mouse" }),
+        );
+      });
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+      expect(hoverCardContent()).not.toBeNull();
+      expect(popoverContent()).toBeNull();
+    } finally {
+      act(() => root.render(null));
+      vi.unstubAllGlobals();
+    }
   });
 });

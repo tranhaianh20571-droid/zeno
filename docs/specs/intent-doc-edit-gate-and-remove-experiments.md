@@ -118,11 +118,12 @@ Status: ready-for-agent
     2. 会话回退（`branchGeneration` 变更）；
     3. 用户在任意一次 `RequestDocEdit` / `zcode_request_doc_edit` 或 `Agent` / `zcode_worker_dispatch` 确认卡上点了「拒绝」（或全部取消勾选等价拒绝）；
     4. 运行时关闭。
-  - **静态提示词对齐（零改动 `tools/list` schema 保缓存）**：原生 `runtime-reminders.ts` 与 Antigravity `system-prompt-append.ts` 同步补充两项约束：
-    1. 说明该续跑免重弹语义——仅用于**不改变任务背景、方案或范围**的后续收尾修改（如补丁、测试收口、工单状态同步）；一旦用户发起全新任务或需要变更设计/范围决策，主 Agent 仍须先与用户文字对齐再动手；
-    2. **审批前结构化摘要与不抢弹卡引导（2027-01-01 新增）**：
-       - **提修改先停下总结，绝不抢弹卡**：当用户在讨论中提出新需求、纠正或小幅补充修改且尚未明确确认执行时，本轮必须**仅输出简洁清晰的结构化总结**（优先使用 Markdown 表格整理最新变更点、影响范围与最终口径；涉及复杂 UI 布局、状态机或多维方案时善用 `::visualize` 或 Mermaid）并等待用户明确确认，严禁顺手在同轮弹出文件修改卡或 Worker 派发卡；
-       - **正式弹卡前必先输出清晰摘要，绝不裸弹卡**：用户明确确认后发起 `RequestDocEdit` / `zcode_request_doc_edit` 或可写 `Agent` / `zcode_worker_dispatch` 弹审批卡前，必须先在同轮正文用易扫读的 Markdown 表格（适合交互预览时用 `::visualize`）清楚总结目标文件/Worker 分工、核心改动与验证计划，再调用审批工具，严禁零正文直接裸弹审批卡。
+  - **静态提示词对齐与运行时一致收口（零改动 `tools/list` schema 保缓存，2027-01-01 体检收口）**：
+    1. **更宽松的「宽进严停」续期边界**：Core 不按每条新用户消息清零 `intentTaskDocEditContinuationAuthorized`；同一已批准任务内，用户顺口补充细节、小修补丁、测试收口、工单状态更新与原 Worker 技术返工继续走免重弹顺滑推进。**仅两类真正的大事必须停下先与用户协商**（严禁私自改 Spec 降级要求或擅自让 Worker 绕过未决冲突）：
+       - ① 开启全新独立任务，或涉及**重大架构 / 方案 / 范围决策变更**；
+       - ② **执行中发现无法完成刚开始的要求**（如 Worker 反馈字段/协议冲突、底层能力受限、不得不降级功能或破坏既有体验）。
+    2. **最直观的结构化呈现（绝不写死单一格式）**：向用户汇报方案、冲突取舍或正式弹卡前摘要时，按内容形态选用**最清晰直观的结构化呈现方式**——对比/清单/影响面优先 Markdown 表格，架构/依赖/调用链/状态机/拓扑优先 Mermaid 图，交互推演/UI 预览/多维方案优先 `::visualize`，简单结论直接用精炼要点；严禁零正文裸弹审批卡或只发纯文本宣称已弹卡/已派发却不调工具。
+    3. **运行时一致清理**：同步更新原生 `ExitPlanMode`（`plan-mode-prompts.ts`）中过期的旧 Intent 权限描述（对齐通用文件总卡、YOLO 策略与 `SendMessage` 续接免重弹），删除 Native `runtime-reminders.ts` 中泄漏的幽灵工具名 `zcode_worker_message` 与重复 Gen UI 行，并对齐 `desktop.ts` 中 Antigravity 写文件工具名（`write_file / write_to_file`）。
 - **未批先写的硬拒绝分流与同轮弹卡/派发静态防呆**：
   - `Intent` 模式下主 Agent 跳过总卡直接调用 `Write` / `Edit` / `MultiEdit` / `ApplyPatch`：
     - 若目标全部未获批且均属工作区内传统文档扩展名（`.md`/`.mdx`/`.txt`/`.mmd`/`.mermaid`） → 权限层直接 `deny`（`ruleId: "mode.intent.docEditApprovalRequired"`，`reasonCode: "intentDocEditApprovalRequired"`），提示先调 `RequestDocEdit` / `zcode_request_doc_edit`；

@@ -84,32 +84,80 @@ export function createScreenInkOverlayController(
   let priorForeground: bigint | null = null;
   let geometry: ScreenInkGeometry | undefined;
   let surface: ScreenInkSurfaceState | undefined;
-  let envelopeHeight = 112;
+  let surfaceRevision = 0;
+  let lastAppliedBounds: { x: number; y: number; width: number; height: number } | null = null;
+  // 根因：旧实现把 Renderer 上报的“胶囊+抽屉”总包络高度当窗口高度，
+  // 展开高度会污染收起高度且需要等测量回弹，导致 setBounds 多次抖动。
+  // 修复依据：Main 独立持有收起态胶囊自身高度，按 expanded/capsuleHeight/drawerHeight 一步算出目标几何。
+  let capsuleHeight = 112;
+  let contentProtectionPinned = true;
+  let appliedContentProtection: boolean | null = null;
+  let appliedAlwaysOnTop: { flag: boolean; level: string } | null = null;
   let lightbox = false;
   let popup = false;
   let lastExternalForeground: bigint | null = null;
   let drag: { start: ScreenInkGeometry; resize: boolean } | null = null;
   const placement = createScreenInkPlacement(screen);
   const layout = () =>
-    placement.layout({ geometry, envelopeHeight, lightbox, expanded, drawing, pinned, popup });
+    placement.layout({ geometry, capsuleHeight, lightbox, expanded, drawing, pinned, popup });
+  const sameBounds = (
+    left: { x: number; y: number; width: number; height: number } | null,
+    right: { x: number; y: number; width: number; height: number },
+  ): boolean =>
+    Boolean(
+      left &&
+      left.x === right.x &&
+      left.y === right.y &&
+      left.width === right.width &&
+      left.height === right.height,
+    );
+  const surfaceComparable = (state: ScreenInkSurfaceState): string =>
+    JSON.stringify({
+      expanded: state.expanded,
+      drawing: state.drawing,
+      pinned: state.pinned,
+      drawerHeight: state.drawerHeight,
+      capsule: state.capsule,
+    });
   const syncSurface = () => {
     if (!isWindowAlive(penWindow)) return;
     const { bounds, state } = layout();
-    const current = penWindow.getBounds?.();
-    if (
-      !current ||
-      current.x !== bounds.x ||
-      current.y !== bounds.y ||
-      current.width !== bounds.width ||
-      current.height !== bounds.height
-    ) {
-      mousePassThroughManager.clearChromeRects();
+    // 根因：Windows 分数 DPI 下 BrowserWindow.getBounds() 会对 setBounds 目标做 ±1px 舍入，
+    // 用 getBounds() 比较会在每次 syncSurface 时误判尺寸变化并反复 setBounds（叠加 clearChromeRects 形成死循环）。
+    // 修复依据：只与 Main 上次实际提交的 lastAppliedBounds 比较，且 setBounds 永不清空 chromeRects。
+    if (!sameBounds(lastAppliedBounds, bounds)) {
       penWindow.setBounds(bounds);
+      lastAppliedBounds = { ...bounds };
     }
-    if (JSON.stringify(surface) !== JSON.stringify(state)) {
-      surface = state;
-      penWindow.webContents.send(InternalChannels.ScreenInkSurfaceChanged, state);
+    if (!surface || surfaceComparable(surface) !== surfaceComparable(state)) {
+      surfaceRevision += 1;
+      surface = { ...state, revision: surfaceRevision };
+      penWindow.webContents.send(InternalChannels.ScreenInkSurfaceChanged, surface);
     }
+  };
+  const ensureCurrentSurface = (): ScreenInkSurfaceState => {
+    if (surface) return surface;
+    surfaceRevision += 1;
+    surface = { ...layout().state, revision: surfaceRevision };
+    return surface;
+  };
+  const applyAlwaysOnTopTo = (win: ScreenInkOverlayWindowLike, flag: boolean): void => {
+    const level = "screen-saver";
+    if (appliedAlwaysOnTop?.flag === flag && appliedAlwaysOnTop.level === level) return;
+    win.setAlwaysOnTop(flag, level);
+    appliedAlwaysOnTop = { flag, level };
+  };
+  const applyContentProtectionTo = (win: ScreenInkOverlayWindowLike, enabled: boolean): void => {
+    if (appliedContentProtection === enabled) return;
+    try {
+      win.setContentProtection(enabled);
+      appliedContentProtection = enabled;
+    } catch (error) {
+      logger.warn?.("[screen-ink] setContentProtection failed", error);
+    }
+  };
+  const syncHitTestPassThrough = (): void => {
+    mousePassThroughManager.setHitTestPassThrough(!drawing && !lightbox && popup);
   };
   const restoreDrawingFocus = () => {
     if (!drawing) return;
@@ -124,6 +172,36 @@ export function createScreenInkOverlayController(
     // 将焦点归还给进入画笔前记录且仍有效可见的原前台 HWND；鼠标态（drawing=false）用户主动点击悬浮条输入框时不 blur，避免打断打字焦点。
     penWindow.blur();
     if (ownedFocus && previous !== null) options.restoreForegroundWindow?.(previous);
+  };
+  /** 进入画笔前先把窗口几何/surface 切到全屏（窗口保持隐藏或穿透不抢焦），等 Renderer painted 后再 activate。 */
+  const prepareDrawingSurface = (): void => {
+    const win = penWindow;
+    if (!isWindowAlive(win)) return;
+    if (!drawing) {
+      priorForeground =
+        options.readForegroundWindow?.(win.getNativeWindowHandle?.()) ?? lastExternalForeground;
+    }
+    drawing = true;
+    drag = null;
+    syncSurface();
+  };
+  /** painted 回执后一次性显示/聚焦（已可见不重复 show，已置顶不重复 setAlwaysOnTop）。 */
+  const activateDrawingWindow = (): void => {
+    const win = penWindow;
+    if (!isWindowAlive(win)) return;
+    mousePassThroughManager.setEnabled(false);
+    mousePassThroughManager.setHitTestPassThrough(false);
+    applyAlwaysOnTopTo(win, true);
+    if (!win.isVisible()) {
+      win.show();
+      win.moveTop();
+    }
+    win.focus();
+  };
+  const enterDrawing = (win: ScreenInkOverlayWindowLike): void => {
+    if (!isWindowAlive(win)) return;
+    prepareDrawingSurface();
+    activateDrawingWindow();
   };
   let isClosing = false;
   let lastNotifiedVisibility = false;
@@ -244,13 +322,35 @@ export function createScreenInkOverlayController(
     logger,
     capture: () => operations.capturePrimaryScreen(),
     holdMouse: (hold) => mousePassThroughManager.holdForCapture(hold),
-    prepareSurface: async (id) => isOpen() || (await open({ source: "alt-d" }, id)).opened,
+    prepareSurface: async (id) => {
+      let ready = isOpen();
+      if (!ready) ready = (await open({ source: "alt-d" }, id)).opened;
+      if (!ready || !isWindowAlive(penWindow)) return false;
+      // 根因：旧流程先投递全屏定格帧、等 painted 后才切全屏，导致全屏图先被压进局部胶囊框再瞬移。
+      // 修复依据：投递 frame 前同步切到全屏画笔几何与 surface（隐藏态保持隐藏、可见态保持不抢焦穿透），
+      // 等 Renderer img.decode()+双 rAF 回执 painted 后再 show/focus。
+      prepareDrawingSurface();
+      return true;
+    },
     getWindow: () => (isWindowAlive(penWindow) ? penWindow : null),
     onSettled: (ok, enter, cursor) => {
-      if (!ok && !isOpen()) scheduleIdleDestroy();
-      if (!ok || !enter || !isWindowAlive(penWindow)) return;
+      if (!ok) {
+        if (enter && drawing) {
+          // 定格失败/取消：把已预置的全屏画笔表面回滚为鼠标局部表面，避免残留全屏透明窗。
+          drawing = false;
+          priorForeground = null;
+          syncSurface();
+          if (isWindowAlive(penWindow) && isOpen()) {
+            mousePassThroughManager.setHitTestPassThrough(!lightbox && popup);
+            if (!mousePassThroughManager.isEnabled()) mousePassThroughManager.setEnabled(!lightbox);
+          }
+        }
+        if (!isOpen()) scheduleIdleDestroy();
+        return;
+      }
+      if (!enter || !isWindowAlive(penWindow)) return;
       setMainWindowsThrottling(false);
-      enterDrawing(penWindow);
+      activateDrawingWindow();
       syncVisibility();
       if (cursor) {
         const { x, y } = penWindow.getBounds?.() ?? screen.getPrimaryDisplay().bounds;
@@ -272,6 +372,11 @@ export function createScreenInkOverlayController(
     mousePassThroughManager.dispose();
     detachHostAttachment();
     surface = undefined;
+    lastAppliedBounds = null;
+    appliedAlwaysOnTop = null;
+    appliedContentProtection = null;
+    drawing = false;
+    priorForeground = null;
     penWindow = null;
     activeSession = null;
     if (win && !win.isDestroyed()) {
@@ -386,14 +491,12 @@ export function createScreenInkOverlayController(
     resetZoomFactor();
     win.webContents.on?.("did-finish-load", resetZoomFactor);
     win.webContents.on?.("dom-ready", resetZoomFactor);
-    // 平时关闭防截屏（取消 WDA_EXCLUDEFROMCAPTURE），让 MiniSkydive GDI BitBlt 可见屏幕画笔；
-    // 发送 current-chat 抓底图时由 capturePrimaryScreen 短暂切换 setContentProtection(true)。
-    try {
-      win.setContentProtection(false);
-    } catch (error) {
-      logger.warn?.("[screen-ink] setContentProtection(false) failed", error);
-    }
-    win.setAlwaysOnTop(pinned, "screen-saver");
+    // 根因：MiniSkydive 未启用时，抓屏前旧实现把防截屏 false→true→false 反复切换，
+    // 每次都会触发 Windows DWM 表面重建并产生约一帧闪屏，还白白等待 35ms。
+    // 修复依据：MiniSkydive 未启用时窗口创建即常驻 setContentProtection(true)；
+    // 仅当设置 miniSkydiveEnabled === true 时保持旧按需切换，确保 MiniSkydive GDI 可见画笔。
+    applyContentProtectionTo(win, contentProtectionPinned);
+    applyAlwaysOnTopTo(win, pinned);
     win.setBounds(bounds);
     win.on("closed", () => {
       if (penWindow === win) {
@@ -403,6 +506,11 @@ export function createScreenInkOverlayController(
         mousePassThroughManager.dispose();
         detachHostAttachment();
         surface = undefined;
+        lastAppliedBounds = null;
+        appliedAlwaysOnTop = null;
+        appliedContentProtection = null;
+        drawing = false;
+        priorForeground = null;
         penWindow = null;
         activeSession = null;
         setMainWindowsThrottling(true);
@@ -424,26 +532,18 @@ export function createScreenInkOverlayController(
     });
   };
 
-  const enterDrawing = (win: ScreenInkOverlayWindowLike) => {
-    if (!drawing)
-      priorForeground =
-        options.readForegroundWindow?.(win.getNativeWindowHandle?.()) ?? lastExternalForeground;
-    drawing = true;
-    syncSurface();
-    mousePassThroughManager.setEnabled(false);
-    win.setAlwaysOnTop(true, "screen-saver");
-    win.show();
-    win.moveTop();
-    win.focus();
-  };
-
   const showMouseSurface = (win: ScreenInkOverlayWindowLike) => {
     restoreDrawingFocus();
-    win.setAlwaysOnTop(pinned, "screen-saver");
+    // 已可见窗口绝不重复 showInactive(); 置顶状态未变时不重复 setAlwaysOnTop()。
+    applyAlwaysOnTopTo(win, pinned);
+    syncHitTestPassThrough();
     syncSurface();
-    win.showInactive();
+    if (!win.isVisible()) win.showInactive();
     setMainWindowsThrottling(true);
-    mousePassThroughManager.setEnabled(!lightbox);
+    const shouldEnableMouseMode = !lightbox && win.isVisible();
+    if (mousePassThroughManager.isEnabled() !== shouldEnableMouseMode) {
+      mousePassThroughManager.setEnabled(shouldEnableMouseMode);
+    }
   };
 
   const revealPendingColdOpen = (): void => {
@@ -514,10 +614,15 @@ export function createScreenInkOverlayController(
       ) {
         return { opened: false, entrySource, reason: "disposed" };
       }
-      if (latestSettings)
+      if (latestSettings) {
         mousePassThroughManager.setMiddleClickEnabled(
           latestSettings.cuaInkMiddleClickToggle !== false,
         );
+        contentProtectionPinned = latestSettings.miniSkydiveEnabled !== true;
+        if (isWindowAlive(penWindow)) {
+          applyContentProtectionTo(penWindow, contentProtectionPinned);
+        }
+      }
       void hostAttachments.ensure(resolvedOriginWebContentsId);
       const nextContext = buildContext(
         activeSession.sessionId,
@@ -574,6 +679,7 @@ export function createScreenInkOverlayController(
       return { opened: false, entrySource, reason: "disposed" };
 
     mousePassThroughManager.setMiddleClickEnabled(settings.cuaInkMiddleClickToggle !== false);
+    contentProtectionPinned = settings.miniSkydiveEnabled !== true;
     const sessionId = randomUUID();
     const context = buildContext(
       sessionId,
@@ -590,9 +696,15 @@ export function createScreenInkOverlayController(
     );
 
     geometry ??= settings.cuaInkSurfaceGeometry ?? placement.defaultGeometry();
-    const win = createPenWindow(layout().bounds);
+    capsuleHeight = 112;
+    appliedAlwaysOnTop = null;
+    appliedContentProtection = null;
+    const initialLayout = layout();
+    const win = createPenWindow(initialLayout.bounds);
     penWindow = win;
-    surface = layout().state;
+    lastAppliedBounds = { ...initialLayout.bounds };
+    surfaceRevision += 1;
+    surface = { ...initialLayout.state, revision: surfaceRevision };
     hostAttachments.markRendererReady(null);
     // 原因：冷启动渲染层尚未加载完就 show()/focus() 会在 Windows 上导致鼠标在箭头与画笔十字之间闪烁；
     // 延后到 ScreenInkRendererReady 后一次性显示，彻底消除启动期闪烁。
@@ -644,6 +756,8 @@ export function createScreenInkOverlayController(
       }
       mousePassThroughManager.dispose();
       mousePassThroughManager.clearChromeRects();
+      lastAppliedBounds = null;
+      surface = undefined;
       if (session) {
         notifyMainWindowsClosed(session.sessionId, reason);
         logger.info?.(`[screen-ink] closed reason=${reason}`);
@@ -673,6 +787,7 @@ export function createScreenInkOverlayController(
         : null,
     getOpenedInBackground: () => lastOpenedInBackground,
     isWindowAlive,
+    isContentProtectionPinned: () => contentProtectionPinned,
     stageComposite: (req) => stagedDraft.stage(req),
   });
 
@@ -766,6 +881,7 @@ export function createScreenInkOverlayController(
         if (ignore && drawing) showMouseSurface(penWindow);
         if (!ignore && !drawing) enterDrawing(penWindow);
       },
+      getAuthoritativeMouseMode: () => !drawing,
     });
 
     registerScreenInkDraftAndTargetIpc(ipcMain, {
@@ -802,11 +918,13 @@ export function createScreenInkOverlayController(
         });
       }
       revealPendingColdOpen();
-      return { ...activeSession.context, surface: layout().state };
+      return { ...activeSession.context, surface: ensureCurrentSurface() };
     });
 
     freeze.registerIpc(ipcMain, operations.isSenderPenWindow, () => {
-      if (isOpen()) void freeze.start(mousePassThroughManager.isEnabled());
+      // 根因：旧逻辑以 mousePassThroughManager.isEnabled() 推断是否进入画笔，
+      // 与窗口真实形态存在耦合；drawing 标志才是 Main 唯一模式事实源。
+      if (isOpen()) void freeze.start(!drawing);
     });
 
     ipcMain.on(InternalChannels.ScreenInkSurfaceCommand, (event, raw: unknown) => {
@@ -826,19 +944,32 @@ export function createScreenInkOverlayController(
         return;
       switch (command.kind) {
         case "toggle-drawer":
-          if (isOpen() && !drawing) toggleDrawer();
-          break;
+          // 画笔态点击 ^ 同样解冻并一步展开抽屉；toggleDrawer 内部已做唯一一次 syncSurface。
+          if (isOpen()) toggleDrawer();
+          return;
         case "toggle-pin":
           pinned = !pinned;
-          if (!drawing) penWindow.setAlwaysOnTop(pinned, "screen-saver");
+          if (!drawing) applyAlwaysOnTopTo(penWindow, pinned);
           break;
         case "envelope": {
-          if (!Number.isFinite(command.height) || typeof command.lightbox !== "boolean") return;
+          if (typeof command.lightbox !== "boolean") return;
+          if (
+            typeof command.capsuleHeight === "number" &&
+            Number.isFinite(command.capsuleHeight) &&
+            command.capsuleHeight > 0
+          ) {
+            capsuleHeight = Math.min(
+              Math.max(command.capsuleHeight, 48),
+              screen.getPrimaryDisplay().bounds.height,
+            );
+          }
           const changed = lightbox !== command.lightbox;
-          envelopeHeight = command.height;
           popup = command.popup === true;
           lightbox = command.lightbox;
-          if (changed && !drawing && isOpen()) mousePassThroughManager.setEnabled(!lightbox, false);
+          if (!drawing && isOpen()) {
+            mousePassThroughManager.setHitTestPassThrough(!lightbox && popup);
+            if (changed) mousePassThroughManager.setEnabled(!lightbox, false);
+          }
           break;
         }
         case "drag-start":
@@ -850,7 +981,7 @@ export function createScreenInkOverlayController(
           break;
         case "drag": {
           if (!drag || !Number.isFinite(command.dx) || !Number.isFinite(command.dy)) return;
-          geometry = placement.drag(drag, command.dx, command.dy, envelopeHeight);
+          geometry = placement.drag(drag, command.dx, command.dy, capsuleHeight);
           break;
         }
         case "drag-end":
@@ -946,6 +1077,12 @@ export function createScreenInkOverlayController(
       const win = penWindow;
       penWindow = null;
       activeSession = null;
+      surface = undefined;
+      lastAppliedBounds = null;
+      appliedAlwaysOnTop = null;
+      appliedContentProtection = null;
+      drawing = false;
+      priorForeground = null;
       detachHostAttachment();
       if (win && !win.isDestroyed()) {
         try {
